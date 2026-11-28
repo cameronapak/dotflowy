@@ -70,8 +70,12 @@
     // Public-by-design (it also ships in the client bundle), so a var, not a
     // secret. Unset in a fork => Sentry stays dormant. See worker/sentry.ts.
     "SENTRY_DSN": "https://b2613a2ced209c174bc083a22b926b5f@o4506518599434240.ingest.us.sentry.io/4511720305917952",
+    // Welcome email from Cam (ADR 0096). Only accounts created at or after this
+    // ISO time get one welcome; existing accounts are never enrolled. Remove the
+    // line (unset = off) to stop new welcomes.
+    "WELCOME_EMAIL_SINCE": "2026-11-28T22:00:00Z",
   },
-  // Transactional email (password reset today; invites later) via Cloudflare
+  // Transactional email (verification, resets, receipts, the welcome) via Cloudflare
   // Email Service. A binding, not an API key — nothing to leak or rotate. The
   // sender allowlist pins the From address at the platform layer (worker/
   // email.ts pins it again in code). Requires the domain onboarded once:
@@ -85,6 +89,8 @@
       "allowed_sender_addresses": [
         "no-reply@dotflowy.com",
         "support@dotflowy.com",
+        // Cam's welcome (ADR 0096). Email Routing forwards replies to Cam.
+        "cam@dotflowy.com",
       ],
     },
   ],
