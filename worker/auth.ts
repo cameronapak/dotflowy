@@ -44,6 +44,7 @@ import {
   reconcileMembershipCheckout,
 } from "./pro-reward";
 import { trialCheckoutParams } from "./pro-trial";
+import { sendWelcomeEmail, type WelcomeUser } from "./welcome-email";
 
 /** Any undecoded JSON request-body field as the auth hooks see it (Better Auth
  *  parses the body only after this gate runs). */
@@ -77,6 +78,8 @@ export interface AuthEnv {
   /** Open-signup switch (#293) — semantics documented on IdentityEnv
    *  (worker/identity.ts), decided by the pure `isSignupOpen` gate. */
   SIGNUP_OPEN?: string;
+  /** Welcome email launch time (ADR 0096, worker/welcome-email.ts). */
+  WELCOME_EMAIL_SINCE?: string;
   /** Cloudflare Turnstile SECRET key (#293). When set, the captcha plugin is
    *  registered and enforces a Turnstile token on /sign-up/email +
    *  /request-password-reset. Unset = the plugin isn't registered (local dev
@@ -174,6 +177,14 @@ export function createAuth(
     );
   }
   const baseURL = env.BETTER_AUTH_URL ?? requestOrigin;
+  // One welcome per new verified account (ADR 0096), on ctx.waitUntil like
+  // the verification email. The welcome module gates and deduplicates.
+  const welcome = async (user: WelcomeUser) => {
+    if (!baseURL) return;
+    const send = sendWelcomeEmail(env, user, new URL("/", baseURL).href);
+    if (executionCtx) executionCtx.waitUntil(send);
+    else await send;
+  };
   return betterAuth({
     // Better Auth accepts a D1 binding directly (kysely under the hood).
     database: env.DB,
@@ -239,6 +250,19 @@ export function createAuth(
       // resend). Lets the AuthScreen say "we sent you a fresh link" instead of
       // needing a separate resend button.
       sendOnSignIn: true,
+      // Email signups are created unverified; their welcome waits for this.
+      afterEmailVerification: welcome,
+    },
+    // Google signups arrive verified from Google's claim, so they never pass
+    // through afterEmailVerification. Runs after the creating transaction.
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user) => {
+            if (user.emailVerified) await welcome(user);
+          },
+        },
+      },
     },
     // Self-serve account deletion (ADR 0051) keeps password confirmation.
     // Google-only users can first set a password through the existing emailed
