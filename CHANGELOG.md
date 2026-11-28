@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.15.2
+
+### Patch Changes
+
+- 88dc039: New accounts get a short welcome email from Cam after signing up. Replies go straight to him.
+
 ## 3.15.1
 
 ### Patch Changes
