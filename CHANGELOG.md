@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.16.3
+
+### Patch Changes
+
+- e50098b: Dotflowy opens faster on repeat visits by reusing unchanged scripts, styles, and fonts from your browser cache.
+
 ## 3.16.2
 
 ### Patch Changes
