@@ -53,6 +53,7 @@ import {
   backupTargets,
   isBackupDateKey,
 } from "./backup";
+import { readBillingSummary } from "./billing";
 import {
   handleCaptureKeys,
   handleCaptureRequest,
@@ -1379,6 +1380,23 @@ function handleApiRequest(
 
     if (url.pathname === "/api/membership/trial") {
       return yield* trialCheckout(request, env.DB, session.user.id, auth);
+    }
+
+    if (url.pathname === "/api/membership/billing") {
+      if (request.method !== "GET")
+        return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+      return yield* readBillingSummary(env, session.user.id).pipe(
+        Effect.map((summary) =>
+          json(summary, 200, { "cache-control": "private, no-store" }),
+        ),
+        Effect.catchTag("BillingReadError", () =>
+          Effect.succeed(
+            json({ state: "unavailable" }, 503, {
+              "cache-control": "private, no-store",
+            }),
+          ),
+        ),
+      );
     }
 
     if (url.pathname === "/api/membership") {
