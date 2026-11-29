@@ -1441,6 +1441,28 @@ test.describe("mobile link editor sheet", () => {
     const box = await editor.locator(".lg-sheet").boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(8);
     expect(box!.x + box!.width).toBeLessThanOrEqual(312);
+    // The package sheet has no content inset; the form keeps every field and
+    // action off its edges, and Done clear of the rounded bottom corner.
+    const done = editor.getByRole("button", { name: "Done", exact: true });
+    for (const control of [
+      editor.getByLabel("Link URL"),
+      editor.getByRole("button", { name: "Link Title", exact: true }),
+      editor.getByRole("button", { name: "Embed", exact: true }),
+      editor.getByLabel("Link text"),
+      done,
+    ]) {
+      const inner = (await control.boundingBox())!;
+      expect(inner.x - box!.x).toBeGreaterThan(8);
+      expect(box!.x + box!.width - (inner.x + inner.width)).toBeGreaterThan(8);
+    }
+    await editor
+      .locator(".lg-sheet-content")
+      .evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    const action = (await done.boundingBox())!;
+    expect(box!.y + box!.height - (action.y + action.height)).toBeGreaterThan(
+      8,
+    );
+    await page.screenshot({ path: ".amp/in/artifacts/link-sheet-mobile.png" });
     await editor.getByRole("button", { name: "Link Title", exact: true }).tap();
     await editor.getByRole("button", { name: "Done" }).tap();
     await expect(editor).toHaveCount(0);
