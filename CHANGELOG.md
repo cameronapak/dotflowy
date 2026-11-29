@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.16.6
+
+### Patch Changes
+
+- 16470d0: The mobile link and embed sheet now keeps its fields and buttons comfortably inside the sheet edges.
+
 ## 3.16.5
 
 ### Patch Changes
