@@ -35,7 +35,11 @@ import {
   parseOpml,
   planOpmlImport,
 } from "../src/data/opml-import";
-import { SOURCE_APPS, knownSourceApp } from "../src/data/source-apps";
+import {
+  SOURCE_APPS,
+  knownCaptureSource,
+  knownSourceApp,
+} from "../src/data/source-apps";
 import { redactSpoilers } from "../src/data/spoiler";
 import { childrenOf, createId } from "../src/data/tree";
 import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
@@ -590,6 +594,9 @@ const sourceAppField = Schema.Union([
     Schema.isTrimmed(),
     Schema.isMinLength(1),
     Schema.isMaxLength(64),
+    // External capture names mark non-AI captures (ADR 0097); an agent must
+    // not make its writes look human-sent.
+    Schema.makeFilter((name: string) => knownCaptureSource(name) === null),
   ),
 ]).annotate({
   description:

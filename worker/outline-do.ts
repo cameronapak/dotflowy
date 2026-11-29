@@ -845,7 +845,7 @@ export class UserOutlineDO extends DurableObject<Env> {
           return id;
         },
         maxNodes: PASTE_MAX_NODES,
-        origin: null,
+        origin: input.origin ?? null,
         timestamp: now,
       });
       // HTTP intake already rejects blank text and bounds source to 10,000

@@ -20,6 +20,13 @@ The existing `capture_key` table remains the one store, with an added permission
 
 ## MCP and CLI
 
+Incoming capture connections share this lifecycle, not a parallel token store.
+Their source, fixed Daily note timezone and last successful receipt are optional
+key metadata. Rotation preserves that configuration and the connection's URL.
+Expiration reminders link to connection setup and remind users to replace the
+authorization header in the sending app. The first adapter is Sandbar Stream;
+see [ADR 0097](./0097-stream-capture-connection.md) for its payload and limits.
+
 API keys and OAuth use the same MCP handler, per-user Durable Object routing through `resolveUserId`, paid-plan gate, node limits, and spoiler redaction. Read-only discovery publishes only the registry's read-only tools. The dispatcher independently rejects direct calls to write tools before validation or execution, including import, mirror, move, and daily-note operations. New tools must declare their read-only status in the registry; metadata is server-owned, not a client assertion.
 
 The CLI already passes `DOTFLOWY_TOKEN` as a bearer. It now documents personal API keys and gives replacement guidance on failed authentication. Environment credentials are not saved or refreshed. Browser OAuth login and automatic refresh of saved OAuth credentials remain unchanged. No parallel outline REST API or duplicate mutation implementation is introduced.

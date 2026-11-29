@@ -315,7 +315,7 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
 
   await expect(
     page.getByText("Included with Pro", { exact: true }),
-  ).toHaveCount(3);
+  ).toHaveCount(4);
   for (const name of ["Connections", "Plugins", "Appearance"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
@@ -649,8 +649,18 @@ test("Connections separates collapsible setup and access, with revocation availa
   ).toBeVisible();
   await setup.click();
   await expect(
-    page.getByText("Available on every plan.", { exact: false }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Set up Apple Shortcut" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Unlock Sandbar Stream" }),
+  ).toHaveCount(0);
+  await page.getByRole("switch", { name: "Try Sandbar Stream" }).click();
+  await expect(
+    page.getByRole("button", { name: "Unlock Sandbar Stream" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Set up Sandbar Stream" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "API keys" })).toBeVisible();
   await expect(

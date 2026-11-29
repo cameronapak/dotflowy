@@ -92,6 +92,7 @@ import {
 } from "./reconnect-notice";
 import { resolveRestorePoint } from "./restore";
 import { workerSentryOptions } from "./sentry";
+import { handleStreamCapture } from "./stream";
 import { isHttpUrlString, rateLimitedTitleE, unfurlTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 import {
@@ -1287,6 +1288,15 @@ function handleApiRequest(
     // Capture-only and read/write keys may append here, never on browser APIs.
     if (url.pathname === "/api/capture") {
       return yield* handleCaptureRequest(request, env, executionCtx);
+    }
+
+    if (url.pathname.startsWith("/api/integrations/sandbar-stream/")) {
+      return yield* handleStreamCapture(
+        request,
+        env,
+        executionCtx,
+        url.pathname.slice("/api/integrations/sandbar-stream/".length),
+      );
     }
 
     const session = yield* Effect.promise(() =>
