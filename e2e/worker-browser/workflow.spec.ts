@@ -93,6 +93,33 @@ test("only built fingerprinted assets opt into immutable browser caching", async
   expect(outline.headers()["cache-control"]).toBeUndefined();
 });
 
+test("the icon splash opens before the app bundle and hands off to sign-in", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const bundleGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/*.js", async (route) => {
+    await bundleGate;
+    await route.continue();
+  });
+  const splash = page.getByRole("status", { name: "Opening Dotflowy" });
+  try {
+    await page.goto(backend.origin, { waitUntil: "commit" });
+    await expect(splash.locator("svg:visible")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "Sign in", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
 test("acknowledged splits survive missing echoes, resync, peer edits and reload", async ({
   page,
   context,

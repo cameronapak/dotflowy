@@ -108,6 +108,19 @@ still skip source maps; uploaded client maps are deleted before deployment.
 Cloudflare's Worker source-map upload is separate and does not prove browser
 symbolication in Sentry.
 
+The Worker SDK uses the standard `CF_VERSION_METADATA` binding for its release
+ID, independently of the browser's Git SHA. The existing API failure boundary
+adds `operation=api.request` and `route=mcp` (both MCP aliases) or `route=api`.
+These fixed categories identify the request boundary, not the failing database
+operation. Shared request/body/credential scrubbing remains enabled.
+
+The committed browser DSN initializes only on `https://app.dotflowy.com`.
+Self-hosted and preview builds must set `VITE_SENTRY_DSN` to their own DSN to
+enable browser reporting, or leave it empty to disable it. Worker/DO reporting
+still uses `SENTRY_DSN`; configure that separately for your deployment. This
+browser guard does not stop older deployed builds from sending events and does
+not change Sentry's external inbound filters.
+
 Sentry documents [90-day idle retention for Debug ID artifacts](https://docs.sentry.io/platforms/javascript/sourcemaps/troubleshooting_js/debug-ids/#retention-policy),
 renewed by event processing, not indefinite retention. An upload log is evidence
 of upload at that time, not current availability. Without Sentry read access,

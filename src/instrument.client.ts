@@ -16,10 +16,19 @@ import { hasWindow } from "./env";
  *
  * The DSN is public-by-design; it comes from `VITE_SENTRY_DSN` (a committed
  * `.env.production` value, not a secret). Unset => Sentry stays dormant.
+ * The committed official DSN is only for the official HTTPS app origin.
+ * Other deployments can opt in with their own DSN.
  */
 const dsn = import.meta.env.VITE_SENTRY_DSN;
 
-if (import.meta.env.PROD && dsn && hasWindow()) {
+if (
+  import.meta.env.PROD &&
+  dsn &&
+  hasWindow() &&
+  (dsn !==
+    "https://b2613a2ced209c174bc083a22b926b5f@o4506518599434240.ingest.us.sentry.io/4511720305917952" ||
+    window.location.origin === "https://app.dotflowy.com")
+) {
   Sentry.init({
     dsn,
     sendDefaultPii: false,
