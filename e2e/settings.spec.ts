@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { BillingSummary } from "../src/data/billing";
+
 import {
   openSeededOutline,
   placeCaret,
@@ -436,7 +438,9 @@ test("cardless trial requires a deliberate checkout, retries failures and distin
   ).toBeVisible();
   await expect(page.getByText("Pro trial", { exact: true })).toBeVisible();
   await expect(
-    page.getByText(/Trial ends.*Continue Pro to add or update your payment/),
+    page.getByText(
+      /Without a payment method.*Continue Pro to add or update your payment/,
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue Pro" }),
@@ -460,6 +464,115 @@ test("cardless trial requires a deliberate checkout, retries failures and distin
     ).toHaveCount(value === "active" ? 1 : 0);
     await expect(start).toHaveCount(0);
   }
+});
+
+test("billing estimates distinguish renewal, no-charge and unavailable states without blocking management", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seedOutline(page, TREE);
+  let billing: BillingSummary = {
+    state: "upcoming",
+    at: 1896220800000,
+    amountDue: 327,
+    currency: "usd",
+  };
+  let trialing = false;
+  let gift = false;
+  let canceled = false;
+  await page.route("**/api/membership", (route) =>
+    route.fulfill({
+      json: {
+        plan: "unlimited",
+        legacyLeaf: false,
+        welcome: null,
+        giftEndsAt: gift ? 1898899200000 : null,
+        subs: gift
+          ? []
+          : [
+              {
+                plan: "unlimited",
+                status: trialing ? "trialing" : "active",
+                stripeSubscriptionId: "sub_billing_fixture",
+                cancelAtPeriodEnd: canceled,
+                trialEnd: trialing ? "2030-01-01T00:00:00.000Z" : null,
+              },
+            ],
+      },
+    }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = true;
+  await page.route("**/api/membership/billing", async (route) => {
+    if (hold) await pending;
+    await route.fulfill({ json: billing });
+  });
+  await openSettings(page);
+  const details = page.getByRole("region", { name: "Billing details" });
+  await expect(details.getByRole("status")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
+  hold = false;
+  release();
+  await expect(details).toContainText(/USD\s*3\.27/);
+  await expect(details.locator("time")).toHaveAttribute(
+    "datetime",
+    "2030-02-02T00:00:00.000Z",
+  );
+  await expect(details).toContainText(/GMT/);
+  billing = {
+    state: "upcoming",
+    at: 1898899200000,
+    amountDue: null,
+    currency: null,
+  };
+  trialing = true;
+  await page.reload();
+  await expect(details).toContainText("Unavailable");
+  await expect(details.locator("time")).toHaveAttribute(
+    "datetime",
+    "2030-03-05T00:00:00.000Z",
+  );
+  await expect(
+    page.getByRole("button", { name: "Continue Pro" }),
+  ).toBeEnabled();
+  billing = { state: "none", reason: "cardless_trial", endsAt: 1898899200000 };
+  await page.reload();
+  await expect(details).toContainText("No automatic renewal scheduled");
+  await expect(details).toContainText("No payment method");
+  await expect(details.locator("dl")).toHaveCount(0);
+  canceled = true;
+  trialing = false;
+  billing = { state: "none", reason: "canceled", endsAt: 1898899200000 };
+  await page.reload();
+  await expect(details).toContainText("Subscription ends");
+  await expect(
+    page.getByRole("button", { name: "Cancel subscription", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
+  gift = true;
+  billing = { state: "none", reason: "no_subscription", endsAt: null };
+  await page.reload();
+  await expect(details).toContainText("No automatic renewal scheduled");
+  await expect(page.getByText(/Pro is a gift until/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toHaveCount(0);
+  gift = false;
+  canceled = false;
+  billing = { state: "unavailable" };
+  await page.reload();
+  await expect(details).toContainText("Next payment details are unavailable");
+  await expect(details.locator("time")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
 });
 
 test("a checkout return waits for server confirmation and the thank-you stays dismissed after reload", async ({

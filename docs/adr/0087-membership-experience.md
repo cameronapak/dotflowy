@@ -59,8 +59,8 @@ access. Expiry is webhook-driven, including normal webhook-delivery latency;
 the browser refreshes membership at trial end and on focus.
 
 During the trial, show its end date and Continue Pro (the existing billing
-portal for adding or updating a payment method; the app cannot tell whether
-one was added, so the copy names both). After cardless cancellation, show Free and
+portal for adding or updating a payment method; the entitlement projection
+does not contain payment-method state, so the copy names both). After cardless cancellation, show Free and
 normal paid upgrades, not another trial. Preserve all outline data: existing
 Free limits disallow net growth over the cap but do not block edits/deletes.
 Paid and comped users do not see the trial offer; comped users have no Stripe
@@ -82,6 +82,36 @@ Dashboard trial configuration is needed. Local fixtures are not external
 Checkout verification: before release, separately approve and exercise a Stripe
 test-mode cardless completion, missing-payment-method cancellation and paid
 conversion. Live configuration, migrations and deployment need separate approval.
+
+## Read-only billing transparency
+
+Plan & billing separately reads `GET /api/membership/billing`. This session-owned,
+no-store endpoint resolves the Stripe customer from the account, never browser
+parameters. It reads current provider subscription state and a read-only upcoming
+invoice preview. It does not move Stripe calls onto entitlement reads, grant
+access, mutate subscriptions/invoices, send mail, or change native Stripe emails.
+
+Show the renewal instant with its local UTC offset and estimated amount due with
+an explicit currency code. Use the invoice preview, not the advertised plan price,
+so credits, discounts, pending items and tax affect the estimate. Amounts remain
+estimates; a failed preview leaves the date visible with the amount unavailable.
+Provider/storage failure, overdue or ambiguous subscriptions, schedules and pauses
+show unavailable rather than a guessed next charge. Management access remains usable.
+
+Use current Stripe trial/period ends, including reward extensions, not mirrored
+dates from an older webhook or the reward ledger. A trial with no subscription or
+customer default payment method/source and cancel/pause-on-missing-method has no
+automatic renewal scheduled; show its end and explain that adding a method can
+enable payments. A cancellation effective by the next renewal shows its end, not
+a charge. Free accounts, standalone gifts and comps without a Stripe subscription
+have no automatic renewal. This does not promise that old unpaid invoices vanish.
+Multiple subscriptions, unknown products or differing item periods are not reduced
+to one misleading charge. Existing Continue Pro, Manage billing and cancellation
+actions remain; the trial copy still says add **or update** a payment method.
+
+Billing details refresh with membership on focus/return from Stripe. Provider
+snapshots and preview calculations cannot atomically exclude concurrent Dashboard
+changes. No new scheduler, delivery record or notification sender is introduced.
 
 ## Bug-reporter rewards: 30 days of Pro
 

@@ -28,6 +28,7 @@ import {
 } from "@/lib/icons";
 
 import { openAppleShortcut } from "../components/apple-shortcut-opener";
+import { BillingDetails } from "../components/billing-details";
 import {
   ApiKeysSettings,
   type CaptureKeyEntry,
@@ -75,6 +76,7 @@ import {
   ResponsiveMenuTrigger,
 } from "../components/ui/responsive-menu";
 import { Switch } from "../components/ui/switch";
+import { formatBillingDate } from "../data/billing";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
   retryEditorFeatures,
@@ -446,7 +448,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     <div className="flex flex-col gap-4">
       {/* Current plan card */}
       <div className="flex flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-0.5">
             <span className="text-xs font-medium text-muted-foreground">
               Current plan
@@ -475,9 +477,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {giftEndsAt && !sub && (
               <p className="text-sm text-muted-foreground">
-                Pro is a gift until {new Date(giftEndsAt).toLocaleString()}. No
-                card, subscription or automatic renewal. Afterward you return to
-                Free; your outline stays saved.
+                Pro is a gift until {formatBillingDate(giftEndsAt)}. No card,
+                subscription or automatic renewal. Afterward you return to Free;
+                your outline stays saved.
               </p>
             )}
             {rewardMessage && (
@@ -485,10 +487,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {trialing && !sub.rewarded && sub.trialEnd && (
               <p className="text-sm text-muted-foreground">
-                Trial ends {new Date(sub.trialEnd).toLocaleString()}. Without a
-                payment method, you return to Free. Choose Continue Pro to add
-                or update your payment method in Stripe; Pro then continues at
-                $5/month.
+                Without a payment method, you return to Free when your trial
+                ends. Choose Continue Pro to add or update your payment method
+                in Stripe; Pro then continues at $5/month.
               </p>
             )}
             {trialing && sub.rewarded && sub.trialEnd && (
@@ -497,14 +498,12 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
                 included.{" "}
                 {sub.cancelAt || sub.cancelAtPeriodEnd
                   ? "Billing stays canceled."
-                  : `Your existing ${sub.billingInterval === "year" ? "yearly" : "monthly"} plan's next billing date is ${new Date(sub.trialEnd).toLocaleString()}, unless you cancel. A cardless trial still ends without renewal if you do not add a payment method. Stripe may label this extra time as a trial.`}
+                  : "Your existing plan is unchanged. A cardless trial still ends without renewal if you do not add a payment method. Stripe may label this extra time as a trial."}
               </p>
             )}
             {paid && (sub?.cancelAtPeriodEnd || sub?.cancelAt) && (
               <span className="text-sm text-amber-600 dark:text-amber-500">
-                {sub.cancelAt
-                  ? `Cancels ${new Date(sub.cancelAt).toLocaleString()}`
-                  : "Cancels at the end of the current period"}
+                Cancellation scheduled
               </span>
             )}
           </div>
@@ -520,6 +519,8 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             </Button>
           )}
         </div>
+
+        <BillingDetails />
 
         {plan === "free" && <UsageMeter />}
 
