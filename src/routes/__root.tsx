@@ -5,6 +5,8 @@ import "../instrument.client";
 import "../demo/install";
 import type { ReactNode } from "react";
 
+import openingIconDark from "/favicon-dark.svg?raw";
+import openingIconLight from "/favicon-light.svg?raw";
 import {
   Outlet,
   createRootRoute,
@@ -41,6 +43,7 @@ import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
 import { hardReset, useSession } from "../lib/auth-client";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
+import "../styles.css";
 import {
   COLOR_THEME_KEY,
   CUSTOM_THEME_KEY,
@@ -49,7 +52,6 @@ import {
   TEXT_SIZE_KEY,
 } from "../lib/storage-keys";
 import { TagColorStyles } from "../plugins/tags/tag-color-menu";
-import "../styles.css";
 import { THEME_COLORS } from "../themes.generated";
 
 // Runs before first paint so the page never flashes the wrong theme. Mirrors
@@ -107,6 +109,7 @@ const noFlashThemeScript = `
     var customBg = custom && custom[dark ? 'dark' : 'light'].background;
     var bg = custom && hex.test(customBg) ? customBg
       : c ? c.background[dark ? 1 : 0] : dark ? '#171717' : '#f9f9f9';
+    document.documentElement.style.setProperty('--opening-background', bg);
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', bg);
   } catch (e) {}
@@ -240,8 +243,8 @@ function RootComponent() {
 /**
  * Gate the whole app behind a Better Auth session. The shell is public so this
  * renders the login screen for signed-out visitors; only the editor (and the
- * data API it hits) require a session. While the session is still loading we
- * render nothing to avoid flashing the login screen at an authed user.
+ * data API it hits) require a session. The prerender and pending session show
+ * the same public loading UI, without flashing sign-in or exposing user data.
  */
 /**
  * The user id this page's data-layer singletons first loaded under. A module
@@ -253,7 +256,20 @@ let firstUserId: string | null = null;
 
 function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   const { data: session, isPending } = useSession();
-  if (isPending) return null;
+  if (isPending)
+    return (
+      <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
+        {/* Use the existing icon without adding a request to first paint. */}
+        <span
+          aria-hidden="true"
+          dangerouslySetInnerHTML={{ __html: openingIconLight }}
+        />
+        <span
+          aria-hidden="true"
+          dangerouslySetInnerHTML={{ __html: openingIconDark }}
+        />
+      </div>
+    );
   if (!session) return <AuthScreen />;
   // Identity guard: the per-call-site reloads (signOutAndReload, AuthScreen)
   // only fire in the tab where the auth action happened. If the account is
@@ -320,6 +336,19 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         <meta name="theme-color" content="#ffffff" />
         <script dangerouslySetInnerHTML={{ __html: noFlashThemeScript }} />
         <script dangerouslySetInnerHTML={{ __html: noFlashTextSizeScript }} />
+        <style>{`
+          #dotflowy-opening {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            place-content: center;
+            background: var(--opening-background, #f9f9f9);
+          }
+          #dotflowy-opening svg { display: block; width: 72px; height: 72px; }
+          #dotflowy-opening > :last-child,
+          .dark #dotflowy-opening > :first-child { display: none; }
+          .dark #dotflowy-opening > :last-child { display: block; }
+        `}</style>
         <HeadContent />
       </head>
       <body>
