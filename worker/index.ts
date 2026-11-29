@@ -1721,7 +1721,18 @@ const handler = {
         // `withSentry` never sees this rejection on its own: the `.catch`
         // swallows it before it escapes the handler, so capture it here.
         console.error(err);
-        Sentry.captureException(err);
+        Sentry.captureException(err, {
+          tags: {
+            operation: "api.request",
+            // Fixed categories only: never copy account-specific paths or
+            // query strings into tags. This boundary cannot infer which
+            // authentication/storage step failed inside the request.
+            route:
+              url.pathname === "/mcp" || url.pathname === "/api/mcp"
+                ? "mcp"
+                : "api",
+          },
+        });
         return json({ error: "internal error" }, 500);
       })
       .then((response) => {
