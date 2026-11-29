@@ -1668,6 +1668,8 @@ const handler = {
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
       const response = withFramePolicy(await env.ASSETS.fetch(request));
+      // Reserve this naming pattern for Vite output; never hand-place files
+      // with matching names under public/assets, where their bytes could change.
       const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(
         url.pathname,
       )?.[1];

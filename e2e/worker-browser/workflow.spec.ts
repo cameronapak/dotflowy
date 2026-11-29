@@ -59,6 +59,9 @@ test("only built fingerprinted assets opt into immutable browser caching", async
     expect(validated.headers()["cache-control"], path).toBe(immutable);
 
     if (suffix === ".js") {
+      const head = await request.head(url);
+      expect(head.status(), path).toBe(200);
+      expect(head.headers()["cache-control"], path).toBe(immutable);
       for (const [name, value] of [
         ["Authorization", "Bearer fixture"],
         ["Range", "bytes=0-9"],
