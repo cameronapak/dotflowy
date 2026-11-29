@@ -5,8 +5,6 @@ import "../instrument.client";
 import "../demo/install";
 import type { ReactNode } from "react";
 
-import openingIconDark from "/favicon-dark.svg?raw";
-import openingIconLight from "/favicon-light.svg?raw";
 import {
   Outlet,
   createRootRoute,
@@ -134,6 +132,17 @@ const APP_TITLE = "Dotflowy";
 const APP_DESCRIPTION =
   "Room to think. Get everything out of your head, shape it when you're ready, and find it when it matters.";
 const OG_IMAGE = `${APP_URL}/og.png`;
+const IOS_STARTUP_IMAGE_SIZES = [
+  [1125, 2436],
+  [1170, 2532],
+  [1179, 2556],
+  [1206, 2622],
+  [1242, 2688],
+  [1260, 2736],
+  [1284, 2778],
+  [1290, 2796],
+  [1320, 2868],
+] as const;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -259,15 +268,18 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   if (isPending)
     return (
       <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
-        {/* Use the existing icon without adding a request to first paint. */}
-        <span
+        <svg
           aria-hidden="true"
-          dangerouslySetInnerHTML={{ __html: openingIconLight }}
-        />
-        <span
-          aria-hidden="true"
-          dangerouslySetInnerHTML={{ __html: openingIconDark }}
-        />
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <circle cx="12" cy="12" r="9" opacity=".2" />
+          <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
+        </svg>
       </div>
     );
   if (!session) return <AuthScreen />;
@@ -329,6 +341,16 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           sizes="180x180"
           href="/apple-touch-icon.png"
         />
+        {/* iOS shows these before the web view can paint. Match the 3× portrait
+            width without device-height (unreliable in iOS 27 WebKit). */}
+        {IOS_STARTUP_IMAGE_SIZES.map(([width, height]) => (
+          <link
+            key={width}
+            rel="apple-touch-startup-image"
+            href={`/ios-startup/${width}x${height}.png`}
+            media={`(device-width: ${width / 3}px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)`}
+          />
+        ))}
         {/* PWA manifest + browser-UI theme color. One unscoped tag: the
             no-flash script sets it for the Mode and color theme, and
             color-theme.ts keeps it current (ADR 0082). */}
@@ -342,12 +364,14 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
             inset: 0;
             display: grid;
             place-content: center;
-            background: var(--opening-background, #f9f9f9);
+            background: var(--background, var(--opening-background, #f9f9f9));
+            color: var(--foreground, #454545);
           }
-          #dotflowy-opening svg { display: block; width: 72px; height: 72px; }
-          #dotflowy-opening > :last-child,
-          .dark #dotflowy-opening > :first-child { display: none; }
-          .dark #dotflowy-opening > :last-child { display: block; }
+          .dark #dotflowy-opening { color: var(--foreground, #d4d4d4); }
+          @media (prefers-reduced-motion: no-preference) {
+            #dotflowy-opening svg { animation: dotflowy-opening-spin .8s linear infinite; }
+            @keyframes dotflowy-opening-spin { to { transform: rotate(1turn); } }
+          }
         `}</style>
         <HeadContent />
       </head>
