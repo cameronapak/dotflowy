@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.16.7
+
+### Patch Changes
+
+- eaf65e4: Dotflowy shows a launch image on supported iPhone Home Screen installs and a small spinner while the app opens.
+
 ## 3.16.6
 
 ### Patch Changes
