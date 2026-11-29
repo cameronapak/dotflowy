@@ -1667,7 +1667,32 @@ const handler = {
     }
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
-      return withFramePolicy(await env.ASSETS.fetch(request));
+      const response = withFramePolicy(await env.ASSETS.fetch(request));
+      const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(
+        url.pathname,
+      )?.[1];
+      const contentType = response.headers.get("Content-Type")?.split(";")[0];
+      const expectedType =
+        extension === "js"
+          ? "text/javascript"
+          : extension === "css"
+            ? "text/css"
+            : "font/woff2";
+      // A missing chunk can resolve to the HTML shell even with a 200 or 304.
+      // Only a matching asset can update the cache, including on revalidation.
+      if (
+        extension &&
+        contentType === expectedType &&
+        (response.status === 200 || response.status === 304) &&
+        !request.headers.has("Authorization") &&
+        !request.headers.has("Range")
+      ) {
+        response.headers.set(
+          "Cache-Control",
+          "public, max-age=31536000, immutable",
+        );
+      }
+      return response;
     }
 
     // Run the typed pipeline. Typed errors (validation) are caught here and
