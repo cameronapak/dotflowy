@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.16.4
+
+### Patch Changes
+
+- c610385: Dotflowy shows its icon sooner on launch while your outline loads.
+
 ## 3.16.3
 
 ### Patch Changes
