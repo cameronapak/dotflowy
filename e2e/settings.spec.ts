@@ -435,7 +435,9 @@ test("cardless trial requires a deliberate checkout, retries failures and distin
       .filter({ hasText: "Your 14-day Pro trial is active" }),
   ).toBeVisible();
   await expect(page.getByText("Pro trial", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Trial ends/)).toBeVisible();
+  await expect(
+    page.getByText(/Trial ends.*Continue Pro to add or update your payment/),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue Pro" }),
   ).toBeVisible();

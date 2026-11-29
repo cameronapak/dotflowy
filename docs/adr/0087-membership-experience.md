@@ -59,7 +59,8 @@ access. Expiry is webhook-driven, including normal webhook-delivery latency;
 the browser refreshes membership at trial end and on focus.
 
 During the trial, show its end date and Continue Pro (the existing billing
-portal for adding a payment method). After cardless cancellation, show Free and
+portal for adding or updating a payment method; the app cannot tell whether
+one was added, so the copy names both). After cardless cancellation, show Free and
 normal paid upgrades, not another trial. Preserve all outline data: existing
 Free limits disallow net growth over the cap but do not block edits/deletes.
 Paid and comped users do not see the trial offer; comped users have no Stripe

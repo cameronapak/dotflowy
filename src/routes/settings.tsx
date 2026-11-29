@@ -486,8 +486,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             {trialing && !sub.rewarded && sub.trialEnd && (
               <p className="text-sm text-muted-foreground">
                 Trial ends {new Date(sub.trialEnd).toLocaleString()}. Without a
-                payment method, you return to Free. Add a payment method to
-                continue Pro at $5/month.
+                payment method, you return to Free. Choose Continue Pro to add
+                or update your payment method in Stripe; Pro then continues at
+                $5/month.
               </p>
             )}
             {trialing && sub.rewarded && sub.trialEnd && (
