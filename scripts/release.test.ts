@@ -176,7 +176,7 @@ function candidateFixture(news = true) {
   writeFileSync(
     join(dir, ".test-bin/gh"),
     `#!/usr/bin/env bun
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const endpoint = args.find(arg => arg.startsWith("repos/"));
 let reply;
@@ -190,6 +190,10 @@ if (endpoint?.endsWith("/dispatches")) {
   const attempt = endpoint.split("/attempts/")[1].split("/")[0];
   reply = JSON.parse(readFileSync(\`.test-bin/jobs-\${attempt}.json\`, "utf8"));
 } else if (endpoint?.endsWith("/runs/171/rerun") && args.includes("POST")) {
+  if (existsSync(".test-bin/rerun-refused")) {
+    console.error("gh: Resource not accessible by integration (HTTP 403)");
+    process.exit(1);
+  }
   appendFileSync(".test-bin/reruns", "rerun\\n");
   reply = {};
 } else if (endpoint?.endsWith("/runs/171/cancel")) {
@@ -656,14 +660,24 @@ test("validation reruns only jobs no runner acquired, at most twice, and never a
       promoted: false,
       reruns: 1,
     },
+    // The token lacks permission to rerun: stop and say so, as before.
+    "rerun refused": {
+      attempts: ["unacquired", "ok"],
+      promoted: false,
+      reruns: 0,
+      error: "::error::Could not rerun CLI candidate run 171",
+    },
   } satisfies Record<
     string,
-    { attempts: Outcome[]; promoted: boolean; reruns: number }
+    { attempts: Outcome[]; promoted: boolean; reruns: number; error?: string }
   >;
-  for (const [scenario, { attempts, promoted, reruns }] of Object.entries(
-    cases,
-  )) {
+  for (const [
+    scenario,
+    { attempts, promoted, reruns, ...rest },
+  ] of Object.entries(cases)) {
     const { dir, base, sha, env, jobs } = candidateFixture();
+    if ("error" in rest)
+      writeFileSync(join(dir, ".test-bin/rerun-refused"), "");
     const states: object[] = [];
     attempts.forEach((outcome, index) => {
       const attempt = index + 1;
@@ -730,7 +744,9 @@ ${workflowStep("deploy.yml", "deploy", "Push release commit and tag atomically")
     ).toBe(reruns);
     if (!promoted)
       expect(result.out, scenario).toContain(
-        `::error::CLI candidate run 171 attempt ${attempts.length} concluded failure`,
+        "error" in rest
+          ? rest.error
+          : `::error::CLI candidate run 171 attempt ${attempts.length} concluded failure`,
       );
     expect(git(dir, "ls-remote", "origin", "refs/heads/main"), scenario).toBe(
       `${promoted ? sha : base}\trefs/heads/main`,

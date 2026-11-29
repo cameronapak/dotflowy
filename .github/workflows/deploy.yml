@@ -157,7 +157,10 @@ jobs:
                   all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0)
                 ' <<< "$jobs" > /dev/null; then
                   echo "::warning::CLI candidate attempt $attempt had jobs no hosted runner acquired; rerunning run $run_id."
-                  gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/rerun" > /dev/null
+                  gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/rerun" > /dev/null || {
+                    echo "::error::Could not rerun CLI candidate run $run_id; rerun it or start a fresh deploy."
+                    exit 1
+                  }
                   rerun_from=$attempt
                   continue
                 fi
