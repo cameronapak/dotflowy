@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.16.5
+
+### Patch Changes
+
+- 0149214: Show current Stripe renewal dates and estimated amounts in Plan & billing, with clear no-renewal and unavailable states for trials, cancellations and gifts.
+
 ## 3.16.4
 
 ### Patch Changes
