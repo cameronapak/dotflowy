@@ -173,6 +173,8 @@ No public brand kit or reusable logo license was found. Sandbar's
 [press page](https://www.sandbar.com/press) names `media@sandbar.com` for media and
 partnership inquiries. Its [terms §3.1(h)](https://www.sandbar.com/terms-of-service)
 require written authorization for software integrations, while the webhook guide
-expressly invites custom receivers. That tension and public logo-use permission
-remain unresolved. Confirm permission before public release; public availability
-of the mark is not a license. No external inquiry or release is authorized here.
+expressly invites custom receivers. Cam decided on 2026-11-29 to ship the name
+and mark as an independent integration, on one condition: Dotflowy never presents
+it as an official partnership. Keep the non-affiliation line next to the mark, and
+never call it a partner, official, endorsed, or "powered by" integration. Remove
+the mark if Sandbar asks.

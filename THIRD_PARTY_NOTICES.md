@@ -11,8 +11,9 @@ Used for: identifying the independent Sandbar Stream connection in Settings.
 the surrounding text color, as on the source site. The Stream name and mark
 belong to Sandbar. Dotflowy is not affiliated with, sponsored by, or
 endorsed by Sandbar. No reusable logo license or public brand kit was found;
-this notice is not a grant of permission. Confirm integration and logo-use
-permission before public release. See [ADR 0097](docs/adr/0097-stream-capture-connection.md).
+this notice is not a grant of permission. Dotflowy shows the mark only as an
+independent integration, never as an official partnership, and removes it if
+Sandbar asks. See [ADR 0097](docs/adr/0097-stream-capture-connection.md).
 
 ## Hugeicons
 
