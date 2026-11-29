@@ -1,5 +1,17 @@
 # dotflowy
 
+## 3.16.2
+
+### Patch Changes
+
+- 87c9a32: During a Pro trial, Settings now says that Continue Pro is where you add or update your payment method.
+
+## 3.16.1
+
+### Patch Changes
+
+- cf1ccd4: Sandbar Stream setup now shows when your first capture arrives, instead of waiting until you reopen it.
+
 ## 3.16.0
 
 ### Minor Changes

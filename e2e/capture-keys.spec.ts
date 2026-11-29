@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { CaptureKeyEntry } from "../src/components/capture-keys-dialog";
+
 import { seedOutline } from "./fixtures";
 
 interface RequestRecord {
@@ -23,7 +25,7 @@ test("Stream setup copies a private header once, replaces an expired key without
   const replacementSecret = "dfk_" + "b".repeat(64);
   const requests: RequestRecord[] = [];
   let connected = false;
-  const entry = {
+  const entry: CaptureKeyEntry = {
     id: "stream-connection-id",
     name: "Sandbar Stream",
     permission: "capture",
@@ -112,6 +114,7 @@ test("Stream setup copies a private header once, replaces an expired key without
   ).toHaveCount(0);
   await page.getByRole("switch", { name: "Try Sandbar Stream" }).click();
   await expect(page.getByText("Waiting for your first capture")).toBeVisible();
+  entry.lastCaptureAt = Date.UTC(2026, 10, 27, 15);
   entry.expiresAt = 1;
   await page.getByRole("button", { name: "Manage Sandbar Stream" }).click();
   await expect(header).toHaveCount(0);
@@ -131,10 +134,19 @@ test("Stream setup copies a private header once, replaces an expired key without
   await expect(
     dialog.getByRole("textbox", { name: /Webhook URL/ }),
   ).toHaveValue(url);
+  // A capture before the new header doesn't count; one that arrives while
+  // setup is still open shows up without reopening, and so does the row.
+  await expect(
+    dialog.getByText("Waiting for your first capture"),
+  ).toBeVisible();
+  entry.lastCaptureAt = Date.UTC(2026, 10, 28, 15);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog.getByText(/^Capture received/)).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/^Last capture Nov 28, 2026/)).toBeVisible();
   plan = "free";
   await page.reload();
   await expect(dialog).toBeVisible();

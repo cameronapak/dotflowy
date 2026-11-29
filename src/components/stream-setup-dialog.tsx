@@ -106,6 +106,9 @@ export function StreamSetupDialog({
   );
   const [expiry, setExpiry] = useState<"30d" | "90d">("30d");
   const [secret, setSecret] = useState<string | null>(null);
+  // The connection's last capture when this header was issued; a different
+  // value later means a capture arrived through the new key's setup.
+  const [issuedCapture, setIssuedCapture] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"replace" | "disconnect" | null>(null);
@@ -259,6 +262,7 @@ export function StreamSetupDialog({
         ]);
         setSelected(body.entry.id);
         setSecret(`Authorization: Bearer ${body.key}`);
+        setIssuedCapture(body.entry.lastCaptureAt);
         setHeaderCopied(false);
         setNudge(false);
         setCopied(null);
@@ -477,7 +481,15 @@ export function StreamSetupDialog({
             </p>
           </li>
         </ol>
-        <Status tone="idle">Waiting for your first capture</Status>
+        {connection.lastCaptureAt !== null &&
+        connection.lastCaptureAt !== issuedCapture ? (
+          <Status tone="ok">
+            Capture received {dateTime(connection.lastCaptureAt)}. It's in
+            today's Daily note.
+          </Status>
+        ) : (
+          <Status tone="idle">Waiting for your first capture</Status>
+        )}
         {nudge && (
           <p role="alert" className="flex items-start gap-1.5 text-sm">
             <WarningIcon
