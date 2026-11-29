@@ -1,5 +1,17 @@
 # dotflowy
 
+## 3.16.3
+
+### Patch Changes
+
+- e50098b: Dotflowy opens faster on repeat visits by reusing unchanged scripts, styles, and fonts from your browser cache.
+
+## 3.16.2
+
+### Patch Changes
+
+- 87c9a32: During a Pro trial, Settings now says that Continue Pro is where you add or update your payment method.
+
 ## 3.16.1
 
 ### Patch Changes
