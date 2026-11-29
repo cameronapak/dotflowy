@@ -1334,6 +1334,58 @@ test.describe("mobile link editor sheet", () => {
     await expect(editor).toBeVisible();
   });
 
+  for (const { width, height } of [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`fields and actions sit inset from the sheet edges at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await seedOutline(page, [
+        { id: "link", parentId: null, prevSiblingId: null, text: URL },
+      ]);
+      await page.goto("/");
+      await note(page, "link").getByRole("button", { name: "Edit link" }).tap();
+      const editor = page.getByRole("dialog", { name: "Edit link" });
+      const sheet = editor.locator(".lg-sheet");
+      await expect(sheet).toBeVisible();
+      // Measure after the entry spring settles at the floating partial detent.
+      await expect
+        .poll(() =>
+          sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
+        )
+        .toBe(height - 8);
+      const edges = (await sheet.boundingBox())!;
+      const done = editor.getByRole("button", { name: "Done", exact: true });
+      for (const control of [
+        editor.getByText("URL", { exact: true }),
+        editor.getByLabel("Link URL"),
+        editor.getByRole("button", { name: "Link Title", exact: true }),
+        editor.getByRole("button", { name: "Embed", exact: true }),
+        editor.getByLabel("Link text"),
+        done,
+      ]) {
+        const box = (await control.boundingBox())!;
+        expect(box.x - edges.x).toBeGreaterThanOrEqual(16);
+        expect(
+          edges.x + edges.width - (box.x + box.width),
+        ).toBeGreaterThanOrEqual(16);
+      }
+      // A short medium detent scrolls; at its end, Done clears the rounded corner.
+      await sheet
+        .locator(".lg-sheet-content")
+        .evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+      const action = (await done.boundingBox())!;
+      expect(
+        edges.y + edges.height - (action.y + action.height),
+      ).toBeGreaterThanOrEqual(16);
+      await page.screenshot({
+        path: `.amp/in/artifacts/link-sheet-${width}.png`,
+      });
+    });
+  }
+
   test("native dismissals discard the draft and restore its pencil", async ({
     page,
   }) => {
