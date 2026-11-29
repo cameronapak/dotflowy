@@ -720,14 +720,24 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   // Missing or blank is refused before anything is written.
   expect((await send({ text: "x" })).error.code).toBe(-32602);
   expect((await send({ text: "x", sourceApp: "  " })).error.code).toBe(-32602);
+  // External capture names mark non-AI captures (ADR 0097); an agent cannot
+  // claim them in any casing.
+  expect(
+    (await send({ text: "x", sourceApp: "Sandbar Stream" })).error.code,
+  ).toBe(-32602);
+  expect(
+    (await send({ text: "x", sourceApp: "apple shortcut" })).error.code,
+  ).toBe(-32602);
   expect(fake.batches).toHaveLength(0);
 
   // A listed app is stored in its canonical spelling whatever the casing; an
   // unlisted app is stored as given.
   await send({ text: "listed", sourceApp: "claude code" });
   await send({ text: "unlisted", sourceApp: "Goose" });
+  // The CLI's default stays accepted; the app shows it as non-AI.
+  await send({ text: "cli", sourceApp: "dotflowy cli" });
   const origins = fake.batches.map((b) => inserts(b)[0]!.origin);
-  expect(origins).toEqual(["Claude Code", "Goose"]);
+  expect(origins).toEqual(["Claude Code", "Goose", "Dotflowy CLI"]);
 });
 
 test("write receipts redact spoilers without changing stored text", async () => {

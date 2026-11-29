@@ -13,6 +13,7 @@ import type { FeedbackSubmission } from "../src/data/feedback";
 import type { Node } from "../src/data/wire-schema";
 import type { OutlineSnapshot } from "./backup";
 import type {
+  ApiKeyCreateBody,
   CaptureBody,
   CaptureReceipt,
   CaptureResult,
@@ -403,6 +404,7 @@ beforeAll(async () => {
     "0021_pro_trial_checkout.sql",
     "0022_pro_rewards.sql",
     "0023_better_auth_1_7.sql",
+    "0024_stream_capture.sql",
   ]) {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -2981,6 +2983,268 @@ test("key storage, expiry boundary, revocation, tenant isolation, and password v
       })
     ).response.status,
   ).toBe(401);
+});
+
+test("Stream captures stay account-bound, replay safely across days and rotation, and stop on revocation", async () => {
+  const userId = randomUUID();
+  const password = "disposable-stream-test-password";
+  await fixture("seed", { userId, password: await hashPassword(password) });
+  const signin = await mf.dispatchFetch(
+    "http://localhost/api/auth/sign-in/email",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
+      body: JSON.stringify({ email: `${userId}@capture.test`, password }),
+    },
+  );
+  expect(signin.status).toBe(200);
+  const cookie = signin.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  async function manage(
+    method: string,
+    body?: Partial<typeof ApiKeyCreateBody.Type> & { id?: string },
+  ) {
+    return mf.dispatchFetch("http://localhost/api/keys", {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+        cookie,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+  const config: typeof ApiKeyCreateBody.Type = {
+    name: "Sandbar Stream",
+    captureConnection: {
+      source: "sandbar-stream",
+      timeZone: "Pacific/Kiritimati",
+    },
+  };
+  expect((await manage("POST", config)).status).toBe(403);
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "INSERT INTO subscription (id, plan, referenceId, status) VALUES (?, 'unlimited', ?, 'trialing')",
+    )
+    .bind(randomUUID(), userId)
+    .run();
+  expect(
+    (await manage("POST", { ...config, permission: "write" })).status,
+  ).toBe(400);
+  expect(
+    (
+      await manage("POST", {
+        ...config,
+        captureConnection: {
+          source: "sandbar-stream",
+          timeZone: "not a timezone",
+        },
+      })
+    ).status,
+  ).toBe(400);
+  const created = await manage("POST", config);
+  expect(created.status).toBe(201);
+  // SAFETY: These are the public issuance and receipt contracts asserted below.
+  const first = (await created.json()) as {
+    key: string;
+    entry: CaptureKeyEntry;
+  };
+  expect(first.entry.permission).toBe("capture");
+  expect(first.entry.lastCaptureAt).toBeNull();
+  const path = `/api/integrations/sandbar-stream/${first.entry.id}`;
+  async function send(
+    token: string,
+    body: {
+      text?: string;
+      interaction_id?: string;
+      userId?: string;
+      date?: string;
+    },
+    target = path,
+  ) {
+    const response = await mf.dispatchFetch(`http://localhost${target}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    // SAFETY: The production capture route returns receipt fields on success;
+    // failing deliveries below assert only their HTTP status.
+    return {
+      status: response.status,
+      body: (await response.json()) as CaptureReceipt & { replayed: boolean },
+    };
+  }
+  const payload = {
+    text: "Remember to buy apples",
+    interaction_id: "opaque source id, not necessarily a UUID",
+  };
+  const neighbor = await account();
+  expect((await send(neighbor.key, payload)).status).toBe(401);
+  expect((await send(first.key, payload, `${path}-wrong`)).status).toBe(401);
+  expect((await send("", payload)).status).toBe(401);
+  expect((await send(first.key, { text: payload.text })).status).toBe(400);
+  expect(
+    (await send(first.key, { ...payload, interaction_id: " " })).status,
+  ).toBe(400);
+  expect((await send(first.key, { ...payload, text: " " })).status).toBe(400);
+  expect(
+    (await send(first.key, { ...payload, text: "a".repeat(10_001) })).status,
+  ).toBe(400);
+  const accepted = await send(first.key, {
+    ...payload,
+    userId: neighbor.userId,
+    date: "2001-01-01",
+  });
+  expect(accepted.status).toBe(200);
+  expect(accepted.body.replayed).toBe(false);
+  expect(accepted.body.date).toBe(
+    new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10),
+  );
+  expect(
+    (await fixture<Inspection>("inspect", { userId: neighbor.userId })).snapshot
+      .nodes,
+  ).toHaveLength(0);
+  // Simulate the receiver choosing a different calendar day on the next delivery.
+  await db
+    .prepare(
+      "UPDATE capture_key SET captureTimeZone = 'Pacific/Honolulu' WHERE id = ?",
+    )
+    .bind(first.entry.id)
+    .run();
+  const replay = await send(first.key, payload);
+  expect(replay.status).toBe(200);
+  expect(replay.body).toEqual({ ...accepted.body, replayed: true });
+  expect(
+    (await send(first.key, { ...payload, text: "Changed in Stream" })).status,
+  ).toBe(409);
+  await fixture("edit", {
+    userId,
+    nodeId: accepted.body.nodeId,
+    updatedText: "Edited in Dotflowy",
+  });
+  expect((await send(first.key, payload)).body.replayed).toBe(true);
+  let outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(
+    outline.nodes.find((node) => node.id === accepted.body.nodeId)?.text,
+  ).toBe("Edited in Dotflowy");
+  // Stream captures are externally sent, not AI-created (ADR 0097).
+  expect(
+    outline.nodes.find((node) => node.id === accepted.body.nodeId)?.origin,
+  ).toBe("Sandbar Stream");
+  // Only a key minted by Shortcut setup is attributed at /api/capture; a
+  // generic key sends the same request, so its capture stays unlabeled.
+  const shortcutKey = await manage("POST", {
+    name: "iPhone",
+    captureConnection: { source: "apple-shortcut" },
+  });
+  expect(shortcutKey.status).toBe(201);
+  const plainKey = await manage("POST", { name: "Script" });
+  expect(plainKey.status).toBe(201);
+  const captured: Record<string, string | null | undefined> = {};
+  for (const [label, created] of [
+    ["shortcut", shortcutKey],
+    ["plain", plainKey],
+  ] as const) {
+    // SAFETY: The public issuance contract asserted throughout this test.
+    const issued = (await created.json()) as {
+      key: string;
+      entry: CaptureKeyEntry;
+    };
+    const saved = await api("/api/capture", issued.key, {
+      attemptId: randomUUID(),
+      date: "2026-01-02",
+      text: `${label} capture`,
+    });
+    expect(saved.response.status).toBe(200);
+    captured[label] = (
+      await fixture<Inspection>("inspect", { userId })
+    ).snapshot.nodes.find((node) => node.id === saved.body!.nodeId)?.origin;
+  }
+  expect(captured).toEqual({ shortcut: "Apple Shortcut", plain: null });
+  const rotated = await manage("PATCH", { id: first.entry.id, expiry: "90d" });
+  expect(rotated.status).toBe(200);
+  // SAFETY: The public rotation response has the same issuance contract.
+  const replacement = (await rotated.json()) as {
+    key: string;
+    entry: CaptureKeyEntry;
+  };
+  expect(replacement.entry.id).toBe(first.entry.id);
+  expect(replacement.entry.captureSource).toBe("sandbar-stream");
+  expect((await send(first.key, payload)).status).toBe(401);
+  expect((await send(replacement.key, payload)).body).toEqual({
+    ...accepted.body,
+    replayed: true,
+  });
+  const listing = await manage("GET");
+  // SAFETY: GET /api/keys returns metadata only, checked for secret absence below.
+  const listed = (await listing.json()) as { keys: CaptureKeyEntry[] };
+  expect(JSON.stringify(listed)).not.toContain(replacement.key);
+  expect(
+    listed.keys.find((key) => key.id === first.entry.id)?.lastCaptureAt,
+  ).toBeGreaterThan(0);
+  await fixture("delete", { userId, nodeId: accepted.body.nodeId });
+  expect((await send(replacement.key, payload)).body.replayed).toBe(true);
+  outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(outline.nodes.some((node) => node.id === accepted.body.nodeId)).toBe(
+    false,
+  );
+  const fresh = await send(replacement.key, {
+    ...payload,
+    interaction_id: "new interaction",
+  });
+  expect(fresh.status).toBe(200);
+  expect(fresh.body.replayed).toBe(false);
+  await db
+    .prepare("UPDATE subscription SET status='past_due' WHERE referenceId=?")
+    .bind(userId)
+    .run();
+  expect(
+    (await send(replacement.key, { ...payload, interaction_id: "unpaid" }))
+      .status,
+  ).toBe(403);
+  expect((await send(replacement.key, payload)).status).toBe(403);
+  expect(
+    (await manage("PATCH", { id: first.entry.id, expiry: "90d" })).status,
+  ).toBe(403);
+  expect((await manage("GET")).status).toBe(200);
+  await db
+    .prepare(
+      "UPDATE subscription SET plan='founding', status='active' WHERE referenceId=?",
+    )
+    .bind(userId)
+    .run();
+  const resumed = await send(replacement.key, {
+    ...payload,
+    interaction_id: "unpaid",
+  });
+  expect(resumed.status).toBe(200);
+  expect(resumed.body.replayed).toBe(false);
+  await db
+    .prepare("DELETE FROM subscription WHERE referenceId=?")
+    .bind(userId)
+    .run();
+  expect((await manage("DELETE", { id: first.entry.id })).status).toBe(200);
+  expect(
+    (
+      await send(replacement.key, {
+        ...payload,
+        interaction_id: "after disconnect",
+      })
+    ).status,
+  ).toBe(401);
+  outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(
+    outline.nodes.find((node) => node.id === fresh.body.nodeId)?.text,
+  ).toBe(payload.text);
 });
 
 test("real password change and reset revoke keys; sign-out does not", async () => {

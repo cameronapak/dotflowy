@@ -2,6 +2,18 @@
 
 Dotflowy uses icons and color values from the following projects.
 
+## Stream by Sandbar
+
+Used for: identifying the independent Sandbar Stream connection in Settings.
+`public/integrations/sandbar.svg` is the original inline SVG header mark from
+[Sandbar's website](https://www.sandbar.com/), retrieved November 28, 2026
+(`svg.nav_logo`, `viewBox="0 0 35 16"`). Its artwork is unchanged and follows
+the surrounding text color, as on the source site. The Stream name and mark
+belong to Sandbar. Dotflowy is not affiliated with, sponsored by, or
+endorsed by Sandbar. No reusable logo license or public brand kit was found;
+this notice is not a grant of permission. Confirm integration and logo-use
+permission before public release. See [ADR 0097](docs/adr/0097-stream-capture-connection.md).
+
 ## Hugeicons
 
 Used for: app UI icons and the inline pencil and highlighter SVG masks.

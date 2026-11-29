@@ -16,6 +16,9 @@ export interface CaptureKeyEntry {
   lastUsedAt: number | null;
   expiresAt: number;
   permission: ApiKeyPermission;
+  captureSource: string | null;
+  captureTimeZone: string | null;
+  lastCaptureAt: number | null;
 }
 
 function generateKeySecret() {
@@ -45,10 +48,16 @@ export async function createCaptureKey(
     lastUsedAt: null,
     expiresAt: captureKeyExpiration(input.expiry, now),
     permission: input.permission ?? "capture",
+    captureSource: input.captureConnection?.source ?? null,
+    captureTimeZone:
+      input.captureConnection && "timeZone" in input.captureConnection
+        ? input.captureConnection.timeZone
+        : null,
+    lastCaptureAt: null,
   };
   await db
     .prepare(
-      "INSERT INTO capture_key (id, userId, name, suffix, hash, credentialVersion, createdAt, expiresAt, permission) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO capture_key (id, userId, name, suffix, hash, credentialVersion, createdAt, expiresAt, permission, captureSource, captureTimeZone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(
       entry.id,
@@ -60,6 +69,8 @@ export async function createCaptureKey(
       now,
       entry.expiresAt,
       entry.permission,
+      entry.captureSource,
+      entry.captureTimeZone,
     )
     .run();
   return { key, entry };
@@ -78,7 +89,7 @@ export async function authenticateCaptureKey(
   if (!match) return null;
   const row = await db
     .prepare(
-      `SELECT k.id, k.userId, k.credentialVersion, k.expiresAt, k.permission, a.password
+      `SELECT k.id, k.userId, k.credentialVersion, k.expiresAt, k.permission, k.captureSource, k.captureTimeZone, a.password
      FROM capture_key k JOIN "user" u ON u.id = k.userId
      JOIN account a ON a.userId = u.id AND a.providerId = 'credential'
      WHERE k.hash = ?`,
@@ -90,6 +101,8 @@ export async function authenticateCaptureKey(
       credentialVersion: string;
       expiresAt: number | null;
       permission: ApiKeyPermission;
+      captureSource: string | null;
+      captureTimeZone: string | null;
       password: string;
     }>();
   if (
@@ -99,7 +112,13 @@ export async function authenticateCaptureKey(
     row.credentialVersion !== (await captureDigest(row.password))
   )
     return null;
-  return { id: row.id, userId: row.userId, permission: row.permission };
+  return {
+    id: row.id,
+    userId: row.userId,
+    permission: row.permission,
+    captureSource: row.captureSource,
+    captureTimeZone: row.captureTimeZone,
+  };
 }
 
 export async function rotateCaptureKey(
@@ -123,7 +142,7 @@ export async function rotateCaptureKey(
       `UPDATE capture_key SET hash = ?, suffix = ?, credentialVersion = ?,
        createdAt = ?, expiresAt = ?, lastUsedAt = NULL
        WHERE id = ? AND userId = ?
-       RETURNING id, name, suffix, createdAt, lastUsedAt, expiresAt, permission`,
+       RETURNING id, name, suffix, createdAt, lastUsedAt, expiresAt, permission, captureSource, captureTimeZone, lastCaptureAt`,
     )
     .bind(
       await captureDigest(key),
@@ -141,7 +160,7 @@ export async function rotateCaptureKey(
 export async function listCaptureKeys(db: D1Database, userId: string) {
   const result = await db
     .prepare(
-      "SELECT id, name, suffix, createdAt, lastUsedAt, expiresAt, permission FROM capture_key WHERE userId = ? ORDER BY createdAt DESC, id",
+      "SELECT id, name, suffix, createdAt, lastUsedAt, expiresAt, permission, captureSource, captureTimeZone, lastCaptureAt FROM capture_key WHERE userId = ? ORDER BY createdAt DESC, id",
     )
     .bind(userId)
     .all<CaptureKeyEntry>();

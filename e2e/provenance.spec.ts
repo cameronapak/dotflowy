@@ -36,6 +36,29 @@ const TREE: SeedNode[] = [
     text: "a node from another AI app",
     origin: "Unknown app",
   },
+  // External captures (ADR 0097): sent from another app, not AI-created.
+  {
+    id: "stream",
+    parentId: null,
+    prevSiblingId: "unknown",
+    text: "a spoken Stream capture",
+    origin: "Sandbar Stream",
+  },
+  {
+    id: "shortcut",
+    parentId: null,
+    prevSiblingId: "stream",
+    text: "a shared Shortcut capture",
+    origin: "Apple Shortcut",
+  },
+  // A person's CLI write: the CLI's default sourceApp, not an AI claim.
+  {
+    id: "cli",
+    parentId: null,
+    prevSiblingId: "shortcut",
+    text: "a CLI write",
+    origin: "Dotflowy CLI",
+  },
 ];
 
 // The mark is the source app's logo (ADR 0081) in a box carrying `data-origin`
@@ -120,6 +143,43 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
   await expect(agentMark).toBeVisible();
   await expect(agentMark).toHaveAttribute("data-origin", "Claude");
   await expect(agentMark).toHaveAttribute("aria-label", /Created by Claude/);
+  // External captures say where they were sent from, never that an AI made them.
+  await expect(mark(page, "stream")).toHaveAttribute(
+    "aria-label",
+    /^Sent from Sandbar Stream ·/,
+  );
+  await expect(mark(page, "shortcut")).toHaveAttribute(
+    "aria-label",
+    /^Sent from Apple Shortcut ·/,
+  );
+  await expect(mark(page, "cli")).toHaveAttribute(
+    "aria-label",
+    /^Sent from Dotflowy CLI ·/,
+  );
+  await expect(
+    mark(page, "stream").locator('[style*="sandbar.svg"]'),
+  ).toHaveCount(1);
+  // Every mark, square or wide, takes one slot, so marked text aligns.
+  const slotEdges = new Set<number>();
+  for (const id of ["ai", "amp", "unknown", "stream", "shortcut", "cli"])
+    slotEdges.add(
+      await mark(page, id).evaluate((el) => el.getBoundingClientRect().right),
+    );
+  expect(slotEdges.size).toBe(1);
+  // A logo reads centered on the text's cap height (ADR 0081); centered on the
+  // x-height like the bullet dot, it looks low. Hold it at every reading size.
+  const row = await capFit(mark(page, "ai"));
+  for (const size of ["small", "default", "large"]) {
+    await page.evaluate(
+      (size) => (document.documentElement.dataset.textSize = size),
+      size,
+    );
+    await expect(async () => {
+      const { offset } = await capFit(mark(page, "ai"));
+      expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 2000 });
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.textSize);
 
   // Zoom the agent node in by clicking its bullet dot.
   await page.locator(`li[data-node-id="ai"] .bullet`).first().click();
@@ -132,6 +192,21 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
     "d",
     CLAUDE_GLYPH,
   );
+  // The title mark is the row mark scaled with the title's type: centered on
+  // its cap height, with the same logo-to-text size, at every reading size.
+  for (const size of ["small", "default", "large"]) {
+    await page.evaluate(
+      (size) => (document.documentElement.dataset.textSize = size),
+      size,
+    );
+    await expect(async () => {
+      const title = await capFit(titleMark);
+      expect(Math.abs(title.offset)).toBeLessThanOrEqual(1);
+      if (size === "default")
+        expect(title.perFontSize).toBeCloseTo(row.perFontSize, 2);
+    }).toPass({ timeout: 2000 });
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.textSize);
 
   await page.goto("/settings#appearance");
   await settingsReady(page);
@@ -154,6 +229,14 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
       SPARKLE_GLYPH,
     );
   }
+  // Turning off AI app icons never turns an external capture into an AI mark.
+  await expect(
+    mark(page, "stream").locator('[style*="sandbar.svg"]'),
+  ).toHaveCount(1);
+  for (const id of ["shortcut", "cli"])
+    await expect(
+      mark(page, id).locator("svg path").first(),
+    ).not.toHaveAttribute("d", SPARKLE_GLYPH);
   await mark(page, "ai").hover();
   await expect(page.getByText(/^Created by Claude ·/)).toBeVisible();
   await page.locator('li[data-node-id="ai"] .bullet').first().click();
@@ -209,3 +292,37 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
     SPARKLE_GLYPH,
   );
 });
+
+// Where a source mark's logo sits against its text's first character: its
+// vertical offset from the cap-height center, and its height per font size.
+function capFit(mark: ReturnType<Page["locator"]>) {
+  return mark.evaluate((el) => {
+    const host = el.closest(".outline-row, .zoomed-title")!;
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && (!node.textContent!.trim() || el.contains(node)))
+      node = walker.nextNode();
+    const range = document.createRange();
+    range.setStart(node!, 0);
+    range.setEnd(node!, 1);
+    const line = range.getBoundingClientRect();
+    const style = getComputedStyle(node!.parentElement!);
+    // Canvas metrics round to whole pixels; measure at 1000px and scale down.
+    const size = parseFloat(style.fontSize);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = `${style.fontWeight} 1000px ${style.fontFamily}`;
+    const font = ctx.measureText("H");
+    const em = size / 1000;
+    const baseline =
+      line.top +
+      (line.height +
+        (font.fontBoundingBoxAscent - font.fontBoundingBoxDescent) * em) /
+        2;
+    const cap = font.actualBoundingBoxAscent * em;
+    const glyph = el.querySelector("svg")!.getBoundingClientRect();
+    return {
+      offset: glyph.top + glyph.height / 2 - (baseline - cap / 2),
+      perFontSize: glyph.height / size,
+    };
+  });
+}

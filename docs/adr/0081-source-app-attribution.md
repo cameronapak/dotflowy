@@ -11,8 +11,13 @@ canonical spelling whatever the casing; an unlisted app is stored as given. The
 fixed list lives in `src/data/source-apps.ts`, shared by the Worker and the
 editor.
 
-The provenance plugin shows the source app's logo in the slot the generic
-sparkle used, at the same 16px size, so rows never shift. Unlisted apps, and
+The provenance plugin shows the source app's logo in one fixed 20px-wide slot,
+so the text of every marked row starts on the same vertical line. Every square
+mark draws at 18px. Logos center on the text's cap height, not the x-height the
+bullet dot uses, because an x-height-centered logo reads low and dips under the
+baseline. A zoomed title shows the same mark scaled with its 1.4x type: slot,
+logo, and gap are sized in `em` of the title font, so the title looks like a
+larger copy of its row at every reading size. Unlisted apps, and
 nodes stamped before this change with an unmatched name, show a bot icon.
 The floated tooltip trigger uses flex layout so an inline baseline cannot add
 extra height and indent a second text line. Continuation lines still wrap
@@ -48,8 +53,9 @@ published files (`src/plugins/provenance/brand-marks.ts`, with sources).
 
 Marks are muted. OpenAI and xAI require their logos "exactly as provided", and
 both ship only black or white, so ChatGPT, Codex, and Grok use the text color.
-Amp's only mark is a wordmark, so Amp rows are about 7px wider. The sparkle is
-not the fallback because at 14px it reads as Gemini's star.
+Wide marks, Amp's wordmark and Sandbar's mark, fill the slot's width and scale
+down in height instead of widening the row. The sparkle is
+not the fallback because at row size it reads as Gemini's star.
 
 The app's connect-to-AI dialog and the landing footer carry a one-line notice
 that these names and logos belong to their owners and Dotflowy is not affiliated
@@ -70,6 +76,28 @@ with one muted Hugeicons multi-sparkle in both outline rows and zoomed titles.
 Unlike the old single sparkle, this glyph is distinct from Gemini's star.
 This is an appearance choice, not a provenance switch: `Node.origin`, the
 source-and-time tooltip, and `is:agent` filtering remain unchanged.
+
+## Externally sourced is not AI-created
+
+`Node.origin` names where a node came from; it does not by itself mean an AI
+wrote it. `src/data/source-apps.ts` owns the one boundary,
+`externalSource(origin)` and `isAgentOrigin(origin)`:
+
+- **External capture sources** (`CAPTURE_SOURCES`: Sandbar Stream, Apple
+  Shortcut) are stamped by the Worker only from an authenticated key's
+  server-owned `captureSource` ([ADR 0097](./0097-stream-capture-connection.md)).
+  MCP rejects these names as `sourceApp`, so an agent cannot make its writes
+  look human-sent.
+- **Tool source apps** (Dotflowy CLI) are listed apps a person runs. The CLI
+  sends "Dotflowy CLI" by default, and an agent driving it names its own app
+  with `--source-app`, which keeps AI attribution. The server cannot tell a
+  person from an agent that omits the flag, so CLI writes without it read as
+  non-AI rather than inventing authorship.
+
+External origins show "Sent from …" instead of "Created by …", keep their own
+mark when **Show AI app icons** is off, and are excluded from `is:agent`. Every
+other origin, listed or not, stays AI-attributed as before. A new external
+source is one list entry plus one mark.
 
 ## Rejected
 

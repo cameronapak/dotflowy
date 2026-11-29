@@ -2,6 +2,7 @@
 
 import { Data, Effect, Schema } from "effect";
 
+import type { CaptureSource } from "../src/data/source-apps";
 import type { CaptureResult } from "./capture-input";
 import type { UserOutlineDO } from "./outline-do";
 
@@ -28,7 +29,7 @@ import { getPlan, nodeLimitForPlan } from "./plan";
 import { rateLimitedTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 
-interface CaptureEnv {
+export interface CaptureEnv {
   DB: D1Database;
   USER_OUTLINE: DurableObjectNamespace<UserOutlineDO>;
   OWNER_USER_ID?: string;
@@ -44,10 +45,10 @@ class CaptureHttpError extends Data.TaggedError("CaptureHttpError")<{
   message: string;
 }> {}
 
-const fail = (status: number, error: string, message: string) =>
+export const fail = (status: number, error: string, message: string) =>
   new CaptureHttpError({ status, error, message });
 
-function json<T>(value: T, status = 200) {
+export function json<T>(value: T, status = 200) {
   return Response.json(value, {
     status,
     headers: { "cache-control": "no-store" },
@@ -55,7 +56,11 @@ function json<T>(value: T, status = 200) {
 }
 
 /** Bound streamed bodies too; Content-Length alone is not a size guarantee. */
-const decodeBody = <S extends Schema.Top>(request: Request, schema: S) =>
+export const decodeBody = <S extends Schema.Top>(
+  request: Request,
+  schema: S,
+  rejectExcess = true,
+) =>
   Effect.gen(function* () {
     if (
       !/^application\/json(?:;|$)/i.test(
@@ -97,7 +102,7 @@ const decodeBody = <S extends Schema.Top>(request: Request, schema: S) =>
       catch: () => fail(400, "invalid_body", "Send a valid JSON body."),
     });
     return yield* Schema.decodeUnknownEffect(schema, {
-      onExcessProperty: "error",
+      onExcessProperty: rejectExcess ? "error" : "ignore",
     })(raw).pipe(
       Effect.mapError(() =>
         fail(400, "invalid_input", "Check the capture input and try again."),
@@ -105,7 +110,7 @@ const decodeBody = <S extends Schema.Top>(request: Request, schema: S) =>
     );
   });
 
-const rateLimit = Effect.fn("Capture.rateLimit")(function* (
+export const rateLimit = Effect.fn("Capture.rateLimit")(function* (
   env: CaptureEnv,
   key: string,
 ) {
@@ -122,7 +127,20 @@ const rateLimit = Effect.fn("Capture.rateLimit")(function* (
     );
 });
 
-const respond = <R>(program: Effect.Effect<Response, CaptureHttpError, R>) =>
+export const requireCaptureConnectionPlan = Effect.fn(
+  "Capture.requireConnectionPlan",
+)(function* (env: CaptureEnv, userId: string) {
+  if ((yield* Effect.promise(() => getPlan(userId, env))) === "free")
+    return yield* fail(
+      403,
+      "subscription_required",
+      "Capture connections require Dotflowy Pro or Founding. Open Dotflowy Settings → Plan & billing to subscribe. Captures sent without access are not saved or replayed.",
+    );
+});
+
+export const respond = <R>(
+  program: Effect.Effect<Response, CaptureHttpError, R>,
+) =>
   program.pipe(
     Effect.catchTag("CaptureHttpError", (error) =>
       Effect.succeed(
@@ -144,19 +162,21 @@ interface CaptureOwner {
   /** Rechecked before each background title upgrade, so a revoked key or an
    *  ended session cannot edit the outline after the response. */
   stillAuthorized: () => Promise<boolean>;
+  /** Set only by an authenticated external connection (ADR 0097). */
+  origin?: CaptureSource;
 }
 
 /** The authenticated half of capture: Markdown intake into one daily note,
  *  shared by capture keys (`/api/capture`) and the share target's signed-in
  *  page (`/api/share`). Callers authenticate and rate-limit first. */
-const saveCapture = (
-  request: Request,
+export const saveCapture = (
+  input: typeof CaptureBody.Type,
   env: CaptureEnv,
   ctx: ExecutionContext,
   owner: CaptureOwner,
+  fingerprintOverride?: string,
 ) =>
   Effect.gen(function* () {
-    const input = yield* decodeBody(request, CaptureBody);
     const normalized = normalizeCapture(input);
     if (!normalized)
       return yield* Effect.fail(
@@ -169,11 +189,13 @@ const saveCapture = (
     const attemptId = input.attemptId.toLowerCase();
     const [fingerprint, plan] = yield* Effect.all(
       [
-        Effect.promise(() =>
-          captureDigest(
-            JSON.stringify([input.date, input.text, input.title ?? null]),
-          ),
-        ),
+        fingerprintOverride === undefined
+          ? Effect.promise(() =>
+              captureDigest(
+                JSON.stringify([input.date, input.text, input.title ?? null]),
+              ),
+            )
+          : Effect.succeed(fingerprintOverride),
         Effect.promise(() => getPlan(owner.userId, env)),
       ],
       { concurrency: "unbounded" },
@@ -188,6 +210,7 @@ const saveCapture = (
           date: input.date,
           text: normalized.text,
           fingerprint,
+          origin: owner.origin,
         },
         nodeLimitForPlan(plan),
       ),
@@ -286,8 +309,15 @@ export const handleCaptureRequest = Effect.fn("Capture.request")(
             ),
           );
         yield* rateLimit(env, `capture:${key.userId}`);
-        const response = yield* saveCapture(request, env, ctx, {
+        const input = yield* decodeBody(request, CaptureBody);
+        const response = yield* saveCapture(input, env, ctx, {
           userId: key.userId,
+          // Only a key minted by Shortcut setup is attributed. Any other client
+          // sends the same request, so generic keys stay unlabeled.
+          origin:
+            key.captureSource === "apple-shortcut"
+              ? "Apple Shortcut"
+              : undefined,
           stillAuthorized: async () =>
             !!(await authenticateCaptureKey(env.DB, authorization, Date.now())),
         });
@@ -329,7 +359,8 @@ export const handleShareCapture = Effect.fn("Capture.share")(
             fail(403, "invalid_origin", "Add shared items from Dotflowy."),
           );
         yield* rateLimit(env, `capture:${owner.userId}`);
-        return yield* saveCapture(request, env, ctx, owner);
+        const input = yield* decodeBody(request, CaptureBody);
+        return yield* saveCapture(input, env, ctx, owner);
       }),
     ),
 );
@@ -381,6 +412,11 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
         }
         if (request.method === "PATCH") {
           const input = yield* decodeBody(request, ApiKeyRotateBody);
+          const entry = (yield* Effect.promise(() =>
+            listCaptureKeys(env.DB, userId),
+          )).find((key) => key.id === input.id);
+          if (entry?.captureSource === "sandbar-stream")
+            yield* requireCaptureConnectionPlan(env, userId);
           const rotated = yield* Effect.promise(() =>
             rotateCaptureKey(env.DB, userId, input, Date.now()),
           );
@@ -395,7 +431,7 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
           return json(rotated);
         }
         // The old capture-specific endpoint cannot mint broader credentials.
-        const input = yield* decodeBody(
+        const input: typeof ApiKeyCreateBody.Type = yield* decodeBody(
           request,
           new URL(request.url).pathname === "/api/capture-keys"
             ? CaptureKeyCreateBody
@@ -405,6 +441,27 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
           return yield* Effect.fail(
             fail(400, "invalid_name", "Give the key a name."),
           );
+        if (input.captureConnection !== undefined) {
+          if (input.permission !== undefined && input.permission !== "capture")
+            return yield* fail(
+              400,
+              "invalid_permission",
+              "Capture connections require Capture only access.",
+            );
+        }
+        if (input.captureConnection?.source === "sandbar-stream") {
+          yield* requireCaptureConnectionPlan(env, userId);
+          const { timeZone } = input.captureConnection;
+          yield* Effect.try({
+            try: () => new Intl.DateTimeFormat("en", { timeZone }),
+            catch: () =>
+              fail(
+                400,
+                "invalid_timezone",
+                "Choose a valid calendar timezone, such as America/Chicago.",
+              ),
+          });
+        }
         const created = yield* Effect.promise(() =>
           createCaptureKey(env.DB, userId, input, Date.now()),
         );
