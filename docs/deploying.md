@@ -152,7 +152,10 @@ by newer pushes, so a deployment already publishing cannot be interrupted by
 PR-style concurrency cancellation.
 
 Failed, missing, skipped, cancelled, or timed-out candidate checks stop before
-promotion. The workflow summary records the candidate SHA, captured base, and
+promotion, with an error naming the run and attempt. The one exception: if every
+unsuccessful job was cancelled before a hosted runner acquired it, such as macOS
+at capacity, the workflow reruns that same validation run, up to attempt 3,
+within the 45-minute deadline. A test that started is never retried. The workflow summary records the candidate SHA, captured base, and
 validation run ID. Inspect that run rather than looking for any green check on
 the branch. A lost dispatch response stops without redispatching automatically.
 
