@@ -132,6 +132,17 @@ const APP_TITLE = "Dotflowy";
 const APP_DESCRIPTION =
   "Room to think. Get everything out of your head, shape it when you're ready, and find it when it matters.";
 const OG_IMAGE = `${APP_URL}/og.png`;
+const IOS_STARTUP_IMAGE_SIZES = [
+  [1125, 2436],
+  [1170, 2532],
+  [1179, 2556],
+  [1206, 2622],
+  [1242, 2688],
+  [1260, 2736],
+  [1284, 2778],
+  [1290, 2796],
+  [1320, 2868],
+] as const;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -332,17 +343,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         />
         {/* iOS shows these before the web view can paint. Match the 3× portrait
             width without device-height (unreliable in iOS 27 WebKit). */}
-        {[
-          [1125, 2436],
-          [1170, 2532],
-          [1179, 2556],
-          [1206, 2622],
-          [1242, 2688],
-          [1260, 2736],
-          [1284, 2778],
-          [1290, 2796],
-          [1320, 2868],
-        ].map(([width, height]) => (
+        {IOS_STARTUP_IMAGE_SIZES.map(([width, height]) => (
           <link
             key={width}
             rel="apple-touch-startup-image"
