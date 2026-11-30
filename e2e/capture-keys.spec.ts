@@ -466,11 +466,6 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
     0,
   );
   await expect(
-    dialog.getByText(
-      "Open the signed Dotflowy.shortcut file in Shortcuts and paste your key during setup. Your installed shortcut contains the key, so treat it as a credential.",
-    ),
-  ).toBeVisible();
-  await expect(
     dialog.getByText(/sharing a configured shortcut also shares/),
   ).toHaveCount(0);
   const install = dialog.getByRole("link", {
@@ -478,10 +473,16 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
   });
   await expect(install).toHaveAttribute(
     "href",
-    "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut",
+    "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d",
   );
   await expect(install).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(dialog.locator('a[href$=".shortcut"]')).toHaveCount(1);
+  const fileFallback = dialog.getByRole("link", {
+    name: "Download the signed shortcut",
+  });
+  await expect(fileFallback).toHaveAttribute(
+    "href",
+    "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut",
+  );
   expect(requests).toEqual([]);
 
   await dialog.getByLabel("Name", { exact: true }).fill("My phone");
@@ -521,7 +522,7 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
   await dialog.getByRole("button", { name: "Copy installation link" }).click();
   const linkField = dialog.getByLabel("Installation link", { exact: true });
   await expect(linkField).toHaveValue(
-    "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut",
+    "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d",
   );
   await linkField.click();
   await expect
@@ -530,19 +531,20 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
         element.value.slice(element.selectionStart!, element.selectionEnd!),
       ),
     )
-    .toBe("https://app.dotflowy.com/shortcuts/Dotflowy.shortcut");
+    .toBe("https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d");
   // Exercise link handoff, not native installation. Neither the key nor
-  // captured content may be appended to the public file URL.
+  // captured content may be appended to the public iCloud URL.
   await page
     .context()
-    .route("https://app.dotflowy.com/shortcuts/Dotflowy.shortcut", (route) =>
-      route.fulfill({ body: "Shortcut file handoff fixture" }),
+    .route(
+      "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d",
+      (route) => route.fulfill({ body: "Shortcut iCloud handoff fixture" }),
     );
   const popupPromise = page.waitForEvent("popup");
   await install.click();
   const popup = await popupPromise;
   await expect(popup).toHaveURL(
-    "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut",
+    "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d",
   );
   await expect(dialog).toBeVisible();
   await expect(field).toHaveValue(secret);
