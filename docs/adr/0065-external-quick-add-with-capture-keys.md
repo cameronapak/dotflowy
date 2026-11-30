@@ -47,16 +47,23 @@ and import. End-to-end real-device testing remains a general-release requirement
   named key (default iPhone), offers automatic and manual copying, and then
   links to the official template. A small Settings link leads to key management;
   the installer does not list or revoke keys.
-- **Use a signed file on the app domain.** Cam chose direct distribution at
-  `https://app.dotflowy.com/shortcuts/Dotflowy.shortcut`, without a short URL or
-  an iCloud publication step. Rebuild, validate, sign with Apple's CLI for
-  Anyone, and publish the clean file at the same URL for each release. Keep the
-  unsigned build input outside public assets. The filename is `Dotflowy.shortcut`
-  so file imports use the intended name. New downloads receive the latest file;
-  installed copies do not update automatically. A download is not proof of
-  installation. Verify Safari and Home Screen PWA handoff on a real iPhone,
-  including copy-link and Files fallbacks. Keep discovery experimental until
-  the real-device workflow passes. Do not offer unsigned bytes as installable.
+- **Use iCloud for installation, signed files as a fallback.** The original
+  app-domain-only distribution opened a blank in-app browser sheet in Cam's
+  Home Screen app, reproduced on iOS 26.5 Simulator. An `inline` response header
+  did not fix the PWA test, and `shortcuts://import-shortcut` rejected the signed
+  production URL. Apple's supported iCloud-sharing flow reaches native setup
+  from Safari and the installed test PWA; Workflowy, Linkwarden, and Zipline use
+  the same distribution method. The install button and copied link now use
+  Cam's clean iCloud publication. Keep the signed file at
+  `https://app.dotflowy.com/shortcuts/Dotflowy.shortcut` for manual Safari/Files
+  import. Keep the Cherri source and signed file versioned, and the unsigned
+  input outside public assets. For template changes, rebuild, validate, sign
+  for Anyone, publish a clean iCloud copy, verify its placeholder-only key and
+  recipient setup question, and update the installation URL with the release.
+  Never publish a configured personal copy. Installed shortcuts do not update
+  automatically, and opening a link is not proof of installation. See
+  [the installation evidence and release procedure](../ios-shortcut.md#icloud-installation-handoff).
+  Physical-iPhone handoff and capture still require verification.
 - **Experimental rollout.** Settings → Experimental → External quick-add is a
   default-off, per-device flag. Opting in reveals both separate Settings rows.
   Keep the untested status visible. The flag is

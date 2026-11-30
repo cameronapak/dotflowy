@@ -50,7 +50,7 @@ const PERMISSIONS = {
 } satisfies Record<Permission, { label: string; description: string }>;
 
 const APPLE_SHORTCUT_URL =
-  "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut";
+  "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d";
 
 export interface CaptureKeyEntry {
   id: string;
@@ -706,9 +706,9 @@ function CaptureDialog({
                 3. Add the shortcut
               </h3>
               <p className="text-sm text-muted-foreground">
-                Open the signed Dotflowy.shortcut file in Shortcuts and paste
-                your key during setup. Your installed shortcut contains the key,
-                so treat it as a credential.
+                Open the iCloud link, choose Get Shortcut or Set Up Shortcut,
+                and paste your key during setup. Your installed shortcut
+                contains the key, so treat it as a credential.
               </p>
               <a
                 href={APPLE_SHORTCUT_URL}
@@ -724,14 +724,25 @@ function CaptureDialog({
                 Add to Apple Shortcuts
               </a>
               <p className="text-xs text-muted-foreground">
-                If the file downloads instead, open it from Files. If the Home
-                Screen app doesn't open the file, copy the installation link and
-                open it in Safari.
+                If the Home Screen app doesn't open Shortcuts, copy the
+                installation link and open it in Safari.
               </p>
               <Button variant="outline" onClick={() => void copyInstallLink()}>
                 <CopyIcon data-icon="inline-start" />
                 Copy installation link
               </Button>
+              <p className="text-xs text-muted-foreground">
+                Prefer a file?{" "}
+                <a
+                  href="https://app.dotflowy.com/shortcuts/Dotflowy.shortcut"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4"
+                >
+                  Download the signed shortcut
+                </a>{" "}
+                in Safari, then open it from Downloads or Files.
+              </p>
               <p className="text-xs text-muted-foreground">
                 For the Dotflowy logo on your Home Screen,{" "}
                 <a
