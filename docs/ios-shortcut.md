@@ -1,6 +1,36 @@
 # Dotflowy Apple Shortcut
 
-The official template is the signed [`Dotflowy.shortcut`](../public/shortcuts/Dotflowy.shortcut), distributed at `https://app.dotflowy.com/shortcuts/Dotflowy.shortcut`. It accepts text or a URL from the share sheet and enables Spotlight visibility and input. When launched directly, it asks “What do you want to add to today?”; the standard keyboard dictation button works in that text field. Cancelling or submitting only whitespace sends nothing.
+Install the official template through its [iCloud link](https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d). The signed [`Dotflowy.shortcut`](../public/shortcuts/Dotflowy.shortcut) remains available at `https://app.dotflowy.com/shortcuts/Dotflowy.shortcut` as a file-download fallback. It accepts text or a URL from the share sheet and enables Spotlight visibility and input. When launched directly, it asks “What do you want to add to today?”; the standard keyboard dictation button works in that text field. Cancelling or submitting only whitespace sends nothing.
+
+## iCloud installation handoff
+
+The primary button and copied installation link use iCloud, not the raw file.
+[Apple supports both distribution methods](https://support.apple.com/guide/shortcuts/share-shortcuts-apdf01f8c054/ios);
+[Workflowy](https://workflowy.com/learn/integrations),
+[Linkwarden](https://docs.linkwarden.app/getting-started/apple-shortcut), and
+[Zipline](https://zipline.diced.sh/docs/guides/uploaders/ios-shortcuts) use iCloud
+links with recipient credential setup. The signed file is still useful for
+manual import, but is not a reliable direct handoff from an installed web app.
+
+On 2026-11-30, an installed test PWA on an iPhone 17 / iOS 26.5 Simulator
+reproduced Cam's blank in-app browser sheet using the production file URL.
+Safari instead offered a download. Changing `Content-Disposition` to `inline`
+did not fix the PWA test; an HTTPS Safari control still offered a download.
+`shortcuts://import-shortcut` with the signed production file opened Shortcuts
+but failed with “The shortcut URL provided was invalid.” Do not use that scheme
+as a file-import workaround or attribute the failure solely to the attachment
+header.
+
+Cam published the clean iCloud template linked above. Its 56 actions and import
+question match the canonical workflow, apart from Apple-added serialization
+metadata; the shared copy also enables Apple Watch visibility. The capture-key
+Text action and question default contain only `PASTE_CAPTURE_KEY_DURING_IMPORT`.
+The Authorization header references that action's output, not a literal key.
+A fresh simulator import showed the question, accepted a nonworking recipient
+test answer, and persisted it in that action with the header reference intact.
+The exact Dotflowy iCloud link reached native setup from both Safari and the
+installed test PWA. No production capture was sent. Physical-iPhone installation
+and capture remain unverified; simulator handoff does not establish those results.
 
 ## Scoped-key update
 
@@ -18,8 +48,8 @@ The final input was signed on Cam's iCloud-signed-in Mac on 2026-11-13
 Apple signing and validation passed, as did all 15 template tests, including the
 Mac-only credential-rejection test. The final signed file's SHA-256 is
 `1ce388a5ccc897c418e35495fb96e5d3ac796b3fe79fcc2a83a0bda142bc8341`
-(26,926 bytes). This file is prepared locally, not deployed. Installed shortcuts
-do not acquire new actions or icon metadata automatically.
+(26,926 bytes). The production download matched these bytes on 2026-11-30.
+Installed shortcuts do not acquire new actions or icon metadata automatically.
 
 Fresh setup imports on this Mac showed a calculator in the library and editor
 when the workflow contained either Number or Random Number. Removing only one
@@ -64,9 +94,9 @@ template switched to `is.workflow.actions.text.match` and initially used two
 bounded random numbers for its attempt ID. The scoped-key update replaces those
 Number actions to fix fresh-import icon rendering.
 
-The deployed installer points directly to the signed file on `app.dotflowy.com`.
-No short URL, Dub destination, or iCloud sharing link is required for official
-distribution. Cam reports successful file
+That release's installer pointed directly to the signed file on `app.dotflowy.com`,
+without an iCloud publication step. The iCloud installation flow above supersedes
+that primary destination. Cam reports successful file
 import and capture, but the imported name was `add-to-dotflowy-today` and the icon
 was a calculator. The public filename is now `Dotflowy.shortcut`. A fresh import
 of the final signed file on the Mac showed the name **Dotflowy**, the light-blue
@@ -131,12 +161,14 @@ is no experimental discovery toggle. You create a capture-only key named
 read-only key field and use your device's **Copy** command. Closing the dialog
 clears the revealed secret. The Settings link leads back to key management.
 
-**Add to Apple Shortcuts** opens the signed `Dotflowy.shortcut` file directly,
-without including a key. If the browser downloads it, open it from Files.
+**Add to Apple Shortcuts** opens the public iCloud template without including a
+key. Choose **Get Shortcut** or **Set Up Shortcut**, then paste your own key.
 **Copy installation link** provides a Safari fallback for Home Screen PWA
-handoff. If automatic copying fails, a selectable link field appears. The
-unsigned artifact is not offered as an install download. Opening or downloading
-the file does not confirm installation.
+handoff. If automatic copying fails, a selectable iCloud-link field appears.
+**Download the signed shortcut** retains the file fallback: open that link in
+Safari, then open the download from Downloads or Files. The unsigned artifact
+is not offered as an install download. Opening either link does not confirm
+installation.
 
 ## Credential storage and sharing
 
@@ -301,18 +333,26 @@ Before claiming that sharing clears the capture key:
    or described as clearing keys, repeat the fresh-recipient check for that path
    separately. Do not infer its behavior from the iCloud result.
 
-These sharing checks remain unverified. Official file distribution does not
-depend on sharing a configured copy; retain the checks before making claims
-about personal-copy sharing or export.
+These sharing-clears-credentials checks remain unverified. The published iCloud
+template was verified to contain only the placeholder, not a configured key;
+that does not prove sanitization of personal-copy sharing or export.
 
 For each release, rebuild, test, sign, validate, and verify a fresh recipient
 import of the signed file. Confirm its name and icon, one capture-key setup
 question, and setup-answer persistence. With deployment approval, publish that
-signed file at the same `app.dotflowy.com` URL. The asset's default revalidation
+signed file at the same `app.dotflowy.com` URL. Import a fresh clean copy on an
+iCloud-signed-in device, retain only the placeholder key, and use **Share → Copy
+iCloud Link**. Verify the published payload and a fresh recipient's import
+question, then update `APPLE_SHORTCUT_URL` in
+`src/components/capture-keys-dialog.tsx`, its browser assertions, and the link in
+these docs. Never publish a personal copy containing a working key or rely on
+sharing to remove it. Keep the Cherri source and signed file versioned; an
+iCloud publication is an additional release artifact, not the source of truth.
+The asset's default revalidation
 and ETag select fresh bytes for new downloads, not updates to installed copies.
 Test the handoff from both Safari and Dotflowy's Home Screen PWA on a real
-iPhone. Provide a way to copy the file link and open it in Safari if the PWA
-handoff fails. Neither this handoff nor its fallback has been verified yet.
+iPhone. Provide a way to copy the iCloud link and open it in Safari if the PWA
+handoff fails. Real-device handoff and the file fallback remain unverified.
 
 ## Known platform limit
 
