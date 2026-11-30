@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.17.0
+
+### Minor Changes
+
+- 08d46d9: Ask your connected agent to send feedback to Dotflowy and check what you've already sent. Bug reports and your submission history work on every plan; ideas and questions require Pro or Founding. Dotflowy admins can also read the feedback inbox through MCP, using the existing admin permissions.
+
 ## 3.16.7
 
 ### Patch Changes
