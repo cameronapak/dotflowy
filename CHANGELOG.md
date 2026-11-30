@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.17.1
+
+### Patch Changes
+
+- 4ed9fbf: Apple Shortcut setup now opens the iCloud installation page instead of a file download that could leave the iPhone Home Screen app showing a blank browser. The signed file remains available as a manual download fallback.
+
 ## 3.17.0
 
 ### Minor Changes
