@@ -1,6 +1,6 @@
 # Dotflowy Privacy Policy
 
-**Effective date:** July 11, 2026 · **Last updated:** November 18, 2026
+**Effective date:** July 11, 2026 · **Last updated:** November 28, 2026
 
 Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma limited liability company. This policy says exactly what data we handle, where it lives, who can see it, and what we will never do with it. We'd rather over-disclose than hide anything.
 
@@ -13,7 +13,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 ## What we collect
 
-**Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. During beta, the invite code you signed up with.
+**Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. During beta, the invite code you signed up with. After you sign up and your email is confirmed, we send you one welcome email from Cam. We don't track whether you open it or click its links. If you reply, your message goes to Cam's inbox, which Google hosts.
 
 **Your notes.** The outline you write is the product — we store it so we can sync and display it. That's the only reason.
 
@@ -49,9 +49,9 @@ Any privacy policy that tells you the operator of a synced, non-E2E-encrypted no
 
 We share data with exactly these processors, for exactly these purposes:
 
-- **Cloudflare** — hosts everything: the app, your outline database, account records, and transactional email delivery (e.g., password resets).
+- **Cloudflare** — hosts everything: the app, your outline database, account records, and transactional email delivery (e.g., password resets and a welcome email).
 - **Stripe** — payment processing and subscription state.
-- **Google** — only if you use Google sign-in (we receive your basic profile), and one small thing worth disclosing: when a note contains a web link, **your browser** loads that site's icon from Google's favicon service, so Google sees the link's domain (not the full URL, and never your note's content).
+- **Google** — only if you use Google sign-in (we receive your basic profile) or reply to Cam's welcome email (Google hosts his inbox), and one small thing worth disclosing: when a note contains a web link, **your browser** loads that site's icon from Google's favicon service, so Google sees the link's domain (not the full URL, and never your note's content).
 - **YouTube, Vimeo, Spotify, and X** — only when an embed is shown: after you turn on **Allow external embeds** in Settings, or when you open one in the live demo on dotflowy.com. **Your browser** then loads the player straight from that provider, which sees your IP address and may set its own cookies or track you under its own privacy policy. To find the player for a YouTube, Vimeo, or Spotify link, our server asks that provider about the link's URL; X posts load entirely in your browser. Turning the setting off stops embeds from loading.
 - **Sentry** — error reporting. When something crashes, we send Sentry the technical details of the error so we can fix it; we scrub personal data and request contents first, so **your note text never rides an error report**.
 

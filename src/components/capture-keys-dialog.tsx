@@ -52,7 +52,7 @@ const PERMISSIONS = {
 const APPLE_SHORTCUT_URL =
   "https://app.dotflowy.com/shortcuts/Dotflowy.shortcut";
 
-interface CaptureKeyEntry {
+export interface CaptureKeyEntry {
   id: string;
   name: string;
   suffix: string;
@@ -60,6 +60,9 @@ interface CaptureKeyEntry {
   lastUsedAt: number | null;
   expiresAt: number;
   permission: Permission;
+  captureSource: string | null;
+  captureTimeZone: string | null;
+  lastCaptureAt: number | null;
 }
 
 interface ApiErrorBody {
@@ -357,6 +360,10 @@ function CaptureDialog({
           name: trimmedName,
           expiry,
           permission: setup ? "capture" : permission,
+          // Server-owned source metadata: captures through this key say
+          // "Sent from Apple Shortcut" (ADR 0097). Keys made under API keys
+          // stay unattributed because any client can send the same request.
+          ...(setup && { captureConnection: { source: "apple-shortcut" } }),
         }),
       });
       if (!response.ok) {

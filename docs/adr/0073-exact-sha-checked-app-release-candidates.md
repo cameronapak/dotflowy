@@ -63,6 +63,11 @@ Start with a 45-minute validation deadline, including queue time, and a
 75-minute parent deploy-job timeout to leave room for builds and deployment.
 The validation workflow must not share the parent's production concurrency
 group, which would deadlock the wait. Do not automatically retry failing tests.
+The one rerun is for capacity, not tests: when every unsuccessful job in a
+failed attempt was cancelled before any hosted runner acquired it (no runner, no
+steps), as GitHub does when macOS arm64 runners are at capacity, rerun the same
+run, at most until attempt 3, within the same deadline. The new attempt must
+pass every check above. A job that started, or any other failure, still stops.
 
 The candidate branch is disposable, not a release record. Attempt to delete only
 that attempt's branch on success or failure, after validation has settled. If a

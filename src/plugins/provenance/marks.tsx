@@ -20,10 +20,21 @@ import {
   SiZedindustries,
 } from "@icons-pack/react-simple-icons";
 
-import { BotIcon, SparklesIcon, TerminalIcon } from "@/lib/icons";
+import {
+  BotIcon,
+  SmartphoneIcon,
+  SparklesIcon,
+  TerminalIcon,
+} from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-import { knownSourceApp, type SourceApp } from "../../data/source-apps";
+import {
+  externalSource,
+  knownCaptureSource,
+  knownSourceApp,
+  type CaptureSource,
+  type SourceApp,
+} from "../../data/source-apps";
 import { BRAND_MARKS, type BrandMark } from "./brand-marks";
 
 type Glyph = ComponentType<{
@@ -36,12 +47,13 @@ type Mark = (
   | { icon: Glyph; brand?: never }
   | { brand: keyof typeof BRAND_MARKS; icon?: never }
 ) & {
-  /** Hugeicons stroke icons carry their own padding, so they draw full-size. */
+  /** Hugeicons stroke icon: takes no Simple Icons `title` prop. */
   stroke?: true;
   /** OpenAI and xAI allow their marks only in black or white ("use the logo
    *  exactly as provided"), so these take the text color, not the muted one. */
   fullTone?: true;
-  /** Amp's only mark is its wordmark, about 2.3 times wider than tall. */
+  /** Wider than tall (Amp's wordmark, Sandbar's mark): fills the slot's
+   *  width instead of its height, so every mark keeps the same slot. */
   wide?: true;
 };
 
@@ -76,10 +88,40 @@ const FALLBACK: Mark = { icon: BotIcon, stroke: true };
 
 const GENERIC_AI_MARK: Mark = { icon: SparklesIcon, stroke: true };
 
+/** Sandbar's website-header mark (ADR 0097), masked so it takes the text color. */
+function SandbarGlyph({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("inline-block aspect-[35/16] bg-current", className)}
+      style={{
+        mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
+      }}
+    />
+  );
+}
+
+/** Non-AI external capture sources (ADR 0097). Not AI app icons, so the
+ *  "Show AI app icons" preference never swaps them for the AI sparkle. */
+const CAPTURE_MARKS = {
+  "Sandbar Stream": { icon: SandbarGlyph, wide: true },
+  "Apple Shortcut": { icon: SmartphoneIcon, stroke: true },
+} satisfies Record<CaptureSource, Mark>;
+
 export function markFor(origin: string, showAppIcons: boolean): Mark {
-  if (!showAppIcons) return GENERIC_AI_MARK;
+  const capture = knownCaptureSource(origin);
+  if (capture) return CAPTURE_MARKS[capture];
   const app = knownSourceApp(origin);
+  // Non-AI tools such as the CLI keep their own mark with AI icons off.
+  if (!showAppIcons && externalSource(origin) === null) return GENERIC_AI_MARK;
   return app ? MARKS[app] : FALLBACK;
+}
+
+/** Hover and accessible attribution: an AI app created a node, while an
+ *  external source, such as a capture or the CLI, only sent it. */
+export function provenanceLabel(origin: string): string {
+  const source = externalSource(origin);
+  return source ? `Sent from ${source}` : `Created by ${origin}`;
 }
 
 /** The glyph alone, sized for its home: 16px in a row, 20px in a title. */
@@ -94,15 +136,11 @@ export function SourceAppGlyph({
   const className = cn(
     mark.wide
       ? row
-        ? "h-2.5 w-auto"
-        : "h-3 w-auto"
-      : mark.stroke
-        ? row
-          ? "size-4"
-          : "size-5"
-        : row
-          ? "size-3.5"
-          : "size-4",
+        ? "h-auto w-5"
+        : "h-auto w-full"
+      : row
+        ? "size-[18px]"
+        : "aspect-square h-full w-auto",
   );
   if (mark.icon) {
     const Icon = mark.icon;

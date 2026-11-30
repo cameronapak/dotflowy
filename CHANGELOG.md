@@ -1,5 +1,91 @@
 # dotflowy
 
+## 3.16.7
+
+### Patch Changes
+
+- eaf65e4: Dotflowy shows a launch image on supported iPhone Home Screen installs and a small spinner while the app opens.
+
+## 3.16.6
+
+### Patch Changes
+
+- 16470d0: The mobile link and embed sheet now keeps its fields and buttons comfortably inside the sheet edges.
+
+## 3.16.5
+
+### Patch Changes
+
+- 0149214: Show current Stripe renewal dates and estimated amounts in Plan & billing, with clear no-renewal and unavailable states for trials, cancellations and gifts.
+
+## 3.16.4
+
+### Patch Changes
+
+- c610385: Dotflowy shows its icon sooner on launch while your outline loads.
+
+## 3.16.3
+
+### Patch Changes
+
+- e50098b: Dotflowy opens faster on repeat visits by reusing unchanged scripts, styles, and fonts from your browser cache.
+
+## 3.16.2
+
+### Patch Changes
+
+- 87c9a32: During a Pro trial, Settings now says that Continue Pro is where you add or update your payment method.
+
+## 3.16.1
+
+### Patch Changes
+
+- cf1ccd4: Sandbar Stream setup now shows when your first capture arrives, instead of waiting until you reopen it.
+
+## 3.16.0
+
+### Minor Changes
+
+- a2d1e2d: Add Sandbar Stream as an opt-in experiment for Pro and Founding in Settings → Experiments. Setup is two copies, a personal webhook URL and a one-time capture-only header, and captures land in today's Daily note. Nodes from Sandbar Stream, a newly set up Apple Shortcut, or the Dotflowy CLI now say where they were sent from without being labeled as AI.
+
+## 3.15.2
+
+### Patch Changes
+
+- 88dc039: New accounts get a short welcome email from Cam after signing up. Replies go straight to him.
+
+## 3.15.1
+
+### Patch Changes
+
+- 057f854: If a page fails to load, you can return to your outline without reloading the app or reload after your changes are saved.
+
+## 3.15.0
+
+### Minor Changes
+
+- abdfdf5: Copy a node's URL from its actions menu or Find to paste into an agent or reopen later. Paste it back into Dotflowy to create a native link with a live title and backlink when the target exists in your outline. In an empty node without children, choose Link to node or Mirror node; dismissing keeps the link, and unsafe mirrors are disabled. Copying a link does not share the node or change who can access it.
+
+## 3.14.3
+
+### Patch Changes
+
+- a8a8b12: Clarifies how to refresh an older AI app connection by removing the Dotflowy connector and adding it again.
+- e2e9fe2: Links only open when they use http, https, or mailto. A `javascript:` or other script link, whether typed, pasted, or imported from OPML, now shows as inert text.
+- a19a3e4: Link titles are no longer fetched for reserved IPv4 addresses or IPv6 addresses that embed an internal IPv4 address.
+
+## 3.14.2
+
+### Patch Changes
+
+- 7ac10e5: Please sign in again once to your Dotflowy OAuth connections: reconnect MCP connectors in AI apps such as Claude, ChatGPT, and Cursor, and run `dotflowy login` for the Dotflowy CLI. Your outlines, browser sessions, and API keys are unchanged.
+
+## 3.14.1
+
+### Patch Changes
+
+- a241536: Keeps Dotflowy's app, CLI, and landing site dependencies up to date with the latest security and stability fixes.
+
 ## 3.14.0
 
 ### Minor Changes

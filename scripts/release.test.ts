@@ -176,7 +176,7 @@ function candidateFixture(news = true) {
   writeFileSync(
     join(dir, ".test-bin/gh"),
     `#!/usr/bin/env bun
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const endpoint = args.find(arg => arg.startsWith("repos/"));
 let reply;
@@ -186,12 +186,39 @@ if (endpoint?.endsWith("/dispatches")) {
   reply = JSON.parse(readFileSync(".test-bin/dispatch.json", "utf8"));
 } else if (endpoint?.endsWith("/attempts/2/jobs?per_page=100")) {
   reply = JSON.parse(readFileSync(".test-bin/jobs.json", "utf8"));
+} else if (/\\/runs\\/171\\/attempts\\/\\d+\\/jobs\\?per_page=100$/.test(endpoint ?? "")) {
+  const attempt = endpoint.split("/attempts/")[1].split("/")[0];
+  reply = JSON.parse(readFileSync(\`.test-bin/jobs-\${attempt}.json\`, "utf8"));
+} else if (endpoint?.endsWith("/runs/171/rerun") && args.includes("POST")) {
+  if (existsSync(".test-bin/rerun-refused")) {
+    console.error("gh: Resource not accessible by integration (HTTP 403)");
+    process.exit(1);
+  }
+  appendFileSync(".test-bin/reruns", "rerun\\n");
+  reply = {};
 } else if (endpoint?.endsWith("/runs/171/cancel")) {
   const run = JSON.parse(readFileSync(".test-bin/run.json", "utf8"));
   await Bun.write(".test-bin/run.json", JSON.stringify({ ...run, status: "completed", conclusion: "cancelled" }));
   reply = {};
 } else if (endpoint?.endsWith("/runs/171")) {
+  appendFileSync(".test-bin/run-calls", "poll\\n");
+  const errors = JSON.parse(readFileSync(".test-bin/run-errors.json", "utf8"));
+  const status = errors.shift();
+  writeFileSync(".test-bin/run-errors.json", JSON.stringify(errors));
+  if (status) {
+    console.log(JSON.stringify({ status: String(status) }));
+    console.error(status === 404 ? "gh: Not Found (HTTP 404)" : "gh: Forbidden (HTTP 403)");
+    process.exit(1);
+  }
   reply = JSON.parse(readFileSync(".test-bin/run.json", "utf8"));
+  // An optional sequence of run states, one per poll; the last one repeats.
+  try {
+    const states = JSON.parse(readFileSync(".test-bin/run-states.json", "utf8"));
+    reply = { ...reply, ...(states.length > 1 ? states.shift() : states[0]) };
+    writeFileSync(".test-bin/run-states.json", JSON.stringify(states));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
 } else process.exit(1);
 process.stdout.write(args.includes("--jq") ? reply.status : JSON.stringify(reply));
 `,
@@ -201,6 +228,7 @@ process.stdout.write(args.includes("--jq") ? reply.status : JSON.stringify(reply
     '{"workflow_run_id":171}',
   );
   writeFileSync(join(dir, ".test-bin/run.json"), JSON.stringify(validation));
+  writeFileSync(join(dir, ".test-bin/run-errors.json"), "[]");
   writeFileSync(
     join(dir, ".test-bin/jobs.json"),
     JSON.stringify({ total_count: jobs.length, jobs }),
@@ -320,6 +348,11 @@ test("deployment builds validated main before atomic push, publishing, and deplo
           run?: string;
           with?: { ref: string };
           "working-directory"?: string;
+          env?: {
+            CI?: string;
+            CLOUDFLARE_API_TOKEN?: string;
+            CLOUDFLARE_ACCOUNT_ID?: string;
+          };
           if?: string;
           "continue-on-error"?: boolean;
         }[];
@@ -343,6 +376,7 @@ test("deployment builds validated main before atomic push, publishing, and deplo
     "Push release commit and tag atomically",
     "Publish GitHub Release",
     "Deploy landing",
+    "Apply D1 migrations",
     "Deploy app",
   ];
   const steps = workflow.jobs.deploy.steps.filter((step) =>
@@ -351,6 +385,20 @@ test("deployment builds validated main before atomic push, publishing, and deplo
   expect(steps.map((step) => step.name)).toEqual(expected);
   expect(steps[4]?.run).toBe("bun run release:publish");
   expect(steps[5]?.["working-directory"]).toBe("landing");
+  expect(steps[6]?.run).toBe(
+    "bunx --no-install wrangler d1 migrations apply dotflowy-db --remote",
+  );
+  expect(steps[6]?.env).toEqual({
+    CI: "true",
+    CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+    CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  });
+  const appDeployIndex = workflow.jobs.deploy.steps.findIndex(
+    (step) => step.name === "Deploy app",
+  );
+  expect(workflow.jobs.deploy.steps[appDeployIndex - 1]?.name).toBe(
+    "Apply D1 migrations",
+  );
   const dir = mkdtempSync(join(tmpdir(), "dotflowy-deploy-"));
   fixtures.push(dir);
   mkdirSync(join(dir, ".test-bin"));
@@ -525,6 +573,190 @@ done
     );
   }
 }, 30000);
+
+test("candidate lookup retries only 404s within the deadline and still validates the run", () => {
+  for (const scenario of ["visible", "forbidden", "timeout", "wrong-sha"]) {
+    const { dir, base, sha, env, validation } = candidateFixture();
+    writeFileSync(
+      join(dir, ".test-bin/run-errors.json"),
+      JSON.stringify([scenario === "forbidden" ? 403 : 404]),
+    );
+    if (scenario === "wrong-sha") {
+      writeFileSync(
+        join(dir, ".test-bin/run.json"),
+        JSON.stringify({ ...validation, head_sha: base }),
+      );
+    }
+    const result = run(
+      dir,
+      [
+        "bash",
+        "-e",
+        "-o",
+        "pipefail",
+        "-c",
+        `sleep() { ${scenario === "timeout" ? "SECONDS=10000" : ":"}; }
+${workflowStep("deploy.yml", "deploy", "Validate exact release candidate")}
+set -a; source "$GITHUB_ENV"; set +a
+${workflowStep("deploy.yml", "deploy", "Push release commit and tag atomically")}`,
+      ],
+      env,
+    );
+    if (scenario === "visible") expect(result.code, result.err).toBe(0);
+    else expect(result.code, scenario).not.toBe(0);
+    expect(readFileSync(join(dir, ".test-bin/run-calls"), "utf8")).toBe(
+      scenario === "visible" || scenario === "wrong-sha"
+        ? "poll\npoll\n"
+        : "poll\n",
+    );
+    if (scenario === "forbidden")
+      expect(result.err).toContain("gh: Forbidden (HTTP 403)");
+    if (scenario === "timeout")
+      expect(result.out).toContain("CLI candidate validation timed out");
+    expect(git(dir, "ls-remote", "origin", "refs/heads/main")).toBe(
+      `${scenario === "visible" ? sha : base}\trefs/heads/main`,
+    );
+    expect(git(dir, "ls-remote", "origin", "refs/tags/v1.3.0^{}")).toBe(
+      scenario === "visible" ? `${sha}\trefs/tags/v1.3.0^{}` : "",
+    );
+  }
+}, 30000);
+
+test("validation reruns only jobs no runner acquired, at most twice, and never a test that ran", () => {
+  const unacquired = { conclusion: "cancelled", runner_id: 0, steps: [] };
+  const started = { conclusion: "cancelled", runner_id: 7, steps: [{}] };
+  const failed = { conclusion: "failure", runner_id: 7, steps: [{}] };
+  // Attempt outcomes by scenario; "ok" is the seven green jobs.
+  type Outcome = "ok" | "unacquired" | "started" | "failed" | "mixed";
+  const cases = {
+    "capacity then green": {
+      attempts: ["unacquired", "ok"],
+      promoted: true,
+      reruns: 1,
+    },
+    "capacity twice then green": {
+      attempts: ["unacquired", "unacquired", "ok"],
+      promoted: true,
+      reruns: 2,
+    },
+    "capacity exhausted": {
+      attempts: ["unacquired", "unacquired", "unacquired"],
+      promoted: false,
+      reruns: 2,
+    },
+    "real test failure": { attempts: ["failed"], promoted: false, reruns: 0 },
+    "cancelled after startup": {
+      attempts: ["started"],
+      promoted: false,
+      reruns: 0,
+    },
+    "capacity beside a failure": {
+      attempts: ["mixed"],
+      promoted: false,
+      reruns: 0,
+    },
+    "capacity, then a real failure": {
+      attempts: ["unacquired", "failed"],
+      promoted: false,
+      reruns: 1,
+    },
+    // The token lacks permission to rerun: stop and say so, as before.
+    "rerun refused": {
+      attempts: ["unacquired", "ok"],
+      promoted: false,
+      reruns: 0,
+      error: "::error::Could not rerun CLI candidate run 171",
+    },
+  } satisfies Record<
+    string,
+    { attempts: Outcome[]; promoted: boolean; reruns: number; error?: string }
+  >;
+  for (const [
+    scenario,
+    { attempts, promoted, reruns, ...rest },
+  ] of Object.entries(cases)) {
+    const { dir, base, sha, env, jobs } = candidateFixture();
+    if ("error" in rest)
+      writeFileSync(join(dir, ".test-bin/rerun-refused"), "");
+    const states: object[] = [];
+    attempts.forEach((outcome, index) => {
+      const attempt = index + 1;
+      const attemptJobs = jobs.map((job, i) => {
+        if (outcome === "unacquired" && i >= 2 && i <= 3)
+          return { ...job, ...unacquired };
+        if (outcome === "started" && i === 3) return { ...job, ...started };
+        if (outcome === "failed" && i === 0) return { ...job, ...failed };
+        if (outcome === "mixed")
+          return i === 3
+            ? { ...job, ...unacquired }
+            : i === 0
+              ? { ...job, ...failed }
+              : job;
+        return job;
+      });
+      writeFileSync(
+        join(
+          dir,
+          attempt === 2
+            ? ".test-bin/jobs.json"
+            : `.test-bin/jobs-${attempt}.json`,
+        ),
+        JSON.stringify({ total_count: attemptJobs.length, jobs: attemptJobs }),
+      );
+      const conclusion = outcome === "ok" ? "success" : "failure";
+      // After a rerun request, GitHub briefly still reports the old attempt.
+      if (index > 0)
+        states.push(states.at(-1)!, {
+          status: "queued",
+          conclusion: null,
+          run_attempt: attempt,
+        });
+      states.push({ status: "completed", conclusion, run_attempt: attempt });
+    });
+    writeFileSync(
+      join(dir, ".test-bin/run-states.json"),
+      JSON.stringify(states),
+    );
+    const result = run(
+      dir,
+      [
+        "bash",
+        "-e",
+        "-o",
+        "pipefail",
+        "-c",
+        `sleep() { :; }
+${workflowStep("deploy.yml", "deploy", "Validate exact release candidate")}
+set -a; source "$GITHUB_ENV"; set +a
+${workflowStep("deploy.yml", "deploy", "Push release commit and tag atomically")}`,
+      ],
+      env,
+    );
+    expect(result.code === 0, `${scenario}: ${result.out}\n${result.err}`).toBe(
+      promoted,
+    );
+    const rerunLog = join(dir, ".test-bin/reruns");
+    expect(
+      existsSync(rerunLog)
+        ? readFileSync(rerunLog, "utf8").split("\n").length - 1
+        : 0,
+      scenario,
+    ).toBe(reruns);
+    if (!promoted)
+      expect(result.out, scenario).toContain(
+        "error" in rest
+          ? rest.error
+          : `::error::CLI candidate run 171 attempt ${attempts.length} concluded failure`,
+      );
+    expect(git(dir, "ls-remote", "origin", "refs/heads/main"), scenario).toBe(
+      `${promoted ? sha : base}\trefs/heads/main`,
+    );
+    expect(
+      git(dir, "ls-remote", "origin", "refs/tags/v1.3.0^{}"),
+      scenario,
+    ).toBe(promoted ? `${sha}\trefs/tags/v1.3.0^{}` : "");
+  }
+}, 60000);
 
 test("queued validation expires without promotion", () => {
   const { dir, base, env, validation } = candidateFixture();

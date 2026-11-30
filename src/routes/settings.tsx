@@ -28,7 +28,11 @@ import {
 } from "@/lib/icons";
 
 import { openAppleShortcut } from "../components/apple-shortcut-opener";
-import { ApiKeysSettings } from "../components/capture-keys-dialog";
+import { BillingDetails } from "../components/billing-details";
+import {
+  ApiKeysSettings,
+  type CaptureKeyEntry,
+} from "../components/capture-keys-dialog";
 import { CliSetupDialog } from "../components/cli-setup-dialog";
 import {
   COLOR_THEMES,
@@ -52,6 +56,7 @@ import {
   SettingsOptionRow,
   SettingsSwitchTarget,
 } from "../components/settings-option-row";
+import { StreamSetupDialog } from "../components/stream-setup-dialog";
 import { useTextSize, type TextSize } from "../components/text-size-provider";
 import { useTheme } from "../components/theme-provider";
 import {
@@ -71,6 +76,7 @@ import {
   ResponsiveMenuTrigger,
 } from "../components/ui/responsive-menu";
 import { Switch } from "../components/ui/switch";
+import { formatBillingDate } from "../data/billing";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
   retryEditorFeatures,
@@ -442,7 +448,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     <div className="flex flex-col gap-4">
       {/* Current plan card */}
       <div className="flex flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-0.5">
             <span className="text-xs font-medium text-muted-foreground">
               Current plan
@@ -471,9 +477,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {giftEndsAt && !sub && (
               <p className="text-sm text-muted-foreground">
-                Pro is a gift until {new Date(giftEndsAt).toLocaleString()}. No
-                card, subscription or automatic renewal. Afterward you return to
-                Free; your outline stays saved.
+                Pro is a gift until {formatBillingDate(giftEndsAt)}. No card,
+                subscription or automatic renewal. Afterward you return to Free;
+                your outline stays saved.
               </p>
             )}
             {rewardMessage && (
@@ -481,9 +487,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {trialing && !sub.rewarded && sub.trialEnd && (
               <p className="text-sm text-muted-foreground">
-                Trial ends {new Date(sub.trialEnd).toLocaleString()}. Without a
-                payment method, you return to Free. Add a payment method to
-                continue Pro at $5/month.
+                Without a payment method, you return to Free when your trial
+                ends. Choose Continue Pro to add or update your payment method
+                in Stripe; Pro then continues at $5/month.
               </p>
             )}
             {trialing && sub.rewarded && sub.trialEnd && (
@@ -492,14 +498,12 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
                 included.{" "}
                 {sub.cancelAt || sub.cancelAtPeriodEnd
                   ? "Billing stays canceled."
-                  : `Your existing ${sub.billingInterval === "year" ? "yearly" : "monthly"} plan's next billing date is ${new Date(sub.trialEnd).toLocaleString()}, unless you cancel. A cardless trial still ends without renewal if you do not add a payment method. Stripe may label this extra time as a trial.`}
+                  : "Your existing plan is unchanged. A cardless trial still ends without renewal if you do not add a payment method. Stripe may label this extra time as a trial."}
               </p>
             )}
             {paid && (sub?.cancelAtPeriodEnd || sub?.cancelAt) && (
               <span className="text-sm text-amber-600 dark:text-amber-500">
-                {sub.cancelAt
-                  ? `Cancels ${new Date(sub.cancelAt).toLocaleString()}`
-                  : "Cancels at the end of the current period"}
+                Cancellation scheduled
               </span>
             )}
           </div>
@@ -515,6 +519,8 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             </Button>
           )}
         </div>
+
+        <BillingDetails />
 
         {plan === "free" && <UsageMeter />}
 
@@ -1494,6 +1500,177 @@ function AppearanceSection() {
   );
 }
 
+/** Opt-in features that are still being tested. The switch is a synced
+ *  discovery gate, not authorization: the server still checks the plan, and an
+ *  existing connection keeps working until it is disconnected (ADR 0097). */
+function ExperimentsSection({ plan }: { plan: PlanName | null }) {
+  const hash = useLocation({ select: (location) => location.hash });
+  const preferences = useEditorFeatures();
+  const [saving, setSaving] = useState(false);
+  const [streamOpen, setStreamOpen] = useState(hash === "sandbar-stream");
+  const [stream, setStream] = useState<
+    (CaptureKeyEntry & { expired: boolean }) | null
+  >(null);
+  const free = plan === "free";
+  const enabled = preferences.sandbarStream;
+  const router = useRouter();
+  useEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+        if (
+          toLocation.pathname === "/settings" &&
+          toLocation.hash === "sandbar-stream"
+        )
+          setStreamOpen(true);
+      }),
+    [router],
+  );
+  useEffect(() => {
+    if (plan === null || !enabled) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/keys", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        // SAFETY: This is the metadata-only GET /api/keys contract.
+        const body = (await response.json()) as { keys: CaptureKeyEntry[] };
+        const entry = body.keys.find(
+          (key) => key.captureSource === "sandbar-stream",
+        );
+        setStream(
+          entry ? { ...entry, expired: entry.expiresAt <= Date.now() } : null,
+        );
+      } catch {
+        // The row falls back to its setup copy; the dialog reports errors.
+      }
+    }
+    void load();
+    window.addEventListener("dotflowy:api-keys-changed", load);
+    return () => {
+      controller.abort();
+      window.removeEventListener("dotflowy:api-keys-changed", load);
+    };
+  }, [plan, enabled]);
+
+  const toggle = (on: boolean) => {
+    setSaving(true);
+    void Effect.runPromise(
+      Effect.tryPromise(() => setAppearanceToggle("sandbarStream", on)).pipe(
+        Effect.catch(() =>
+          Effect.sync(() =>
+            toast.error(
+              "Couldn't save Sandbar Stream. Your previous setting was restored.",
+            ),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => setSaving(false))),
+      ),
+    );
+  };
+
+  return (
+    <div id="experiments" className="scroll-mt-20">
+      <Section
+        title="Experiments"
+        description="Opt in to features that are still being tested. These follow your account across devices."
+      >
+        <RowGroup>
+          <SettingRow
+            icon={
+              <span
+                aria-hidden="true"
+                className="inline-block size-7 bg-current"
+                style={{
+                  mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
+                }}
+              />
+            }
+            title={
+              <span className="flex flex-wrap items-center gap-2">
+                Sandbar Stream
+                <Badge variant="secondary">
+                  {plan && !free
+                    ? "Included with your subscription"
+                    : "Included with Pro"}
+                </Badge>
+              </span>
+            }
+            description={
+              <span id="sandbar-stream-description">
+                Send what you save in Stream to today's Daily note.
+              </span>
+            }
+            action={
+              <SettingsSwitchTarget>
+                <Switch
+                  aria-label="Try Sandbar Stream"
+                  aria-describedby="sandbar-stream-description"
+                  checked={enabled}
+                  disabled={!preferences.ready || saving}
+                  onCheckedChange={toggle}
+                />
+              </SettingsSwitchTarget>
+            }
+          />
+          {enabled && (
+            <div id="sandbar-stream" className="scroll-mt-20">
+              <SettingRow
+                title="Connection"
+                description={
+                  !stream
+                    ? free
+                      ? "Available with Pro and Founding."
+                      : "Not set up yet."
+                    : free
+                      ? "Captures paused. Subscription required."
+                      : stream.expired
+                        ? "Key expired. Captures are missed until you replace it."
+                        : stream.lastCaptureAt
+                          ? `Last capture ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(stream.lastCaptureAt)}`
+                          : "Waiting for your first capture"
+                }
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={
+                      stream
+                        ? "Manage Sandbar Stream"
+                        : free
+                          ? "Unlock Sandbar Stream"
+                          : "Set up Sandbar Stream"
+                    }
+                    disabled={plan === null}
+                    onClick={() =>
+                      free && !stream
+                        ? openMembership("connections")
+                        : setStreamOpen(true)
+                    }
+                  >
+                    {stream ? "Manage" : free ? "See plans" : "Set up"}
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </RowGroup>
+        <p className="text-xs text-muted-foreground">
+          Turning this off hides setup. A connection keeps working until you
+          disconnect it here or revoke its key under Connections → Access.
+        </p>
+      </Section>
+      <StreamSetupDialog
+        open={streamOpen}
+        onOpenChange={setStreamOpen}
+        plan={plan}
+      />
+    </div>
+  );
+}
+
 function SettingsPage() {
   const subscriptions = useMembership();
   const plan = subscriptions.plan;
@@ -1530,6 +1707,7 @@ function SettingsPage() {
         <ConnectionsSection plan={plan} />
         <PluginsSection />
         <AppearanceSection />
+        <ExperimentsSection plan={plan} />
         <details className="border-t pt-4">
           <summary className="cursor-pointer text-sm text-muted-foreground">
             Other settings

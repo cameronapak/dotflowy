@@ -109,23 +109,65 @@ jobs:
           echo "CANDIDATE_RUN=$run_id" >> "$GITHUB_ENV"
           echo "Candidate $candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
           echo "Candidate $candidate, base $RELEASE_BASE, validation run $run_id" >> "$GITHUB_STEP_SUMMARY"
+          run_error=$(mktemp)
+          trap 'rm -f "$run_error"' EXIT
           while (( SECONDS < deadline )); do
             test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_BASE" || {
               echo "::error::Main advanced during candidate validation; stop before promotion."
               exit 1
             }
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+            if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" 2> "$run_error"); then
+              if grep -qx 'gh: Not Found (HTTP 404)' "$run_error"; then
+                sleep 15
+                continue
+              fi
+              cat "$run_error" >&2
+              exit 1
+            fi
             jq -e --arg sha "$candidate" --arg branch "$branch" --arg repo "$GITHUB_REPOSITORY" \
               '.head_sha == $sha and .head_branch == $branch and
                .repository.full_name == $repo and .head_repository.full_name == $repo and
                .path == ".github/workflows/cli.yml" and .event == "workflow_dispatch"' \
-              <<< "$run" > /dev/null
+              <<< "$run" > /dev/null || {
+              echo "::error::Run $run_id is not the CLI validation dispatched for $candidate."
+              exit 1
+            }
             if [ "$(jq -r .status <<< "$run")" = completed ]; then
-              jq -e '.conclusion == "success"' <<< "$run" > /dev/null
               attempt=$(jq -er '.run_attempt' <<< "$run")
+              # Right after a rerun request, the run can still report the
+              # attempt it replaces.
+              if [ "$attempt" = "${rerun_from:-}" ]; then
+                sleep 15
+                continue
+              fi
+              conclusion=$(jq -r .conclusion <<< "$run")
               # Bind results to this completed attempt, not a previous rerun.
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" | \
-                jq -e --arg sha "$candidate" '
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
+              if [ "$conclusion" != success ]; then
+                unfinished=$(jq -r '.jobs[] | select(.conclusion != "success") |
+                  "\(.name): \(.conclusion // .status), runner \(.runner_id // 0), \(.steps | length) steps"' <<< "$jobs")
+                echo "CLI candidate run $run_id attempt $attempt concluded $conclusion:"
+                echo "$unfinished"
+                # GitHub fails a run whose hosted job it never placed, such as
+                # macOS arm64 at capacity, after ~15 minutes: that job is
+                # cancelled with no runner and no steps. Rerun the whole exact
+                # candidate for that alone; never retry a test that ran.
+                if [ "$conclusion" = failure ] && (( attempt < 3 )) && jq -e '
+                  [.jobs[] | select(.conclusion != "success")] | length > 0 and
+                  all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0)
+                ' <<< "$jobs" > /dev/null; then
+                  echo "::warning::CLI candidate attempt $attempt had jobs no hosted runner acquired; rerunning run $run_id."
+                  gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/rerun" > /dev/null || {
+                    echo "::error::Could not rerun CLI candidate run $run_id; rerun it or start a fresh deploy."
+                    exit 1
+                  }
+                  rerun_from=$attempt
+                  continue
+                fi
+                echo "::error::CLI candidate run $run_id attempt $attempt concluded $conclusion; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
+                exit 1
+              fi
+              jq -e --arg sha "$candidate" '
                   .total_count == 7 and (.jobs | length) == 7 and
                   ([.jobs[].name] | sort) == ([
                     "test (ubuntu-latest, 22)", "test (ubuntu-latest, 24)",
@@ -134,12 +176,15 @@ jobs:
                     "changeset"
                   ] | sort) and
                   all(.jobs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")
-                ' > /dev/null
+                ' <<< "$jobs" > /dev/null || {
+                echo "::error::CLI candidate run $run_id attempt $attempt lacks the seven successful jobs on $candidate."
+                exit 1
+              }
               break
             fi
             sleep 15
           done
-          (( SECONDS < deadline )) || { echo "CLI candidate validation timed out"; exit 1; }
+          (( SECONDS < deadline )) || { echo "::error::CLI candidate validation timed out"; exit 1; }
       - name: Push release commit and tag atomically
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
@@ -157,6 +202,12 @@ jobs:
         working-directory: landing
         run: bunx --no-install wrangler deploy
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Apply D1 migrations
+        run: bunx --no-install wrangler d1 migrations apply dotflowy-db --remote
+        env:
+          CI: "true"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy app

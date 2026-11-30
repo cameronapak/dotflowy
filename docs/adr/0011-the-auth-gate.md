@@ -36,9 +36,11 @@ singleton.
 **The shell is public; only the data API is gated.** The Worker serves the static SPA (so the login
 screen can load) and `/api/auth/*` (Better Auth's own handler) without a session; `/api/nodes` and
 `/api/kv` require a valid session (`auth.api.getSession`) and 401 otherwise. The client gates the
-editor behind `useSession()` (root `AuthGate`) and shows the login screen when signed out. This
-**replaced** the old three-tier `authorize()` (Cloudflare Access + localhost + HTTP Basic Auth, in
-`git log`): Access can't do public self-serve signup, which a multi-tenant product needs.
+editor behind `useSession()` (root `AuthGate`) and shows the login screen when signed out. The
+initial HTML and pending gate show the same noninteractive opening state, without any account or
+outline data. Better Auth **replaced** the old three-tier `authorize()` (Cloudflare Access +
+localhost + HTTP Basic Auth, in `git log`): Access can't do public self-serve signup, which a
+multi-tenant product needs.
 
 **Owner-continuity bridge.** The pre-auth outline lives in the constant `'default'` DO (seeded from
 legacy D1). Setting the `OWNER_USER_ID` secret to the owner's `user.id` maps that one account back

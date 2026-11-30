@@ -13,6 +13,7 @@ import type { FeedbackSubmission } from "../src/data/feedback";
 import type { Node } from "../src/data/wire-schema";
 import type { OutlineSnapshot } from "./backup";
 import type {
+  ApiKeyCreateBody,
   CaptureBody,
   CaptureReceipt,
   CaptureResult,
@@ -62,7 +63,7 @@ async function fixture<A = unknown>(
 }
 
 async function fixtureResponse<A = unknown>(path: string, input: FixtureInput) {
-  const response = await mf.dispatchFetch(`http://fixture/fixture/${path}`, {
+  const response = await mf.dispatchFetch(`http://localhost/fixture/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
@@ -74,7 +75,7 @@ async function fixtureResponse<A = unknown>(path: string, input: FixtureInput) {
 async function api(path: string, key: string, body?: typeof CaptureBody.Type) {
   const headers = new Headers({ authorization: `Bearer ${key}` });
   if (body !== undefined) headers.set("content-type", "application/json");
-  const response = await mf.dispatchFetch(`http://fixture${path}`, {
+  const response = await mf.dispatchFetch(`http://localhost${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: Object.fromEntries(headers),
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -183,7 +184,7 @@ beforeAll(async () => {
               type: "text",
               value: "disposable-capture-test-secret-not-for-production",
             },
-            BETTER_AUTH_URL: { type: "text", value: "http://fixture" },
+            BETTER_AUTH_URL: { type: "text", value: "http://localhost" },
             STRIPE_SECRET_KEY: {
               type: "text",
               value: "sk_test_disposable_membership_fixture",
@@ -199,7 +200,7 @@ beforeAll(async () => {
             ADMIN_EMAILS: {
               type: "text",
               value:
-                "feedback-other@capture.test,capabilities-admin@capture.test,rewards-admin@capture.test,mcp-feedback-admin@capture.test",
+                "feedback-other@capture.test,capabilities-admin@capture.test,rewards-admin@capture.test,reconnect-admin@capture.test,mcp-feedback-admin@capture.test",
             },
           },
           exports: {
@@ -402,6 +403,8 @@ beforeAll(async () => {
     "0020_feedback_replies.sql",
     "0021_pro_trial_checkout.sql",
     "0022_pro_rewards.sql",
+    "0023_better_auth_1_7.sql",
+    "0024_stream_capture.sql",
   ]) {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -429,12 +432,12 @@ test("membership gates theme writes, keeps the launch exception narrow, and scop
       .bind(email, id)
       .run();
     const response = await mf.dispatchFetch(
-      "http://fixture/api/auth/sign-in/email",
+      "http://localhost/api/auth/sign-in/email",
       {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "http://fixture",
+          origin: "http://localhost",
         },
         body: JSON.stringify({ email, password }),
       },
@@ -632,6 +635,118 @@ test("membership gates theme writes, keeps the launch exception narrow, and scop
   expect((await request(adminCookie, "/api/admin/feedback")).status).toBe(200);
 });
 
+test("reconnect notices require an admin session or scoped bearer and preview validated recipients", async () => {
+  const db = await mf.getD1Database("DB");
+  const origin = (await mf.ready).origin;
+  const password = "reconnect-fixture-password";
+  const passwordHash = await hashPassword(password);
+  async function signIn(id: string) {
+    await fixture("seed", { userId: id, password: passwordHash });
+    const email = `${id}@capture.test`;
+    await db
+      .prepare('UPDATE "user" SET email = ? WHERE id = ?')
+      .bind(email, id)
+      .run();
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/auth/sign-in/email",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost",
+        },
+        body: JSON.stringify({ email, password }),
+      },
+    );
+    expect(response.status).toBe(200);
+    return response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+  }
+  const freeCookie = await signIn("reconnect-user");
+  const adminCookie = await signIn("reconnect-admin");
+  const operatorToken = "disposable-reconnect-operator-token-1234567890";
+  for (const [secret, token, status] of [
+    [operatorToken, operatorToken, 200],
+    [operatorToken, "wrong-reconnect-operator-token-1234567890", 404],
+    [operatorToken, "short", 404],
+    ["short", "short", 404],
+    [undefined, operatorToken, 404],
+  ] as const) {
+    const headers = new Headers({
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    });
+    if (secret) headers.set("x-fixture-reconnect-secret", secret);
+    const response = await mf.dispatchFetch(
+      `${origin}/api/admin/reconnect-notice`,
+      {
+        method: "POST",
+        headers: Object.fromEntries(headers.entries()),
+        body: JSON.stringify({ recipients: ["recipient@example.test"] }),
+      },
+    );
+    expect(response.status).toBe(status);
+    if (status === 200)
+      expect(await response.json()).toMatchObject({ dryRun: true });
+  }
+  expect(
+    (
+      await mf.dispatchFetch(`${origin}/api/admin/feedback`, {
+        headers: {
+          authorization: `Bearer ${operatorToken}`,
+          "x-fixture-reconnect-secret": operatorToken,
+        },
+      })
+    ).status,
+  ).toBe(404);
+  type ReconnectFixtureBody = {
+    recipients?: string[];
+    dryRun?: boolean | string;
+  };
+  const reconnect = (
+    cookie: string,
+    body: ReconnectFixtureBody,
+    method = "POST",
+  ) =>
+    mf.dispatchFetch(`${origin}/api/admin/reconnect-notice`, {
+      method,
+      headers: { cookie, "content-type": "application/json", origin },
+      body: method === "POST" ? JSON.stringify(body) : undefined,
+    });
+  for (const cookie of ["", freeCookie]) {
+    expect((await reconnect(cookie, {})).status).toBe(404);
+    expect((await reconnect(cookie, {}, "GET")).status).toBe(404);
+  }
+  expect((await reconnect(adminCookie, {}, "GET")).status).toBe(405);
+  for (const body of [
+    {},
+    { recipients: [] },
+    { recipients: ["invalid"] },
+    {
+      recipients: Array.from(
+        { length: 51 },
+        (_, i) => `recipient${i}@example.test`,
+      ),
+    },
+    { recipients: ["recipient@example.test"], dryRun: "false" },
+  ])
+    expect((await reconnect(adminCookie, body)).status).toBe(400);
+  const preview = await reconnect(adminCookie, {
+    recipients: ["Recipient@example.test", "recipient@example.test"],
+    dryRun: true,
+  });
+  expect(preview.status).toBe(200);
+  expect(await preview.json()).toMatchObject({
+    dryRun: true,
+    results: [{ email: "recipient@example.test", status: "simulated" }],
+    message: {
+      subject: "A quick sign-in refresh for your Dotflowy connections",
+    },
+  });
+});
+
 test("only a signed paid checkout queues a welcome, and webhook retries cannot revive a dismissed note", async () => {
   const db = await mf.getD1Database("DB");
   const userId = randomUUID();
@@ -692,7 +807,7 @@ test("only a signed paid checkout queues a welcome, and webhook retries cannot r
       },
     });
   const send = (body: string, secret = webhookSecret) =>
-    mf.dispatchFetch("http://fixture/api/auth/stripe/webhook", {
+    mf.dispatchFetch("http://localhost/api/auth/stripe/webhook", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -774,11 +889,11 @@ test("standalone codes bind atomically to their first redeemer, track private hi
   async function login(id: string = randomUUID()) {
     await fixture("seed", { userId: id, password: hash });
     const response = await mf.dispatchFetch(
-      `http://fixture/api/auth/sign-in/email`,
+      `http://localhost/api/auth/sign-in/email`,
       {
         method: "POST",
         headers: {
-          origin: "http://fixture",
+          origin: "http://localhost",
           "content-type": "application/json",
         },
         body: JSON.stringify({ email: `${id}@capture.test`, password }),
@@ -1077,7 +1192,7 @@ test("standalone codes bind atomically to their first redeemer, track private hi
       successUrl: "/settings",
       cancelUrl: "/settings",
     },
-    "http://fixture",
+    "http://localhost",
   );
   expect(checkout.status, await checkout.clone().text()).toBe(200);
   const giftCheckout = [...trialCheckouts.values()].find(
@@ -1163,7 +1278,7 @@ test("standalone codes bind atomically to their first redeemer, track private hi
           successUrl: "/settings",
           cancelUrl: "/settings",
         },
-        "http://fixture",
+        "http://localhost",
       )
     ).status,
   ).toBe(200);
@@ -1631,10 +1746,13 @@ test("cardless trial setup is explicit, serialized, replayable and follows verif
   const password = "trial-fixture-password";
   await fixture("seed", { userId, password: await hashPassword(password) });
   const login = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-in/email",
+    "http://localhost/api/auth/sign-in/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email: `${userId}@capture.test`, password }),
     },
   );
@@ -1707,7 +1825,7 @@ test("cardless trial setup is explicit, serialized, replayable and follows verif
         successUrl: "/settings?checkout=success",
         cancelUrl: "/settings?checkout=canceled",
       },
-      "http://fixture",
+      "http://localhost",
     );
   // A live unused trial reservation excludes ordinary checkout as well as the
   // opposite direction below. Expired and consumed reservations do not.
@@ -1766,7 +1884,7 @@ test("cardless trial setup is explicit, serialized, replayable and follows verif
   ).toBe(403);
   expect(
     (
-      await mf.dispatchFetch(`http://fixture${path}`, {
+      await mf.dispatchFetch(`http://localhost${path}`, {
         method: "POST",
         body: JSON.stringify({ consent: true }),
       })
@@ -1901,7 +2019,7 @@ test("cardless trial setup is explicit, serialized, replayable and follows verif
       created: now,
       data: { object },
     });
-    return mf.dispatchFetch("http://fixture/api/auth/stripe/webhook", {
+    return mf.dispatchFetch("http://localhost/api/auth/stripe/webhook", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1933,7 +2051,7 @@ test("cardless trial setup is explicit, serialized, replayable and follows verif
   });
   const key = await fixture<Key>("key", { userId, permission: "read" });
   const mcp = () =>
-    mf.dispatchFetch("http://fixture/mcp", {
+    mf.dispatchFetch("http://localhost/mcp", {
       method: "POST",
       headers: {
         authorization: `Bearer ${key.key}`,
@@ -2033,10 +2151,13 @@ test("retained shards stay inert until authenticated account erasure, without af
   const email = `${randomUUID()}@capture.test`;
   const password = "disposable-test-password-1";
   const signup = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-up/email",
+    "http://localhost/api/auth/sign-up/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ name: "Deletion test", email, password }),
     },
   );
@@ -2053,10 +2174,13 @@ test("retained shards stay inert until authenticated account erasure, without af
     .bind(userId)
     .run();
   const signin = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-in/email",
+    "http://localhost/api/auth/sign-in/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email, password }),
     },
   );
@@ -2094,8 +2218,11 @@ test("retained shards stay inert until authenticated account erasure, without af
   }
   const namespace = await mf.getDurableObjectNamespace("SHARD");
   expect(
-    (await namespace.get(namespace.idFromName(userId)).fetch("http://fixture/"))
-      .status,
+    (
+      await namespace
+        .get(namespace.idFromName(userId))
+        .fetch("http://localhost/")
+    ).status,
   ).toBe(404);
   await mf.unsafeEvictDurableObject("capture-test", "ShardDO", {
     name: userId,
@@ -2105,12 +2232,12 @@ test("retained shards stay inert until authenticated account erasure, without af
   ]);
 
   const refused = await mf.dispatchFetch(
-    "http://fixture/api/auth/delete-user",
+    "http://localhost/api/auth/delete-user",
     {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: "http://fixture",
+        origin: "http://localhost",
         cookie,
       },
       body: JSON.stringify({ password: "wrong password" }),
@@ -2121,12 +2248,12 @@ test("retained shards stay inert until authenticated account erasure, without af
     { value: "retain me" },
   ]);
   const deleted = await mf.dispatchFetch(
-    "http://fixture/api/auth/delete-user",
+    "http://localhost/api/auth/delete-user",
     {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: "http://fixture",
+        origin: "http://localhost",
         cookie,
       },
       body: JSON.stringify({ password }),
@@ -2182,7 +2309,7 @@ test("persisted cutover receipts still prevent replacing a recovered outline", a
       "completed-cutover",
     );
     const response = await mf.dispatchFetch(
-      "http://fixture/fixture/restore-snapshot",
+      "http://localhost/fixture/restore-snapshot",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -2210,10 +2337,13 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     throw new Error(`fixture capture failed: ${capture.error}`);
   const { nodeId } = capture.receipt;
   const signin = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-in/email",
+    "http://localhost/api/auth/sign-in/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email: `${userId}@capture.test`, password }),
     },
   );
@@ -2223,11 +2353,11 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     .map((value) => value.split(";")[0])
     .join("; ");
   const patch = (updates: unknown[]) =>
-    mf.dispatchFetch("http://fixture/api/nodes", {
+    mf.dispatchFetch("http://localhost/api/nodes", {
       method: "PATCH",
       headers: {
         "content-type": "application/json",
-        origin: "http://fixture",
+        origin: "http://localhost",
         cookie,
       },
       body: JSON.stringify({ updates }),
@@ -2283,12 +2413,12 @@ test("feedback widget config requires the pinned real session, not email, admin 
   for (const userId of ["feedback-owner", "feedback-other"]) {
     await fixture("seed", { userId, password: await hashPassword(password) });
     const signin = await mf.dispatchFetch(
-      "http://fixture/api/auth/sign-in/email",
+      "http://localhost/api/auth/sign-in/email",
       {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "http://fixture",
+          origin: "http://localhost",
         },
         body: JSON.stringify({ email: `${userId}@capture.test`, password }),
       },
@@ -2303,13 +2433,13 @@ test("feedback widget config requires the pinned real session, not email, admin 
   }
   const request = (cookie = "", method = "GET") =>
     mf.dispatchFetch(
-      "http://fixture/api/feedback-widget?userId=feedback-owner",
+      "http://localhost/api/feedback-widget?userId=feedback-owner",
       {
         method,
         headers: {
           cookie,
           "x-user-id": "feedback-owner",
-          origin: "http://fixture",
+          origin: "http://localhost",
         },
       },
     );
@@ -2329,15 +2459,18 @@ test("feedback widget config requires the pinned real session, not email, admin 
   const wrongMethod = await request(cookies[0], "POST");
   expect(wrongMethod.status).toBe(405);
   expect(wrongMethod.headers.get("allow")).toBe("GET");
-  const signedOut = await mf.dispatchFetch("http://fixture/api/auth/sign-out", {
-    method: "POST",
-    headers: {
-      cookie: cookies[0],
-      origin: "http://fixture",
-      "content-type": "application/json",
+  const signedOut = await mf.dispatchFetch(
+    "http://localhost/api/auth/sign-out",
+    {
+      method: "POST",
+      headers: {
+        cookie: cookies[0],
+        origin: "http://localhost",
+        "content-type": "application/json",
+      },
+      body: "{}",
     },
-    body: "{}",
-  });
+  );
   expect(signedOut.status).toBe(200);
   expect((await request(cookies[0])).status).toBe(404);
 });
@@ -2852,6 +2985,268 @@ test("key storage, expiry boundary, revocation, tenant isolation, and password v
   ).toBe(401);
 });
 
+test("Stream captures stay account-bound, replay safely across days and rotation, and stop on revocation", async () => {
+  const userId = randomUUID();
+  const password = "disposable-stream-test-password";
+  await fixture("seed", { userId, password: await hashPassword(password) });
+  const signin = await mf.dispatchFetch(
+    "http://localhost/api/auth/sign-in/email",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
+      body: JSON.stringify({ email: `${userId}@capture.test`, password }),
+    },
+  );
+  expect(signin.status).toBe(200);
+  const cookie = signin.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  async function manage(
+    method: string,
+    body?: Partial<typeof ApiKeyCreateBody.Type> & { id?: string },
+  ) {
+    return mf.dispatchFetch("http://localhost/api/keys", {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+        cookie,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+  const config: typeof ApiKeyCreateBody.Type = {
+    name: "Sandbar Stream",
+    captureConnection: {
+      source: "sandbar-stream",
+      timeZone: "Pacific/Kiritimati",
+    },
+  };
+  expect((await manage("POST", config)).status).toBe(403);
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "INSERT INTO subscription (id, plan, referenceId, status) VALUES (?, 'unlimited', ?, 'trialing')",
+    )
+    .bind(randomUUID(), userId)
+    .run();
+  expect(
+    (await manage("POST", { ...config, permission: "write" })).status,
+  ).toBe(400);
+  expect(
+    (
+      await manage("POST", {
+        ...config,
+        captureConnection: {
+          source: "sandbar-stream",
+          timeZone: "not a timezone",
+        },
+      })
+    ).status,
+  ).toBe(400);
+  const created = await manage("POST", config);
+  expect(created.status).toBe(201);
+  // SAFETY: These are the public issuance and receipt contracts asserted below.
+  const first = (await created.json()) as {
+    key: string;
+    entry: CaptureKeyEntry;
+  };
+  expect(first.entry.permission).toBe("capture");
+  expect(first.entry.lastCaptureAt).toBeNull();
+  const path = `/api/integrations/sandbar-stream/${first.entry.id}`;
+  async function send(
+    token: string,
+    body: {
+      text?: string;
+      interaction_id?: string;
+      userId?: string;
+      date?: string;
+    },
+    target = path,
+  ) {
+    const response = await mf.dispatchFetch(`http://localhost${target}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    // SAFETY: The production capture route returns receipt fields on success;
+    // failing deliveries below assert only their HTTP status.
+    return {
+      status: response.status,
+      body: (await response.json()) as CaptureReceipt & { replayed: boolean },
+    };
+  }
+  const payload = {
+    text: "Remember to buy apples",
+    interaction_id: "opaque source id, not necessarily a UUID",
+  };
+  const neighbor = await account();
+  expect((await send(neighbor.key, payload)).status).toBe(401);
+  expect((await send(first.key, payload, `${path}-wrong`)).status).toBe(401);
+  expect((await send("", payload)).status).toBe(401);
+  expect((await send(first.key, { text: payload.text })).status).toBe(400);
+  expect(
+    (await send(first.key, { ...payload, interaction_id: " " })).status,
+  ).toBe(400);
+  expect((await send(first.key, { ...payload, text: " " })).status).toBe(400);
+  expect(
+    (await send(first.key, { ...payload, text: "a".repeat(10_001) })).status,
+  ).toBe(400);
+  const accepted = await send(first.key, {
+    ...payload,
+    userId: neighbor.userId,
+    date: "2001-01-01",
+  });
+  expect(accepted.status).toBe(200);
+  expect(accepted.body.replayed).toBe(false);
+  expect(accepted.body.date).toBe(
+    new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10),
+  );
+  expect(
+    (await fixture<Inspection>("inspect", { userId: neighbor.userId })).snapshot
+      .nodes,
+  ).toHaveLength(0);
+  // Simulate the receiver choosing a different calendar day on the next delivery.
+  await db
+    .prepare(
+      "UPDATE capture_key SET captureTimeZone = 'Pacific/Honolulu' WHERE id = ?",
+    )
+    .bind(first.entry.id)
+    .run();
+  const replay = await send(first.key, payload);
+  expect(replay.status).toBe(200);
+  expect(replay.body).toEqual({ ...accepted.body, replayed: true });
+  expect(
+    (await send(first.key, { ...payload, text: "Changed in Stream" })).status,
+  ).toBe(409);
+  await fixture("edit", {
+    userId,
+    nodeId: accepted.body.nodeId,
+    updatedText: "Edited in Dotflowy",
+  });
+  expect((await send(first.key, payload)).body.replayed).toBe(true);
+  let outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(
+    outline.nodes.find((node) => node.id === accepted.body.nodeId)?.text,
+  ).toBe("Edited in Dotflowy");
+  // Stream captures are externally sent, not AI-created (ADR 0097).
+  expect(
+    outline.nodes.find((node) => node.id === accepted.body.nodeId)?.origin,
+  ).toBe("Sandbar Stream");
+  // Only a key minted by Shortcut setup is attributed at /api/capture; a
+  // generic key sends the same request, so its capture stays unlabeled.
+  const shortcutKey = await manage("POST", {
+    name: "iPhone",
+    captureConnection: { source: "apple-shortcut" },
+  });
+  expect(shortcutKey.status).toBe(201);
+  const plainKey = await manage("POST", { name: "Script" });
+  expect(plainKey.status).toBe(201);
+  const captured: Record<string, string | null | undefined> = {};
+  for (const [label, created] of [
+    ["shortcut", shortcutKey],
+    ["plain", plainKey],
+  ] as const) {
+    // SAFETY: The public issuance contract asserted throughout this test.
+    const issued = (await created.json()) as {
+      key: string;
+      entry: CaptureKeyEntry;
+    };
+    const saved = await api("/api/capture", issued.key, {
+      attemptId: randomUUID(),
+      date: "2026-01-02",
+      text: `${label} capture`,
+    });
+    expect(saved.response.status).toBe(200);
+    captured[label] = (
+      await fixture<Inspection>("inspect", { userId })
+    ).snapshot.nodes.find((node) => node.id === saved.body!.nodeId)?.origin;
+  }
+  expect(captured).toEqual({ shortcut: "Apple Shortcut", plain: null });
+  const rotated = await manage("PATCH", { id: first.entry.id, expiry: "90d" });
+  expect(rotated.status).toBe(200);
+  // SAFETY: The public rotation response has the same issuance contract.
+  const replacement = (await rotated.json()) as {
+    key: string;
+    entry: CaptureKeyEntry;
+  };
+  expect(replacement.entry.id).toBe(first.entry.id);
+  expect(replacement.entry.captureSource).toBe("sandbar-stream");
+  expect((await send(first.key, payload)).status).toBe(401);
+  expect((await send(replacement.key, payload)).body).toEqual({
+    ...accepted.body,
+    replayed: true,
+  });
+  const listing = await manage("GET");
+  // SAFETY: GET /api/keys returns metadata only, checked for secret absence below.
+  const listed = (await listing.json()) as { keys: CaptureKeyEntry[] };
+  expect(JSON.stringify(listed)).not.toContain(replacement.key);
+  expect(
+    listed.keys.find((key) => key.id === first.entry.id)?.lastCaptureAt,
+  ).toBeGreaterThan(0);
+  await fixture("delete", { userId, nodeId: accepted.body.nodeId });
+  expect((await send(replacement.key, payload)).body.replayed).toBe(true);
+  outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(outline.nodes.some((node) => node.id === accepted.body.nodeId)).toBe(
+    false,
+  );
+  const fresh = await send(replacement.key, {
+    ...payload,
+    interaction_id: "new interaction",
+  });
+  expect(fresh.status).toBe(200);
+  expect(fresh.body.replayed).toBe(false);
+  await db
+    .prepare("UPDATE subscription SET status='past_due' WHERE referenceId=?")
+    .bind(userId)
+    .run();
+  expect(
+    (await send(replacement.key, { ...payload, interaction_id: "unpaid" }))
+      .status,
+  ).toBe(403);
+  expect((await send(replacement.key, payload)).status).toBe(403);
+  expect(
+    (await manage("PATCH", { id: first.entry.id, expiry: "90d" })).status,
+  ).toBe(403);
+  expect((await manage("GET")).status).toBe(200);
+  await db
+    .prepare(
+      "UPDATE subscription SET plan='founding', status='active' WHERE referenceId=?",
+    )
+    .bind(userId)
+    .run();
+  const resumed = await send(replacement.key, {
+    ...payload,
+    interaction_id: "unpaid",
+  });
+  expect(resumed.status).toBe(200);
+  expect(resumed.body.replayed).toBe(false);
+  await db
+    .prepare("DELETE FROM subscription WHERE referenceId=?")
+    .bind(userId)
+    .run();
+  expect((await manage("DELETE", { id: first.entry.id })).status).toBe(200);
+  expect(
+    (
+      await send(replacement.key, {
+        ...payload,
+        interaction_id: "after disconnect",
+      })
+    ).status,
+  ).toBe(401);
+  outline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(
+    outline.nodes.find((node) => node.id === fresh.body.nodeId)?.text,
+  ).toBe(payload.text);
+});
+
 test("real password change and reset revoke keys; sign-out does not", async () => {
   const email = `${randomUUID()}@capture.test`;
   const password = "disposable-test-password-1";
@@ -2867,10 +3262,10 @@ test("real password change and reset revoke keys; sign-out does not", async () =
   const auth = (path: string, body: AuthBody, cookie?: string) => {
     const headers = new Headers({
       "content-type": "application/json",
-      origin: "http://fixture",
+      origin: "http://localhost",
     });
     if (cookie) headers.set("cookie", cookie);
-    return mf.dispatchFetch(`http://fixture/api/auth/${path}`, {
+    return mf.dispatchFetch(`http://localhost/api/auth/${path}`, {
       method: "POST",
       headers: Object.fromEntries(headers),
       body: JSON.stringify(body),
@@ -2900,11 +3295,11 @@ test("real password change and reset revoke keys; sign-out does not", async () =
     .map((value) => value.split(";")[0])
     .join("; ");
   const beforeCreation = Date.now();
-  const created = await mf.dispatchFetch("http://fixture/api/keys", {
+  const created = await mf.dispatchFetch("http://localhost/api/keys", {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      origin: "http://fixture",
+      origin: "http://localhost",
       cookie,
     },
     // Omitting expiry exercises the canonical route's secure default.
@@ -2918,7 +3313,7 @@ test("real password change and reset revoke keys; sign-out does not", async () =
     beforeCreation + 30 * 86400000,
   );
   expect(first.entry.expiresAt).toBeLessThanOrEqual(Date.now() + 30 * 86400000);
-  const handshake = await mf.dispatchFetch("http://fixture/mcp", {
+  const handshake = await mf.dispatchFetch("http://localhost/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -2937,9 +3332,9 @@ test("real password change and reset revoke keys; sign-out does not", async () =
   const rotate = (
     body: RotationRequest,
     path = "/api/keys",
-    origin = "http://fixture",
+    origin = "http://localhost",
   ) =>
-    mf.dispatchFetch(`http://fixture${path}`, {
+    mf.dispatchFetch(`http://localhost${path}`, {
       method: "PATCH",
       headers: { "content-type": "application/json", origin, cookie },
       body: JSON.stringify(body),
@@ -2996,11 +3391,11 @@ test("real password change and reset revoke keys; sign-out does not", async () =
       authorization: `Bearer ${rotated.key}`,
     }),
   ).toEqual({ authenticated: true });
-  const deniedRotation = await mf.dispatchFetch("http://fixture/api/keys", {
+  const deniedRotation = await mf.dispatchFetch("http://localhost/api/keys", {
     method: "PATCH",
     headers: {
       "content-type": "application/json",
-      origin: "http://fixture",
+      origin: "http://localhost",
       authorization: `Bearer ${rotated.key}`,
     },
     body: JSON.stringify({ id: rotated.entry.id }),
@@ -3022,7 +3417,7 @@ test("real password change and reset revoke keys; sign-out does not", async () =
       authorization: `Bearer ${first.key}`,
     }),
   ).toEqual({ authenticated: true });
-  const listing = await mf.dispatchFetch("http://fixture/api/keys", {
+  const listing = await mf.dispatchFetch("http://localhost/api/keys", {
     headers: { cookie },
   });
   expect(listing.status).toBe(200);
@@ -3066,7 +3461,7 @@ test("real password change and reset revoke keys; sign-out does not", async () =
   ).toEqual({ authenticated: true });
   const requested = await auth("request-password-reset", {
     email,
-    redirectTo: "http://fixture/reset-password",
+    redirectTo: "http://localhost/reset-password",
   });
   expect(requested.status, await requested.clone().text()).toBe(200);
   const token = await db
@@ -3159,27 +3554,109 @@ test("invalid capture input creates no nodes; key management enforces origin and
   expect(escalation.response.status).toBe(400);
 });
 
+test("stale OAuth clients get fixed remove-and-add guidance without changing other authorization errors", async () => {
+  const origin = (await mf.ready).origin;
+  for (const path of [
+    "/api/auth/mcp/authorize",
+    "/api/auth/oauth2/authorize",
+  ]) {
+    const query = new URLSearchParams({
+      client_id: '<script>alert("untrusted-client")</script>',
+      response_type: "code",
+      redirect_uri: "https://untrusted.example/callback",
+      error_description: '<script>alert("untrusted-description")</script>',
+    });
+    const response = await mf.dispatchFetch(`${origin}${path}?${query}`, {
+      redirect: "manual",
+    });
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("content-type")).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("This AI app is using an old Dotflowy connection.");
+    expect(html).toContain(
+      "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp.",
+    );
+    expect(html).toContain("For the CLI, run <code>dotflowy login</code>.");
+    expect(html).not.toContain("untrusted");
+    const missingResponseType = await mf.dispatchFetch(
+      `${origin}${path}?client_id=old-client`,
+      { redirect: "manual" },
+    );
+    expect(missingResponseType.status).toBe(302);
+    const location = new URL(
+      missingResponseType.headers.get("location")!,
+      origin,
+    );
+    expect(location.pathname).toBe("/api/auth/error");
+    expect(location.searchParams.get("error")).toBe("invalid_request");
+  }
+});
+
 test("OAuth discovery, explicit account-bound consent, refresh rotation and isolated revocation", async () => {
   const db = await mf.getD1Database("DB");
-  const origin = "http://fixture";
+  const origin = "http://localhost";
   for (const path of ["/mcp", "/api/mcp"]) {
-    const denied = await mf.dispatchFetch(`${origin}${path}`, {
-      method: "POST",
-    });
-    expect(denied.status).toBe(401);
-    const metadataUrl = denied.headers
-      .get("www-authenticate")!
-      .match(/resource_metadata="([^"]+)"/)![1]!;
-    expect(await (await mf.dispatchFetch(metadataUrl)).json()).toMatchObject({
-      resource: `${origin}${path}`,
-      authorization_servers: [origin],
-    });
+    for (const authorization of [
+      undefined,
+      "Bearer invalid-oauth-token",
+      "Bearer dfk_invalid",
+    ]) {
+      const denied = await mf.dispatchFetch(`${origin}${path}`, {
+        method: "POST",
+        headers: authorization ? { authorization } : {},
+      });
+      expect(denied.status).toBe(401);
+      expect(await denied.json()).toEqual({
+        error: "unauthorized",
+        error_description:
+          "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
+      });
+      expect(denied.headers.get("content-type")).toBe("application/json");
+      expect(denied.headers.get("access-control-allow-origin")).toBe("*");
+      expect(denied.headers.get("access-control-expose-headers")).toBe(
+        "WWW-Authenticate",
+      );
+      const metadataUrl = denied.headers
+        .get("www-authenticate")!
+        .match(/resource_metadata="([^"]+)"/)![1]!;
+      expect(new URL(metadataUrl).pathname).toBe(
+        `/.well-known/oauth-protected-resource${path}`,
+      );
+      expect(denied.headers.get("www-authenticate")).toBe(
+        `Bearer resource_metadata="${metadataUrl}"`,
+      );
+      expect(await (await mf.dispatchFetch(metadataUrl)).json()).toMatchObject({
+        resource: `${origin}${path}`,
+        authorization_servers: [`${origin}/api/auth`],
+      });
+    }
   }
   expect(
     await (
       await mf.dispatchFetch(`${origin}/.well-known/oauth-protected-resource`)
     ).json(),
   ).toMatchObject({ resource: `${origin}/mcp` });
+  expect(
+    (
+      await mf.dispatchFetch(
+        `${origin}/.well-known/oauth-protected-resource/mcp`,
+        { method: "HEAD" },
+      )
+    ).status,
+  ).toBe(200);
+  const discovery = await (
+    await mf.dispatchFetch(`${origin}/.well-known/oauth-authorization-server`)
+  ).json();
+  expect(discovery).toMatchObject({
+    issuer: `${origin}/api/auth`,
+    authorization_endpoint: `${origin}/api/auth/mcp/authorize`,
+    token_endpoint: `${origin}/api/auth/mcp/token`,
+    registration_endpoint: `${origin}/api/auth/mcp/register`,
+  });
   const cookies: [string, string] = ["", ""];
   const users = [];
   for (let i = 0; i < 2; i++) {
@@ -3211,9 +3688,28 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       client_name: "Local OAuth reviewer",
       redirect_uris: ["https://client.example/callback?existing=1"],
       token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
     }),
   });
   expect(register.status).toBe(201);
+  for (const [redirect, status] of [
+    ["http://127.0.0.1:8765/callback", 201],
+    ["http://untrusted.example/callback", 400],
+  ] as const) {
+    const native = await mf.dispatchFetch(`${origin}/api/auth/mcp/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Loopback CLI",
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+      }),
+    });
+    expect(native.status).toBe(status);
+    if (native.ok)
+      expect(await native.json()).toMatchObject({ application_type: "native" });
+  }
   // SAFETY: This successful DCR response is produced by the real provider; its client id is used in the exercised authorization flow.
   const client = (await register.json()) as { client_id: string };
   const verifier = "disposable-oauth-verifier-012345678901234567890123456789";
@@ -3258,6 +3754,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     const location = new URL(response.headers.get("location")!, origin);
     expect(location.pathname).toBe("/mcp-consent");
     expect(location.searchParams.has("code")).toBe(false);
+    expect(location.searchParams.get("consent_code")).toBeTruthy();
     return location.searchParams.get("consent_code")!;
   };
   const decide = (
@@ -3363,6 +3860,17 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     };
   };
   const first = await issue();
+  const stored = await db
+    .prepare("SELECT token FROM oauthAccessToken WHERE token = ?")
+    .bind(createHash("sha256").update(first.access_token).digest("base64url"))
+    .first();
+  expect(stored).not.toBeNull();
+  expect(
+    await db
+      .prepare("SELECT token FROM oauthAccessToken WHERE token = ?")
+      .bind(first.access_token)
+      .first(),
+  ).toBeNull();
   const unapproved = await authorize();
   for (const credentials of [
     {
@@ -3489,7 +3997,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       })
     ).status,
   ).not.toBe(200);
-  expect((await mcp(current.access_token)).status).toBe(200);
+  expect((await mcp(current.access_token)).status).toBe(401);
   const racing = await issue();
   const competitors = await Promise.all(
     [0, 1].map(() =>
@@ -3502,6 +4010,57 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(
     competitors.filter((response) => response.status === 200),
   ).toHaveLength(1);
+  expect((await mcp(racing.access_token)).status).toBe(401);
+  await tokenRequest({
+    grant_type: "refresh_token",
+    refresh_token: racing.refresh_token,
+  });
+  for (const response of competitors) {
+    if (response.ok) {
+      const pair = Schema.decodeUnknownSync(
+        Schema.Struct({
+          access_token: Schema.String,
+          refresh_token: Schema.String,
+        }),
+      )(await response.json());
+      expect((await mcp(pair.access_token)).status).toBe(401);
+      expect(
+        (
+          await tokenRequest({
+            grant_type: "refresh_token",
+            refresh_token: pair.refresh_token,
+          })
+        ).status,
+      ).not.toBe(200);
+    }
+  }
+  const interruptedRotation = await issue();
+  await db
+    .prepare(`CREATE TRIGGER revoke_during_rotation BEFORE INSERT ON oauthRefreshToken
+    WHEN NEW.userId = '${users[0]}' AND NEW.clientId = '${client.client_id}' BEGIN
+      DELETE FROM oauthAccessToken WHERE userId = NEW.userId AND clientId = NEW.clientId;
+      DELETE FROM oauthRefreshToken WHERE userId = NEW.userId AND clientId = NEW.clientId;
+      DELETE FROM oauthConsent WHERE userId = NEW.userId AND clientId = NEW.clientId;
+    END`)
+    .run();
+  try {
+    const interrupted = await tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: interruptedRotation.refresh_token,
+    });
+    expect(interrupted.status).not.toBe(200);
+    expect(
+      await db
+        .prepare(
+          "SELECT id FROM oauthRefreshToken WHERE userId = ? AND clientId = ?",
+        )
+        .bind(users[0], client.client_id)
+        .all(),
+    ).toMatchObject({ results: [] });
+  } finally {
+    await db.exec("DROP TRIGGER revoke_during_rotation");
+  }
+  await issue();
   const inFlight = await authorize();
   const workerOrigin = (await mf.ready).origin;
   const revoke = (cookie: string, requestOrigin = workerOrigin) =>
@@ -3523,6 +4082,19 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   });
   const revoked = await revoke(cookies[0]);
   expect(revoked.status, await revoked.text()).toBe(200);
+  expect(
+    (
+      await mf.dispatchFetch(`${origin}/api/mcp-connections`, {
+        method: "DELETE",
+        headers: {
+          cookie: cookies[0],
+          origin: workerOrigin,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ clientId: "unknown-client" }),
+      })
+    ).status,
+  ).toBe(200);
   expect((await mcp(current.access_token)).status).toBe(401);
   expect(
     (
@@ -3541,48 +4113,26 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       })
     ).status,
   ).toBe(401);
-  // Legacy credentials still work and refresh without retroactive consent.
-  await db
-    .prepare(
-      "INSERT INTO oauthAccessToken (id,accessToken,refreshToken,accessTokenExpiresAt,refreshTokenExpiresAt,clientId,userId,scopes,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)",
-    )
-    .bind(
-      randomUUID(),
-      "legacy-oauth-fixture",
-      "legacy-refresh-fixture",
-      Date.now() + 60000,
-      Date.now() + 60000,
-      client.client_id,
-      users[0],
-      "openid offline_access",
-      Date.now(),
-      Date.now(),
-    )
-    .run();
-  expect((await mcp("legacy-oauth-fixture")).status).toBe(200);
-  const legacyRefreshed = await tokenRequest({
-    grant_type: "refresh_token",
-    refresh_token: "legacy-refresh-fixture",
-  });
-  expect(legacyRefreshed.status).toBe(200);
-  // SAFETY: The provider's successful refresh response is exercised as an MCP bearer below.
-  const legacyCurrent = (await legacyRefreshed.json()) as {
-    access_token: string;
-  };
-  expect((await mcp(legacyCurrent.access_token)).status).toBe(200);
+  // The 1.7 reset intentionally invalidates old credentials; agents reconnect.
   expect((await mcp("legacy-oauth-fixture")).status).toBe(401);
-  expect((await revoke(cookies[0])).status).toBe(200);
-  expect((await mcp(legacyCurrent.access_token)).status).toBe(401);
+  expect(
+    (
+      await tokenRequest({
+        grant_type: "refresh_token",
+        refresh_token: "legacy-refresh-fixture",
+      })
+    ).status,
+  ).not.toBe(200);
 
   // Revoke after the approval reads pending state but before its write. The
   // provider must not restore consent after that pending state is deleted.
   const staleConsent = await authorize();
   await db
-    .prepare(`CREATE TRIGGER revoke_during_approval BEFORE UPDATE ON verification
+    .prepare(`CREATE TRIGGER revoke_during_approval BEFORE DELETE ON verification
     WHEN OLD.identifier = '${staleConsent}' BEGIN
       DELETE FROM oauthAccessToken WHERE userId = json_extract(OLD.value, '$.userId') AND clientId = json_extract(OLD.value, '$.clientId');
       DELETE FROM oauthConsent WHERE userId = json_extract(OLD.value, '$.userId') AND clientId = json_extract(OLD.value, '$.clientId');
-      DELETE FROM verification WHERE identifier = OLD.identifier;
+      UPDATE mcpGrant SET epoch = epoch + 1 WHERE userId = json_extract(OLD.value, '$.userId') AND clientId = json_extract(OLD.value, '$.clientId');
     END`)
     .run();
   try {
@@ -3635,19 +4185,21 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       headers: { cookie: cookies[1] },
     });
   await db
-    .prepare(
-      "UPDATE oauthAccessToken SET accessTokenExpiresAt = ? WHERE accessToken = ?",
+    .prepare("UPDATE oauthAccessToken SET expiresAt = ? WHERE token = ?")
+    .bind(
+      "2000-01-01T00:00:00.000Z",
+      createHash("sha256").update(otherUser.access_token).digest("base64url"),
     )
-    .bind("2000-01-01T00:00:00.000Z", otherUser.access_token)
     .run();
   expect(await (await otherConnections()).json()).toEqual({
     connections: [{ clientId: client.client_id, name: "Local OAuth reviewer" }],
   });
   await db
-    .prepare(
-      "UPDATE oauthAccessToken SET refreshTokenExpiresAt = ? WHERE accessToken = ?",
+    .prepare("UPDATE oauthRefreshToken SET expiresAt = ? WHERE token = ?")
+    .bind(
+      "2000-01-01T00:00:00.000Z",
+      createHash("sha256").update(otherUser.refresh_token).digest("base64url"),
     )
-    .bind("2000-01-01T00:00:00.000Z", otherUser.access_token)
     .run();
   expect(await (await otherConnections()).json()).toEqual({ connections: [] });
 });
@@ -3667,7 +4219,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
     params: { name?: string; arguments?: Record<string, string> } = {},
     path = "/mcp",
   ) => {
-    const response = await mf.dispatchFetch(`http://fixture${path}`, {
+    const response = await mf.dispatchFetch(`http://localhost${path}`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${key}`,
@@ -3813,10 +4365,13 @@ test("MCP feedback shares browser storage and limits, while inbox reads require 
   const password = "feedback-fixture-password";
   await fixture("seed", { userId, password: await hashPassword(password) });
   const signin = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-in/email",
+    "http://localhost/api/auth/sign-in/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email: `${userId}@capture.test`, password }),
     },
   );
@@ -3840,7 +4395,7 @@ test("MCP feedback shares browser storage and limits, while inbox reads require 
   });
   const db = await mf.getD1Database("DB");
   const rpc = async (key: string, method: string, params = {}) => {
-    const response = await mf.dispatchFetch("http://fixture/mcp", {
+    const response = await mf.dispatchFetch("http://localhost/mcp", {
       method: "POST",
       headers: {
         authorization: `Bearer ${key}`,
@@ -4032,7 +4587,7 @@ test("MCP feedback shares browser storage and limits, while inbox reads require 
   expect(stored?.app_version).toMatch(/^\d+\.\d+\.\d+/);
   // Eight browser reports and the two MCP reports share one rolling quota.
   for (let i = 0; i < 8; i++) {
-    const browser = await mf.dispatchFetch("http://fixture/api/feedback", {
+    const browser = await mf.dispatchFetch("http://localhost/api/feedback", {
       method: "POST",
       headers: { cookie, "content-type": "application/json" },
       body: JSON.stringify({
@@ -4125,10 +4680,13 @@ test("share target: launch hands text over without saving; Add to Today is sessi
   const userId = `share-${randomUUID()}`;
   await fixture("seed", { userId, password: await hashPassword(password) });
   const signin = await mf.dispatchFetch(
-    "http://fixture/api/auth/sign-in/email",
+    "http://localhost/api/auth/sign-in/email",
     {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://fixture" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email: `${userId}@capture.test`, password }),
     },
   );
@@ -4145,11 +4703,11 @@ test("share target: launch hands text over without saving; Add to Today is sessi
     headers: Record<string, string>,
     form = new FormData(),
   ) => {
-    const encoded = new Request("http://fixture/share", {
+    const encoded = new Request("http://localhost/share", {
       method: "POST",
       body: form,
     });
-    return mf.dispatchFetch("http://fixture/share", {
+    return mf.dispatchFetch("http://localhost/share", {
       method: "POST",
       headers: {
         cookie,
@@ -4177,7 +4735,7 @@ test("share target: launch hands text over without saving; Add to Today is sessi
     (
       await launch({
         "sec-fetch-site": "same-origin",
-        origin: "http://fixture",
+        origin: "http://localhost",
       })
     ).headers.get("location"),
   ).toBe("/share#");
@@ -4211,7 +4769,7 @@ test("share target: launch hands text over without saving; Add to Today is sessi
     headers: Record<string, string>,
     body: typeof CaptureBody.Type,
   ) =>
-    mf.dispatchFetch("http://fixture/api/share", {
+    mf.dispatchFetch("http://localhost/api/share", {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
@@ -4225,21 +4783,24 @@ test("share target: launch hands text over without saving; Add to Today is sessi
   expect(
     (
       await add(
-        { authorization: `Bearer ${key}`, origin: "http://fixture" },
+        { authorization: `Bearer ${key}`, origin: "http://localhost" },
         payload,
       )
     ).status,
   ).toBe(401);
   expect((await api("/api/capture", "", payload)).response.status).toBe(401);
-  const cookieOnCapture = await mf.dispatchFetch("http://fixture/api/capture", {
-    method: "POST",
-    headers: {
-      cookie,
-      origin: "http://fixture",
-      "content-type": "application/json",
+  const cookieOnCapture = await mf.dispatchFetch(
+    "http://localhost/api/capture",
+    {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: "http://localhost",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+  );
   expect(cookieOnCapture.status).toBe(401);
   // The session still needs this server's Origin.
   const foreign = await add({ cookie, origin: "https://evil.test" }, payload);
@@ -4248,7 +4809,7 @@ test("share target: launch hands text over without saving; Add to Today is sessi
     (await fixture<Inspection>("inspect", { userId })).snapshot.nodes,
   ).toEqual([]);
 
-  const saved = await add({ cookie, origin: "http://fixture" }, payload);
+  const saved = await add({ cookie, origin: "http://localhost" }, payload);
   expect(saved.status).toBe(200);
   // SAFETY: a 200 from /api/share is the capture receipt (worker/capture.ts).
   const receipt = (await saved.json()) as CaptureReceipt & {
@@ -4259,7 +4820,7 @@ test("share target: launch hands text over without saving; Add to Today is sessi
     date: "2026-11-13",
     replayed: false,
   });
-  const replay = await add({ cookie, origin: "http://fixture" }, payload);
+  const replay = await add({ cookie, origin: "http://localhost" }, payload);
   expect(await replay.json()).toEqual({ ...receipt, replayed: true });
   const { snapshot } = await fixture<Inspection>("inspect", { userId });
   const task = snapshot.nodes.find((node) => node.id === receipt.nodeId)!;

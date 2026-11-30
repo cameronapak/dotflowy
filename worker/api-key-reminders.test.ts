@@ -18,6 +18,7 @@ async function fixture() {
     "0014_capture_keys.sql",
     "0015_scoped_api_keys.sql",
     "0016_api_key_reminders.sql",
+    "0024_stream_capture.sql",
   ]) {
     sqlite.exec(await Bun.file(`migrations/${migration}`).text());
   }
@@ -116,6 +117,9 @@ test("sweep applies the seven-day window, live identity/password gates, canonica
     await f.key("edge", NOW + 7 * DAY, "read");
     await f.key("soon", NOW + DAY, "write");
     await f.key("near", NOW + 60_000);
+    f.sqlite.run(
+      "UPDATE capture_key SET captureSource = 'sandbar-stream' WHERE id = 'near'",
+    );
     await f.key("outside", NOW + 7 * DAY + 1);
     await f.key("expired", NOW);
     await f.key("past", NOW - 1);
@@ -161,6 +165,9 @@ test("sweep applies the seven-day window, live identity/password gates, canonica
     );
     expect(f.messages.find((m) => m.to === "near@example.com")!.text).toContain(
       "Capture only",
+    );
+    expect(f.messages.find((m) => m.to === "near@example.com")!.text).toContain(
+      "https://self-hosted.example/settings#sandbar-stream",
     );
     expect(f.state("edge")).toEqual({
       reminderNotifiedExpiresAt: NOW + 7 * DAY,

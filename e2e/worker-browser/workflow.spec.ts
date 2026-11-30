@@ -21,6 +21,105 @@ test.afterAll(async () => {
 const editor = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"] > .outline-row .node-text`);
 
+test("only built fingerprinted assets opt into immutable browser caching", async ({
+  request,
+}) => {
+  const { origin, provenance } = backend;
+  const immutable = "public, max-age=31536000, immutable";
+  const revalidate = "public, max-age=0, must-revalidate";
+
+  for (const path of ["/", "/today", "/manifest.webmanifest", "/icon.svg"]) {
+    const response = await request.get(`${origin}${path}`);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["cache-control"], path).toBe(revalidate);
+  }
+
+  for (const [suffix, mime] of [
+    [".js", "text/javascript"],
+    [".css", "text/css"],
+    [".woff2", "font/woff2"],
+  ] as const) {
+    const path = Object.keys(provenance.assets).find(
+      (name) => name.startsWith("assets/") && name.endsWith(suffix),
+    );
+    expect(path).toBeDefined();
+    const url = `${origin}/${path}`;
+    const response = await request.get(url);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"]?.split(";")[0], path).toBe(mime);
+    expect(response.headers()["cache-control"], path).toBe(immutable);
+
+    const etag = response.headers().etag!;
+    expect(etag, path).toBeTruthy();
+    const validated = await request.get(url, {
+      headers: { "If-None-Match": etag },
+    });
+    expect(validated.status(), path).toBe(304);
+    expect(validated.headers().etag, path).toBe(etag);
+    expect(validated.headers()["cache-control"], path).toBe(immutable);
+
+    if (suffix === ".js") {
+      const head = await request.head(url);
+      expect(head.status(), path).toBe(200);
+      expect(head.headers()["cache-control"], path).toBe(immutable);
+      for (const [name, value] of [
+        ["Authorization", "Bearer fixture"],
+        ["Range", "bytes=0-9"],
+      ] as const) {
+        const special = await request.get(url, { headers: { [name]: value } });
+        expect(special.headers()["cache-control"]).toBeUndefined();
+      }
+    }
+  }
+
+  // A stale lazy import can get an HTTP 200 with the SPA shell, not script bytes.
+  const missingUrl = `${origin}/assets/missing-chunk-AbCd12_-.js`;
+  const missing = await request.get(missingUrl);
+  expect(missing.status()).toBe(200);
+  expect(missing.headers()["content-type"]).toContain("text/html");
+  expect(missing.headers()["cache-control"]).toBe(revalidate);
+  const fallbackETag = missing.headers().etag!;
+  expect(fallbackETag).toBeTruthy();
+  const validatedFallback = await request.get(missingUrl, {
+    headers: { "If-None-Match": fallbackETag },
+  });
+  expect(validatedFallback.status()).toBe(304);
+  expect(validatedFallback.headers()["cache-control"]).toBe(revalidate);
+
+  const session = await request.get(`${origin}/api/auth/get-session`);
+  expect(session.headers()["cache-control"]).toContain("no-store");
+  const outline = await request.get(`${origin}/api/nodes`);
+  expect(outline.status()).toBe(401);
+  expect(outline.headers()["cache-control"]).toBeUndefined();
+});
+
+test("the icon splash opens before the app bundle and hands off to sign-in", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const bundleGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/*.js", async (route) => {
+    await bundleGate;
+    await route.continue();
+  });
+  const splash = page.getByRole("status", { name: "Opening Dotflowy" });
+  try {
+    await page.goto(backend.origin, { waitUntil: "commit" });
+    await expect(splash.locator("svg:visible")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "Sign in", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
 test("acknowledged splits survive missing echoes, resync, peer edits and reload", async ({
   page,
   context,

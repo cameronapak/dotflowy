@@ -142,6 +142,17 @@ file the affected user will never load. It also forces the fix for `SERVER_INFO.
 construction: adopting semver without it ships `2.0.0` to humans and `0.1.0` to every agent on the
 same deploy.
 
+### When a route module fails to load
+
+A failed import can mean an old asset URL is gone, but it can also mean a network
+failure. The route error screen reports the original error and offers a way back
+to the outline in the same document when the outline is not the failing route.
+Reloading is explicit and asks the user to save changes first. The Bun patch for
+TanStack Router removes its built-in automatic reload, which would otherwise
+run before Dotflowy's error screen and could interrupt pending edits. Keep the
+browser regression when upgrading the router; remove the patch once the router
+offers a supported way to disable that reload.
+
 ## The branded public changelog is the landing site
 
 `dotflowy.com/changelog` (and a homepage teaser of the latest three releases) is the
@@ -163,7 +174,8 @@ The production workflow validates current `main`, prepares the version through
 the existing archive-before-consume script, and builds both sites. It pushes a
 temporary candidate branch and explicitly dispatches the seven real CLI checks
 on that exact SHA. Only after they succeed does it push the identical release
-commit/tag atomically, publish the GitHub Release, deploy landing, and deploy
+commit/tag atomically, publish the GitHub Release, deploy landing, apply pending
+D1 migrations, and deploy
 the app. Empty or absent changesets use the same checks and still deploy without
 a version bump. Release dates use America/Chicago. Candidate identity and
 protection rollout follow
@@ -178,8 +190,10 @@ with job-scoped Actions write permission. It does not bypass branch protection.
 
 Published releases and tags are reused on retries. Failures stop without rollback;
 publication can precede the live app, and landing can temporarily be ahead of it.
-This non-atomic sequence is accepted. D1 migrations and data backfills remain
-separately approved operations. Setup and recovery are in
+This non-atomic sequence is accepted. Merging approves pending D1 migrations,
+which CI applies non-interactively immediately before deploying the app. The
+Cloudflare CI token requires D1 Edit permission. Data backfills remain separately
+approved operations. Setup and recovery are in
 [the deployment guide](../deploying.md#automatic-production-deployment).
 
 ## Considered and rejected

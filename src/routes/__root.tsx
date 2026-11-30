@@ -41,6 +41,7 @@ import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
 import { hardReset, useSession } from "../lib/auth-client";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
+import "../styles.css";
 import {
   COLOR_THEME_KEY,
   CUSTOM_THEME_KEY,
@@ -49,7 +50,6 @@ import {
   TEXT_SIZE_KEY,
 } from "../lib/storage-keys";
 import { TagColorStyles } from "../plugins/tags/tag-color-menu";
-import "../styles.css";
 import { THEME_COLORS } from "../themes.generated";
 
 // Runs before first paint so the page never flashes the wrong theme. Mirrors
@@ -107,6 +107,7 @@ const noFlashThemeScript = `
     var customBg = custom && custom[dark ? 'dark' : 'light'].background;
     var bg = custom && hex.test(customBg) ? customBg
       : c ? c.background[dark ? 1 : 0] : dark ? '#171717' : '#f9f9f9';
+    document.documentElement.style.setProperty('--opening-background', bg);
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', bg);
   } catch (e) {}
@@ -131,6 +132,17 @@ const APP_TITLE = "Dotflowy";
 const APP_DESCRIPTION =
   "Room to think. Get everything out of your head, shape it when you're ready, and find it when it matters.";
 const OG_IMAGE = `${APP_URL}/og.png`;
+const IOS_STARTUP_IMAGE_SIZES = [
+  [1125, 2436],
+  [1170, 2532],
+  [1179, 2556],
+  [1206, 2622],
+  [1242, 2688],
+  [1260, 2736],
+  [1284, 2778],
+  [1290, 2796],
+  [1320, 2868],
+] as const;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -240,8 +252,8 @@ function RootComponent() {
 /**
  * Gate the whole app behind a Better Auth session. The shell is public so this
  * renders the login screen for signed-out visitors; only the editor (and the
- * data API it hits) require a session. While the session is still loading we
- * render nothing to avoid flashing the login screen at an authed user.
+ * data API it hits) require a session. The prerender and pending session show
+ * the same public loading UI, without flashing sign-in or exposing user data.
  */
 /**
  * The user id this page's data-layer singletons first loaded under. A module
@@ -253,7 +265,23 @@ let firstUserId: string | null = null;
 
 function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   const { data: session, isPending } = useSession();
-  if (isPending) return null;
+  if (isPending)
+    return (
+      <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
+        <svg
+          aria-hidden="true"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <circle cx="12" cy="12" r="9" opacity=".2" />
+          <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
   if (!session) return <AuthScreen />;
   // Identity guard: the per-call-site reloads (signOutAndReload, AuthScreen)
   // only fire in the tab where the auth action happened. If the account is
@@ -313,6 +341,16 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           sizes="180x180"
           href="/apple-touch-icon.png"
         />
+        {/* iOS shows these before the web view can paint. Match the 3× portrait
+            width without device-height (unreliable in iOS 27 WebKit). */}
+        {IOS_STARTUP_IMAGE_SIZES.map(([width, height]) => (
+          <link
+            key={width}
+            rel="apple-touch-startup-image"
+            href={`/ios-startup/${width}x${height}.png`}
+            media={`(device-width: ${width / 3}px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)`}
+          />
+        ))}
         {/* PWA manifest + browser-UI theme color. One unscoped tag: the
             no-flash script sets it for the Mode and color theme, and
             color-theme.ts keeps it current (ADR 0082). */}
@@ -320,6 +358,21 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         <meta name="theme-color" content="#ffffff" />
         <script dangerouslySetInnerHTML={{ __html: noFlashThemeScript }} />
         <script dangerouslySetInnerHTML={{ __html: noFlashTextSizeScript }} />
+        <style>{`
+          #dotflowy-opening {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            place-content: center;
+            background: var(--background, var(--opening-background, #f9f9f9));
+            color: var(--foreground, #454545);
+          }
+          .dark #dotflowy-opening { color: var(--foreground, #d4d4d4); }
+          @media (prefers-reduced-motion: no-preference) {
+            #dotflowy-opening svg { animation: dotflowy-opening-spin .8s linear infinite; }
+            @keyframes dotflowy-opening-spin { to { transform: rotate(1turn); } }
+          }
+        `}</style>
         <HeadContent />
       </head>
       <body>

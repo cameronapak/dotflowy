@@ -25,8 +25,12 @@
  * unambiguous 500s without collapsing known validation errors into the same bucket.
  */
 
+import {
+  oauthProviderAuthServerMetadata,
+  type AuthServerMetadata,
+  type ResourceServerMetadata,
+} from "@better-auth/oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
-import { oAuthDiscoveryMetadata } from "better-auth/plugins";
 import { Data, Effect, Schema } from "effect";
 
 import type { KvClaim, WeekStartMigrationResult } from "./outline-do";
@@ -49,6 +53,7 @@ import {
   backupTargets,
   isBackupDateKey,
 } from "./backup";
+import { readBillingSummary } from "./billing";
 import {
   handleCaptureKeys,
   handleCaptureRequest,
@@ -74,14 +79,21 @@ import {
 } from "./invites";
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
+import { handleMcpAuthRequest } from "./mcp-provider";
 import { acknowledgeWelcome, canSaveTheme, readMembership } from "./membership";
 import { legacyNumberedNode } from "./numbered-compat";
 import { UserOutlineDO as BaseUserOutlineDO } from "./outline-do";
 import { FREE_NODE_LIMIT, getPlan, nodeLimitForPlan } from "./plan";
 import { handleRewards } from "./pro-reward";
 import { trialCheckout } from "./pro-trial";
+import {
+  ReconnectNoticeBody,
+  reconnectBearerAuthorized,
+  runReconnectNotice,
+} from "./reconnect-notice";
 import { resolveRestorePoint } from "./restore";
 import { workerSentryOptions } from "./sentry";
+import { handleStreamCapture } from "./stream";
 import { isHttpUrlString, rateLimitedTitleE, unfurlTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 import {
@@ -114,6 +126,7 @@ type UserOutlineDO = BaseUserOutlineDO;
 export { ShardDO } from "./retained-shard";
 
 interface Env extends AuthEnv {
+  RECONNECT_NOTICE_TOKEN?: string;
   /** Public Sentry DSN (a wrangler.jsonc var, not a secret; it ships in the
    *  client bundle too). Unset => error monitoring is dormant. See worker/
    *  sentry.ts (ticket #227, decided in #156). */
@@ -901,7 +914,9 @@ function handleApiRequest(
     // Better Auth owns everything under /api/auth/* (sign-up/in/out, session,
     // and — via the mcp plugin — the OAuth authorize/token/register endpoints).
     if (url.pathname.startsWith("/api/auth/")) {
-      return yield* Effect.promise(() => auth.handler(request));
+      return yield* Effect.promise(() =>
+        handleMcpAuthRequest(auth, request, env.DB),
+      );
     }
 
     // Public signup config (#293): the SPA reads whether signup is OPEN (hide
@@ -984,6 +999,35 @@ function handleApiRequest(
       return json(
         yield* Effect.promise(() => runInviteBatch(env, body, url.origin)),
       );
+    }
+
+    if (url.pathname === "/api/admin/reconnect-notice") {
+      const bearerAuthorized = reconnectBearerAuthorized(
+        request.headers.get("authorization"),
+        env.RECONNECT_NOTICE_TOKEN,
+      );
+      const session = bearerAuthorized
+        ? null
+        : yield* Effect.promise(() =>
+            auth.api.getSession({ headers: request.headers }),
+          );
+      if (!bearerAuthorized && !isAdminSession(session, env)) {
+        return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
+      }
+      if (request.method !== "POST") {
+        return json({ error: "method not allowed" }, 405);
+      }
+      if (
+        request.headers.get("content-type")?.split(";")[0]?.trim() !==
+          "application/json" ||
+        (request.headers.get("origin") &&
+          request.headers.get("origin") !== url.origin)
+      ) {
+        return json({ error: "invalid origin or content type" }, 403);
+      }
+      const body = yield* decodeBody(request, ReconnectNoticeBody);
+      // Await the sequential batch so the operator receives every send outcome.
+      return json(yield* Effect.promise(() => runReconnectNotice(env, body)));
     }
 
     // Admin-only: email the launch "Dotflowy is open" blast to the waitlist
@@ -1166,15 +1210,22 @@ function handleApiRequest(
       if (!token?.userId) {
         // RFC 9728: point the client at the protected-resource metadata so it
         // can discover the authorization server and start the OAuth flow.
-        return new Response(JSON.stringify({ error: "unauthorized" }), {
-          status: 401,
-          headers: {
-            "content-type": "application/json",
-            "www-authenticate": `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource${url.pathname}"`,
-            "access-control-allow-origin": "*",
-            "access-control-expose-headers": "WWW-Authenticate",
+        return new Response(
+          JSON.stringify({
+            error: "unauthorized",
+            error_description:
+              "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
+          }),
+          {
+            status: 401,
+            headers: {
+              "content-type": "application/json",
+              "www-authenticate": `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource${url.pathname}"`,
+              "access-control-allow-origin": "*",
+              "access-control-expose-headers": "WWW-Authenticate",
+            },
           },
-        });
+        );
       }
       // MCP (agent access) is a paid capability (#152/#170). Resolve the plan
       // from the token's `userId` — the Better Auth id the subscription table is
@@ -1246,6 +1297,15 @@ function handleApiRequest(
     // Capture-only and read/write keys may append here, never on browser APIs.
     if (url.pathname === "/api/capture") {
       return yield* handleCaptureRequest(request, env, executionCtx);
+    }
+
+    if (url.pathname.startsWith("/api/integrations/sandbar-stream/")) {
+      return yield* handleStreamCapture(
+        request,
+        env,
+        executionCtx,
+        url.pathname.slice("/api/integrations/sandbar-stream/".length),
+      );
     }
 
     const session = yield* Effect.promise(() =>
@@ -1329,6 +1389,23 @@ function handleApiRequest(
 
     if (url.pathname === "/api/membership/trial") {
       return yield* trialCheckout(request, env.DB, session.user.id, auth);
+    }
+
+    if (url.pathname === "/api/membership/billing") {
+      if (request.method !== "GET")
+        return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+      return yield* readBillingSummary(env, session.user.id).pipe(
+        Effect.map((summary) =>
+          json(summary, 200, { "cache-control": "private, no-store" }),
+        ),
+        Effect.catchTag("BillingReadError", () =>
+          Effect.succeed(
+            json({ state: "unavailable" }, 503, {
+              "cache-control": "private, no-store",
+            }),
+          ),
+        ),
+      );
     }
 
     if (url.pathname === "/api/membership") {
@@ -1557,7 +1634,20 @@ const handler = {
     // Keep the root discovery URL for existing connectors, plus path-aware
     // documents whose resource exactly matches the canonical endpoint or alias.
     if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
-      return oAuthDiscoveryMetadata(createAuth(env, url.origin))(request);
+      const response = await oauthProviderAuthServerMetadata(
+        createAuth(env, url.origin),
+      )(request);
+      const metadata = await response.json<AuthServerMetadata>();
+      const origin = new URL(env.BETTER_AUTH_URL ?? url.origin).origin;
+      return Response.json(
+        {
+          ...metadata,
+          authorization_endpoint: `${origin}/api/auth/mcp/authorize`,
+          token_endpoint: `${origin}/api/auth/mcp/token`,
+          registration_endpoint: `${origin}/api/auth/mcp/register`,
+        },
+        { headers: response.headers },
+      );
     }
     if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
       const suffix = url.pathname.slice(
@@ -1565,10 +1655,18 @@ const handler = {
       );
       if (!["", "/mcp", "/api/mcp"].includes(suffix))
         return new Response(null, { status: 404 });
-      const metadata = await createAuth(
-        env,
-        url.origin,
-      ).api.getMCPProtectedResource({ request, asResponse: false });
+      if (!["GET", "HEAD"].includes(request.method))
+        return new Response(null, {
+          status: 405,
+          headers: { allow: "GET, HEAD" },
+        });
+      const response = await createAuth(env, url.origin).handler(
+        new Request(new URL("/.well-known/oauth-protected-resource", url), {
+          method: "GET",
+          headers: request.headers,
+        }),
+      );
+      const metadata = await response.json<ResourceServerMetadata>();
       return Response.json(
         {
           ...metadata,
@@ -1596,7 +1694,34 @@ const handler = {
     }
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
-      return withFramePolicy(await env.ASSETS.fetch(request));
+      const response = withFramePolicy(await env.ASSETS.fetch(request));
+      // Reserve this naming pattern for Vite output; never hand-place files
+      // with matching names under public/assets, where their bytes could change.
+      const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(
+        url.pathname,
+      )?.[1];
+      const contentType = response.headers.get("Content-Type")?.split(";")[0];
+      const expectedType =
+        extension === "js"
+          ? "text/javascript"
+          : extension === "css"
+            ? "text/css"
+            : "font/woff2";
+      // A missing chunk can resolve to the HTML shell even with a 200 or 304.
+      // Only a matching asset can update the cache, including on revalidation.
+      if (
+        extension &&
+        contentType === expectedType &&
+        (response.status === 200 || response.status === 304) &&
+        !request.headers.has("Authorization") &&
+        !request.headers.has("Range")
+      ) {
+        response.headers.set(
+          "Cache-Control",
+          "public, max-age=31536000, immutable",
+        );
+      }
+      return response;
     }
 
     // Run the typed pipeline. Typed errors (validation) are caught here and
@@ -1650,7 +1775,18 @@ const handler = {
         // `withSentry` never sees this rejection on its own: the `.catch`
         // swallows it before it escapes the handler, so capture it here.
         console.error(err);
-        Sentry.captureException(err);
+        Sentry.captureException(err, {
+          tags: {
+            operation: "api.request",
+            // Fixed categories only: never copy account-specific paths or
+            // query strings into tags. This boundary cannot infer which
+            // authentication/storage step failed inside the request.
+            route:
+              url.pathname === "/mcp" || url.pathname === "/api/mcp"
+                ? "mcp"
+                : "api",
+          },
+        });
         return json({ error: "internal error" }, 500);
       })
       .then((response) => {

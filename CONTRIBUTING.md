@@ -125,6 +125,20 @@ logs and the `/api/sync` upgrade. The Vite proxy needs WebSocket support for `/a
 (`ws: true` in object form), and Vite must be restarted after any
 `vite.config.ts` proxy edit.
 
+In `bun run cf:dev` and Vite dev, filter the browser console for
+`[dotflowy:sync]` (enable Verbose). Agents can also collect these single-line
+JSON records with Playwright's `page.on("console", ...)` before navigation:
+
+| Event     | How to read it                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| `connect` | The client is attempting a full snapshot or resume.                                               |
+| `applied` | The snapshot or resume actually reached the outline collection.                                   |
+| `retry`   | The socket dropped or timed out; includes the retry delay and whether a handshake ever completed. |
+| `resync`  | A sequence gap or missing write echo triggered snapshot recovery.                                 |
+
+The records contain no frames, outline text, IDs, URLs, or raw errors. They
+stay in the local browser console and are omitted from release builds.
+
 Local auth testing should use a real local account created with the invite code
 from your local `.dev.vars`. If you temporarily add an auth bypass for manual
 testing, keep it uncommitted and exclude it from PRs unless the PR is explicitly
@@ -161,20 +175,19 @@ approved owner-only exception; Amp enablement and deployment remain separate.
 
 ### Testing the MCP OAuth flow locally
 
-The MCP endpoint (`/mcp`) is OAuth-gated, and testing it against `wrangler dev`
-has one gotcha: the dev proxy simulates the production custom domain, so it
-rewrites both the inferred issuer **and** the request `Origin` to
-`app.dotflowy.com`. Two local-only vars in `.dev.vars` make the flow work (both
-are documented in `.dev.vars.example`):
+The MCP endpoint (`/mcp`) is OAuth-gated. `bun run cf:dev` and `bun run dev:api`
+keep Wrangler's upstream URL and request `Origin` on localhost, so auth and
+discovery work without a `BETTER_AUTH_URL` override. When invoking Wrangler
+directly, use the same local routing flags:
 
 ```sh
-BETTER_AUTH_URL=http://localhost:8787
-BETTER_AUTH_TRUSTED_ORIGINS=http://app.dotflowy.com,https://app.dotflowy.com
+bunx wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http
 ```
 
-Without the first, discovery points MCP clients at the prod domain; without the
-second, Better Auth's CSRF check rejects local sign-in with `403 Invalid origin`.
-Neither is needed in prod (there the origin genuinely _is_ the prod domain). See
+Without these flags, Wrangler simulates the production custom domain over HTTP,
+which the MCP provider correctly rejects. Pinning only `BETTER_AUTH_URL` leaves
+the rewritten `Origin` mismatched and can fail the CSRF check. Production still
+requires HTTPS; do not broaden trusted origins to work around local routing. See
 [ADR 0026](./docs/adr/0026-agent-native-mcp-server.md).
 
 ### Testing Stripe billing locally
@@ -270,6 +283,59 @@ unexpired `pro_reward` gifts. Free is neither an entitled subscription nor a
 current gift. An operator-comped user is a hand-inserted active row with no Stripe ids.
 Keep the founding seat cap in `getCheckoutSessionParams` at checkout-creation
 time. Webhooks and `subscription.list()` resolve plans from that same list.
+
+## One-time reconnect notice (operators)
+
+After deploying the Better Auth 1.7 update, use the approved private CSV with an
+`email` column (other columns and quoted CSV fields are supported). Keep it outside
+the repository. The script uses the same `DOTFLOWY_SESSION_COOKIE` or
+`DOTFLOWY_ADMIN_EMAIL` + `DOTFLOWY_ADMIN_PASSWORD` authentication as `scripts/announce.ts`.
+The account must be on the admin allowlist.
+
+Alternatively, enable a temporary bearer credential scoped **only** to this
+endpoint. Keep the token out of shell tracing, logs, CSVs, and the repository.
+The Worker secret and presented token must each be at least 32 characters;
+unset or short secrets disable bearer access. Invalid tokens do not authorize
+requests; existing admin sessions continue to work independently.
+
+```sh
+export DOTFLOWY_RECONNECT_TOKEN="$(openssl rand -hex 32)"
+printf '%s' "$DOTFLOWY_RECONNECT_TOKEN" | bunx --no-install wrangler secret put RECONNECT_NOTICE_TOKEN
+bun scripts/reconnect-notice.ts /home/ubuntu/private/reconnect-cohort.csv --api https://app.dotflowy.com --dry-run
+bun scripts/reconnect-notice.ts /home/ubuntu/private/reconnect-cohort.csv --api https://app.dotflowy.com --send
+bunx --no-install wrangler secret delete RECONNECT_NOTICE_TOKEN
+unset DOTFLOWY_RECONNECT_TOKEN
+```
+
+Run this sequence only as an authorized operator after deployment and review.
+The script prefers `DOTFLOWY_RECONNECT_TOKEN` when set, requiring no cookie or
+password. Remove the Worker secret promptly after sending, even if a batch
+fails, and investigate outcomes before enabling it again for failure-only retries.
+With the secret unset, only the existing admin-session gate is available and
+non-admin requests return 404. Token comparison uses constant-time comparison
+of SHA-256 digests. Wrong, short, or malformed bearer credentials also return
+404 unless independently authorized by an admin session.
+
+```sh
+bun scripts/reconnect-notice.ts /home/ubuntu/private/reconnect-cohort.csv --api https://app.dotflowy.com --dry-run
+bun scripts/reconnect-notice.ts /home/ubuntu/private/reconnect-cohort.csv --api https://app.dotflowy.com --send
+```
+
+The default is dry-run; only explicit `--send` can send. Review the dry-run copy
+and recipient count first. The route accepts 1–50 email entries and normalizes
+and deduplicates them. Results are masked and numbered in CSV order after
+deduplication. No recipient addresses are logged by this flow. Missing email
+bindings return `simulated` without logging the message. Sends are sequential
+and awaited so the response contains each recipient's accepted/failed/simulated
+outcome; using `ctx.waitUntil` alone would return before those outcomes exist.
+`accepted` means provider acceptance, not inbox delivery.
+
+There is no database tracking or automatic retry. Save the results privately.
+For failures, prepare a new CSV containing **only failed recipients** and run
+dry-run then send on that file; never resend the original successful batch.
+If a response is lost, outcomes are unknown: investigate before retrying to
+avoid duplicate mail. The endpoint never reads the old OAuth tables and does
+not reuse waitlist notification flags. No notice is sent by deployment itself.
 
 ## Testing
 
@@ -443,6 +509,7 @@ bun run typecheck       # tsrs over the app (DOM libs)
 bun run typecheck:worker # tsrs over worker/ (workers-types)
 bun run typecheck:test  # tsrs over the unit tests (bun types)
 bun run typecheck:e2e   # tsrs over app Playwright specs and fixtures, no browser
+bun run check:effect    # errors-only Effect diagnostics (install CLI deps first)
 bun run test            # bun test — unit tests plus the Miniflare Worker suite (src + worker/)
 bun test scripts/release.test.ts scripts/shortcut.test.ts scripts/heavy-lane.test.ts
 bun run check:docs
@@ -458,6 +525,14 @@ The CLI build also uses tsrs to emit JavaScript. The `typescript` dependencies
 remain available for editor and tool integrations; they do not choose the
 checker used by these scripts. Oxlint stays independent at 1.83.0 with the same
 rules and no type-aware mode.
+
+`check:effect` runs the pinned Effect language service separately from tsrs,
+without modifying installed tools. It catches valid TypeScript that fails to
+run an Effect, including a discarded call or `yield` where `yield*` is needed.
+CI runs it against the app, Worker, and unit and CLI test programs; warnings
+and style suggestions are not gating. To run it locally, first install CLI deps
+with `bun install --cwd cli --frozen-lockfile`; the first run downloads the
+diagnostic binary into Bun's cache.
 
 The adoption checks on Linux x64 matched project-owned file membership and
 deliberate-error diagnostics against the previous compilers for all seven
@@ -480,6 +555,33 @@ state cannot verify selected, active, loading, error, or responsive variants.
 E2E tests use Chromium, plus a WebKit regression for touch selection in typing
 suggestions. Install both with `bunx playwright install chromium webkit`.
 Linux WebKit does not reproduce the iPhone keyboard or safe-area behavior.
+
+### Focused Effect feedback
+
+When changing Effect code, capture advisory diagnostics before editing and rerun the same scope afterward. Keep the errors-only `bun run check:effect` gate; the advisory scan exposes warnings and suggestions for review without making them failures.
+
+From the repository root, set `target` to the source file you will change and run this block with `phase=before`. After editing, run it again with `phase=after`, keeping the target and plugin options unchanged. Use a task-specific output directory so another task's captures stay intact. If you already edited without a baseline, say that the before capture is unavailable rather than claiming a before/after improvement.
+
+```sh
+phase=before
+target=src/data/effect-bridge.ts
+out=.amp/in/orb-backup/effect-review
+mkdir -p "$out"
+exit_code=0
+bun scripts/heavy-lane.ts bunx --package @effect/tsgo@0.70.0 \
+  effect-tsgo diagnostics --file "$target" --format json --list-files \
+  --lspconfig '{"name":"@effect/language-service","diagnostics":true}' \
+  > "$out/$phase.json" 2> "$out/$phase.stderr" || exit_code=$?
+printf '%s\n' "$exit_code" > "$out/$phase.exit"
+printf 'Effect diagnostics exit=%s; output=%s\n' "$exit_code" "$out/$phase.json"
+```
+
+Keep the CLI version and inline plugin options aligned with `scripts/check-effect.ts`. Our tsconfigs do not enable the plugin, so omitting `--lspconfig` can skip checking. Omitting `--severity error` exposes all enabled severities, not rules that are off by default. Leave `--strict` off: warnings remain advisory, while Effect errors still return a nonzero status. The `.exit` file records that status even though the block continues so you can inspect the result; read `.stderr` if execution fails or JSON is missing.
+
+- **Check coverage first.** Read `summary.filesChecked`, `totalFiles`, and `filesWithoutPlugin`, then the `files` list and its detected/supported Effect versions. Confirm the intended files were checked with a supported version and no plugin skips. A zero exit status alone is insufficient.
+- **Choose the owning program.** `--file` checks that file, not every dependency or consumer. For test files, shared changes, or program-specific types, replace `--file "$target"` with `--project tsconfig.test.json`, `--project worker/tsconfig.json`, or the other owning tsconfig, then inspect findings on the touched paths. Combining `--file` and `--project` adds the project's files; it does not filter to the file. The regular gate covers app, Worker, unit tests, and CLI source/tests. Use an owning project or a focused file scan for Effect code elsewhere, such as e2e or standalone scripts, and confirm membership rather than assuming coverage.
+- **Compare findings, not offsets.** Compare before/after entries by file, rule `name`, and `message`; line numbers can move. Inspect new or changed findings on touched paths, including shared consumers when applicable. Prioritize schema acceptance, error-channel specificity, and runtime/lifetime boundaries. Suggestions about spelling or unstable APIs are not proof of a bug. Check the surrounding contract before changing an intentional throw adapter, `waitUntil` boundary, or guarded sync decoder; record why retained findings are acceptable. JSON provides source ranges and explanations, not automatic edits.
+- **Close the loop.** Run `bun run check:effect`, the affected ordinary typechecks, and behavioral tests for the change. Report the scope and tool version, before/after findings and exit statuses, which checks passed or failed, retained findings with reasons, coverage gaps, and the next action (or none). Separate checks you ran from checks you could not run. Diagnostics mode emits only Effect findings, not ordinary TypeScript errors; a clean scan does not establish persistence, cancellation, concurrency, authorization, or product behavior. Those still need tests and review.
 
 ### Package checks
 
@@ -696,14 +798,16 @@ fails rather than moving a conflicting tag.
 
 Merging to `main` approves automatic app release and deployment: quality checks,
 both builds, seven real CLI checks on the exact candidate SHA, atomic promotion,
-GitHub Release, landing deploy, then app deploy. Pending runs use the newest
+GitHub Release, landing deploy, D1 migrations, then app deploy. Pending runs use the newest
 `main`; failures stop without automatic rollback. Setup and retry steps:
 [`docs/deploying.md`](./docs/deploying.md#automatic-production-deployment).
 
 For a manual or self-hosted deploy: `wrangler login`, set the production secrets,
 run `bun run db:migrate:remote` **before** the first deploy, then `bun run deploy`.
 The separate landing command is `bun run --cwd landing deploy`. Manual deploys
-ship whatever is checked out. CI does not run D1 migrations or data backfills.
+ship whatever is checked out. CI applies pending D1 migrations before deploying
+the app; the Cloudflare CI token needs account-level D1 Edit permission.
+Data backfills remain separately approved manual operations.
 
 ## Questions
 
