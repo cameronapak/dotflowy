@@ -14,11 +14,14 @@ What this system protects, who can reach it, and which attackers count. Security
 
 internet → Worker. Email/password sign-up (Better Auth, captcha; `SIGNUP_OPEN=true` in `wrangler.jsonc`, plus per-email and shared invite codes). Each user's outline lives in a per-user Durable Object routed by `user.id`; cross-user access to another user's DO is the core boundary. MCP endpoint + MCP OAuth and capture API keys give outside agents access to an outline. Stripe webhooks. URL unfurl/embeds fetch attacker-supplied URLs (SSRF surface).
 
+Feedback from the app, MCP, and CLI lives in private D1 storage, not the outline DO. Agents can read only their authenticated account's submissions; cross-account inbox access requires the existing Dotflowy admin policy on both tool discovery and direct calls. MCP output excludes customer identity fields, diagnostics, and staff correspondence.
+
 ## Assets
 
 All assets matter equally **(owner)**.
 
 - Users' private outlines and notes.
+- Private feedback reports, optional diagnostics, and staff correspondence.
 - Stripe billing state.
 - Deploy credentials and CI secrets.
 
