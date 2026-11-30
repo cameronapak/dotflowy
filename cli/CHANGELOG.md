@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.4.0
+
+### Minor Changes
+
+- 08d46d9: Add feedback submission, private submission history with reference lookup, and admin-only feedback-inbox commands over MCP, with safe retry guidance for uncertain feedback delivery.
+
 ## 0.3.2
 
 ### Patch Changes
