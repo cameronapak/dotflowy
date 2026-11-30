@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import type { CaptureSource } from "../src/data/source-apps";
+
 import { dayKeyToScaffoldChain } from "../src/data/date-links";
 import {
   bareHttpUrl,
@@ -30,6 +32,20 @@ export const CaptureKeyCreateBody = Schema.Struct({
 export const ApiKeyCreateBody = Schema.Struct({
   ...CaptureKeyCreateBody.fields,
   permission: Schema.optionalKey(ApiKeyPermission),
+  captureConnection: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({
+        source: Schema.Literal("sandbar-stream"),
+        timeZone: Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(100),
+        ),
+      }),
+      // Minted by Apple Shortcut setup so its captures say "Sent from Apple
+      // Shortcut". No timezone (the Shortcut sends its date) and no plan gate.
+      Schema.Struct({ source: Schema.Literal("apple-shortcut") }),
+    ]),
+  ),
 });
 
 export const ApiKeyRotateBody = Schema.Struct({
@@ -53,6 +69,9 @@ export interface CaptureInput {
   date: string;
   text: string;
   fingerprint: string;
+  /** A non-AI external source such as "Sandbar Stream", stamped write-once
+   *  into `Node.origin`; null for the person's own captures (ADR 0097). */
+  origin?: CaptureSource;
 }
 
 export type CaptureResult =

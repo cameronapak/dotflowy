@@ -30,10 +30,13 @@ const KEYS = {
   colorTheme: "appearance:color-theme",
   aiAppIcons: "appearance:ai-app-icons",
   indentGuides: "appearance:indent-guides",
+  sandbarStream: "experiment:sandbar-stream",
 } as const;
 export type EditorFeature = "bible" | "daily" | "embeds" | "focusSessions";
 /** An Appearance on/off switch; a missing row means on. */
 export type AppearanceToggle = "aiAppIcons" | "indentGuides";
+/** An opt-in Settings experiment; a missing row means off. */
+export type ExperimentToggle = "sandbarStream";
 /** A Daily notes option that is a plain on/off switch (ADR 0070). */
 export type DailyToggle = "dayStream" | "weekStrip";
 export const EMPTY_DAYS_MODES = ["show", "fold", "skip"] as const;
@@ -49,6 +52,7 @@ const featureRowSchema = Schema.Struct({
     KEYS.externalEmbeds,
     KEYS.aiAppIcons,
     KEYS.indentGuides,
+    KEYS.sandbarStream,
   ]),
   enabled: Schema.Boolean,
 });
@@ -87,6 +91,7 @@ const isPreferenceKey = Schema.is(
       KEYS.externalEmbeds,
       KEYS.aiAppIcons,
       KEYS.indentGuides,
+      KEYS.sandbarStream,
       KEYS.weekStart,
       KEYS.dayStream,
       KEYS.weekStrip,
@@ -143,6 +148,7 @@ interface FeatureSnapshot {
   colorTheme: string | null;
   aiAppIcons: boolean;
   indentGuides: boolean;
+  sandbarStream: boolean;
   ready: boolean;
   error: boolean;
 }
@@ -162,6 +168,7 @@ const INITIAL: FeatureSnapshot = {
   colorTheme: null,
   aiAppIcons: true,
   indentGuides: true,
+  sandbarStream: false,
   ready: false,
   error: false,
 };
@@ -195,6 +202,9 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const indentGuidesRow = rows.find((r) => r.key === KEYS.indentGuides);
   const indentGuides =
     indentGuidesRow?.key === KEYS.indentGuides ? indentGuidesRow.enabled : true;
+  const sandbarStreamRow = rows.find((r) => r.key === KEYS.sandbarStream);
+  const sandbarStream =
+    sandbarStreamRow?.key === KEYS.sandbarStream && sandbarStreamRow.enabled;
   const focus =
     focusRow?.key === KEYS.focus ? focusRow.settings : DEFAULT_FOCUS_SETTINGS;
   // Temporarily suspend the stream, including saved opt-ins, without changing
@@ -243,6 +253,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     snapshot.colorTheme === colorTheme &&
     snapshot.aiAppIcons === aiAppIcons &&
     snapshot.indentGuides === indentGuides &&
+    snapshot.sandbarStream === sandbarStream &&
     snapshot.ready === ready &&
     snapshot.error === error
   )
@@ -263,6 +274,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     colorTheme,
     aiAppIcons,
     indentGuides,
+    sandbarStream,
     ready,
     error,
   };
@@ -431,9 +443,10 @@ export async function setColorThemePreference(theme: string): Promise<void> {
 }
 
 /** Persist an Appearance switch, such as source logos (ADR 0081) or indent
- *  guides (ADR 0093). Optimistic: a failed save rolls back. */
+ *  guides (ADR 0093), or an opt-in experiment such as Sandbar Stream
+ *  (ADR 0097). Optimistic: a failed save rolls back. */
 export async function setAppearanceToggle(
-  toggle: AppearanceToggle,
+  toggle: AppearanceToggle | ExperimentToggle,
   enabled: boolean,
 ): Promise<void> {
   await loadEditorFeatures();

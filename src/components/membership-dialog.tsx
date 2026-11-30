@@ -65,7 +65,7 @@ export function MembershipDialog() {
             {reason === "themes"
               ? `Make ${preview ? colorThemeLabel(preview) : "Dotflowy"} yours`
               : reason === "connections"
-                ? "Connect your AI apps to Dotflowy"
+                ? "Connect your apps to Dotflowy"
                 : "Become a Dotflowy member"}
           </DialogTitle>
           <DialogDescription>
@@ -75,7 +75,7 @@ export function MembershipDialog() {
         <ul className="flex flex-col gap-2">
           {[
             "Every theme, on every device",
-            "Connect Claude, Cursor, VS Code, ChatGPT, and the CLI",
+            "Connect Claude, Cursor, VS Code, ChatGPT, the CLI, and Sandbar Stream",
             "No 10,000-node limit",
             "Send ideas and feedback straight to Cam",
           ].map((benefit) => (

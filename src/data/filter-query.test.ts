@@ -851,15 +851,53 @@ describe("buildQueryFilter", () => {
       text: "a",
       origin: "Claude",
     });
+    // Externally sent captures carry an origin but are not AI-created.
+    const sent = createNode({
+      id: "s1",
+      parentId: "r",
+      text: "s1",
+      origin: "Sandbar Stream",
+    });
+    const shortcut = createNode({
+      id: "s2",
+      parentId: "r",
+      text: "s2",
+      origin: "Apple Shortcut",
+    });
+    // A person's CLI write is not AI; an agent driving the CLI names itself.
+    const cli = createNode({
+      id: "c1",
+      parentId: "r",
+      text: "c1",
+      origin: "Dotflowy CLI",
+    });
+    const cliAgent = createNode({
+      id: "c2",
+      parentId: "r",
+      text: "c2",
+      origin: "Claude Code",
+    });
     const link = createNode({ id: "k", parentId: "r", text: "[x](http://y)" });
     const hl = createNode({ id: "h", parentId: "r", text: "==note==" });
     const red = createNode({ id: "rd", parentId: "r", text: "==🔴hot==" });
-    const tree = index([r, mir, done, agent, link, hl, red]);
+    const tree = index([
+      r,
+      mir,
+      done,
+      agent,
+      sent,
+      shortcut,
+      cli,
+      cliAgent,
+      link,
+      hl,
+      red,
+    ]);
     const ids = (q: string) =>
       buildQueryFilter(tree, "r", q, never, ops)!.matchIds;
     expect(ids("is:mirror")).toEqual(new Set(["m"]));
     expect(ids("is:complete")).toEqual(new Set(["d"]));
-    expect(ids("is:agent")).toEqual(new Set(["a"]));
+    expect(ids("is:agent")).toEqual(new Set(["a", "c2"]));
     expect(ids("has:link")).toEqual(new Set(["k"]));
     expect(ids("highlight:")).toEqual(new Set(["h", "rd"])); // any highlight
     expect(ids("highlight:red")).toEqual(new Set(["rd"]));

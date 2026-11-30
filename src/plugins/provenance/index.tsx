@@ -13,7 +13,7 @@
 //
 // Visual (ADR 0081): the source app's own logo just before the text, so a reader
 // sees WHICH app wrote a node, not only that an agent did. Muted and the same
-// 16px slot for every app, so rows never shift; OpenAI's and xAI's marks take
+// 20px slot for every app, so marked text aligns; OpenAI's and xAI's marks take
 // the text color their brand rules require. An unlisted app gets a bot, not the
 // old sparkle, which reads as Gemini's star at this size. Turning off AI app
 // icons replaces every mark with a muted multi-sparkle. Static, no animation.
@@ -27,7 +27,7 @@ import type { Node } from "../../data/tree";
 import { useEditorFeatures } from "../../data/editor-features";
 import { definePlugin } from "../types";
 import { PROVENANCE_FILTER_OPERATORS } from "./filter-operators";
-import { markFor, SourceAppGlyph } from "./marks";
+import { markFor, provenanceLabel, SourceAppGlyph } from "./marks";
 
 /** A compact "when", for the hover attribution. Set-once at creation, so this is
  *  read at render time against the wall clock — good enough for a tooltip. */
@@ -57,7 +57,7 @@ function ProvenanceMark({
 }) {
   const { aiAppIcons } = useEditorFeatures();
   if (!node.origin) return null;
-  const label = `Created by ${node.origin} · ${relativeTime(node.createdAt)}`;
+  const label = `${provenanceLabel(node.origin)} · ${relativeTime(node.createdAt)}`;
   const mark = markFor(node.origin, aiAppIcons);
   return (
     <Tooltip>
@@ -71,8 +71,9 @@ function ProvenanceMark({
             mark.fullTone ? "text-foreground" : "text-muted-foreground",
             // Row vertical alignment is the shared `.outline-row [data-origin]`
             // rule (scales with reading size, ADR 0029); only fix the box size.
-            placement === "row" && "h-4 min-w-4",
-            placement === "title" && "mt-2 mr-2 h-5 min-w-5",
+            // A fixed-width slot keeps marked rows' text on one vertical line.
+            // The title mark is sized in styles.css (`.zoomed-title [data-origin]`).
+            placement === "row" && "h-[18px] w-5",
           ])}
           aria-label={label}
           data-origin={node.origin}

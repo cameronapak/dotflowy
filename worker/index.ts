@@ -53,6 +53,7 @@ import {
   backupTargets,
   isBackupDateKey,
 } from "./backup";
+import { readBillingSummary } from "./billing";
 import {
   handleCaptureKeys,
   handleCaptureRequest,
@@ -92,6 +93,7 @@ import {
 } from "./reconnect-notice";
 import { resolveRestorePoint } from "./restore";
 import { workerSentryOptions } from "./sentry";
+import { handleStreamCapture } from "./stream";
 import { isHttpUrlString, rateLimitedTitleE, unfurlTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 import {
@@ -1232,6 +1234,13 @@ function handleApiRequest(
       // (handleMcp), not a 500. An operator comps themselves with a manual
       // subscription row (getPlan treats it as paid).
       const mcpPlan = yield* Effect.promise(() => getPlan(token.userId, env));
+      // Token ownership gives the real account. Re-read server-owned identity
+      // for current admin policy, including the legacy email fallback.
+      const mcpUser = yield* Effect.promise(() =>
+        env.DB.prepare('SELECT id, email FROM "user" WHERE id = ?')
+          .bind(token.userId)
+          .first<{ id: string; email: string }>(),
+      );
       const classicStub = env.USER_OUTLINE.get(
         env.USER_OUTLINE.idFromName(resolveUserId(token.userId, env)),
       );
@@ -1280,6 +1289,7 @@ function handleApiRequest(
           );
         },
         apiKey?.permission === "read" ? "read" : "write",
+        { env, session: mcpUser ? { user: mcpUser } : null, executionCtx },
       );
     }
 
@@ -1287,6 +1297,15 @@ function handleApiRequest(
     // Capture-only and read/write keys may append here, never on browser APIs.
     if (url.pathname === "/api/capture") {
       return yield* handleCaptureRequest(request, env, executionCtx);
+    }
+
+    if (url.pathname.startsWith("/api/integrations/sandbar-stream/")) {
+      return yield* handleStreamCapture(
+        request,
+        env,
+        executionCtx,
+        url.pathname.slice("/api/integrations/sandbar-stream/".length),
+      );
     }
 
     const session = yield* Effect.promise(() =>
@@ -1332,6 +1351,7 @@ function handleApiRequest(
               redirectHost: new URL(consent.redirectURI).host,
               scopes: consent.scope,
               email: session.user.email,
+              admin: isAdminSession(session, env),
             },
             200,
             { "cache-control": "private, no-store" },
@@ -1369,6 +1389,23 @@ function handleApiRequest(
 
     if (url.pathname === "/api/membership/trial") {
       return yield* trialCheckout(request, env.DB, session.user.id, auth);
+    }
+
+    if (url.pathname === "/api/membership/billing") {
+      if (request.method !== "GET")
+        return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+      return yield* readBillingSummary(env, session.user.id).pipe(
+        Effect.map((summary) =>
+          json(summary, 200, { "cache-control": "private, no-store" }),
+        ),
+        Effect.catchTag("BillingReadError", () =>
+          Effect.succeed(
+            json({ state: "unavailable" }, 503, {
+              "cache-control": "private, no-store",
+            }),
+          ),
+        ),
+      );
     }
 
     if (url.pathname === "/api/membership") {
@@ -1657,7 +1694,34 @@ const handler = {
     }
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
-      return withFramePolicy(await env.ASSETS.fetch(request));
+      const response = withFramePolicy(await env.ASSETS.fetch(request));
+      // Reserve this naming pattern for Vite output; never hand-place files
+      // with matching names under public/assets, where their bytes could change.
+      const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(
+        url.pathname,
+      )?.[1];
+      const contentType = response.headers.get("Content-Type")?.split(";")[0];
+      const expectedType =
+        extension === "js"
+          ? "text/javascript"
+          : extension === "css"
+            ? "text/css"
+            : "font/woff2";
+      // A missing chunk can resolve to the HTML shell even with a 200 or 304.
+      // Only a matching asset can update the cache, including on revalidation.
+      if (
+        extension &&
+        contentType === expectedType &&
+        (response.status === 200 || response.status === 304) &&
+        !request.headers.has("Authorization") &&
+        !request.headers.has("Range")
+      ) {
+        response.headers.set(
+          "Cache-Control",
+          "public, max-age=31536000, immutable",
+        );
+      }
+      return response;
     }
 
     // Run the typed pipeline. Typed errors (validation) are caught here and
@@ -1711,7 +1775,18 @@ const handler = {
         // `withSentry` never sees this rejection on its own: the `.catch`
         // swallows it before it escapes the handler, so capture it here.
         console.error(err);
-        Sentry.captureException(err);
+        Sentry.captureException(err, {
+          tags: {
+            operation: "api.request",
+            // Fixed categories only: never copy account-specific paths or
+            // query strings into tags. This boundary cannot infer which
+            // authentication/storage step failed inside the request.
+            route:
+              url.pathname === "/mcp" || url.pathname === "/api/mcp"
+                ? "mcp"
+                : "api",
+          },
+        });
         return json({ error: "internal error" }, 500);
       })
       .then((response) => {

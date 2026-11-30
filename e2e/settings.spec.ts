@@ -1,6 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
+import type { BillingSummary } from "../src/data/billing";
+
+import {
+  openSeededOutline,
+  placeCaret,
+  seedOutline,
+  text,
+  type SeedNode,
+} from "./fixtures";
 
 // The /settings page (#171): the home for plan & billing, account, connections,
 // data, and appearance — and the reason the header More menu slimmed down.
@@ -39,6 +47,106 @@ async function openSettings(page: Page) {
   // Route loading uses the test budget; behavior assertions keep their 5s budget.
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
 }
+
+const isSettingsModule = (url: URL) =>
+  (url.pathname === "/src/routes/settings.tsx" &&
+    url.searchParams.has("tsr-split")) ||
+  /^\/assets\/settings-[\w-]+\.js$/.test(url.pathname);
+
+test("a missing Settings module lets you return to an outline with a pending edit", async ({
+  page,
+}) => {
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  let reloads = 0;
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") reloads++;
+  });
+  let lazyUrl: string | undefined;
+  // The bundle also has an eager Settings route stub, already fetched. Keep
+  // serving that stub on reload; only the lazy component should be missing.
+  await page.route(isSettingsModule, (route) => {
+    const url = route.request().url();
+    lazyUrl ??= url;
+    return url === lazyUrl
+      ? route.fulfill({ contentType: "text/html", body: "<!doctype html>" })
+      : route.fallback();
+  });
+
+  // The edit hasn't reached the server while recovery is on screen.
+  let releaseSave!: () => void;
+  const save = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  await page.route("**/api/nodes", async (route) => {
+    if (route.request().method() === "PATCH") await save;
+    await route.fallback();
+  });
+  const pending = page.waitForRequest(
+    (request) =>
+      request.method() === "PATCH" && request.url().endsWith("/api/nodes"),
+  );
+  const account = page.getByRole("button", { name: /Account and help/ });
+  const settings = page.getByRole("menuitem", { name: "Settings" });
+  const recovery = page.getByRole("heading", {
+    name: "This page couldn’t load",
+  });
+  try {
+    await placeCaret(text(page, "alpha"), "end");
+    await page.keyboard.insertText(" edited");
+    await account.press("Enter");
+    await pending;
+    await settings.click();
+    await expect(
+      recovery.or(page.getByRole("heading", { name: "Something went wrong" })),
+    ).toBeVisible();
+    expect(reloads).toBe(0);
+    await expect(recovery).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Open outline" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(text(page, "alpha")).toHaveText("Alpha edited");
+    expect(reloads).toBe(0);
+  } finally {
+    releaseSave();
+  }
+  await expect
+    .poll(async () => {
+      const nodes: SeedNode[] = await page.evaluate(async () =>
+        (await fetch("/api/nodes")).json(),
+      );
+      return nodes.find((node) => node.id === "alpha")?.text;
+    })
+    .toBe("Alpha edited");
+
+  await account.click();
+  await settings.click();
+  const reload = page.getByRole("button", { name: "Reload page" });
+  await Promise.all([page.waitForEvent("domcontentloaded"), reload.click()]);
+  await expect(recovery).toBeVisible();
+  expect(reloads).toBe(1);
+});
+
+test("an exception evaluating the Settings module keeps the generic error screen", async ({
+  page,
+}) => {
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await page.route(isSettingsModule, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: 'throw new TypeError("Failed to fetch");',
+    }),
+  );
+  await page.getByRole("button", { name: /Account and help/ }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Something went wrong" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
 
 test("the App avatar shows a photo without a referrer and falls back when it fails", async ({
   page,
@@ -209,7 +317,7 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
 
   await expect(
     page.getByText("Included with Pro", { exact: true }),
-  ).toHaveCount(3);
+  ).toHaveCount(4);
   for (const name of ["Connections", "Plugins", "Appearance"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
@@ -329,7 +437,11 @@ test("cardless trial requires a deliberate checkout, retries failures and distin
       .filter({ hasText: "Your 14-day Pro trial is active" }),
   ).toBeVisible();
   await expect(page.getByText("Pro trial", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Trial ends/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /Without a payment method.*Continue Pro to add or update your payment/,
+    ),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue Pro" }),
   ).toBeVisible();
@@ -352,6 +464,115 @@ test("cardless trial requires a deliberate checkout, retries failures and distin
     ).toHaveCount(value === "active" ? 1 : 0);
     await expect(start).toHaveCount(0);
   }
+});
+
+test("billing estimates distinguish renewal, no-charge and unavailable states without blocking management", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seedOutline(page, TREE);
+  let billing: BillingSummary = {
+    state: "upcoming",
+    at: 1896220800000,
+    amountDue: 327,
+    currency: "usd",
+  };
+  let trialing = false;
+  let gift = false;
+  let canceled = false;
+  await page.route("**/api/membership", (route) =>
+    route.fulfill({
+      json: {
+        plan: "unlimited",
+        legacyLeaf: false,
+        welcome: null,
+        giftEndsAt: gift ? 1898899200000 : null,
+        subs: gift
+          ? []
+          : [
+              {
+                plan: "unlimited",
+                status: trialing ? "trialing" : "active",
+                stripeSubscriptionId: "sub_billing_fixture",
+                cancelAtPeriodEnd: canceled,
+                trialEnd: trialing ? "2030-01-01T00:00:00.000Z" : null,
+              },
+            ],
+      },
+    }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = true;
+  await page.route("**/api/membership/billing", async (route) => {
+    if (hold) await pending;
+    await route.fulfill({ json: billing });
+  });
+  await openSettings(page);
+  const details = page.getByRole("region", { name: "Billing details" });
+  await expect(details.getByRole("status")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
+  hold = false;
+  release();
+  await expect(details).toContainText(/USD\s*3\.27/);
+  await expect(details.locator("time")).toHaveAttribute(
+    "datetime",
+    "2030-02-02T00:00:00.000Z",
+  );
+  await expect(details).toContainText(/GMT/);
+  billing = {
+    state: "upcoming",
+    at: 1898899200000,
+    amountDue: null,
+    currency: null,
+  };
+  trialing = true;
+  await page.reload();
+  await expect(details).toContainText("Unavailable");
+  await expect(details.locator("time")).toHaveAttribute(
+    "datetime",
+    "2030-03-05T00:00:00.000Z",
+  );
+  await expect(
+    page.getByRole("button", { name: "Continue Pro" }),
+  ).toBeEnabled();
+  billing = { state: "none", reason: "cardless_trial", endsAt: 1898899200000 };
+  await page.reload();
+  await expect(details).toContainText("No automatic renewal scheduled");
+  await expect(details).toContainText("No payment method");
+  await expect(details.locator("dl")).toHaveCount(0);
+  canceled = true;
+  trialing = false;
+  billing = { state: "none", reason: "canceled", endsAt: 1898899200000 };
+  await page.reload();
+  await expect(details).toContainText("Subscription ends");
+  await expect(
+    page.getByRole("button", { name: "Cancel subscription", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
+  gift = true;
+  billing = { state: "none", reason: "no_subscription", endsAt: null };
+  await page.reload();
+  await expect(details).toContainText("No automatic renewal scheduled");
+  await expect(page.getByText(/Pro is a gift until/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toHaveCount(0);
+  gift = false;
+  canceled = false;
+  billing = { state: "unavailable" };
+  await page.reload();
+  await expect(details).toContainText("Next payment details are unavailable");
+  await expect(details.locator("time")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Manage billing" }),
+  ).toBeEnabled();
 });
 
 test("a checkout return waits for server confirmation and the thank-you stays dismissed after reload", async ({
@@ -543,8 +764,18 @@ test("Connections separates collapsible setup and access, with revocation availa
   ).toBeVisible();
   await setup.click();
   await expect(
-    page.getByText("Available on every plan.", { exact: false }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Set up Apple Shortcut" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Unlock Sandbar Stream" }),
+  ).toHaveCount(0);
+  await page.getByRole("switch", { name: "Try Sandbar Stream" }).click();
+  await expect(
+    page.getByRole("button", { name: "Unlock Sandbar Stream" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Set up Sandbar Stream" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "API keys" })).toBeVisible();
   await expect(

@@ -321,7 +321,9 @@ export function LinkEditPopover({
       data-link-edit-popover
       className={
         mobile
-          ? "flex flex-col gap-4"
+          ? // The package sheet's content has no inset; keep fields off its
+            // edges and Done clear of its rounded bottom corner.
+            "flex flex-col gap-4 px-5 pt-1 pb-5"
           : "fixed z-50 flex max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] flex-col gap-3 overflow-y-auto rounded-lg border bg-popover p-3 text-popover-foreground shadow-md motion-safe:animate-in motion-safe:duration-100 motion-safe:fade-in-0 motion-safe:zoom-in-95"
       }
       style={

@@ -283,3 +283,17 @@ they do not exhaust all multi-worker interleavings. Revisit this boundary when
 the provider supports atomic family invalidation.
 An already-authorized MCP request may finish when revocation races its execution;
 revocation cannot undo work already accepted by the outline DO.
+
+## Feedback access amendment
+
+`submit_feedback` adds user-directed private feedback without touching the
+outline. `list_my_feedback` reads only the authenticated account's submissions,
+including exact reference lookup. `list_feedback` is discoverable and callable
+only by the existing Dotflowy admin policy, rechecked from the authenticated
+account on each request.
+OAuth and API keys share these checks; discovery is never the authorization
+boundary. Feedback's kind-based membership gate, own history, and admin reads
+are exempt from the blanket paid outline gate. New connection disclosures mention inbox access
+only for admins. No new scopes, grants or permission configuration are introduced.
+Persistence, retries and the bounded admin output are specified in
+[ADR 0087](./0087-membership-experience.md#agent-feedback-access).

@@ -20,10 +20,18 @@ beforeAll(async () => {
     stdin: {
       contents: `import { createAuth } from "./worker/auth";
         const mail = new Map();
+        const sent = [];
+        let welcomeSince;
         export default { fetch(request, env, ctx) {
           const url = new URL(request.url);
           if (url.pathname === "/__fixture/email")
             return Response.json(mail.get(url.searchParams.get("to")) ?? null);
+          if (url.pathname === "/__fixture/sent")
+            return Response.json(sent.filter((m) => m.to === url.searchParams.get("to")));
+          if (url.pathname === "/__fixture/welcome-since") {
+            welcomeSince = url.searchParams.get("value") ?? undefined;
+            return new Response(null, { status: 204 });
+          }
           if (url.pathname === "/__fixture/unpinned-auth") {
             try {
               return createAuth({ ...env, BETTER_AUTH_URL: undefined }, request.headers.get("x-fixture-upstream") ?? url.origin, ctx)
@@ -34,7 +42,8 @@ beforeAll(async () => {
           }
           const mode = request.headers.get("x-fixture-signup-mode");
           return createAuth({ ...env,
-            EMAIL: { async send(message) { mail.set(message.to, message.text); return { messageId: "fixture-only" }; } },
+            EMAIL: { async send(message) { mail.set(message.to, message.text); sent.push({ to: message.to, from: message.from, subject: message.subject, text: message.text }); return { messageId: "fixture-only" }; } },
+            WELCOME_EMAIL_SINCE: welcomeSince,
             SIGNUP_OPEN: mode === "open" ? "true" : mode === "malformed" ? "TRUE" : undefined }, "http://localhost", ctx).handler(request);
         } };`,
       resolveDir: process.cwd(),
@@ -138,6 +147,7 @@ beforeAll(async () => {
     "0006_create_stripe.sql",
     "0007_create_invites.sql",
     "0014_capture_keys.sql",
+    "0025_welcome_email.sql",
   ]) {
     const sql = await readFile(`migrations/${file}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -406,4 +416,90 @@ test("Google links only verified matching password accounts, preserving their id
         .first<number>("count"),
     ).toBe(1);
   }
+});
+
+test("only accounts created after launch get one welcome from Cam, after email verification or verified Google signup", async () => {
+  const sentTo = async (email: string) =>
+    // SAFETY: The fixture endpoint returns the recorded messages for one recipient.
+    (await (
+      await mf.dispatchFetch(
+        `http://localhost/__fixture/sent?to=${encodeURIComponent(email)}`,
+      )
+    ).json()) as { from: string; subject: string; text: string }[];
+  const welcomes = async (email: string, expected: number) => {
+    for (let i = 0; i < 40; i++) {
+      const found = (await sentTo(email)).filter(
+        (m) => m.subject === "Thanks for trying Dotflowy",
+      );
+      if (found.length >= expected) return found;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return (await sentTo(email)).filter(
+      (m) => m.subject === "Thanks for trying Dotflowy",
+    );
+  };
+  const launch = (value: string) =>
+    mf.dispatchFetch(
+      `http://localhost/__fixture/welcome-since?value=${encodeURIComponent(value)}`,
+    );
+
+  // Launch set in the future: a new verified Google account is pre-launch.
+  await launch("2999-01-01T00:00:00Z");
+  const early = "pre-launch-google@auth.test";
+  expect(
+    (await session("open", await google("open", early)))?.user,
+  ).toMatchObject({ email: early });
+
+  await launch("2000-01-01T00:00:00Z");
+  const email = "welcome-email@auth.test";
+  const signup = await request("open", "/sign-up/email", {
+    name: "Ada  Lovelace",
+    email,
+    password: "fixture-password",
+  });
+  expect(signup.status).toBe(200);
+  expect(await welcomes(email, 0)).toEqual([]);
+  const text = Schema.decodeUnknownSync(Schema.String)(
+    await (
+      await mf.dispatchFetch(
+        `http://localhost/__fixture/email?to=${encodeURIComponent(email)}`,
+      )
+    ).json(),
+  );
+  const link = text.match(
+    /http:\/\/localhost\/api\/auth\/verify-email\?[^\s]+/,
+  )![0];
+  // A double-clicked link races two verifications; still one welcome.
+  await Promise.all([
+    mf.dispatchFetch(link, { redirect: "manual" }),
+    mf.dispatchFetch(link, { redirect: "manual" }),
+  ]);
+  const emailWelcome = await welcomes(email, 1);
+  expect(emailWelcome).toHaveLength(1);
+  expect(emailWelcome[0]!.from).toBe("Cam <cam@dotflowy.com>");
+  expect(emailWelcome[0]!.text).toStartWith("Hi Ada,");
+  expect(emailWelcome[0]!.text).toContain("http://localhost/");
+
+  const googleEmail = "welcome-google@auth.test";
+  await google("open", googleEmail);
+  await google("open", googleEmail);
+  const googleWelcome = await welcomes(googleEmail, 1);
+  expect(googleWelcome).toHaveLength(1);
+  expect(googleWelcome[0]!.text).toStartWith("Hi Google,");
+
+  await launch("");
+  expect(await welcomes(early, 0)).toEqual([]);
+  const db = await mf.getD1Database("DB");
+  expect(
+    (
+      await db
+        .prepare(
+          'SELECT u.email, w.messageId FROM welcome_email w JOIN "user" u ON u.id = w.userId ORDER BY u.email',
+        )
+        .all()
+    ).results,
+  ).toEqual([
+    { email, messageId: "fixture-only" },
+    { email: googleEmail, messageId: "fixture-only" },
+  ]);
 });

@@ -31,8 +31,9 @@ export interface EmailMessage {
   subject: string;
   html: string;
   text: string;
-  /** Support replies use a fixed Dotflowy identity, never an arbitrary From. */
-  sender?: "support";
+  /** Fixed identities, never an arbitrary From: support replies, and Cam's
+   *  welcome (ADR 0096), whose replies forward to Cam's own inbox. */
+  sender?: "support" | "cam";
 }
 
 export type EmailSendOutcome =
@@ -65,7 +66,9 @@ export async function sendEmail(
       from:
         message.sender === "support"
           ? "Dotflowy Support <support@dotflowy.com>"
-          : FROM,
+          : message.sender === "cam"
+            ? "Cam <cam@dotflowy.com>"
+            : FROM,
       replyTo:
         message.sender === "support" ? "support@dotflowy.com" : undefined,
       to: message.to,

@@ -29,6 +29,15 @@ account; `bun run seed:user` skips that by creating a ready-to-use account.
 the root and client routes (e.g. `/<nodeId>` zoom views) resolve through the
 SPA fallback.
 
+On supported 3× portrait iPhones, an installed Home Screen app can show a
+native launch image before the web spinner. The opaque PNGs in
+`public/ios-startup/` use the dark favicon mark at 65 points on a charcoal
+background. They are independent of the web theme because iOS paints them
+before Dotflowy's theme code runs. The shell links by device width and pixel
+ratio, not device height ([WebKit bug 326500](https://bugs.webkit.org/show_bug.cgi?id=326500)).
+Verify changes with a fresh Home Screen install as well as a relaunch; an
+existing install can retain an older image. No service worker is involved.
+
 ## Automatic production deployment
 
 The **App Release and Deploy** workflow runs on every push to `main`. Merging
@@ -108,6 +117,19 @@ still skip source maps; uploaded client maps are deleted before deployment.
 Cloudflare's Worker source-map upload is separate and does not prove browser
 symbolication in Sentry.
 
+The Worker SDK uses the standard `CF_VERSION_METADATA` binding for its release
+ID, independently of the browser's Git SHA. The existing API failure boundary
+adds `operation=api.request` and `route=mcp` (both MCP aliases) or `route=api`.
+These fixed categories identify the request boundary, not the failing database
+operation. Shared request/body/credential scrubbing remains enabled.
+
+The committed browser DSN initializes only on `https://app.dotflowy.com`.
+Self-hosted and preview builds must set `VITE_SENTRY_DSN` to their own DSN to
+enable browser reporting, or leave it empty to disable it. Worker/DO reporting
+still uses `SENTRY_DSN`; configure that separately for your deployment. This
+browser guard does not stop older deployed builds from sending events and does
+not change Sentry's external inbound filters.
+
 Sentry documents [90-day idle retention for Debug ID artifacts](https://docs.sentry.io/platforms/javascript/sourcemaps/troubleshooting_js/debug-ids/#retention-policy),
 renewed by event processing, not indefinite retention. An upload log is evidence
 of upload at that time, not current availability. Without Sentry read access,
@@ -139,7 +161,10 @@ by newer pushes, so a deployment already publishing cannot be interrupted by
 PR-style concurrency cancellation.
 
 Failed, missing, skipped, cancelled, or timed-out candidate checks stop before
-promotion. The workflow summary records the candidate SHA, captured base, and
+promotion, with an error naming the run and attempt. The one exception: if every
+unsuccessful job was cancelled before a hosted runner acquired it, such as macOS
+at capacity, the workflow reruns that same validation run, up to attempt 3,
+within the 45-minute deadline. A test that started is never retried. The workflow summary records the candidate SHA, captured base, and
 validation run ID. Inspect that run rather than looking for any green check on
 the branch. A lost dispatch response stops without redispatching automatically.
 

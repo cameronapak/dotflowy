@@ -13,6 +13,7 @@ interface DueKey {
   name: string;
   permission: ApiKeyPermission;
   expiresAt: number;
+  captureSource: string | null;
   credentialVersion: string;
   password: string;
   email: string;
@@ -40,13 +41,26 @@ function reminderEmail(key: DueKey, settingsUrl: string) {
     write: "Read and write",
   }[key.permission];
   const expiry = new Date(key.expiresAt).toISOString();
+  // A Shortcut key is pasted into the Shortcut like any API key, so only the
+  // Stream connection gets connection-specific guidance.
+  const connection = key.captureSource === "sandbar-stream";
+  const location = connection ? "Capture connection" : "API keys";
+  const link = connection
+    ? new URL(
+        `/settings#${encodeURIComponent(key.captureSource!)}`,
+        settingsUrl,
+      ).href
+    : settingsUrl;
+  const instructions = connection
+    ? "Replace the key in Dotflowy, then paste the new authorization header in the sending app. Check that app for captures that failed while the key was expired. Keys do not renew automatically."
+    : "Replace the key in each shortcut or script that uses it. Keys do not renew automatically.";
   return {
     to: key.email,
     subject: "Your Dotflowy API key expires soon",
-    text: `Your API key “${key.name}” (${permission}) expires on ${expiry} (UTC).\n\nManage it in Dotflowy Settings → Connections → API keys: ${settingsUrl}\n\nReplace the key in each shortcut or script that uses it. Keys do not renew automatically.`,
+    text: `Your API key “${key.name}” (${permission}) expires on ${expiry} (UTC).\n\nManage it in Dotflowy Settings → Connections → ${location}: ${link}\n\n${instructions}`,
     html: `<p>Your API key <strong>${escapeHtml(key.name)}</strong> (${escapeHtml(permission)}) expires on ${escapeHtml(expiry)} (UTC).</p>
-<p><a href="${escapeHtml(settingsUrl)}">Dotflowy Settings → Connections → API keys</a></p>
-<p>Replace the key in each shortcut or script that uses it. Keys do not renew automatically.</p>`,
+<p><a href="${escapeHtml(link)}">Dotflowy Settings → Connections → ${location}</a></p>
+<p>${escapeHtml(instructions)}</p>`,
   };
 }
 
@@ -69,7 +83,7 @@ export async function runApiKeyReminderSweep(
   const settingsUrl = new URL("/settings#capture-keys", origin.origin).href;
   const startedAt = Date.now();
   const { results } = await env.DB.prepare(
-    `SELECT k.id, k.name, k.permission, k.expiresAt, k.credentialVersion,
+    `SELECT k.id, k.name, k.permission, k.expiresAt, k.captureSource, k.credentialVersion,
             a.password, u.email
      FROM capture_key k JOIN "user" u ON u.id = k.userId
      JOIN account a ON a.userId = u.id AND a.providerId = 'credential'

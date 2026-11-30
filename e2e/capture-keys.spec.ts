@@ -1,11 +1,173 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { CaptureKeyEntry } from "../src/components/capture-keys-dialog";
+
 import { seedOutline } from "./fixtures";
 
 interface RequestRecord {
   method: string;
   body: unknown;
 }
+
+test("Stream setup copies a private header once, replaces an expired key without changing its URL, and disconnects", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await seedOutline(page, []);
+  let plan = "unlimited";
+  await page.route("**/api/membership", (route) =>
+    route.fulfill({
+      json: { plan, legacyLeaf: false, subs: [], welcome: null },
+    }),
+  );
+  const firstSecret = "dfk_" + "a".repeat(64);
+  const replacementSecret = "dfk_" + "b".repeat(64);
+  const requests: RequestRecord[] = [];
+  let connected = false;
+  const entry: CaptureKeyEntry = {
+    id: "stream-connection-id",
+    name: "Sandbar Stream",
+    permission: "capture",
+    suffix: "aaaa",
+    createdAt: Date.now(),
+    lastUsedAt: null,
+    expiresAt: Date.UTC(2099, 0, 2),
+    captureSource: "sandbar-stream",
+    captureTimeZone: "America/Chicago",
+    lastCaptureAt: null,
+  };
+  await page.route("**/api/keys", (route) => {
+    const request = route.request();
+    if (request.method() === "GET")
+      return route.fulfill({ json: { keys: connected ? [entry] : [] } });
+    requests.push({ method: request.method(), body: request.postDataJSON() });
+    if (request.method() === "DELETE") {
+      connected = false;
+      return route.fulfill({ json: { revoked: true } });
+    }
+    connected = true;
+    if (request.method() === "PATCH") {
+      entry.expiresAt = Date.UTC(2099, 0, 2);
+      entry.suffix = "bbbb";
+    }
+    return route.fulfill({
+      json: {
+        key: request.method() === "POST" ? firstSecret : replacementSecret,
+        entry,
+      },
+    });
+  });
+  await page.goto("/settings#sandbar-stream");
+  const dialog = page.getByRole("dialog", { name: "Sandbar Stream" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Create connection" }),
+  ).toBeFocused();
+  await dialog.getByText(/key lasts 30 days/).click();
+  await expect(
+    dialog.getByRole("button", { name: "30 days", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByLabel("Daily note timezone").fill("America/Chicago");
+  await dialog.getByRole("button", { name: "Create connection" }).click();
+  const url = `${new URL(page.url()).origin}/api/integrations/sandbar-stream/stream-connection-id`;
+  await expect(
+    dialog.getByRole("textbox", { name: /Webhook URL/ }),
+  ).toHaveValue(url);
+  const header = dialog.getByRole("textbox", {
+    name: "Authorization header",
+    exact: true,
+  });
+  await expect(header).toHaveAttribute("type", "password");
+  await expect(header).toHaveValue(`Authorization: Bearer ${firstSecret}`);
+  expect(requests.at(-1)).toEqual({
+    method: "POST",
+    body: {
+      name: "Sandbar Stream",
+      permission: "capture",
+      expiry: "30d",
+      captureConnection: {
+        source: "sandbar-stream",
+        timeZone: "America/Chicago",
+      },
+    },
+  });
+  await dialog.getByRole("button", { name: "Copy webhook URL" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(url);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "It won't be shown again",
+  );
+  await dialog
+    .getByRole("button", { name: "Copy authorization header" })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(`Authorization: Bearer ${firstSecret}`);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Manage Sandbar Stream" }),
+  ).toHaveCount(0);
+  await page.getByRole("switch", { name: "Try Sandbar Stream" }).click();
+  await expect(page.getByText("Waiting for your first capture")).toBeVisible();
+  entry.lastCaptureAt = Date.UTC(2026, 10, 27, 15);
+  entry.expiresAt = 1;
+  await page.getByRole("button", { name: "Manage Sandbar Stream" }).click();
+  await expect(header).toHaveCount(0);
+  await expect(dialog.getByText("Key expired.")).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Replace key", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "90 days", exact: true }).click();
+  await dialog.getByRole("button", { name: "Confirm replacement" }).click();
+  await expect(header).toHaveValue(
+    `Authorization: Bearer ${replacementSecret}`,
+  );
+  expect(requests.at(-1)).toEqual({
+    method: "PATCH",
+    body: { id: "stream-connection-id", expiry: "90d" },
+  });
+  await expect(
+    dialog.getByRole("textbox", { name: /Webhook URL/ }),
+  ).toHaveValue(url);
+  // A capture before the new header doesn't count; one that arrives while
+  // setup is still open shows up without reopening, and so does the row.
+  await expect(
+    dialog.getByText("Waiting for your first capture"),
+  ).toBeVisible();
+  entry.lastCaptureAt = Date.UTC(2026, 10, 28, 15);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog.getByText(/^Capture received/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/^Last capture Nov 28, 2026/)).toBeVisible();
+  plan = "free";
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Subscription required.")).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Replace key", exact: true }),
+  ).toBeDisabled();
+  await expect(header).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await dialog.getByRole("button", { name: "Confirm disconnect" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "See plans", exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Create connection" }),
+  ).toHaveCount(0);
+  expect(requests.at(-1)).toEqual({
+    method: "DELETE",
+    body: { id: "stream-connection-id" },
+  });
+});
 
 test("serves the signed Dotflowy file at its installation path", async ({
   request,
@@ -80,9 +242,7 @@ test("API keys select permissions and expiry, reveal once, copy, and clear on cl
   await page
     .getByRole("button", { name: "Read and write", exact: true })
     .click();
-  await expect(
-    page.getByText(/Can edit and delete your outline/),
-  ).toBeVisible();
+  await expect(page.getByText(/edit,? and delete your outline/)).toBeVisible();
   await page.getByLabel("Name").fill("My iPhone");
   await page.getByRole("button", { name: "90 days", exact: true }).click();
   await page.getByRole("button", { name: "Create key" }).click();
@@ -101,7 +261,7 @@ test("API keys select permissions and expiry, reveal once, copy, and clear on cl
       return copyBounds!.x + copyBounds!.width;
     })
     .toBeLessThanOrEqual(390);
-  expect(requests.at(-1)).toEqual({
+  expect(requests.filter((r) => r.method !== "GET").at(-1)).toEqual({
     method: "POST",
     body: { name: "My iPhone", expiry: "90d", permission: "write" },
   });
@@ -126,7 +286,7 @@ test("API keys select permissions and expiry, reveal once, copy, and clear on cl
   await page.getByRole("button", { name: "Read-only", exact: true }).click();
   await page.getByRole("button", { name: "Create key" }).click();
   await expect(page.getByLabel("New API key")).toHaveValue(secret);
-  expect(requests.at(-1)).toEqual({
+  expect(requests.filter((r) => r.method !== "GET").at(-1)).toEqual({
     method: "POST",
     body: { name: "Read-only CLI", expiry: "30d", permission: "read" },
   });
@@ -349,7 +509,12 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
   expect(requests).toEqual([
     {
       method: "POST",
-      body: { name: "My phone", expiry: "30d", permission: "capture" },
+      body: {
+        name: "My phone",
+        expiry: "30d",
+        permission: "capture",
+        captureConnection: { source: "apple-shortcut" },
+      },
     },
   ]);
 
