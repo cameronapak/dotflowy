@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.18.1
+
+### Patch Changes
+
+- decd67c: Typing `[]` at the start of an existing bullet turns it into a to-do without the checkbox flickering a moment later.
+
 ## 3.18.0
 
 ### Minor Changes
