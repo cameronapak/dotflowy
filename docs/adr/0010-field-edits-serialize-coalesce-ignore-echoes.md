@@ -56,6 +56,17 @@ rows do not, so local shrinks remain visible. Quick-add keeps its separate draft
 adoption path rather than applying stored text over its live draft. These are
 preserved differences, not a new synchronization policy.
 
+**A fourth race, for fields the caret guard cannot cover.** TanStack DB keeps a completed direct
+update's overlay only until the next sync commit, and the synced row still held the pre-PATCH
+values until the PATCH echoed. So an echo of an OLDER keystroke rolled a newer field change back on
+screen. Typing `[` then `]` on existing text made a task, and about a second later the `[` echo
+(still a plain bullet) removed the checkbox until the `]` echo restored it. The same applies to any
+`kind`, `isTask`, or `completed` change that follows a text PATCH in flight. The cure: when a field
+PATCH is acknowledged, `collection.ts` writes its changes into the synced row (`ackedFields`) and
+lays them over every frame older than that PATCH's `seq`; its own echo, a later frame, or a snapshot
+that covers the `seq` retires them. Echoed text (`echoedTextFor`) and `syncedNodes` still record
+only what the server sent.
+
 **This does NOT walk back "field edits must not await an echo."** The overlay still drops on the
 PATCH ack (snappy typing, no `waitForSeq`); the focused-bullet guard is what makes the surviving
 ack/echo gap harmless, instead of holding the transaction open per keystroke. Field edits stay

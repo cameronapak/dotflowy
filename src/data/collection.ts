@@ -8,7 +8,12 @@ import type { ChangeOp, ServerMessage, SyncEvent } from "./realtime";
 import type { Node } from "./schema";
 
 import { hasWindow } from "../env";
-import { createNodes, deleteNodes, updateNodes } from "./api";
+import {
+  createNodes,
+  deleteNodes,
+  setFieldAckListener,
+  updateNodes,
+} from "./api";
 import { noteServerVersion } from "./app-version";
 import { publishCalendarSync } from "./calendar-sync";
 import { isMirrorsEnabled } from "./flags";
@@ -155,6 +160,27 @@ const seqWaiters = new Set<SeqWaiter>();
 const echoedText = new Map<string, string>();
 export function echoedTextFor(id: string): string | undefined {
   return echoedText.get(id);
+}
+
+/**
+ * Field PATCHes from this tab that the server acknowledged but whose own echo
+ * has not landed, merged per node with the newest acknowledged seq. TanStack DB
+ * drops a completed direct update's overlay at the next sync commit, so the
+ * synced row must already hold these values. Otherwise the echo of an older
+ * keystroke shows the row from before them until the newer echo lands: `[]`
+ * makes a task, then the checkbox blinks out a moment later (ADR 0010).
+ */
+const ackedFields = new Map<string, { seq: number; changes: Partial<Node> }>();
+
+/** A synced row with any newer acknowledged field changes on top. */
+function withAckedFields(value: Node, seq: number): Node {
+  const acked = ackedFields.get(value.id);
+  if (!acked) return value;
+  if (acked.seq <= seq) {
+    ackedFields.delete(value.id);
+    return value;
+  }
+  return { ...value, ...acked.changes };
 }
 
 /** Advance the applied cursor and release any waiters it satisfies. Monotonic:
@@ -465,9 +491,10 @@ export const nodesCollection = createCollection({
             write({ type: "delete", key: op.key });
             echoedText.delete(op.key);
             syncedNodes.delete(op.key);
+            ackedFields.delete(op.key);
           } else {
             const value = withNodeDefaults(op.value);
-            write({ type: op.op, value });
+            write({ type: op.op, value: withAckedFields(value, seq) });
             syncedNodes.set(value.id, value);
             echoedText.set(op.value.id, op.value.text);
           }
@@ -477,6 +504,21 @@ export const nodesCollection = createCollection({
         // Release any runStructural transaction awaiting its own echo (P2).
         advanceAppliedSeq(seq);
       };
+
+      // The server committed these fields at `seq`; hold them in the synced row
+      // until that seq echoes, so an older echo cannot roll them back on screen.
+      setFieldAckListener((updates, seq) => {
+        if (seq <= appliedSeq) return;
+        begin();
+        for (const { id, changes } of updates) {
+          const synced = syncedNodes.get(id);
+          if (!synced) continue;
+          const merged = { ...ackedFields.get(id)?.changes, ...changes };
+          ackedFields.set(id, { seq, changes: merged });
+          write({ type: "update", value: { ...synced, ...merged } });
+        }
+        commit();
+      });
 
       // Apply one decoded server frame. Unchanged from the old onMessage body —
       // it just runs on the sync fiber now (driven by Stream.runForEach below).
@@ -527,9 +569,12 @@ export const nodesCollection = createCollection({
           syncedNodes.clear();
           for (const node of msg.nodes) {
             const value = withNodeDefaults(node);
-            write({ type: "insert", value });
+            write({ type: "insert", value: withAckedFields(value, msg.seq) });
             syncedNodes.set(value.id, value);
           }
+          for (const [id, acked] of ackedFields)
+            if (acked.seq <= msg.seq || !syncedNodes.has(id))
+              ackedFields.delete(id);
           metadata?.collection.set("cursor", msg.seq);
           commit();
           // Reset to this snapshot's cursor, releasing only writes it covers.
@@ -643,6 +688,8 @@ export const nodesCollection = createCollection({
 
       return () => {
         resyncFn = null;
+        setFieldAckListener(null);
+        ackedFields.clear();
         appRuntime.runFork(Fiber.interrupt(fiber));
       };
     },
