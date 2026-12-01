@@ -33,6 +33,7 @@ import {
 import * as Sentry from "@sentry/cloudflare";
 import { Data, Effect, Schema } from "effect";
 
+import type { AfterTextWrite } from "./mcp-tools";
 import type { KvClaim, WeekStartMigrationResult } from "./outline-do";
 import type { Node } from "./wire";
 
@@ -883,6 +884,34 @@ function resolveRestoreUserId(
 
 // --- Main API pipeline ------------------------------------------------------
 
+function agentTextWrites(
+  stub: DurableObjectStub<UserOutlineDO>,
+  outlineId: string,
+  env: Env,
+  executionCtx: ExecutionContext,
+): AfterTextWrite {
+  return (writes) => {
+    executionCtx.waitUntil(
+      Effect.runPromise(
+        Effect.forEach(
+          writes,
+          (write) =>
+            Effect.gen(function* () {
+              const text = yield* unfurlTextE(write.before, write.text, (url) =>
+                rateLimitedTitleE(url, env.UNFURL_LIMIT, outlineId),
+              );
+              if (text !== write.text)
+                yield* Effect.promise(() =>
+                  stub.upgradeLinkText(write.nodeId, write.text, text),
+                );
+            }),
+          { concurrency: 3, discard: true },
+        ),
+      ).catch(() => console.warn("MCP title lookup failed")),
+    );
+  };
+}
+
 /**
  * Routes an authenticated /api/* request. Returns an Effect whose typed error
  * channel carries only the *expected* validation failures — callers can
@@ -1241,8 +1270,9 @@ function handleApiRequest(
           .bind(token.userId)
           .first<{ id: string; email: string }>(),
       );
+      const outlineId = resolveUserId(token.userId, env);
       const classicStub = env.USER_OUTLINE.get(
-        env.USER_OUTLINE.idFromName(resolveUserId(token.userId, env)),
+        env.USER_OUTLINE.idFromName(outlineId),
       );
       if (apiKey)
         executionCtx.waitUntil(
@@ -1255,39 +1285,7 @@ function handleApiRequest(
         request,
         classicStub,
         mcpPlan !== "free",
-        (writes) => {
-          executionCtx.waitUntil(
-            Effect.runPromise(
-              Effect.forEach(
-                writes,
-                (write) =>
-                  Effect.gen(function* () {
-                    const text = yield* unfurlTextE(
-                      write.before,
-                      write.text,
-                      (url) =>
-                        rateLimitedTitleE(
-                          url,
-                          env.UNFURL_LIMIT,
-                          resolveUserId(token.userId, env),
-                        ),
-                    );
-                    if (text !== write.text)
-                      yield* Effect.promise(() =>
-                        classicStub.upgradeLinkText(
-                          write.nodeId,
-                          write.text,
-                          text,
-                        ),
-                      );
-                  }),
-                { concurrency: 3, discard: true },
-              ),
-            ).catch(() => {
-              console.warn("MCP title lookup failed");
-            }),
-          );
-        },
+        agentTextWrites(classicStub, outlineId, env, executionCtx),
         apiKey?.permission === "read" ? "read" : "write",
         { env, session: mcpUser ? { user: mcpUser } : null, executionCtx },
       );
@@ -1367,6 +1365,43 @@ function handleApiRequest(
     }
 
     const userId = resolveUserId(session.user.id, env);
+    if (url.pathname === "/api/webmcp") {
+      const headers = { "cache-control": "private, no-store" };
+      if (request.method !== "POST")
+        return json({ error: "method not allowed" }, 405, {
+          ...headers,
+          Allow: "POST",
+        });
+      if (request.headers.get("origin") !== url.origin)
+        return json({ error: "invalid origin" }, 403, headers);
+      if (
+        request.headers.get("content-type")?.split(";")[0]?.trim() !==
+        "application/json"
+      )
+        return json({ error: "expected JSON" }, 415, headers);
+      // A tool registered in a stale signed-in tab must never act on the new
+      // account after a cookie switch. This header is a binding, not identity.
+      if (request.headers.get("x-dotflowy-account") !== session.user.id)
+        return json(
+          { error: "account changed; reopen Dotflowy" },
+          409,
+          headers,
+        );
+      const plan = yield* Effect.promise(() => getPlan(session.user.id, env));
+      const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
+      const response = yield* handleMcp(
+        request,
+        stub,
+        plan !== "free",
+        agentTextWrites(stub, userId, env, executionCtx),
+        "write",
+        { env, session, executionCtx },
+        true,
+      );
+      for (const name of Object.keys(Object.fromEntries(response.headers)))
+        if (name.startsWith("access-control-")) response.headers.delete(name);
+      return response;
+    }
     if (url.pathname === "/api/feedback") {
       if (
         request.headers.has("origin") &&

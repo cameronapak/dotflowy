@@ -186,13 +186,22 @@ describe("planUpdateNode", () => {
     ];
     const mirrored = planUpdateNode(index(nodes), {
       nodeId: "m",
-      changes: { text: "shared edit", collapsed: true },
+      changes: { text: "shared edit", collapsed: true, bookmarked: true },
       timestamp: T,
     });
     if (mirrored instanceof Error) throw mirrored;
     const byId = new Map(updated(mirrored.ops).map((n) => [n.id, n]));
     expect(byId.get("a")?.text).toBe("shared edit");
     expect(byId.get("m")?.collapsed).toBe(true);
+    expect(byId.get("m")?.bookmarkedAt).toBe(T);
+    expect(byId.get("a")?.bookmarkedAt).toBeNull();
+    const retry = planUpdateNode(index([...byId.values()]), {
+      nodeId: "m",
+      changes: { bookmarked: true },
+      timestamp: T + 1000,
+    });
+    if (retry instanceof Error) throw retry;
+    expect(updated(retry.ops)[0]?.bookmarkedAt).toBe(T);
     // The mirror's own text is untouched (display snapshot; reads resolve live).
     expect(byId.get("m")?.text).toBe("alpha");
 

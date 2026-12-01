@@ -166,13 +166,13 @@ export function feedbackRouteCategory(
 export const PUBLIC_IDEA_URL =
   "https://github.com/cameronapak/dotflowy/issues/new?labels=enhancement";
 
-let opener: ((kind: FeedbackKind) => void) | null = null;
+let opener: ((kind: FeedbackKind, draft?: string) => boolean) | null = null;
 
 export function setFeedbackOpener(fn: typeof opener) {
   opener = fn;
 }
 
 /** Existing menu/command consumers keep calling this; no GitHub bug redirect. */
-export function openFeedbackReport(kind: FeedbackKind = "bug"): void {
-  opener?.(kind);
+export function openFeedbackReport(kind: FeedbackKind = "bug", draft?: string) {
+  return opener?.(kind, draft) ?? false;
 }

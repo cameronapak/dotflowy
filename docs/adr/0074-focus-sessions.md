@@ -160,11 +160,12 @@ even by a session started with Sound Off in another tab.
 A running session is browser-local, shared across this browser's tabs, like
 Spotlight and Scribble. It records absolute start and end times, so it survives
 tab throttling and can move to the server without reshaping. The CLI, MCP, and
-other devices do not see it yet; syncing and read-only agent access are tracked
-in [#433](https://github.com/cameronapak/dotflowy/issues/433). Agents will be
-able to read a session but never start, pause, or end one. Starting a focus is
-the user's own intention. Reflections need no new storage because they are
-ordinary nodes.
+other devices do not see it yet; syncing and read-only remote agent access are
+tracked in [#433](https://github.com/cameronapak/dotflowy/issues/433). A browser
+agent in the signed-in tab can read, pause, resume, or end the specified active
+session through WebMCP ([ADR 0098](./0098-webmcp-signed-in-site-tools.md)). It
+can open the timer picker, but only the user can start a timer. Reflections
+need no new storage because they are ordinary nodes.
 
 ## Considered options
 

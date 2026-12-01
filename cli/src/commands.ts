@@ -76,6 +76,7 @@ export const commands = {
       ...kind,
       completed: boolean("completed"),
       collapsed: boolean("collapsed"),
+      bookmarked: boolean("bookmarked"),
     },
   },
   delete: { tool: "delete_node", positional: "nodeId", fields: {} },

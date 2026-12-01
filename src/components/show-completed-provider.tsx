@@ -28,7 +28,7 @@ function subscribeShowCompleted(onStoreChange: () => void) {
   };
 }
 
-function getShowCompletedSnapshot(): boolean {
+export function getShowCompletedSnapshot(): boolean {
   const stored = readStorageMigrated(
     SHOW_COMPLETED_KEY,
     LEGACY_SHOW_COMPLETED_KEY,

@@ -255,7 +255,15 @@ function makeStore(
   const expectedWeekStarts: Array<"sunday" | "monday" | undefined> = [];
   const store: OutlineStore = {
     getNodes: () => [...nodes.values()],
-    applyBatch: (ops, expectedWeekStart) => {
+    getNodesWithSeq: () => ({
+      nodes: [...nodes.values()],
+      seq: batches.length,
+    }),
+    applyBatch: (ops, expectedWeekStart, expectedSeq) => {
+      if (expectedSeq !== undefined && expectedSeq !== batches.length)
+        throw new Error(
+          "The outline changed before the update was saved. Read the node again before retrying.",
+        );
       expectedWeekStarts.push(expectedWeekStart);
       batches.push([...ops]);
       for (const op of ops) {
@@ -1002,6 +1010,74 @@ test("update_node and delete_node edit, cascade, and refuse as tool errors", asy
   expect(fake.nodes.has("b")).toBe(true);
 });
 
+test("agents bookmark a mirror independently, preserve its pin on retry, and unbookmark explicitly", async () => {
+  const fake = makeStore([
+    createNode({ id: "source", text: "Private ||secret||", locked: true }),
+    createNode({
+      id: "mirror",
+      text: "Private ||secret||",
+      mirrorOf: "source",
+      prevSiblingId: "source",
+    }),
+  ]);
+  const pin = await callTool(fake.store, "update_node", {
+    nodeId: "mirror",
+    bookmarked: true,
+  });
+  expect(pin.result?.isError).toBeUndefined();
+  const pinnedAt = fake.nodes.get("mirror")?.bookmarkedAt;
+  expect(pinnedAt).toBeNumber();
+  expect(fake.nodes.get("source")?.bookmarkedAt).toBeNull();
+  const outline = await callTool(fake.store, "get_outline", {});
+  expect(JSON.stringify(outline)).toContain("mirror of source, bookmarked");
+  expect(JSON.stringify(outline)).not.toContain("secret");
+
+  await callTool(fake.store, "update_node", {
+    nodeId: "mirror",
+    bookmarked: true,
+  });
+  await callTool(fake.store, "update_node", {
+    nodeId: "mirror",
+    collapsed: true,
+    bookmarked: null,
+  });
+  expect(fake.nodes.get("mirror")?.bookmarkedAt).toBe(pinnedAt);
+  const invalid = await callTool(fake.store, "update_node", {
+    nodeId: "mirror",
+    bookmarked: "false",
+  });
+  expect(invalid.error?.code).toBe(-32602);
+  const unpin = await callTool(fake.store, "update_node", {
+    nodeId: "mirror",
+    bookmarked: false,
+  });
+  expect(unpin.result?.isError).toBeUndefined();
+  expect(fake.nodes.get("mirror")?.bookmarkedAt).toBeNull();
+  expect(fake.nodes.get("mirror")?.collapsed).toBe(true);
+  expect(fake.nodes.get("source")?.locked).toBe(true);
+  expect(fake.nodes.get("source")?.text).toBe("Private ||secret||");
+});
+
+test("a stale bookmark does not restore a deleted bullet", async () => {
+  const fake = makeStore([createNode({ id: "target" })]);
+  const result = await callTool(
+    {
+      ...fake.store,
+      getKv: (collection) => {
+        // The outline snapshot has returned. A second client deletes the row
+        // while the tool is fetching scaffold protection before committing.
+        fake.store.applyBatch([{ op: "delete", key: "target" }]);
+        return fake.store.getKv(collection);
+      },
+    },
+    "update_node",
+    { nodeId: "target", bookmarked: true },
+  );
+  expect(result.result?.isError).toBe(true);
+  expect(toolText(result)).toContain("outline changed");
+  expect(fake.nodes.has("target")).toBe(false);
+});
+
 test("move_nodes reparents in one batch and refuses a move into its own subtree", async () => {
   const fake = makeStore(fixture());
   const json = await callTool(fake.store, "move_nodes", {
@@ -1300,15 +1376,17 @@ test.each([
     ]);
     const nodesStarted = Promise.withResolvers<void>();
     const releaseNodes = Promise.withResolvers<void>();
+    const holdSnapshot = async <T>(read: T | Promise<T>): Promise<T> => {
+      const snapshot = await read;
+      nodesStarted.resolve();
+      await releaseNodes.promise;
+      return snapshot;
+    };
     const operation = callTool(
       {
         ...fake.store,
-        getNodes: async () => {
-          const snapshot = await fake.store.getNodes();
-          nodesStarted.resolve();
-          await releaseNodes.promise;
-          return snapshot;
-        },
+        getNodes: () => holdSnapshot(fake.store.getNodes()),
+        getNodesWithSeq: () => holdSnapshot(fake.store.getNodesWithSeq()),
       },
       name,
       args,

@@ -97,9 +97,13 @@ export type { ChangeOp, Node };
  */
 export interface OutlineStore {
   getNodes(): Node[] | Promise<Node[]>;
+  getNodesWithSeq():
+    | { nodes: Node[]; seq: number }
+    | Promise<{ nodes: Node[]; seq: number }>;
   applyBatch(
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
+    expectedSeq?: number,
   ): number | Promise<number>;
   getKv(collection: string): unknown[] | Promise<unknown[]>;
   getOrCreateKv(
@@ -203,10 +207,12 @@ const commit = (
   store: OutlineStore,
   ops: ReadonlyArray<ChangeOp>,
   expectedWeekStart?: WeekStart,
+  expectedSeq?: number,
 ): Effect.Effect<void, ToolError> =>
   Effect.tryPromise({
     try: async () => {
-      if (ops.length) await store.applyBatch(ops, expectedWeekStart);
+      if (ops.length)
+        await store.applyBatch(ops, expectedWeekStart, expectedSeq);
     },
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
     catch: (error) =>
@@ -223,8 +229,9 @@ const commitText = (
   index: TreeIndex,
   afterTextWrite: AfterTextWrite | undefined,
   expectedWeekStart?: WeekStart,
+  expectedSeq?: number,
 ) =>
-  commit(store, ops, expectedWeekStart).pipe(
+  commit(store, ops, expectedWeekStart, expectedSeq).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         const writes = ops.flatMap((op) => {
@@ -742,6 +749,12 @@ const UpdateNodeInput = Schema.Struct({
   collapsed: optional(
     Schema.Boolean.annotate({
       description: "Collapse (true) or expand (false) the bullet.",
+    }),
+  ),
+  bookmarked: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Bookmark (true) or unbookmark (false) this node instance, not its mirror source. Repeating true preserves its bookmark order. Allowed on locked nodes.",
     }),
   ),
   // Two explicit words rather than `"paragraph" | null`: an omitted key and an
@@ -1298,7 +1311,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     name: "update_node",
     title: "Update node",
     description:
-      "Edit a node's text, to-do state, done state, or collapsed state. Editing a mirror edits the shared content everywhere it appears. WARNING: spoiler runs (||...||) are redacted to `[spoiler]` when you read a node, so passing that read-back text as the new `text` DESTROYS the hidden spoiler content. When editing a node that shows `[spoiler]`, ask the user for the intended full text instead of writing back what you were given.",
+      "Edit a node's text, kind, to-do, done, collapsed, or bookmarked state. Mirror content edits apply everywhere; collapse and bookmark affect only the selected instance. WARNING: spoiler runs (||...||) are redacted to `[spoiler]` when you read a node, so passing that read-back text as the new `text` DESTROYS the hidden spoiler content. When editing a node that shows `[spoiler]`, ask the user for the intended full text instead of writing back what you were given.",
     input: UpdateNodeInput,
     readOnly: false,
     destructive: true,
@@ -1312,6 +1325,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         if (input.isTask != null) changes.isTask = input.isTask;
         if (input.completed != null) changes.completed = input.completed;
         if (input.collapsed != null) changes.collapsed = input.collapsed;
+        if (input.bookmarked != null) changes.bookmarked = input.bookmarked;
         if (input.kind === "embed") {
           if (input.text == null) {
             return yield* Effect.fail(
@@ -1329,11 +1343,18 @@ export const tools: ReadonlyArray<ToolDef> = [
           return yield* Effect.fail(
             new ToolError({
               reason:
-                "nothing to change — pass at least one of text, isTask, completed, collapsed, kind",
+                "nothing to change — pass at least one of text, isTask, completed, collapsed, bookmarked, kind",
             }),
           );
         }
-        const index = yield* loadIndex(store);
+        const { nodes, seq } = yield* Effect.tryPromise({
+          try: () => Promise.resolve(store.getNodesWithSeq()),
+          catch: (error) =>
+            error instanceof Error
+              ? toolErrorFrom(error)
+              : new ToolError({ reason: String(error) }),
+        });
+        const index = buildTreeIndex(nodes);
         // Migration can adopt an existing node while its snapshot is pending.
         // Read protection mappings afterward so the new claim is visible.
         const scaffold = yield* loadDailyReverseMap(store);
@@ -1342,7 +1363,14 @@ export const tools: ReadonlyArray<ToolDef> = [
         const plan = yield* unwrap(
           planUpdateNode(index, { nodeId: input.nodeId, changes, timestamp }),
         );
-        yield* commitText(store, plan.ops, index, afterTextWrite);
+        yield* commitText(
+          store,
+          plan.ops,
+          index,
+          afterTextWrite,
+          undefined,
+          seq,
+        );
         return `Updated ${Object.keys(changes).join(", ")} on node ${input.nodeId}.`;
       }),
   },
