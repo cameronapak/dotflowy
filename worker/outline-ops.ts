@@ -231,13 +231,14 @@ export interface NodeFieldChanges {
   isTask?: boolean;
   completed?: boolean;
   collapsed?: boolean;
+  bookmarked?: boolean;
   kind?: NodeKind;
 }
 
 /**
  * Patch a node's fields. Content fields (`text`, `isTask`, `completed`) follow
  * the mirror's TRUE SOURCE — editing an instance edits the content everywhere
- * (ADR 0022's field split); `collapsed` stays on the instance (position-local).
+ * (ADR 0022's field split); collapse and bookmark stay on the instance.
  * Emits one op per touched node (usually one; two when a mirror's content and
  * local fields change in the same call).
  */
@@ -271,6 +272,10 @@ export function planUpdateNode(
     patchFor(contentId).completed = changes.completed;
   if (changes.collapsed !== undefined)
     patchFor(args.nodeId).collapsed = changes.collapsed;
+  if (changes.bookmarked !== undefined)
+    patchFor(args.nodeId).bookmarkedAt = changes.bookmarked
+      ? (node.bookmarkedAt ?? args.timestamp)
+      : null;
   // Kind LAST, so it wins when an agent passes both -- the renderer's tie-break,
   // normalized here at the trust boundary rather than left for the client to
   // discover (ADR 0045).
@@ -1181,6 +1186,7 @@ export interface OutlineLine {
   isTask: boolean;
   completed: boolean;
   locked: boolean;
+  bookmarked: boolean;
   /** `"paragraph"` when this node is prose rather than a list item (ADR 0045). */
   kind: NodeKind;
   /** Set when this row is a mirror instance (points at its true source). */
@@ -1236,6 +1242,7 @@ export function flattenSubtree(
       isTask: content.kind === null ? content.isTask : false,
       completed: content.completed,
       locked: isNodeLocked(index, contentId),
+      bookmarked: node.bookmarkedAt !== null,
       kind: content.kind,
       mirrorOf: node.mirrorOf,
       capped,
@@ -1280,6 +1287,7 @@ export function formatOutlineLines(lines: ReadonlyArray<OutlineLine>): string {
       const meta: string[] = [`id: ${l.id}`];
       if (l.kind) meta.push(l.kind);
       if (l.mirrorOf) meta.push(`mirror of ${l.mirrorOf}`);
+      if (l.bookmarked) meta.push("bookmarked");
       if (l.capped) meta.push("cycle capped");
       if (!l.isTask && l.completed) meta.push("completed");
       if (l.locked) meta.push("locked");

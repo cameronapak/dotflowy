@@ -366,6 +366,10 @@ export class UserOutlineDO extends DurableObject<Env> {
     ).map(rowToNode);
   }
 
+  getNodesWithSeq() {
+    return { nodes: this.getNodes(), seq: this.currentSeq() };
+  }
+
   /** Upsert one node into SQLite and return the change op describing it (insert
    *  for a new id, update for an existing one). Shared by upsertNodes (one frame
    *  per call) and applyBatch (many ops, one frame). One indexed point-lookup
@@ -593,9 +597,19 @@ export class UserOutlineDO extends DurableObject<Env> {
    * advisory. Apply order follows the array, but within one frame the ops are
    * absolute (keyed by id), so the final state is order-independent.
    */
-  applyBatch(ops: readonly ChangeOp[], expectedWeekStart?: WeekStart): number {
+  applyBatch(
+    ops: readonly ChangeOp[],
+    expectedWeekStart?: WeekStart,
+    expectedSeq?: number,
+  ): number {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
+      // Agent field edits upsert full rows, so a stale plan must not put an
+      // old value (or a deleted bullet) back into the outline.
+      if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
+        throw new Error(
+          "The outline changed before the update was saved. Read the node again before retrying.",
+        );
       if (
         expectedWeekStart !== undefined &&
         this.currentWeekStart() !== expectedWeekStart

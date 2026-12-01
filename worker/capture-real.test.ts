@@ -4216,7 +4216,10 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const rpc = async (
     key: string,
     method: string,
-    params: { name?: string; arguments?: Record<string, string> } = {},
+    params: {
+      name?: string;
+      arguments?: Record<string, string | boolean>;
+    } = {},
     path = "/mcp",
   ) => {
     const response = await mf.dispatchFetch(`http://localhost${path}`, {
@@ -4325,6 +4328,33 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       (n) => n.id === nodeId,
     )?.text,
   ).toBe("Allowed");
+  const bookmark = async (key: string, bookmarked: boolean) =>
+    rpc(key, "tools/call", {
+      name: "update_node",
+      arguments: { nodeId, bookmarked },
+    });
+  expect((await bookmark(reader.key, true)).body.result?.isError).toBe(true);
+  expect((await bookmark(writer.key, true)).body.result?.isError).not.toBe(
+    true,
+  );
+  const pinned = (
+    await fixture<Inspection>("inspect", { userId })
+  ).snapshot.nodes.find((node) => node.id === nodeId);
+  expect(pinned?.bookmarkedAt).toBeNumber();
+  expect(pinned?.text).toBe("Allowed");
+  const pinnedRead = await rpc(reader.key, "tools/call", {
+    name: "get_outline",
+    arguments: { nodeId },
+  });
+  expect(JSON.stringify(pinnedRead.body)).toContain("bookmarked");
+  expect((await bookmark(writer.key, false)).body.result?.isError).not.toBe(
+    true,
+  );
+  expect(
+    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.find(
+      (node) => node.id === nodeId,
+    )?.bookmarkedAt,
+  ).toBeNull();
   expect(
     (
       await api("/api/capture", writer.key, {

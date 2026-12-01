@@ -18,6 +18,18 @@ clients discover them through `tools/list`. See [the MCP guide](../mcp.md) for
 the current tool surface. The original list above records this decision's scope,
 not a limit on later tools.
 
+## Bookmark parity, November 2026
+
+`update_node.bookmarked` sets or clears the existing instance-local bookmark
+through the same planner and atomic DO write as other agent edits. It accepts a
+boolean; omission or null leaves it untouched. Setting an existing bookmark to
+true preserves its pin time and sort order, rather than making a retry reorder
+the user's saved views. `get_outline` reports bookmark state. The CLI maps
+`--bookmarked` and `--no-bookmarked` to this same contract. No new storage,
+permissions, or browser-session authentication is introduced. Owner locks still
+allow bookmark changes but reject content changes, including mixed calls, under
+[ADR 0067](./0067-owner-controlled-node-locking.md).
+
 ## Decisions
 
 **Transport: hand-rolled stateless JSON-RPC in Effect, not `McpServer.layerHttp`, not the official

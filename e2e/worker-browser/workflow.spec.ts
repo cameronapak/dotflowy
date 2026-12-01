@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { Predicate, type Schema } from "effect";
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
@@ -91,6 +92,371 @@ test("only built fingerprinted assets opt into immutable browser caching", async
   const outline = await request.get(`${origin}/api/nodes`);
   expect(outline.status()).toBe(401);
   expect(outline.headers()["cache-control"]).toBeUndefined();
+});
+
+test.describe("native WebMCP", () => {
+  type BrowserTool = { name: string; inputSchema: Schema.JsonObject | string };
+  type TestingDocument = Document & {
+    modelContext: {
+      getTools(): Promise<BrowserTool[]>;
+      executeTool(
+        tool: BrowserTool,
+        input: string | Schema.JsonObject,
+      ): Promise<string>;
+    };
+  };
+  const nativeTest = test.extend<{ webMcpPage: Page }>({
+    webMcpPage: async ({ playwright, contextOptions }, use) => {
+      const browser = await playwright.chromium.launch({
+        args: ["--enable-features=WebMCP,WebMCPTesting"],
+      });
+      try {
+        await use(await browser.newPage(contextOptions));
+      } finally {
+        await browser.close();
+      }
+    },
+  });
+
+  nativeTest(
+    "lets a signed-in agent work with the outline and hands feedback back for review",
+    async ({ webMcpPage: page }) => {
+      const { origin } = backend;
+      const context = page.context();
+      const email = "webmcp@worker-browser.test";
+      const password = "disposable-webmcp-password";
+      const rpc = (
+        method: string,
+        params?: Schema.JsonObject,
+        account = user.id,
+        toolOrigin = origin,
+      ) =>
+        context.request.post(`${origin}/api/webmcp`, {
+          headers: { origin: toolOrigin, "x-dotflowy-account": account },
+          data: { jsonrpc: "2.0", id: 1, method, params },
+        });
+      expect((await rpc("tools/list", undefined, "anonymous")).status()).toBe(
+        401,
+      );
+      const signup = await context.request.post(
+        `${origin}/api/auth/sign-up/email`,
+        {
+          headers: { origin },
+          data: { email, name: "Browser tool test", password },
+        },
+      );
+      expect(signup.status()).toBe(200);
+      const { user }: { user: { id: string } } = await signup.json();
+      await backend.db
+        .prepare('UPDATE "user" SET emailVerified=1 WHERE id=?')
+        .bind(user.id)
+        .run();
+      const signIn = await context.request.post(
+        `${origin}/api/auth/sign-in/email`,
+        {
+          headers: { origin },
+          data: { email, password },
+        },
+      );
+      expect(signIn.status()).toBe(200);
+
+      expect(
+        (
+          await rpc("tools/list", undefined, user.id, "https://other.test")
+        ).status(),
+      ).toBe(403);
+      expect(
+        (await rpc("tools/list", undefined, "previous-account")).status(),
+      ).toBe(409);
+      const freeTools = await rpc("tools/list");
+      expect(
+        freeTools.headers()["access-control-allow-origin"],
+      ).toBeUndefined();
+      expect(
+        (await freeTools.json()).result.tools
+          .map((tool: { name: string }) => tool.name)
+          .sort(),
+      ).toEqual(["get_pro_trial", "list_my_feedback"]);
+      const freeRead = await rpc("tools/call", {
+        name: "get_outline",
+        arguments: {},
+      });
+      expect((await freeRead.json()).error.message).toMatch(/upgrade|pro/i);
+
+      await backend.db
+        .prepare(
+          "INSERT INTO subscription (id, plan, referenceId, status) VALUES ('webmcp-test', 'unlimited', ?, 'active')",
+        )
+        .bind(user.id)
+        .run();
+      expect(
+        (
+          await context.request.post(`${origin}/api/nodes`, {
+            data: {
+              nodes: [
+                createNode({
+                  id: "parent",
+                  text: "Projects ||ancestor secret||",
+                }),
+                createNode({
+                  id: "branch",
+                  parentId: "parent",
+                  text: "Browser branch ||private payload||",
+                }),
+                createNode({
+                  id: "other",
+                  prevSiblingId: "parent",
+                  text: "Other branch",
+                }),
+                createNode({
+                  id: "branch-mirror",
+                  prevSiblingId: "other",
+                  mirrorOf: "branch",
+                }),
+              ],
+            },
+          })
+        ).status(),
+      ).toBe(200);
+      const denied = await rpc("tools/call", {
+        name: "delete_node",
+        arguments: { nodeId: "branch" },
+      });
+      expect((await denied.json()).error.message).toContain(
+        "not available in the browser",
+      );
+
+      await page.goto(origin);
+      const tools = () =>
+        page.evaluate(async () => {
+          // SAFETY: the test fixture launches Chromium with WebMCPTesting.
+          return (document as TestingDocument).modelContext.getTools();
+        });
+      const names = async () => (await tools()).map((tool) => tool.name);
+      await expect.poll(names).toContain("get_editor_context");
+      expect(await names()).not.toContain("submit_feedback");
+      expect(await names()).not.toContain("delete_node");
+
+      const schema = (await tools()).find(
+        ({ name }) => name === "add_node",
+      )?.inputSchema;
+      const addSchema = Predicate.isString(schema)
+        ? JSON.parse(schema)
+        : schema;
+      expect(addSchema).toMatchObject({
+        properties: {
+          text: expect.any(Object),
+          expectedBranchId: expect.any(Object),
+        },
+      });
+      expect(addSchema.required).not.toContain("expectedBranchId");
+
+      const execute = (name: string, args: Schema.JsonObject = {}) =>
+        page.evaluate(
+          async ({ name, args }) => {
+            // SAFETY: the test fixture launches Chromium with WebMCPTesting.
+            const registry = (document as TestingDocument).modelContext;
+            const tool = (await registry.getTools()).find(
+              (entry) => entry.name === name,
+            );
+            if (!tool) throw new Error(`Missing WebMCP tool ${name}`);
+            // Chrome 153 took serialized arguments; newer builds take an object.
+            const input = /Chrome\/153\./.test(navigator.userAgent)
+              ? JSON.stringify(args)
+              : args;
+            return JSON.parse(await registry.executeTool(tool, input));
+          },
+          { name, args },
+        );
+
+      await expect(editor(page, "branch")).toBeVisible();
+      await editor(page, "branch").evaluate((el) => {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+      });
+      const home = await execute("get_editor_context");
+      expect(home).toMatchObject({
+        openBranch: { id: null, text: "Home", breadcrumbs: [] },
+        focusedNodeId: "branch",
+        focusedNode: { id: "branch", text: "Browser branch [spoiler]" },
+        selectedText: null,
+      });
+      expect(JSON.stringify(home)).not.toContain("private payload");
+      const outline = await execute("get_outline", { nodeId: "branch" });
+      expect(JSON.stringify(outline)).toContain("Browser branch");
+      expect(JSON.stringify(outline)).not.toContain("private payload");
+      await execute("open_outline_node", { nodeId: "branch" });
+      await expect(page).toHaveURL(`${origin}/branch`);
+      const observed = await execute("get_editor_context");
+      expect(observed).toMatchObject({
+        editorOpen: true,
+        rootId: "branch",
+        openBranch: {
+          id: "branch",
+          text: "Browser branch [spoiler]",
+          breadcrumbs: [{ id: "parent", text: "Projects [spoiler]" }],
+        },
+      });
+      expect(JSON.stringify(observed)).not.toContain("ancestor secret");
+      // Switch using the app, not by reloading: the same WebMCP registration
+      // must check the live branch instead of the branch it last returned.
+      await execute("open_outline_node", { nodeId: "other" });
+      await expect(page).toHaveURL(`${origin}/other`);
+      const inspect = (): Promise<OutlineSnapshot> =>
+        backend.control("inspect", user.id);
+      const before = (await inspect()).nodes;
+      const stale = await execute("add_node", {
+        expectedBranchId: observed.openBranch.id,
+        text: "Must not land in either branch",
+        sourceApp: "Codex",
+      });
+      expect(stale).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("The open branch changed") }],
+      });
+      expect((await inspect()).nodes).toEqual(before);
+
+      const explicit = await execute("add_node", {
+        parentId: "branch",
+        text: "Explicit off-screen write",
+        sourceApp: "Codex",
+      });
+      expect(explicit.content[0].text).toContain("Added");
+      expect((await inspect()).nodes).toContainEqual(
+        expect.objectContaining({
+          parentId: "branch",
+          text: "Explicit off-screen write",
+        }),
+      );
+
+      await execute("open_outline_node", { nodeId: "branch" });
+      await expect(page).toHaveURL(`${origin}/branch`);
+      const write = await execute("add_node", {
+        expectedBranchId: observed.openBranch.id,
+        text: "Through browser tools",
+        sourceApp: "Codex",
+      });
+      expect(write.content[0].text).toContain("Added");
+      await expect(
+        page.getByText("Through browser tools", { exact: true }),
+      ).toBeVisible();
+      await page.locator(".zoomed-title-text").focus();
+      const beforeFocusedUpdate = (await inspect()).nodes;
+      expect(
+        await execute("update_node", {
+          nodeId: "branch-mirror",
+          text: "Must not replace the bullet being edited",
+        }),
+      ).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("currently focused") }],
+      });
+      expect((await inspect()).nodes).toEqual(beforeFocusedUpdate);
+
+      await execute("set_outline_filter", { query: "private payload" });
+      await expect(page).toHaveURL(/\/branch\?q=private(?:%20|\+)payload$/);
+      const filtered = await execute("get_editor_context");
+      expect(filtered).toMatchObject({ filterActive: true });
+      expect(JSON.stringify(filtered)).not.toContain("private payload");
+      await expect(
+        page.getByText("Through browser tools", { exact: true }),
+      ).toHaveCount(0);
+      await execute("set_outline_filter", { query: "" });
+      expect(await execute("get_editor_context")).toMatchObject({
+        filterActive: false,
+      });
+      await expect(
+        page.getByText("Through browser tools", { exact: true }),
+      ).toBeVisible();
+
+      expect(await execute("get_focus_session")).toEqual({ session: null });
+      expect(await execute("open_focus_setup", { nodeId: null })).toEqual({
+        opened: true,
+        started: false,
+      });
+      const focusPicker = page.getByRole("dialog", { name: "Focus session" });
+      await expect(focusPicker).toBeVisible();
+      await focusPicker
+        .getByRole("button", { name: "Start focus session" })
+        .click();
+      const { session: timer } = await execute("get_focus_session");
+      expect(timer).toMatchObject({
+        nodeId: "branch",
+        phase: "focus",
+        paused: false,
+      });
+      await expect(
+        execute("control_focus_session", {
+          sessionId: "stale",
+          action: "pause",
+        }),
+      ).rejects.toThrow();
+      await execute("control_focus_session", {
+        sessionId: timer.id,
+        action: "pause",
+      });
+      expect((await execute("get_focus_session")).session.paused).toBe(true);
+      await execute("control_focus_session", {
+        sessionId: timer.id,
+        action: "resume",
+      });
+      expect((await execute("get_focus_session")).session.paused).toBe(false);
+      await execute("control_focus_session", {
+        sessionId: timer.id,
+        action: "end",
+      });
+      expect((await execute("get_focus_session")).session.phase).toBe(
+        "reflect",
+      );
+
+      const feedback = {
+        kind: "idea",
+        message: "A keyboard shortcut for my favorite branch.",
+      };
+      expect(await execute("draft_feedback", feedback)).toEqual({
+        opened: true,
+        submitted: false,
+      });
+      const dialog = page.getByRole("dialog", { name: "Send feedback" });
+      await expect(dialog.getByRole("textbox")).toHaveValue(feedback.message);
+      await expect(
+        execute("draft_feedback", {
+          ...feedback,
+          message: "Do not replace the first draft.",
+        }),
+      ).rejects.toThrow();
+      await expect(dialog.getByRole("textbox")).toHaveValue(feedback.message);
+      await dialog.getByRole("button", { name: "Review feedback" }).click();
+      await expect(page.getByTestId("feedback-review")).toHaveText(
+        feedback.message,
+      );
+      await expect(
+        page.getByRole("button", { name: "Send feedback", exact: true }),
+      ).toBeVisible();
+      expect(
+        await backend.db
+          .prepare("SELECT id FROM feedback_submissions WHERE user_id=?")
+          .bind(user.id)
+          .first(),
+      ).toBeNull();
+      const signOut = await context.request.post(
+        `${origin}/api/auth/sign-out`,
+        {
+          headers: { origin },
+        },
+      );
+      expect(signOut.status()).toBe(200);
+      await expect(execute("get_editor_context")).rejects.toThrow();
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: "Sign in", exact: true }),
+      ).toBeVisible();
+      expect(await names()).toEqual([]);
+    },
+  );
 });
 
 test("the icon splash opens before the app bundle and hands off to sign-in", async ({

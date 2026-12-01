@@ -220,6 +220,30 @@ const toolList: ToolDescriptor[] = tools.map((tool) => {
 const adminOnlyTools = new Set(
   tools.filter((tool) => tool.adminOnly).map((tool) => tool.name),
 );
+const planIndependent = new Set([
+  "get_pro_trial",
+  "submit_feedback",
+  "list_my_feedback",
+  "list_feedback",
+]);
+// Browser clients vary in their confirmation behavior. Leave irreversible
+// deletes, bulk imports, and sending feedback to the existing human UI until
+// there is a review path. New MCP tools are not implicitly exposed here.
+const browserTools = new Set([
+  "get_pro_trial",
+  "list_my_feedback",
+  "list_feedback",
+  "get_outline",
+  "search_nodes",
+  "export_opml",
+  "add_node",
+  "add_subtree",
+  "add_to_today",
+  "mirror_node",
+  "mirror_to_today",
+  "update_node",
+  "move_nodes",
+]);
 
 // --- Dispatch --------------------------------------------------------------------
 
@@ -333,6 +357,7 @@ function dispatch(
   afterTextWrite?: AfterTextWrite,
   permission: "read" | "write" = "write",
   feedback?: McpFeedbackContext,
+  browser = false,
 ): Effect.Effect<Response> {
   // A notification (no id) never gets a JSON-RPC response body, whatever the
   // method — `notifications/initialized` and friends land here.
@@ -349,6 +374,9 @@ function dispatch(
         rpcResult(id, {
           tools: toolList.filter(
             (tool) =>
+              (!browser ||
+                (browserTools.has(tool.name) &&
+                  (agentAccess || planIndependent.has(tool.name)))) &&
               (permission !== "read" || tool.annotations.readOnlyHint) &&
               (!adminOnlyTools.has(tool.name) ||
                 (feedback && isAdminSession(feedback.session, feedback.env))),
@@ -361,13 +389,11 @@ function dispatch(
       // information and feedback are exempt; feedback enforces its own kind
       // entitlement, and admin inbox access follows the admin policy, not plan.
       const trialInfo = decodeOrNull(CallToolParamsSchema, message.params);
-      return agentAccess ||
-        [
-          "get_pro_trial",
-          "submit_feedback",
-          "list_my_feedback",
-          "list_feedback",
-        ].includes(trialInfo?.name ?? "")
+      if (browser && trialInfo && !browserTools.has(trialInfo.name))
+        return Effect.succeed(
+          rpcError(id, INVALID_PARAMS, "tool is not available in the browser"),
+        );
+      return agentAccess || planIndependent.has(trialInfo?.name ?? "")
         ? handleToolCall(
             id,
             message.params,
@@ -406,6 +432,7 @@ export function handleMcp(
   afterTextWrite?: AfterTextWrite,
   permission: "read" | "write" = "write",
   feedback?: McpFeedbackContext,
+  browser = false,
 ): Effect.Effect<Response> {
   switch (request.method) {
     case "OPTIONS":
@@ -453,6 +480,7 @@ export function handleMcp(
       afterTextWrite,
       permission,
       feedback,
+      browser,
     );
   }).pipe(
     // The typed error channel only ever carries already-built error Responses.

@@ -12,6 +12,13 @@ lands through the same atomic per-user Durable Object path as the editor, so
 open tabs see agent edits live. Design + rejected alternatives:
 [the agent-native MCP server](./adr/0026-agent-native-mcp-server.md).
 
+`update_node` accepts `bookmarked: true` to pin a node and `false` to unpin it;
+omitting the field or passing `null` leaves the bookmark unchanged. Bookmarks
+belong to the selected node instance, so bookmarking a mirror does not bookmark
+its source. Repeating `true` preserves the original pin time and bookmark order.
+`get_outline` labels pinned instances as `bookmarked`. Bookmarking remains
+allowed on locked nodes; it does not unlock them or permit content changes.
+
 Tools that create nodes require `sourceApp`: the app the agent runs in, such as
 `Claude`, `ChatGPT`, or `Cursor`. Pick a listed app or give any name. The editor
 shows that app's logo on each node the call creates, and `is:agent` finds them.
@@ -40,6 +47,46 @@ receive an email reminder within seven days of expiration. API keys never
 authenticate browser APIs or key management.
 Turning Daily notes off
 in Settings → Plugins does not disable explicit MCP or CLI daily operations.
+
+## Browser site tools (WebMCP)
+
+When your browser agent supports [WebMCP](https://webmachinelearning.github.io/webmcp/),
+open Dotflowy and sign in. The browser may also require that you grant the agent
+access to the site. You don't need to create an API key or connect a second time
+in Dotflowy. This experimental API is not available in all browsers or agents;
+use MCP or the CLI for work that doesn't need the open tab.
+
+- **Outline actions:** read, search, export OPML, create, mirror, move and update
+  bullets (including task state, collapse and bookmarks). These use the same
+  rules as remote MCP and require Pro or Founding. The current branch is context,
+  not a restriction on which branches an authorized agent can read.
+- **Open tab:** ask about the current branch, focus, or selection; zoom to a
+  bullet; apply or clear a filter; show or hide completed bullets; toggle
+  spotlight. When the Focus plugin is enabled, an agent can inspect, pause,
+  resume, or end a session, or open the timer picker for you to start one.
+- **Feedback:** agents can draft a message in the existing form and read your
+  own feedback history. Drafting never replaces an unsent draft. Reviewing and
+  submitting the message is up to you. The inbox remains
+  restricted to existing authorized admins, and trial information never
+  starts a trial.
+
+`get_editor_context` returns short, spoiler-redacted branch and focused bullet
+labels, up to eight ancestor breadcrumbs, and whether a filter is active (not
+the user's query). For “add here,” pass
+`openBranch.id` as `expectedBranchId` to browser `add_node` and omit `parentId`.
+If the tab is no longer at that branch when the call starts, no bullet is added.
+Omit `expectedBranchId` when targeting an explicit `parentId`, even off-screen.
+
+Tool results can be sent to your chosen agent. Outline reads and selected text
+preserve spoiler redaction; hide-completed and filters are presentation, not
+privacy controls. The browser tool refuses to replace the text of the bullet
+being edited in the tab, including through a mirror. Replacing the entire text
+of a spoiler-bearing bullet can discard the hidden text, just as in remote MCP.
+Browser tools do not directly
+delete subtrees, import OPML, send feedback, disclose spoilers, unlock bullets,
+or manage billing, credentials, or accounts. Server tool writes sync to the tab;
+they are not grouped in the tab's editor undo history. See
+[the WebMCP decision](./adr/0098-webmcp-signed-in-site-tools.md).
 
 ## Feedback
 

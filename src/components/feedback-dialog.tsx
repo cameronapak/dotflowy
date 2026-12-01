@@ -59,9 +59,20 @@ export function FeedbackDialog() {
   const [error, setError] = useState<string | null>(null);
   // Synchronous guard: double clicks cannot start two requests before a render.
   const sending = useRef(false);
+  const draftPending = useRef(false);
 
   useEffect(() => {
-    setFeedbackOpener((requestedKind) => {
+    draftPending.current = false;
+    setFeedbackOpener((requestedKind, draft) => {
+      if (draft !== undefined) {
+        if (
+          draftPending.current ||
+          sending.current ||
+          (stage !== "success" && (message || attempt))
+        )
+          return false;
+        draftPending.current = true;
+      }
       // An errored/closed report keeps its body, context and id for safe retries.
       if (stage === "success") {
         setMessage("");
@@ -74,11 +85,17 @@ export function FeedbackDialog() {
       } else if (!message && !attempt) {
         setKind(requestedKind);
       }
+      if (draft !== undefined) {
+        setMessage(draft);
+        setIncludeBrowser(false);
+        setIncludeRoute(false);
+      }
       if (stage === "success" || !attempt) {
         setBrowser(navigator.userAgent.slice(0, 512));
         setRoute(feedbackRouteCategory(window.location.pathname));
       }
       setOpen(true);
+      return true;
     });
     return () => setFeedbackOpener(null);
   }, [stage, message, attempt]);

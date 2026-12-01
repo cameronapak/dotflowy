@@ -75,6 +75,7 @@ test("flags preserve false, empty text, numbers, and global options", async () =
     "--text",
     "",
     "--collapsed",
+    "--bookmarked",
     "--server",
     "https://example.com",
   ]);
@@ -83,6 +84,11 @@ test("flags preserve false, empty text, numbers, and global options", async () =
     completed: false,
     text: "",
     collapsed: true,
+    bookmarked: true,
+  });
+  expect((await parsed(["update", "node", "--no-bookmarked"])).fields).toEqual({
+    nodeId: "node",
+    bookmarked: false,
   });
   expect(update.json).toBe(true);
   expect(update.server).toBe("https://example.com");

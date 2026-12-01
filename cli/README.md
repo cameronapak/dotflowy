@@ -117,6 +117,8 @@ dotflowy add "First step" --parent NODE_ID --kind numbered
 dotflowy search 'is:todo -is:complete #dotflowy' --node NODE_ID --limit 100 --all --json
 dotflowy update NODE_ID --completed
 dotflowy update NODE_ID --no-completed --text "Revised text"
+dotflowy update NODE_ID --bookmarked --yes
+dotflowy update NODE_ID --no-bookmarked --yes
 dotflowy move FIRST_ID SECOND_ID --parent DESTINATION_ID --position first
 dotflowy import-opml --file outline.opml --parent NODE_ID --dry-run
 dotflowy export-opml NODE_ID > outline.opml
@@ -126,6 +128,10 @@ dotflowy call get_outline --args '{"nodeId":null,"maxDepth":2}' --json
 Every tool command also accepts `--input FILE` or `--args JSON` containing its
 exact MCP argument object. Use `--input -` for stdin. Nested subtree input looks
 like `{"nodes":[{"text":"Parent","children":[{"text":"Child"}]}]}`.
+Bookmark flags affect the selected instance, including mirrors, and work on
+locked nodes without unlocking them. Repeating `--bookmarked` preserves its
+original position in the bookmarks list. They retain `update_node`'s existing
+`--yes` requirement. `outline` labels bookmarked nodes.
 Use `--kind numbered` with `add`, `today`, or `update`, or `"kind":"numbered"`
 on subtree input nodes, for automatically numbered sibling runs. Nonnumbered
 siblings restart a run; nested runs count independently. Kind and task are

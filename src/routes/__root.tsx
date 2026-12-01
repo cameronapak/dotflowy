@@ -12,6 +12,7 @@ import {
   Scripts,
   useLocation,
 } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 
 import { AmpFeedback } from "../components/amp-feedback";
 import { AppleShortcutDialog } from "../components/apple-shortcut-dialog";
@@ -39,6 +40,7 @@ import { Toaster } from "../components/ui/sonner";
 import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
+import { isBrowser } from "../env";
 import { hardReset, useSession } from "../lib/auth-client";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
 import "../styles.css";
@@ -51,6 +53,10 @@ import {
 } from "../lib/storage-keys";
 import { TagColorStyles } from "../plugins/tags/tag-color-menu";
 import { THEME_COLORS } from "../themes.generated";
+
+const WebMcp = lazy(() =>
+  import("../components/webmcp").then(({ WebMcp }) => ({ default: WebMcp })),
+);
 
 // Runs before first paint so the page never flashes the wrong theme. Mirrors
 // the resolution logic in theme-provider.tsx (same storage key).
@@ -215,6 +221,13 @@ function RootComponent() {
             <AuthGate>
               <ShowCompletedProvider>
                 <Outlet />
+                {isBrowser() &&
+                  "modelContext" in document &&
+                  window.top === window && (
+                    <Suspense fallback={null}>
+                      <WebMcp />
+                    </Suspense>
+                  )}
                 <NodeSwitcher />
                 <QuickAdd />
                 {/* Registers openSettings() so the node-limit toast's "Upgrade"
