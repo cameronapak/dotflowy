@@ -172,6 +172,18 @@ interface FieldGen {
 
 let currentGen: FieldGen | null = null;
 
+type FieldAckListener = (
+  updates: { id: string; changes: Partial<Node> }[],
+  seq: number,
+) => void;
+let onFieldAck: FieldAckListener | null = null;
+
+/** The collection folds each acknowledged field PATCH into its synced rows
+ *  until that PATCH echoes (collection.ts `ackedFields`, ADR 0010). */
+export function setFieldAckListener(listener: FieldAckListener | null): void {
+  onFieldAck = listener;
+}
+
 /**
  * Arm a generation's flush: reserve our place, then drain everything
  * that coalesced and PATCH it as one request. `yieldNow` defers the drain past
@@ -192,6 +204,7 @@ function startFieldFlush(gen: FieldGen): Promise<void> {
         Effect.tap(({ seq }) =>
           Effect.sync(() => {
             acknowledgedSeq = Math.max(acknowledgedSeq, seq);
+            onFieldAck?.(updates, seq);
           }),
         ),
         Effect.asVoid,

@@ -66,6 +66,73 @@ test("`[]` autoformat turns a plain bullet into a task (Seam I + F)", async ({
   await expect(text(page, "a")).toHaveAttribute("data-completed", "false");
 });
 
+// Typing `[` sends a PATCH; `]` then sends the task change. When the `[` echo
+// lands after that second PATCH's ack, it must not roll the row back to a
+// plain bullet until the newer echo arrives (ADR 0010, acknowledged fields).
+test("`[]` on existing text keeps its checkbox while an older echo lands", async ({
+  page,
+}) => {
+  // Hold each change frame until the test releases its seq, so the `[` echo
+  // deterministically lands after both PATCHes are acknowledged.
+  await page.addInitScript(() => {
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    const held = new Map<number, () => void>();
+    let released = 0;
+    document.addEventListener("release-echo", () => {
+      released += 1;
+      held.get(released)?.();
+    });
+    EventTarget.prototype.dispatchEvent = function (event) {
+      if (this instanceof WebSocket && event instanceof MessageEvent) {
+        const frame = JSON.parse(event.data);
+        if (frame.type === "change" && frame.seq > released) {
+          held.set(frame.seq, () => {
+            dispatch.call(this, event);
+            document.documentElement.dataset.echoSeq = String(frame.seq);
+          });
+          return true;
+        }
+      }
+      return dispatch.call(this, event);
+    };
+  });
+  await seedOutline(page, [
+    { id: "a", parentId: null, prevSiblingId: null, text: "existing words" },
+  ]);
+  await openSeededOutline(page, { anchorId: "a" });
+  await placeCaret(text(page, "a"), 0);
+
+  const acked = () =>
+    page.waitForResponse(
+      (r) => r.url().endsWith("/api/nodes") && r.request().method() === "PATCH",
+    );
+  let ack = acked();
+  await page.keyboard.type("[");
+  await ack;
+  ack = acked();
+  await page.keyboard.type("]");
+  await ack;
+  await expect(checkbox(page, "a")).toBeVisible();
+
+  const release = async (seq: number) => {
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("release-echo")),
+    );
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-echo-seq",
+      String(seq),
+    );
+  };
+  // The `[` echo still says plain bullet with the marker in its text.
+  await release(1);
+  await expect(checkbox(page, "a")).toBeVisible();
+  await expect(text(page, "a")).toHaveText("existing words");
+
+  await release(2);
+  await expect(checkbox(page, "a")).toBeVisible();
+  await expect(text(page, "a")).toHaveText("existing words");
+});
+
 test("checkboxes toggle completion in both the row and zoomed title", async ({
   page,
 }) => {
@@ -149,6 +216,7 @@ test("desktop Backspace deletes task and bullet markers one character at a time"
   await expect
     .poll(() => text(page, "c").allTextContents())
     .toEqual(["[  TASK"]);
+  console.log("TYPE]", Date.now() % 100000);
   await page.keyboard.type("]");
   await expect(checkbox(page, "c")).toBeVisible();
   await expect.poll(() => text(page, "c").allTextContents()).toEqual([" TASK"]);
