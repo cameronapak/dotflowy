@@ -1,5 +1,14 @@
 # dotflowy
 
+## 3.18.0
+
+### Minor Changes
+
+- ad06292: Agents can bookmark and unbookmark bullets through MCP. Bookmarks stay local to mirror instances, preserve existing pin order on repeated requests, and appear in outline reads.
+- ad06292: Add experimental WebMCP site tools for compatible browser agents. Reuse Dotflowy's signed-in session and existing agent permissions for outline actions, and let the agent work with the open tab's branch, selection, filters, and focus session.
+
+  Browser agents can read spoiler-redacted branch and bullet labels and bind “add here” to the branch they saw, so a branch switch before the call doesn't put the bullet in the wrong place.
+
 ## 3.17.1
 
 ### Patch Changes
