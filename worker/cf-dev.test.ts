@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-test("local launchers keep Wrangler URL and Origin on localhost", async () => {
+test("local launchers keep Wrangler on localhost and out of production Sentry", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dotflowy-cf-dev-"));
   try {
     for (const command of ["bun", "bunx"])
@@ -40,7 +40,7 @@ test("local launchers keep Wrangler URL and Origin on localhost", async () => {
     ]);
     const manifest = await Bun.file("package.json").json();
     expect(manifest.scripts["dev:api"]).toBe(
-      "wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http",
+      "wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http --var SENTRY_DSN:",
     );
   } finally {
     await rm(directory, { recursive: true, force: true });

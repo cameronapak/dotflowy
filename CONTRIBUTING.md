@@ -178,10 +178,10 @@ approved owner-only exception; Amp enablement and deployment remain separate.
 The MCP endpoint (`/mcp`) is OAuth-gated. `bun run cf:dev` and `bun run dev:api`
 keep Wrangler's upstream URL and request `Origin` on localhost, so auth and
 discovery work without a `BETTER_AUTH_URL` override. When invoking Wrangler
-directly, use the same local routing flags:
+directly, use the same local routing flags and blank the production Sentry DSN:
 
 ```sh
-bunx wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http
+bunx wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http --var SENTRY_DSN:
 ```
 
 Without these flags, Wrangler simulates the production custom domain over HTTP,
