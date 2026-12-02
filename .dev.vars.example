@@ -34,6 +34,11 @@ INVITE_CODES=dev-invite
 # STRIPE_SECRET_KEY=sk_test_replace-me
 # STRIPE_WEBHOOK_SECRET=whsec_replace-me
 
+# Blanks the production Sentry DSN committed in wrangler.jsonc, so a bare
+# `wrangler dev` never reports local errors to the production project. cf:dev,
+# dev, and dev:api also blank it on the command line.
+SENTRY_DSN=
+
 # Optional: pin the OAuth issuer the MCP discovery metadata advertises (ADR
 # 0026). cf:dev and dev:api already infer localhost without an override. In prod
 # set the real HTTPS origin via BETTER_AUTH_URL.
