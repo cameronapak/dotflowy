@@ -167,7 +167,7 @@ interface PickTarget {
 
 // --- The curated slash palette (ADR 0049) ----------------------------------
 //
-// Text-authoring only: the structural verbs (core Move/Mirror/Delete and the
+// Text-authoring only: Select (quick-add has no outline to select in) and the structural verbs (core Move/Mirror/Delete and the
 // row verbs Move up/down, Collapse/Expand, Zoom in, daily's
 // Send/Mirror to Today) are filtered out so the capture surface can never
 // relocate itself mid-compose. Everything else -- /paragraph, /todo, /bullet,
@@ -185,6 +185,7 @@ const STRUCTURAL_COMMAND_IDS = new Set([
   "mirror-to-today",
   "lock",
   "unlock",
+  "select",
 ]);
 function quickAddCommandFilter(spec: CommandSpec): boolean {
   return !STRUCTURAL_COMMAND_IDS.has(spec.id);

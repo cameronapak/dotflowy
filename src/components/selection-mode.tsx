@@ -36,6 +36,7 @@ import {
   isWholeViewSelected,
   refreshSelection,
   selectAllInView,
+  selectSpan,
   useIsSelectionActive,
   useSelectionRootIds,
 } from "../data/selection-state";
@@ -60,6 +61,7 @@ import {
   parentKeyOf,
   rowKeyFor,
 } from "../data/visible-order";
+import { useCoarsePointer } from "../hooks/use-coarse-pointer";
 import { isProtected, usePluginChrome } from "../plugins/registry";
 import { placeCaretAtEnd } from "./caret-place";
 import {
@@ -502,11 +504,53 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       }
       clearSelection();
     };
+    // Touch tap-to-add: a tap on a row extends the run from the anchor to it,
+    // as Shift-click does, instead of focusing it. Cancelling touchend stops
+    // the compatibility mousedown, focus, and click (no zoom, no caret). A
+    // scroll or a multi-finger touch is left alone. The selection bar exits.
+    let tap: { x: number; y: number } | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      tap = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (tap && t && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 10)
+        tap = null;
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!tap || !e.cancelable || target?.closest("[data-selection-menu]"))
+        return;
+      tap = null;
+      const key = target
+        ?.closest("li.outline-node")
+        ?.querySelector<HTMLElement>(".node-text")?.dataset.historyKey;
+      const anchor = getSelectionState()?.anchorId;
+      if (!key || !anchor) return;
+      e.preventDefault();
+      selectSpan(anchor, key);
+    };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("touchstart", onTouchStart, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchmove", onTouchMove, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchend", onTouchEnd, {
+      capture: true,
+      passive: false,
+    });
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("touchstart", onTouchStart, true);
+      window.removeEventListener("touchmove", onTouchMove, true);
+      window.removeEventListener("touchend", onTouchEnd, true);
     };
   }, [active, ops]);
 
@@ -539,6 +583,7 @@ export function SelectionActionsMenu({
   getCtx: () => PluginContext;
 }) {
   const { selectionCommandSpecs } = usePluginChrome();
+  const coarse = useCoarsePointer();
   const active = useIsSelectionActive();
   const rootIds = useSelectionRootIds();
   const firstItemRef = useRef<HTMLElement | null>(null);
@@ -593,6 +638,15 @@ export function SelectionActionsMenu({
     if (item.id !== "sel-copy") clearSelection();
   };
 
+  if (coarse)
+    return (
+      <SelectionTouchBar
+        count={rootIds.length}
+        items={items}
+        onSelect={onSelect}
+      />
+    );
+
   return (
     // Selection owns dismissal, including the selected-dot drag exception.
     <Menu.Root
@@ -646,6 +700,69 @@ export function SelectionActionsMenu({
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/**
+ * The touch twin of the actions menu: a bar pinned to the bottom edge while a
+ * selection is active on a coarse pointer. A floating menu over the rows would
+ * cover the rows a tap adds, so the bar holds the count, the same actions, and
+ * Done, which leaves selection without raising the keyboard. The
+ * `data-selection-menu` marker keeps its taps out of tap-to-add and
+ * click-to-clear.
+ */
+function SelectionTouchBar({
+  count,
+  items,
+  onSelect,
+}: {
+  count: number;
+  items: SelItem[];
+  onSelect: (i: number) => void;
+}) {
+  return (
+    <div
+      data-selection-menu
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+    >
+      <div
+        role="toolbar"
+        aria-label="Selection actions"
+        className="pointer-events-auto mx-auto flex max-w-xl flex-col gap-1 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-lg"
+      >
+        <div className="flex items-center gap-2 pl-2">
+          <span className="text-sm font-medium" role="status">
+            {count} selected
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            Tap bullets to add
+          </span>
+          <button
+            type="button"
+            className="h-11 shrink-0 rounded-full px-4 text-sm font-semibold active:bg-accent"
+            onClick={() => clearSelection()}
+          >
+            Done
+          </button>
+        </div>
+        <div className="flex scroll-fade-x gap-1 overflow-x-auto">
+          {items.map((item, i) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="flex h-14 min-w-16 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-xs whitespace-nowrap active:bg-accent"
+                onClick={() => onSelect(i)}
+              >
+                <Icon className="size-5 opacity-80" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ import {
   IndentIcon,
   OutdentIcon,
   RedoIcon,
+  SelectIcon,
   SquareCheckIcon,
   SquareSlashIcon,
   UndoIcon,
@@ -60,6 +61,9 @@ export interface MobileBarActions {
   /** Insert a literal "/" at the caret so the row's own detectSlash opens the
    *  command palette (insert-and-open, not a toggle). */
   insertSlash: () => void;
+  /** Enter node selection on the focused bullet (ADR 0018). Drops the caret,
+   *  so the keyboard and this bar give way to the selection bar. */
+  select: () => void;
 }
 
 /**
@@ -550,6 +554,9 @@ export function MobileActionsBar({
               </BarButton>
               <BarButton label="Command menu" onRun={actions.insertSlash}>
                 <SquareSlashIcon className="size-5" />
+              </BarButton>
+              <BarButton label="Select bullets" onRun={actions.select}>
+                <SelectIcon className="size-5" />
               </BarButton>
             </>
           )}
