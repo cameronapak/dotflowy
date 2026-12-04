@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.5.0
+
+### Minor Changes
+
+- ad06292: Add `update --bookmarked` and `update --no-bookmarked` for MCP bookmark support. Repeated pin requests preserve bookmark order, including on mirror instances.
+
 ## 0.4.0
 
 ### Minor Changes
