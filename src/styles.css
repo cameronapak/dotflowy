@@ -621,6 +621,12 @@ body:has(.outline-shell) {
   display: none;
 }
 
+/* Both bars own the bottom edge. The dock's own keyboard check can lag or
+   disagree with the actions bar's (seen on iPhone Duo), so the mounted bar wins. */
+body:has([data-mobile-bar]) .mobile-navigation {
+  display: none;
+}
+
 .mobile-navigation > * {
   pointer-events: auto;
 }
@@ -958,6 +964,19 @@ body:has(.outline-shell) {
   .outline-header [data-slot="button"] {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* Touch screens wide enough for the desktop header (an unfolded iPhone Duo in
+   landscape, an iPad) keep 44pt targets (ADR 0029). Its buttons are tooltip and
+   menu triggers, so match the element, not a data-slot. The negative margin
+   spends the row's 12px padding, so the header keeps its height and short
+   landscape screens keep their editing band. */
+@media (pointer: coarse) {
+  .outline-header-desktop button {
+    min-width: 44px;
+    min-height: 44px;
+    margin-block: -8px;
   }
 }
 

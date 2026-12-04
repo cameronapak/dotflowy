@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { openSeededOutline, seedOutline, STANDARD_TREE } from "./fixtures";
+import {
+  openSeededOutline,
+  placeCaret,
+  seedOutline,
+  STANDARD_TREE,
+  text,
+} from "./fixtures";
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -196,8 +202,48 @@ test("dock respects keyboard geometry, accessibility preferences, feature settin
     visualViewport!.dispatchEvent(new Event("resize"));
   });
   await expect(nav).toBeVisible();
+  // Both bars own the bottom edge. Report the keyboard only through a viewport
+  // scroll, which the actions bar hears and the dock's own check does not: the
+  // mounted actions bar still wins, as the iPhone Duo needed.
+  await page.locator(".node-text").first().tap();
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", {
+      configurable: true,
+      value: innerHeight - 300,
+    });
+    visualViewport!.dispatchEvent(new Event("scroll"));
+  });
+  await expect(page.locator("[data-mobile-bar]")).toBeVisible();
+  await expect(nav).toBeHidden();
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", {
+      configurable: true,
+      value: innerHeight,
+    });
+    visualViewport!.dispatchEvent(new Event("resize"));
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  await expect(page.locator("[data-mobile-bar]")).toHaveCount(0);
+  await expect(nav).toBeVisible();
   await page.setViewportSize({ width: 768, height: 844 });
   await expect(nav).toHaveCount(0);
+  // A touch screen wide enough for the desktop header (an unfolded iPhone Duo
+  // in landscape, an iPad) keeps 44pt targets.
+  const desktopTargets = page.locator(".outline-header-desktop button");
+  await expect(desktopTargets.first()).toBeVisible();
+  await expect
+    .poll(() =>
+      desktopTargets.evaluateAll((elements) =>
+        elements.flatMap((el) => {
+          const { width, height } = el.getBoundingClientRect();
+          return width >= 44 && height >= 44
+            ? []
+            : [`${el.getAttribute("aria-label")} ${width}x${height}`];
+        }),
+      ),
+    )
+    .toEqual([]);
   await expect(
     page.getByRole("button", { name: "Search", exact: true }),
   ).toBeVisible();
@@ -206,4 +252,27 @@ test("dock respects keyboard geometry, accessibility preferences, feature settin
       .locator(".outline-header")
       .getByRole("button", { name: "Quick add", exact: true }),
   ).toHaveCount(0);
+});
+
+test("folding and unfolding an iPhone Duo mid-edit keeps the caret and the text", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  // Cover screen, as the installed app sees it.
+  await page.setViewportSize({ width: 382, height: 678 });
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const alpha = text(page, "alpha");
+  await placeCaret(alpha, "end");
+  await page.keyboard.insertText(" one");
+  // Inner screen in portrait (phone chrome), then open flat (desktop chrome).
+  for (const [viewport, word] of [
+    [{ width: 669, height: 951 }, " two"],
+    [{ width: 951, height: 669 }, " three"],
+    [{ width: 382, height: 678 }, " four"],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await expect(alpha).toBeFocused();
+    await page.keyboard.insertText(word);
+  }
+  await expect(alpha).toHaveText("Alpha one two three four");
 });
