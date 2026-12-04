@@ -1178,8 +1178,15 @@ test.describe("touch selection", () => {
   });
   test.beforeEach(async ({ page }) => mockKeyboardViewport(page));
 
+  // The count and Done sit in the subheader; the actions are a docked list.
   const selectionBar = (page: Page) =>
-    page.getByRole("toolbar", { name: "Selection actions" });
+    page.getByRole("toolbar", { name: "Selection" });
+  const action = (page: Page, name: string) =>
+    page
+      .locator(
+        ".typing-suggestions[data-selection-menu], [data-selection-menu] .typing-suggestions",
+      )
+      .getByRole("option", { name, exact: true });
 
   test("Select in the mobile bar, then taps add rows without focusing them", async ({
     page,
@@ -1194,7 +1201,12 @@ test.describe("touch selection", () => {
     await expect(li(page, "m")).toHaveAttribute("data-selected", "single");
     await expect(focused(page)).toHaveCount(0);
     await expect(selectionBar(page)).toContainText("1 selected");
-    // The desktop floating menu stays away on touch.
+    // The actions dock where the `/` menu does; the floating menu stays away.
+    await expect(action(page, "Move")).toBeVisible();
+    const dock = (await action(page, "Move").boundingBox())!;
+    // The mocked visual viewport ends at 600px; the dock rests on that edge.
+    expect(dock.y).toBeGreaterThan(450);
+    expect((await selectionBar(page).boundingBox())!.y).toBeLessThan(200);
     await expect(
       page.getByRole("menu", { name: "Selection actions" }),
     ).toHaveCount(0);
@@ -1231,7 +1243,7 @@ test.describe("touch selection", () => {
     await text(page, "c").tap();
     await expect(selectionBar(page)).toContainText("2 selected");
 
-    await selectionBar(page).getByRole("button", { name: "Move" }).click();
+    await action(page, "Move").click();
     const picker = page.getByPlaceholder("Move under...");
     await expect(picker).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1257,7 +1269,7 @@ test.describe("touch selection", () => {
     await text(page, "c").tap();
     await expect(selectionBar(page)).toContainText("2 selected");
 
-    await selectionBar(page).getByRole("button", { name: "Delete" }).click();
+    await action(page, "Delete").click();
     await expect(li(page, "b")).toHaveCount(0);
     await expect(li(page, "c")).toHaveCount(0);
     await expect(li(page, "a")).toHaveCount(1);

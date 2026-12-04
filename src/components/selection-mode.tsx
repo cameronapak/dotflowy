@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { CopyIcon, CopyPlusIcon, ForwardIcon, TrashIcon } from "@/lib/icons";
@@ -63,6 +64,7 @@ import {
   rowKeyFor,
 } from "../data/visible-order";
 import { useCoarsePointer } from "../hooks/use-coarse-pointer";
+import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
 import { isProtected, usePluginChrome } from "../plugins/registry";
 import { placeCaretAtEnd } from "./caret-place";
 import {
@@ -71,6 +73,8 @@ import {
 } from "./delete-confirm-opener";
 import { rejectRow } from "./flash-node";
 import { openMoveDialog } from "./move-dialog-opener";
+import { SlashMenuList } from "./slash-menu-list";
+import { typingSuggestionsHeight } from "./typing-suggestions";
 
 /**
  * Node multi-selection's runtime half (ADR 0018): the while-selected keyboard
@@ -648,14 +652,7 @@ export function SelectionActionsMenu({
     if (item.id !== "sel-copy") clearSelection();
   };
 
-  if (coarse)
-    return (
-      <SelectionTouchBar
-        count={rootIds.length}
-        items={items}
-        onSelect={onSelect}
-      />
-    );
+  if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;
 
   return (
     // Selection owns dismissal, including the selected-dot drag exception.
@@ -714,64 +711,80 @@ export function SelectionActionsMenu({
 }
 
 /**
- * The touch twin of the actions menu: a bar pinned to the bottom edge while a
- * selection is active on a coarse pointer. A floating menu over the rows would
- * cover the rows a tap adds, so the bar holds the count, the same actions, and
- * Done, which leaves selection without raising the keyboard. The
- * `data-selection-menu` marker keeps its taps out of tap-to-add and
- * click-to-clear.
+ * The touch twin of the actions menu: the same action list, docked at the
+ * bottom edge like the `/` menu on phones (`.typing-suggestions`), so a
+ * selection reads as one more list of commands. The count and Done live in
+ * the subheader ({@link SelectionStatus}); a floating menu over the rows would
+ * cover the rows a tap adds. `data-selection-menu` keeps its taps out of
+ * tap-to-add and click-to-clear.
  */
-function SelectionTouchBar({
-  count,
+function SelectionTouchDock({
   items,
   onSelect,
 }: {
-  count: number;
   items: SelItem[];
   onSelect: (i: number) => void;
 }) {
+  const { height, offsetTop } = useKeyboardViewport();
+  return createPortal(
+    <div
+      data-selection-menu
+      className="typing-suggestions-viewport"
+      style={{ top: offsetTop, height }}
+    >
+      <div
+        className="typing-suggestions"
+        style={{
+          maxHeight: typingSuggestionsHeight(height),
+          marginBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        <div className="typing-suggestions-scroll scroll-fade">
+          <SlashMenuList
+            items={items}
+            activeIndex={-1}
+            inDock
+            onHover={() => {}}
+            onSelect={onSelect}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The touch selection's status row, rendered in the subheader band while a
+ * selection is active on a coarse pointer: the count, a hint, and Done, which
+ * leaves selection without raising the keyboard. Renders nothing otherwise,
+ * so the band collapses.
+ */
+export function SelectionStatus() {
+  const coarse = useCoarsePointer();
+  const active = useIsSelectionActive();
+  const count = useSelectionRootIds().length;
+  if (!coarse || !active || count === 0) return null;
   return (
     <div
       data-selection-menu
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+      role="toolbar"
+      aria-label="Selection"
+      className="mx-auto flex max-w-[720px] items-center gap-2 px-6 py-1 max-sm:px-4"
     >
-      <div
-        role="toolbar"
-        aria-label="Selection actions"
-        className="pointer-events-auto mx-auto flex max-w-xl flex-col gap-1 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-lg"
+      <span className="text-sm font-medium" role="status">
+        {count} selected
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        Tap bullets to add
+      </span>
+      <button
+        type="button"
+        className="h-11 shrink-0 rounded-full px-3 text-sm font-semibold active:bg-accent"
+        onClick={() => clearSelection()}
       >
-        <div className="flex items-center gap-2 pl-2">
-          <span className="text-sm font-medium" role="status">
-            {count} selected
-          </span>
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            Tap bullets to add
-          </span>
-          <button
-            type="button"
-            className="h-11 shrink-0 rounded-full px-4 text-sm font-semibold active:bg-accent"
-            onClick={() => clearSelection()}
-          >
-            Done
-          </button>
-        </div>
-        <div className="flex scroll-fade-x gap-1 overflow-x-auto">
-          {items.map((item, i) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="flex h-14 min-w-16 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-xs whitespace-nowrap active:bg-accent"
-                onClick={() => onSelect(i)}
-              >
-                <Icon className="size-5 opacity-80" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+        Done
+      </button>
     </div>
   );
 }
