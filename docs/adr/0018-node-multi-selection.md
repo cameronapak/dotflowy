@@ -79,7 +79,7 @@ while you have a caret you're editing one bullet. The transitions are the whole 
   extends the run** from the anchor to it through the same `select.span` (snapping
   included), instead of focusing it; the tap's `touchend` is cancelled so no caret, zoom,
   or click follows. Scrolls and multi-finger touches pass through. On a coarse pointer the floating actions menu splits in two: the **subheader band** shows
-  the count, a hint, and **Done**, and the actions render as the `/` menu's **docked list**
+  the count (every selected bullet, descendants included, as the delete confirmation counts), a hint, and **Done**, and the actions render as the `/` menu's **docked list**
   at the bottom edge (no descriptions, three rows visible, scrolls). A menu over the rows
   would cover the rows a tap adds, and a custom bottom card read as a different control. Done clears
   without restoring the caret. Dismissing the Move or Mirror picker without a pick restores

@@ -48,7 +48,7 @@ import {
   orphanedMirrorsBy,
   subtreeContainsLocked,
 } from "../data/tree";
-import { getTreeIndex } from "../data/tree-store";
+import { getTreeIndex, useTreeIndex } from "../data/tree-store";
 import {
   getViewFilter,
   getViewIsHidden,
@@ -763,8 +763,17 @@ function SelectionTouchDock({
 export function SelectionStatus() {
   const coarse = useCoarsePointer();
   const active = useIsSelectionActive();
-  const count = useSelectionRootIds().length;
-  if (!coarse || !active || count === 0) return null;
+  const rootIds = useSelectionRootIds();
+  if (!coarse || !active || rootIds.length === 0) return null;
+  return <SelectionStatusRow rootIds={rootIds} />;
+}
+
+/** Mounted only while selecting, so its tree subscription never re-renders
+ *  the subheader on ordinary edits. */
+function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
+  // Every bullet the actions touch: the roots and all their descendants, as
+  // the delete confirmation counts them, including ones a collapse hides.
+  const count = countSubtreeNodes(useTreeIndex(), rootIds);
   return (
     <div
       data-selection-menu

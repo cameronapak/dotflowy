@@ -1215,13 +1215,14 @@ test.describe("touch selection", () => {
     await text(page, "k").tap();
     await expect(li(page, "g")).toHaveAttribute("data-selected", "top");
     await expect(li(page, "k")).toHaveAttribute("data-selected", "bottom");
-    await expect(selectionBar(page)).toContainText("2 selected");
+    // The count includes every nested bullet: g, m, e, r, k.
+    await expect(selectionBar(page)).toContainText("5 selected");
     await expect(focused(page)).toHaveCount(0);
 
     // Tapping back inside shrinks the run toward the anchor.
     // (g alone: its slab still covers its own children.)
     await text(page, "g").tap();
-    await expect(selectionBar(page)).toContainText("1 selected");
+    await expect(selectionBar(page)).toContainText("3 selected");
     await expect(li(page, "e")).toHaveAttribute("data-selected", "bottom");
     await expect(li(page, "r")).not.toHaveAttribute("data-selected", /.*/);
 
