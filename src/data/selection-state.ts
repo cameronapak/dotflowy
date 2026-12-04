@@ -191,6 +191,43 @@ function computeExtend(
   return computeRange(child.key, child.key, index) ?? data;
 }
 
+/** A row key's render ancestors, nearest first, stopping below the zoom root
+ *  (the view root isn't a selectable node). Inside a mirror the render parent is
+ *  the key's path prefix; elsewhere it is the tree parent, whose key is its id. */
+function renderAncestors(index: TreeIndex, key: string): string[] {
+  const viewRoot = getViewRootId();
+  const chain: string[] = [];
+  let parent =
+    parentKeyOf(key) ?? index.byId.get(instanceIdForKey(key))?.parentId ?? null;
+  while (parent !== null && parent !== viewRoot && chain.length < 512) {
+    chain.push(parent);
+    parent =
+      parentKeyOf(parent) ??
+      index.byId.get(instanceIdForKey(parent))?.parentId ??
+      null;
+  }
+  return chain;
+}
+
+/**
+ * The sibling run a pointer range from `anchorId` to `focusId` covers (drag-
+ * select and Shift-click). Ends under different parents SNAP: each end lifts to
+ * its ancestor among the children of the two rows' lowest common render parent,
+ * so the run stays one sibling run (ADR 0018). When one end contains the other,
+ * the containing row alone is selected; its subtree already covers both.
+ */
+function computeSpan(anchorId: string, focusId: string): SelectionData | null {
+  const index = getTreeIndex();
+  const a = [anchorId, ...renderAncestors(index, anchorId)];
+  const f = [focusId, ...renderAncestors(index, focusId)];
+  const inF = new Map(f.map((key, i) => [key, i]));
+  const ai = a.findIndex((key) => inF.has(key));
+  if (ai === -1) return computeRange(a[a.length - 1]!, f[f.length - 1]!, index);
+  const fi = inF.get(a[ai]!)!;
+  if (ai === 0 || fi === 0) return computeRange(a[ai]!, a[ai]!, index);
+  return computeRange(a[ai - 1]!, f[fi - 1]!, index);
+}
+
 /** Every visible top-level child of the current view (Cmd+A rung 3 -- the zoom
  *  root's subtree). Null when the view is empty. */
 function computeAllInView(): SelectionData | null {
@@ -213,6 +250,9 @@ const selectionMachine = setup({
         }),
       ),
       "select.all": Schema.toStandardSchemaV1(Schema.Struct({})),
+      "select.span": Schema.toStandardSchemaV1(
+        Schema.Struct({ anchorId: Schema.String, focusId: Schema.String }),
+      ),
       extend: Schema.toStandardSchemaV1(
         Schema.Struct({ direction: Schema.Literals(["up", "down"]) }),
       ),
@@ -236,6 +276,10 @@ const selectionMachine = setup({
           const d = computeAllInView();
           return d ? { target: "selecting", context: { data: d } } : undefined;
         },
+        "select.span": ({ event }) => {
+          const d = computeSpan(event.anchorId, event.focusId);
+          return d ? { target: "selecting", context: { data: d } } : undefined;
+        },
       },
     },
     // A run of nodes is selected; no text caret is focused.
@@ -251,6 +295,21 @@ const selectionMachine = setup({
           const d = computeAllInView();
           // Empty view: keep the current selection (matches the old no-op).
           return d ? { context: { data: d } } : undefined;
+        },
+        "select.span": ({ context, event }) => {
+          const d = computeSpan(event.anchorId, event.focusId);
+          if (!d) return { target: "idle", context: { data: null } };
+          const old = context.data;
+          // Keep the reference for an unchanged run so a pointer move within
+          // the same rows notifies no subscriber.
+          if (
+            old &&
+            old.anchorId === d.anchorId &&
+            old.focusId === d.focusId &&
+            old.rootIds.length === d.rootIds.length
+          )
+            return undefined;
+          return { context: { data: d } };
         },
         extend: ({ context, event }) => {
           if (!context.data) return undefined;
@@ -333,6 +392,26 @@ export function getSelectionState(): SelectionData | null {
  *  Interactive extension/depth-walk uses {@link extendSelection}. */
 export function selectSingle(nodeId: string, focusId: string = nodeId) {
   selectionActor.send({ type: "select.single", nodeId, focusId });
+}
+
+/** Enter selection on the bullet that holds the caret, else on `fallbackKey`,
+ *  and drop the caret (caret and selection are mutually exclusive). The touch
+ *  entries use it: the mobile bar's Select button and the `/select` command. */
+export function selectFromCaret(fallbackKey: string) {
+  const el =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement.closest<HTMLElement>(".node-text")
+      : null;
+  selectSingle(el?.dataset.historyKey ?? fallbackKey);
+  el?.blur();
+  window.getSelection()?.removeAllRanges();
+}
+
+/** Select the sibling run a pointer range covers, from the row key where it
+ *  started to the row key under the pointer (drag-select, Shift-click). Ends
+ *  under different parents snap to their common parent's children. */
+export function selectSpan(anchorId: string, focusId: string) {
+  selectionActor.send({ type: "select.span", anchorId, focusId });
 }
 
 /** Move the focus end one visible sibling in `direction` (Shift+arrow), once a

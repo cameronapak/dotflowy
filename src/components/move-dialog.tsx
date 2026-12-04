@@ -3,6 +3,7 @@ import Fuse, { type FuseResultMatch } from "fuse.js";
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -24,7 +25,11 @@ import {
 import { useTree } from "../data/useTree";
 import { searchAnnotation, usePluginChrome } from "../plugins/registry";
 import { requestFlashAfterNav } from "./flash-node";
-import { setMoveDialogOpener, type MoveMode } from "./move-dialog-opener";
+import {
+  setMoveDialogOpener,
+  type MoveDialogClose,
+  type MoveMode,
+} from "./move-dialog-opener";
 import {
   buildTargetCandidates,
   subtreeIds,
@@ -85,6 +90,7 @@ export function MoveDialog() {
   const [targets, setTargets] = useState<string[] | null>(null);
   const [mode, setMode] = useState<MoveMode>("move");
   const [query, setQuery] = useState("");
+  const onClose = useRef<MoveDialogClose | null>(null);
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -92,7 +98,9 @@ export function MoveDialog() {
   );
 
   useEffect(() => {
-    setMoveDialogOpener((nodeIds, nextMode) => {
+    setMoveDialogOpener((nodeIds, nextMode, close) => {
+      onClose.current?.(false);
+      onClose.current = close ?? null;
       setTargets(nodeIds);
       setMode(nextMode);
       setQuery("");
@@ -108,10 +116,13 @@ export function MoveDialog() {
     <MoveDialogInner
       nodeIds={targets}
       mode={mode}
-      onOpenChange={(next) => {
+      onOpenChange={(next, picked = false) => {
         if (!next) {
           setTargets(null);
           setQuery("");
+          const close = onClose.current;
+          onClose.current = null;
+          close?.(picked);
         }
       }}
       query={query}
@@ -129,7 +140,8 @@ function MoveDialogInner({
 }: {
   nodeIds: string[] | null;
   mode: MoveMode;
-  onOpenChange: (next: boolean) => void;
+  /** `picked` is true when a destination was chosen, not a dismissal. */
+  onOpenChange: (next: boolean, picked?: boolean) => void;
   query: string;
   setQuery: (q: string) => void;
 }) {
@@ -216,7 +228,7 @@ function MoveDialogInner({
   function mirror(targetId: string | null) {
     if (!nodeIds || nodeIds.length === 0) return;
     const ids = nodeIds;
-    onOpenChange(false);
+    onOpenChange(false, true);
     const drop = capture(index, ids[0]!, null, { label: "mirror" });
     const made = runStructural(() => {
       return mirrorManyNodes(targetId, ids);
@@ -237,7 +249,7 @@ function MoveDialogInner({
   function move(targetId: string | null) {
     if (!nodeIds || nodeIds.length === 0) return;
     const ids = nodeIds;
-    onOpenChange(false);
+    onOpenChange(false, true);
     // Append the whole run as the destination's last children (or last top-level
     // for Home), in ONE atomic batch (moveManyNodes keeps their relative order
     // and rebuilds the index per move so the sibling chain stays intact).
@@ -288,7 +300,7 @@ function MoveDialogInner({
   return (
     <CommandDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => onOpenChange(next)}
       title={copy.title}
       description={copy.description}
     >

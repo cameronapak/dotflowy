@@ -9,6 +9,7 @@ import {
   LockIcon,
   MaximizeIcon,
   NumberedIcon,
+  SelectIcon,
   TrashIcon,
   UnlockIcon,
 } from "@/lib/icons";
@@ -18,6 +19,7 @@ import type { CommandSpec } from "../plugins/types";
 import { waitForPendingWrites } from "./api";
 import { isMirrorsEnabled } from "./flags";
 import { setLocked } from "./mutations";
+import { selectFromCaret } from "./selection-state";
 import { runStructural } from "./structural";
 import {
   childrenOf,
@@ -213,6 +215,19 @@ export const CORE_COMMANDS: CommandSpec[] = [
     keywords: ["zoom", "focus", "root", "open"],
     available: () => true,
     run: (id, ctx) => ctx.mutations.onZoom(id),
+  },
+  // Select enters node multi-selection (ADR 0018) on this bullet. On phones it
+  // is one of two touch entries, with the mobile bar's button; the bullet's
+  // row key comes from the caret, so a mirror selects its instance, never the
+  // source. No `runMany`: it starts a selection rather than acting on one.
+  {
+    id: "select",
+    label: "Select",
+    description: "Select this bullet, then add more",
+    icon: SelectIcon,
+    keywords: ["select", "multiple", "bulk", "many", "choose"],
+    available: () => true,
+    run: (id) => selectFromCaret(id),
   },
   // Delete is the fourth surface for removing a node -- the bullet keymap
   // (Backspace), the Cmd+K `node:delete` verb, and the selection menu already

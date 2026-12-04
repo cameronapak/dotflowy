@@ -3,7 +3,12 @@
  *  UI is shared; only the completion + candidate-exclusion root differ. */
 export type MoveMode = "move" | "mirror";
 
-let opener: ((nodeIds: string[], mode: MoveMode) => void) | null = null;
+/** Told how the picker closed: `true` after a pick, `false` when dismissed. */
+export type MoveDialogClose = (picked: boolean) => void;
+
+let opener:
+  | ((nodeIds: string[], mode: MoveMode, onClose?: MoveDialogClose) => void)
+  | null = null;
 
 export function setMoveDialogOpener(fn: typeof opener) {
   opener = fn;
@@ -18,6 +23,7 @@ const isSingleNode = (ids: string | string[]): ids is string =>
 export function openMoveDialog(
   nodeIds: string | string[],
   mode: MoveMode = "move",
+  onClose?: MoveDialogClose,
 ) {
-  opener?.(isSingleNode(nodeIds) ? [nodeIds] : nodeIds, mode);
+  opener?.(isSingleNode(nodeIds) ? [nodeIds] : nodeIds, mode, onClose);
 }

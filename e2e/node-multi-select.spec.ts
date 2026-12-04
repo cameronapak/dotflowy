@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 import { NodesPostBody } from "../worker/wire";
 import {
+  mockKeyboardViewport,
   openSeededOutline,
   seedOutline,
   text,
@@ -1056,4 +1057,223 @@ test("actions menu stays on screen extending DOWN past the fold", async ({
   await expect(menu).toBeVisible();
   // shift()/flip() keep the menu in view even though the run runs past the fold.
   expectInViewport((await menu.boundingBox())!, page.viewportSize()!);
+});
+
+// Mouse entry into node selection (issue #476): gutter drag, text-drag
+// promotion, and Shift-click all select one sibling run.
+const NESTED: SeedNode[] = [
+  { id: "g", parentId: null, prevSiblingId: null, text: "groceries" },
+  { id: "m", parentId: "g", prevSiblingId: null, text: "milk" },
+  { id: "e", parentId: "g", prevSiblingId: "m", text: "eggs" },
+  { id: "r", parentId: null, prevSiblingId: "g", text: "errands" },
+  { id: "k", parentId: "r", prevSiblingId: null, text: "bank" },
+  { id: "z", parentId: null, prevSiblingId: "r", text: "zebra" },
+];
+
+// A point in the row's own left padding: empty space, not the bullet or text.
+async function gutter(page: Page, id: string) {
+  const box = (await li(page, id).locator(".outline-row").boundingBox())!;
+  return { x: box.x + 3, y: box.y + box.height / 2 };
+}
+
+async function center(page: Page, id: string) {
+  const box = (await text(page, id).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function dragFrom(
+  page: Page,
+  from: { x: number; y: number },
+  to: { x: number; y: number }[],
+) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (const p of to) await page.mouse.move(p.x, p.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test("a gutter drag selects the sibling run and survives the release click", async ({
+  page,
+}) => {
+  await load(page);
+  await dragFrom(page, await gutter(page, "a"), [await gutter(page, "c")]);
+  await expect(li(page, "a")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "b")).toHaveAttribute("data-selected", "middle");
+  await expect(li(page, "c")).toHaveAttribute("data-selected", "bottom");
+  await expect(li(page, "d")).not.toHaveAttribute("data-selected", /.*/);
+  await expect(focused(page)).toHaveCount(0);
+
+  // A plain gutter click leaves selection mode like any other click. (The
+  // actions menu sits over d, so click a selected row's gutter.)
+  const p = await gutter(page, "a");
+  await page.mouse.click(p.x, p.y);
+  await expect(li(page, "a")).not.toHaveAttribute("data-selected", /.*/);
+});
+
+test("a drag across parents snaps to the common parent's children, and shrinks back", async ({
+  page,
+}) => {
+  await load(page, NESTED);
+  const from = await gutter(page, "m");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  const bank = await gutter(page, "k");
+  await page.mouse.move(bank.x, bank.y, { steps: 6 });
+  // The slab's bottom edge is r's last descendant row.
+  await expect(li(page, "g")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "r")).toHaveAttribute("data-selected", "middle");
+  await expect(li(page, "k")).toHaveAttribute("data-selected", "bottom");
+  await expect(li(page, "z")).not.toHaveAttribute("data-selected", /.*/);
+
+  const eggs = await gutter(page, "e");
+  await page.mouse.move(eggs.x, eggs.y, { steps: 6 });
+  await page.mouse.up();
+  await expect(li(page, "m")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "e")).toHaveAttribute("data-selected", "bottom");
+  await expect(li(page, "r")).not.toHaveAttribute("data-selected", /.*/);
+});
+
+test("a text drag stays text in its row and promotes to nodes in another row", async ({
+  page,
+}) => {
+  await load(page);
+  const start = await center(page, "a");
+  await page.mouse.move(start.x - 10, start.y);
+  await page.mouse.down();
+  // Within its own row the drag stays a text gesture.
+  await page.mouse.move(start.x + 10, start.y, { steps: 4 });
+  await expect(li(page, "a")).not.toHaveAttribute("data-selected", /.*/);
+
+  const end = await center(page, "c");
+  await page.mouse.move(end.x, end.y, { steps: 6 });
+  await page.mouse.up();
+  await expect(li(page, "a")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "c")).toHaveAttribute("data-selected", "bottom");
+  expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+  await expect(focused(page)).toHaveCount(0);
+});
+
+test("Shift-click extends from the caret row, then from the selection anchor", async ({
+  page,
+}) => {
+  await load(page);
+  await focus(page, "b");
+  await text(page, "d").click({ modifiers: ["Shift"] });
+  await expect(li(page, "b")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "d")).toHaveAttribute("data-selected", "bottom");
+
+  await text(page, "a").click({ modifiers: ["Shift"] });
+  await expect(li(page, "a")).toHaveAttribute("data-selected", "top");
+  await expect(li(page, "b")).toHaveAttribute("data-selected", "bottom");
+  await expect(li(page, "c")).not.toHaveAttribute("data-selected", /.*/);
+});
+
+// Touch entry (issue #476): the mobile bar's Select button and the `/select`
+// command start a selection; taps on rows add to it; the bottom bar exits.
+test.describe("touch selection", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 412, height: 900 },
+  });
+  test.beforeEach(async ({ page }) => mockKeyboardViewport(page));
+
+  // The count and Done sit in the subheader; the actions are a docked list.
+  const selectionBar = (page: Page) =>
+    page.getByRole("toolbar", { name: "Selection" });
+  const action = (page: Page, name: string) =>
+    page
+      .locator(
+        ".typing-suggestions[data-selection-menu], [data-selection-menu] .typing-suggestions",
+      )
+      .getByRole("option", { name, exact: true });
+
+  test("Select in the mobile bar, then taps add rows without focusing them", async ({
+    page,
+  }) => {
+    await load(page, NESTED);
+    await text(page, "m").tap();
+    await expect(text(page, "m")).toBeFocused();
+    await page
+      .locator("[data-mobile-bar]")
+      .getByRole("button", { name: "Select bullets" })
+      .click();
+    await expect(li(page, "m")).toHaveAttribute("data-selected", "single");
+    await expect(focused(page)).toHaveCount(0);
+    await expect(selectionBar(page)).toContainText("1 selected");
+    // The actions dock where the `/` menu does; the floating menu stays away.
+    await expect(action(page, "Move")).toBeVisible();
+    const dock = (await action(page, "Move").boundingBox())!;
+    // The mocked visual viewport ends at 600px; the dock rests on that edge.
+    expect(dock.y).toBeGreaterThan(450);
+    expect((await selectionBar(page).boundingBox())!.y).toBeLessThan(200);
+    await expect(
+      page.getByRole("menu", { name: "Selection actions" }),
+    ).toHaveCount(0);
+
+    // A tap in another group snaps to the common parent's children.
+    await text(page, "k").tap();
+    await expect(li(page, "g")).toHaveAttribute("data-selected", "top");
+    await expect(li(page, "k")).toHaveAttribute("data-selected", "bottom");
+    // The count includes every nested bullet: g, m, e, r, k.
+    await expect(selectionBar(page)).toContainText("5 selected");
+    await expect(focused(page)).toHaveCount(0);
+
+    // Tapping back inside shrinks the run toward the anchor.
+    // (g alone: its slab still covers its own children.)
+    await text(page, "g").tap();
+    await expect(selectionBar(page)).toContainText("3 selected");
+    await expect(li(page, "e")).toHaveAttribute("data-selected", "bottom");
+    await expect(li(page, "r")).not.toHaveAttribute("data-selected", /.*/);
+
+    await selectionBar(page).getByRole("button", { name: "Done" }).click();
+    await expect(li(page, "g")).not.toHaveAttribute("data-selected", /.*/);
+    await expect(selectionBar(page)).toHaveCount(0);
+    await expect(focused(page)).toHaveCount(0);
+  });
+
+  test("dismissing Move keeps the selection for another action", async ({
+    page,
+  }) => {
+    await load(page);
+    await text(page, "b").tap();
+    await page
+      .locator("[data-mobile-bar]")
+      .getByRole("button", { name: "Select bullets" })
+      .click();
+    await text(page, "c").tap();
+    await expect(selectionBar(page)).toContainText("2 selected");
+
+    await action(page, "Move").click();
+    const picker = page.getByPlaceholder("Move under...");
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await expect(selectionBar(page)).toContainText("2 selected");
+    await expect(li(page, "b")).toHaveAttribute("data-selected", "top");
+    await expect(li(page, "c")).toHaveAttribute("data-selected", "bottom");
+
+    // Still live: another tap extends the same run.
+    await text(page, "d").tap();
+    await expect(selectionBar(page)).toContainText("3 selected");
+  });
+
+  test("/select starts a selection and the bar runs actions on the run", async ({
+    page,
+  }) => {
+    await load(page);
+    await text(page, "b").tap();
+    await page.keyboard.type(" /select");
+    await page.keyboard.press("Enter");
+    await expect(li(page, "b")).toHaveAttribute("data-selected", "single");
+    await expect(text(page, "b")).toHaveText("bravo");
+    await text(page, "c").tap();
+    await expect(selectionBar(page)).toContainText("2 selected");
+
+    await action(page, "Delete").click();
+    await expect(li(page, "b")).toHaveCount(0);
+    await expect(li(page, "c")).toHaveCount(0);
+    await expect(li(page, "a")).toHaveCount(1);
+    await expect(selectionBar(page)).toHaveCount(0);
+  });
 });

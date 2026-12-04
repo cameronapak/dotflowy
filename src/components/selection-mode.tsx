@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { CopyIcon, CopyPlusIcon, ForwardIcon, TrashIcon } from "@/lib/icons";
@@ -36,6 +37,8 @@ import {
   isWholeViewSelected,
   refreshSelection,
   selectAllInView,
+  selectSingle,
+  selectSpan,
   useIsSelectionActive,
   useSelectionRootIds,
 } from "../data/selection-state";
@@ -45,7 +48,7 @@ import {
   orphanedMirrorsBy,
   subtreeContainsLocked,
 } from "../data/tree";
-import { getTreeIndex } from "../data/tree-store";
+import { getTreeIndex, useTreeIndex } from "../data/tree-store";
 import {
   getViewFilter,
   getViewIsHidden,
@@ -60,6 +63,8 @@ import {
   parentKeyOf,
   rowKeyFor,
 } from "../data/visible-order";
+import { useCoarsePointer } from "../hooks/use-coarse-pointer";
+import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
 import { isProtected, usePluginChrome } from "../plugins/registry";
 import { placeCaretAtEnd } from "./caret-place";
 import {
@@ -68,6 +73,8 @@ import {
 } from "./delete-confirm-opener";
 import { rejectRow } from "./flash-node";
 import { openMoveDialog } from "./move-dialog-opener";
+import { SlashMenuList } from "./slash-menu-list";
+import { typingSuggestionsHeight } from "./typing-suggestions";
 
 /**
  * Node multi-selection's runtime half (ADR 0018): the while-selected keyboard
@@ -222,10 +229,19 @@ function makeSelectionOps({
 
   // Open the destination picker for the whole run (the dialog moves them as one
   // atomic batch). The dialog now owns the ids, so leave selection mode.
+  // Dismissing the picker (tap outside, Escape) brings the same run back, so
+  // you can pick another action or keep adding rows. A pick ends selection.
+  const restoreOnDismiss = () => {
+    const s = getSelectionState();
+    return (picked: boolean) => {
+      if (!picked && s) selectSingle(s.anchorId, s.focusId);
+    };
+  };
+
   const move = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids]);
+    openMoveDialog([...ids], "move", restoreOnDismiss());
     clearSelection();
   };
 
@@ -235,7 +251,7 @@ function makeSelectionOps({
   const mirror = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids], "mirror");
+    openMoveDialog([...ids], "mirror", restoreOnDismiss());
     clearSelection();
   };
 
@@ -502,11 +518,53 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       }
       clearSelection();
     };
+    // Touch tap-to-add: a tap on a row extends the run from the anchor to it,
+    // as Shift-click does, instead of focusing it. Cancelling touchend stops
+    // the compatibility mousedown, focus, and click (no zoom, no caret). A
+    // scroll or a multi-finger touch is left alone. The selection bar exits.
+    let tap: { x: number; y: number } | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      tap = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (tap && t && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 10)
+        tap = null;
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!tap || !e.cancelable || target?.closest("[data-selection-menu]"))
+        return;
+      tap = null;
+      const key = target
+        ?.closest("li.outline-node")
+        ?.querySelector<HTMLElement>(".node-text")?.dataset.historyKey;
+      const anchor = getSelectionState()?.anchorId;
+      if (!key || !anchor) return;
+      e.preventDefault();
+      selectSpan(anchor, key);
+    };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("touchstart", onTouchStart, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchmove", onTouchMove, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchend", onTouchEnd, {
+      capture: true,
+      passive: false,
+    });
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("touchstart", onTouchStart, true);
+      window.removeEventListener("touchmove", onTouchMove, true);
+      window.removeEventListener("touchend", onTouchEnd, true);
     };
   }, [active, ops]);
 
@@ -539,6 +597,7 @@ export function SelectionActionsMenu({
   getCtx: () => PluginContext;
 }) {
   const { selectionCommandSpecs } = usePluginChrome();
+  const coarse = useCoarsePointer();
   const active = useIsSelectionActive();
   const rootIds = useSelectionRootIds();
   const firstItemRef = useRef<HTMLElement | null>(null);
@@ -593,6 +652,8 @@ export function SelectionActionsMenu({
     if (item.id !== "sel-copy") clearSelection();
   };
 
+  if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;
+
   return (
     // Selection owns dismissal, including the selected-dot drag exception.
     <Menu.Root
@@ -646,6 +707,94 @@ export function SelectionActionsMenu({
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/**
+ * The touch twin of the actions menu: the same action list, docked at the
+ * bottom edge like the `/` menu on phones (`.typing-suggestions`), so a
+ * selection reads as one more list of commands. The count and Done live in
+ * the subheader ({@link SelectionStatus}); a floating menu over the rows would
+ * cover the rows a tap adds. `data-selection-menu` keeps its taps out of
+ * tap-to-add and click-to-clear.
+ */
+function SelectionTouchDock({
+  items,
+  onSelect,
+}: {
+  items: SelItem[];
+  onSelect: (i: number) => void;
+}) {
+  const { height, offsetTop } = useKeyboardViewport();
+  return createPortal(
+    <div
+      data-selection-menu
+      className="typing-suggestions-viewport"
+      style={{ top: offsetTop, height }}
+    >
+      <div
+        className="typing-suggestions"
+        style={{
+          maxHeight: typingSuggestionsHeight(height),
+          marginBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        <div className="typing-suggestions-scroll scroll-fade">
+          <SlashMenuList
+            items={items}
+            activeIndex={-1}
+            inDock
+            onHover={() => {}}
+            onSelect={onSelect}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The touch selection's status row, rendered in the subheader band while a
+ * selection is active on a coarse pointer: the count, a hint, and Done, which
+ * leaves selection without raising the keyboard. Renders nothing otherwise,
+ * so the band collapses.
+ */
+export function SelectionStatus() {
+  const coarse = useCoarsePointer();
+  const active = useIsSelectionActive();
+  const rootIds = useSelectionRootIds();
+  if (!coarse || !active || rootIds.length === 0) return null;
+  return <SelectionStatusRow rootIds={rootIds} />;
+}
+
+/** Mounted only while selecting, so its tree subscription never re-renders
+ *  the subheader on ordinary edits. */
+function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
+  // Every bullet the actions touch: the roots and all their descendants, as
+  // the delete confirmation counts them, including ones a collapse hides.
+  const count = countSubtreeNodes(useTreeIndex(), rootIds);
+  return (
+    <div
+      data-selection-menu
+      role="toolbar"
+      aria-label="Selection"
+      className="mx-auto flex max-w-[720px] items-center gap-2 px-6 py-1 max-sm:px-4"
+    >
+      <span className="text-sm font-medium" role="status">
+        {count} selected
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        Tap bullets to add
+      </span>
+      <button
+        type="button"
+        className="h-11 shrink-0 rounded-full px-3 text-sm font-semibold active:bg-accent"
+        onClick={() => clearSelection()}
+      >
+        Done
+      </button>
+    </div>
   );
 }
 

@@ -58,6 +58,33 @@ while you have a caret you're editing one bullet. The transitions are the whole 
   **deliberately no per-level climb** — `Cmd+A` is the big-jump scope tool, `Shift+arrow` is the
   surgical sibling tool, and overlapping them (both doing sibling-level work) was the rejected
   design.
+- **Enter with the mouse (2026-12-04, issue #476).** Three mouse gestures send one
+  `select.span(anchor, focus)` event (`use-drag-select.ts`): a **gutter drag** from a row's
+  empty space (indent, padding, right of the text); a **text drag** that stays native text
+  selection inside its own row and switches to node selection once the pointer enters another
+  row; and **Shift-click**, which extends from the selection's anchor, or from the row holding
+  the caret. The row under the pointer comes from the virtualizer's geometry by y, so the
+  edge auto-scroll reaches rows outside the window. Ends under different parents **snap**:
+  each end lifts to its ancestor among the children of the lowest common render parent, so a
+  drag from a child of one parent into a child of another selects both parents. If one end
+  contains the other, only the containing row is selected. The result is always one sibling
+  run. That is a deliberate choice: the alternative, stopping at the anchor's siblings, left
+  the drag looking broken past a group's end. Dragging back shrinks the run again. A bullet
+  press stays drag-to-reorder, and a plain click still clears. Touch gets none of this: a
+  long press already belongs to reorder and native text selection.
+- **Enter with touch (2026-12-04, issue #476).** Two visible entries, no gesture: a
+  **Select** button at the end of the mobile actions bar (ADR 0030), and a core `/select`
+  command, the phone's per-bullet menu (ADR 0094). Both select the caret's row and drop the
+  caret, so the keyboard closes. While selected on a coarse pointer, a **tap on a row
+  extends the run** from the anchor to it through the same `select.span` (snapping
+  included), instead of focusing it; the tap's `touchend` is cancelled so no caret, zoom,
+  or click follows. Scrolls and multi-finger touches pass through. On a coarse pointer the floating actions menu splits in two: the **subheader band** shows
+  the count (every selected bullet, descendants included, as the delete confirmation counts), a hint, and **Done**, and the actions render as the `/` menu's **docked list**
+  at the bottom edge (no descriptions, three rows visible, scrolls). A menu over the rows
+  would cover the rows a tap adds, and a custom bottom card read as a different control. Done clears
+  without restoring the caret. Dismissing the Move or Mirror picker without a pick restores
+  the same run, so another action or tap can follow; a pick still ends the selection. Long press stays with reorder and native text selection;
+  drag handles on the slab are a possible later addition.
 - **While selected:** the actions menu takes focus. Plain `↑/↓`, `Home`/`End`, and
   typeahead navigate its actions; `Enter`/`Space` activates one. These keys must
   not clear the selection or move the editor caret (issue #191). `Shift+↑/↓`

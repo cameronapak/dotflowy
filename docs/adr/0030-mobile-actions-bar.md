@@ -135,6 +135,9 @@ API first.
 - **Per-node reactive button state (enable/disable, checked).** Re-fights the ADR 0014 per-node render budget;
   row-level feedback already tells the user what happened.
 
+**Select (2026-12-04, ADR 0018).** The bar's last button enters node selection on the focused
+bullet. It drops the caret, so the bar hides; the selection count moves to the subheader and its actions dock at the bottom edge.
+
 **Manual iPhone checklist in the PR:** real keyboard animation, iOS contentEditable focus-preservation under
 `preventDefault`, and how the glass capsule reads stacked above the system accessory pill. Playwright can't
 drive a real software keyboard or render the iOS accessory bar. The e2e suite (`e2e/mobile-actions-bar.spec.ts`)

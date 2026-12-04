@@ -94,7 +94,7 @@ import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
 import { bootstrapOutline } from "../data/seed";
 import { useSyncSelectionFillRows } from "../data/selection-fill";
-import { clearSelection } from "../data/selection-state";
+import { clearSelection, selectFromCaret } from "../data/selection-state";
 import {
   centerAfterMutation,
   centerAfterNavigation,
@@ -254,6 +254,7 @@ import { Sheet, SheetContent } from "./ui/sheet";
 import { atLineStart } from "./use-bullet-keymap";
 import { useCompletionTransition } from "./use-completion-transition";
 import { useDragReorder } from "./use-drag-reorder";
+import { useDragSelect } from "./use-drag-select";
 import {
   interleaveStream,
   type ListItem,
@@ -542,6 +543,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // Pointer/touch drag to reorder + reparent, hung off each bullet dot. Reads
   // live values through getters (the same ref pattern the commands use), and
   // commits through the one fused `moveNode` mutation. See ADR 0010.
+  // Mouse entry into node selection: gutter drag, text-drag promotion, and
+  // Shift-click (ADR 0018, issue #476).
+  const onDragSelectPointerDown = useDragSelect();
   const drag = useDragReorder({
     getIndex: getTreeIndex,
     getRootId: getViewRootId,
@@ -2059,7 +2063,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
               : "mx-auto mb-[50vh] max-w-180 p-6 max-sm:p-4"
           }
           onMouseDown={onContentMouseDown}
-          onPointerDown={onContentPointerDown}
+          onPointerDown={(e) => {
+            onContentPointerDown(e);
+            onDragSelectPointerDown(e);
+          }}
           onPointerUp={onContentPointerUp}
           onPointerCancel={onContentPointerCancel}
           onClick={onContentClick}
@@ -2745,6 +2752,10 @@ function useMobileBarActions({
       insertSlash: () => {
         if (!focusedEl()) return;
         document.execCommand("insertText", false, "/");
+      },
+      select: () => {
+        const key = findFocusedId();
+        if (key) selectFromCaret(key);
       },
     };
   }, [refs, findFocusedId, pendingFocus, commands]);

@@ -13,6 +13,7 @@ import type { PluginContext } from "../plugins/types";
 
 import { usePluginChrome } from "../plugins/registry";
 import { QueryFilterBar } from "./query-filter";
+import { SelectionStatus } from "./selection-mode";
 
 /**
  * Contextual chrome band below the main header. Plugin subheader slots render
@@ -125,6 +126,8 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         className={cn("bg-muted/30", open && "border-b border-border")}
       >
         <div ref={contentRef}>
+          {/* Touch selection's count and Done (ADR 0018); null otherwise. */}
+          <SelectionStatus />
           {subheaderSlots
             .filter((s) => s.placement === "full-width")
             .map((s) => (

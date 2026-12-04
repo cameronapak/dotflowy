@@ -20,6 +20,7 @@ import {
   CalendarArrowDownIcon as CalendarArrowDown,
   Cancel01Icon,
   CancelCircleIcon,
+  CheckListIcon,
   CheckmarkCircle01Icon,
   CheckmarkSquare01Icon,
   CircleIcon as Circle,
@@ -204,6 +205,7 @@ export const SourceCodeIcon = createIcon(SourceCodeSquareIcon);
 export const SparklesIcon = createIcon(Sparkles);
 export const SpoilerIcon = createIcon(ViewOffSlashIcon);
 export const SquareCheckIcon = createIcon(CheckmarkSquare01Icon);
+export const SelectIcon = createIcon(CheckListIcon);
 export const SquareSlashIcon = createIcon(SquareSlash);
 export const StopwatchIcon = createIcon(StopWatchIcon);
 export const StrikethroughIcon = createIcon(TextStrikethroughIcon);
