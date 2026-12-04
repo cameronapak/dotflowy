@@ -102,6 +102,12 @@ against the viewport. A visual-viewport reduction greater than 100 CSS
 pixels hides it, normalized for pinch zoom, leaving editing controls in charge.
 This shares the existing docked-keyboard heuristic, not a universal keyboard API:
 floating keyboards and engines without Visual Viewport cannot be detected.
+The dock also hides whenever the editing actions bar
+([ADR 0030](./0030-mobile-actions-bar.md)) is mounted, because both own the
+bottom edge. The two components run their keyboard checks on different
+viewport events, and on the iPhone Duo simulator they disagreed, stacking the
+bar on the dock. The mounted bar wins through CSS (`body:has([data-mobile-bar])`),
+so no new shared state or seam is needed.
 Overlays retain the app's existing focus handling and modal layering.
 
 ## Verification and limits

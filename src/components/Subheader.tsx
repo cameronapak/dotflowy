@@ -136,7 +136,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
           <section
             data-subheader-shared
             aria-label="Active filters"
-            className="mx-auto flex max-w-[720px] flex-wrap items-center gap-2 px-6 py-2 empty:hidden max-sm:px-4"
+            className="mx-auto flex max-w-(--outline-column) flex-wrap items-center gap-2 px-6 py-2 empty:hidden max-sm:px-4"
           >
             {/* The `?q=` filter is CORE chrome (ADR 0047 §6); it sits beside the
               plugin subheader slots the way core commands sit beside plugin

@@ -148,6 +148,9 @@ const IOS_STARTUP_IMAGE_SIZES = [
   [1284, 2778],
   [1290, 2796],
   [1320, 2868],
+  // iPhone Duo: the cover screen, then the inner screen in portrait.
+  [1398, 2034],
+  [2007, 2853],
 ] as const;
 
 export const Route = createRootRoute({

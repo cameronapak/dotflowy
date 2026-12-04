@@ -29,8 +29,9 @@ account; `bun run seed:user` skips that by creating a ready-to-use account.
 the root and client routes (e.g. `/<nodeId>` zoom views) resolve through the
 SPA fallback.
 
-On supported 3× portrait iPhones, an installed Home Screen app can show a
-native launch image before the web spinner. The opaque PNGs in
+On supported 3× portrait iPhones, including the iPhone Duo's cover and inner
+screens, an installed Home Screen app can show a native launch image before
+the web spinner. The opaque PNGs in
 `public/ios-startup/` use the dark favicon mark at 65 points on a charcoal
 background. They are independent of the web theme because iOS paints them
 before Dotflowy's theme code runs. The shell links by device width and pixel

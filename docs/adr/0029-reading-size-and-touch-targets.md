@@ -22,6 +22,15 @@ status: accepted
    zoom taps and caret taps stop missing on mobile. **The task checkbox reaches the same ~24px on
    coarse (amended later),** but by widening its `touch-hitbox` `::before` 4px per side rather than
    growing the box — see _Why the checkbox widens its hitbox instead of its box_ below.
+   **Header buttons are 44pt on coarse pointers at every width (amended later).** The desktop
+   header appears from 768px, which includes touch screens such as an unfolded iPhone Duo in
+   landscape (951pt) and iPads. There its mouse-sized 28pt buttons were too small. The rule matches
+   `.outline-header-desktop button`, not `[data-slot="button"]`, because tooltip and menu triggers
+   replace that slot. Fine pointers keep the compact header.
+   **The outline column fills touch screens from 768 to 1023pt (amended later).** The 720px column
+   left about 100pt of empty margin on each side of an unfolded iPhone Duo (867pt usable in
+   landscape). Every column container reads `--outline-column`, which is 720px except under
+   `(pointer: coarse) and (width < 1024px)`.
 
 4. **Right-edge chevron + tap-to-edit (coarse pointer, added later).** A second increment, modelled on
    Workflowy mobile: on coarse pointers the collapse chevron moves from the left gutter to the row's
