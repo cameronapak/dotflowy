@@ -54,7 +54,7 @@ export function Header({
         <header className="outline-header outline-header-desktop border-b bg-background">
           {/* Border spans the full viewport; inner row is centered to match the
             720px outline content below. */}
-          <div className="outline-header-row mx-auto flex max-w-[720px] items-center justify-between gap-3 px-6 py-3">
+          <div className="outline-header-row mx-auto flex max-w-(--outline-column) items-center justify-between gap-3 px-6 py-3">
             <div className="min-w-0 flex-1">{children}</div>
             <div className="flex shrink-0 items-center gap-1">
               <SpotlightIndicator />

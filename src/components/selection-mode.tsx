@@ -779,7 +779,7 @@ function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
       data-selection-menu
       role="toolbar"
       aria-label="Selection"
-      className="mx-auto flex max-w-[720px] items-center gap-2 px-6 py-1 max-sm:px-4"
+      className="mx-auto flex max-w-(--outline-column) items-center gap-2 px-6 py-1 max-sm:px-4"
     >
       <span className="text-sm font-medium" role="status">
         {count} selected

@@ -590,7 +590,7 @@ function FocusSurface({
           "flex min-w-0 gap-2",
           card
             ? "flex-col gap-1.5"
-            : "relative mx-auto max-w-[720px] flex-wrap items-center px-6 py-2 max-sm:px-4",
+            : "relative mx-auto max-w-(--outline-column) flex-wrap items-center px-6 py-2 max-sm:px-4",
         )}
       >
         {card && (

@@ -967,6 +967,19 @@ body:has([data-mobile-bar]) .mobile-navigation {
   }
 }
 
+/* The outline column: 720px reads well with a mouse on a large screen. A touch
+   screen from 768 to 1023pt (an unfolded iPhone Duo, an iPad) is held close,
+   so the column fills it instead of leaving wide empty margins. */
+:root {
+  --outline-column: 720px;
+}
+
+@media (pointer: coarse) and (width < 1024px) {
+  :root {
+    --outline-column: 100%;
+  }
+}
+
 /* Touch screens wide enough for the desktop header (an unfolded iPhone Duo in
    landscape, an iPad) keep 44pt targets (ADR 0029). Its buttons are tooltip and
    menu triggers, so match the element, not a data-slot. The negative margin

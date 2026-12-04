@@ -1212,7 +1212,7 @@ export function BackToFind() {
   const router = useRouter();
   if (!previous) return null;
   return (
-    <div className="mx-auto w-full max-w-180 px-6 pt-3 max-sm:px-4">
+    <div className="mx-auto w-full max-w-(--outline-column) px-6 pt-3 max-sm:px-4">
       <Button
         variant="ghost"
         size="sm"

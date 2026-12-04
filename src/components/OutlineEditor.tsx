@@ -2020,7 +2020,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
 
   if (rootId !== null && zoomedNode === null && hasNodes) {
     return (
-      <div className="mx-auto max-w-[720px] p-6 max-sm:px-4">
+      <div className="mx-auto max-w-(--outline-column) p-6 max-sm:px-4">
         <div className="outline-empty">
           That bullet doesn't exist. <Link to="/">Back to top</Link>.
         </div>
@@ -2059,8 +2059,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           aria-label="Outline"
           className={
             spotlight
-              ? "mx-auto mb-[50vh] max-w-180 p-6 pt-[50vh] max-sm:p-4 max-sm:pt-[50vh]"
-              : "mx-auto mb-[50vh] max-w-180 p-6 max-sm:p-4"
+              ? "mx-auto mb-[50vh] max-w-(--outline-column) p-6 pt-[50vh] max-sm:p-4 max-sm:pt-[50vh]"
+              : "mx-auto mb-[50vh] max-w-(--outline-column) p-6 max-sm:p-4"
           }
           onMouseDown={onContentMouseDown}
           onPointerDown={(e) => {
