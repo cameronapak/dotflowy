@@ -81,7 +81,8 @@ while you have a caret you're editing one bullet. The transitions are the whole 
   or click follows. Scrolls and multi-finger touches pass through. The floating actions
   menu is replaced by a **bottom selection bar** with the count, the same actions, and
   **Done**, because a menu over the rows would cover the rows a tap adds. Done clears
-  without restoring the caret. Long press stays with reorder and native text selection;
+  without restoring the caret. Dismissing the Move or Mirror picker without a pick restores
+  the same run, so another action or tap can follow; a pick still ends the selection. Long press stays with reorder and native text selection;
   drag handles on the slab are a possible later addition.
 - **While selected:** the actions menu takes focus. Plain `↑/↓`, `Home`/`End`, and
   typeahead navigate its actions; `Enter`/`Space` activates one. These keys must

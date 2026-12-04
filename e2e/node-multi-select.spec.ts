@@ -1219,6 +1219,32 @@ test.describe("touch selection", () => {
     await expect(focused(page)).toHaveCount(0);
   });
 
+  test("dismissing Move keeps the selection for another action", async ({
+    page,
+  }) => {
+    await load(page);
+    await text(page, "b").tap();
+    await page
+      .locator("[data-mobile-bar]")
+      .getByRole("button", { name: "Select bullets" })
+      .click();
+    await text(page, "c").tap();
+    await expect(selectionBar(page)).toContainText("2 selected");
+
+    await selectionBar(page).getByRole("button", { name: "Move" }).click();
+    const picker = page.getByPlaceholder("Move under...");
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await expect(selectionBar(page)).toContainText("2 selected");
+    await expect(li(page, "b")).toHaveAttribute("data-selected", "top");
+    await expect(li(page, "c")).toHaveAttribute("data-selected", "bottom");
+
+    // Still live: another tap extends the same run.
+    await text(page, "d").tap();
+    await expect(selectionBar(page)).toContainText("3 selected");
+  });
+
   test("/select starts a selection and the bar runs actions on the run", async ({
     page,
   }) => {

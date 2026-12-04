@@ -36,6 +36,7 @@ import {
   isWholeViewSelected,
   refreshSelection,
   selectAllInView,
+  selectSingle,
   selectSpan,
   useIsSelectionActive,
   useSelectionRootIds,
@@ -224,10 +225,19 @@ function makeSelectionOps({
 
   // Open the destination picker for the whole run (the dialog moves them as one
   // atomic batch). The dialog now owns the ids, so leave selection mode.
+  // Dismissing the picker (tap outside, Escape) brings the same run back, so
+  // you can pick another action or keep adding rows. A pick ends selection.
+  const restoreOnDismiss = () => {
+    const s = getSelectionState();
+    return (picked: boolean) => {
+      if (!picked && s) selectSingle(s.anchorId, s.focusId);
+    };
+  };
+
   const move = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids]);
+    openMoveDialog([...ids], "move", restoreOnDismiss());
     clearSelection();
   };
 
@@ -237,7 +247,7 @@ function makeSelectionOps({
   const mirror = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids], "mirror");
+    openMoveDialog([...ids], "mirror", restoreOnDismiss());
     clearSelection();
   };
 
