@@ -12,7 +12,8 @@ import { scrubSentryEvent } from "../src/data/sentry-scrub";
  * The DSN is public-by-design (it also ships in the client bundle), so it lives
  * as a `wrangler.jsonc` var, not a secret. When unset — unit tests, a trimmed
  * config — Sentry stays dormant and nothing phones home. Plain `wrangler dev`
- * loads the committed var, so `bun run dev` and `cf:dev` pass an empty one.
+ * loads the committed var, so `dev`, `cf:dev`, and `dev:api` pass an empty one
+ * and `.dev.vars.example` blanks it for a bare `wrangler dev`.
  */
 
 /** The slice of the Worker env this seam needs. */

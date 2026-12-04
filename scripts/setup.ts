@@ -1,10 +1,11 @@
 /**
  * `bun run setup` bootstraps a fresh clone into a working local dev config.
  *
- * Three steps, each idempotent:
+ * Each step is idempotent:
  *   1. Copy `.dev.vars.example` -> `.dev.vars` if it doesn't exist yet.
  *   2. Generate a `BETTER_AUTH_SECRET` if it's still the template placeholder
- *      (or empty) - never rotate an already-set secret.
+ *      (or empty) - never rotate an already-set secret. Add `SENTRY_DSN=` to
+ *      an existing `.dev.vars` that lacks it - never change a set value.
  *   3. Apply the local D1 schema via the existing `db:migrate:local` script
  *      (wrangler's migration apply is itself idempotent - re-running is a
  *      no-op).
@@ -47,6 +48,21 @@ if (idx >= 0 && (current === "replace-me" || current.trim() === "")) {
   log("generated BETTER_AUTH_SECRET (32 bytes)");
 } else {
   log("BETTER_AUTH_SECRET already set - leaving it");
+}
+
+// wrangler.jsonc commits the production DSN, so blank it for a bare
+// `wrangler dev`. Older .dev.vars files predate this line; keep any set value.
+if (!lines.some((l) => l.startsWith("SENTRY_DSN="))) {
+  if (lines.at(-1) !== "") lines.push("");
+  lines.push(
+    "# Blanks the production Sentry DSN committed in wrangler.jsonc.",
+    "SENTRY_DSN=",
+    "",
+  );
+  writeFileSync(DEV_VARS, lines.join("\n"));
+  log("added SENTRY_DSN= so local runs stay out of production Sentry");
+} else {
+  log("SENTRY_DSN already set - leaving it");
 }
 
 log("applying local D1 schema (db:migrate:local)...");
