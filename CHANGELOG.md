@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.2
+
+### Patch Changes
+
+- d0d6ebe: The live demo on dotflowy.com opens the sample outline again instead of asking you to sign in.
+
 ## 3.19.1
 
 ### Patch Changes
