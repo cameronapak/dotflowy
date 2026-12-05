@@ -1,20 +1,26 @@
 # The auth gate
 
 Identity is **Better Auth** (`worker/auth.ts`): email + password and Google signup, sessions in D1. Signup has
-**three states**, decided server-side (hiding UI wouldn't stop a direct POST):
+**two states**, decided server-side (hiding UI wouldn't stop a direct POST):
 
-- **CLOSED** — `INVITE_CODES` unset/empty and no per-email invite matches: nobody can create an
-  account. Fail-closed default.
-- **INVITE** (alpha default) — a `hooks.before` accepts the request only if its `inviteCode` is a
-  valid per-email single-use invite (#251) or is in the comma-separated `INVITE_CODES` secret. The
-  public `POST /api/waitlist` (per-IP rate-limited, D1 `waitlist` table) collects emails from people
-  who want one.
-- **OPEN** (#293) — `SIGNUP_OPEN === "true"` (fail-closed: only that exact literal opens it; the
-  pure gate is `isSignupOpen` in `worker/identity.ts`) skips the invite requirement. Signup is then
-  gated by **Cloudflare Turnstile** on the email path when configured. Google signup uses Google's
-  OAuth flow, not the email captcha endpoint. `wrangler.jsonc` currently sets `SIGNUP_OPEN` to `"true"`;
-  the local `.dev.vars.example` keeps it unset. `INVITE_CODES` and per-email
-  invites stay working as permanent backdoors regardless of state.
+- **OPEN** (#293) — `SIGNUP_OPEN === "true"`. Anyone can create an account. Signup is gated by
+  **Cloudflare Turnstile** on the email path when configured; Google signup uses Google's OAuth flow,
+  not the email captcha endpoint. `wrangler.jsonc` sets `SIGNUP_OPEN` to `"true"`, which local dev
+  inherits.
+- **CLOSED** — any other value, including unset, empty, or `"TRUE"` (fail-closed: only that exact
+  literal opens it; the pure gate is `isSignupOpen` in `worker/identity.ts`). A `hooks.before`
+  refuses every `/sign-up/email` with 403, and Google's `disableSignUp` refuses new Google users.
+  Existing accounts still sign in. This is the kill switch for abuse or an incident.
+
+**Invite-only signup is retired (2026-12).** Alpha gated signup on a per-email single-use invite
+(#251) or the shared `INVITE_CODES` secret, with a public `POST /api/waitlist` collecting requests.
+Signup is fully open now, so the invite field, the waitlist form and admin page, invite minting
+(`POST /api/admin/invite`, `scripts/invite.ts`), the `INVITE_CODES` backdoor, and the public
+waitlist endpoint and its rate limiter were removed; a closed state has no backdoor. The D1
+`waitlist` (0005, 0009) and `invites` (0007) tables and their rows are **kept**: nothing writes them,
+account deletion still scrubs a user's rows from both (ADR 0051), and `POST /api/admin/announce`
+(`scripts/announce.ts`) can still send the one-time "Dotflowy is open" email to waitlisted addresses.
+Dropping the tables is a separate, destructive change that needs its own approval.
 
 **Turnstile** (#293) is Better Auth's `captcha` plugin, provider `cloudflare-turnstile`, registered
 **only when `TURNSTILE_SECRET_KEY` is set** (the optional-secrets pattern — no key = no plugin =
@@ -54,8 +60,7 @@ When signup is open, a first Google sign-in creates an account and session; Goog
 claim supplies the account's verification state. There is no password or separate Dotflowy email
 confirmation for a Google-verified address. The Google button appears on both sign-in and open-signup
 screens. When signup is not open, Google can only sign in or link existing accounts: new users get
-`?error=signup_disabled`, with instructions to redeem an invite through email signup and verify first.
-Invite codes are not transported through OAuth. It must be `disableSignUp` (hard), not
+`?error=signup_disabled`, which the sign-in screen explains as paused signups. It must be `disableSignUp` (hard), not
 `disableImplicitSignUp`, which a client-supplied `requestSignUp: true` waives. Turning signup off
 does not lock out existing Google accounts. **Linking an existing
 email+password account to Google:** the EXPLICIT path (`linkSocial` behind the More menu's "Connect
@@ -90,8 +95,8 @@ Google-only users can set a password through the existing emailed Forgot passwor
 deletion still requires password confirmation, and API keys still bind to a password version;
 their UI/error guidance points Google-only users to this flow rather than weakening those guards.
 `worker/auth-real.test.ts` exercises the real Better Auth handler, D1 and session cookies with only
-Google's token-exchange transport replaced: open signup, closed/malformed-mode refusal despite
-`requestSignUp`, email invites, repeat Google sign-in after closure, and verified-only linking.
+Google's token-exchange transport replaced: open signup, closed/malformed-mode refusal of Google
+(despite `requestSignUp`) and email signup (despite an old invite code), repeat Google sign-in after closure, and verified-only linking.
 
 **node:crypto** — Better Auth needs it, so wrangler sets `compatibility_flags: ["nodejs_compat"]`.
 

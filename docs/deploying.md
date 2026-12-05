@@ -17,13 +17,12 @@ bun run cf:dev             # build + wrangler dev
 
 # ship it
 wrangler secret put BETTER_AUTH_SECRET   # once: the auth signing secret
-wrangler secret put INVITE_CODES         # optional: invite codes (a signup backdoor; see Auth below)
 bun run db:migrate:remote  # before the first deploy
 bun run deploy             # build + wrangler deploy
 ```
 
-The local invite code is **`dev-invite`** if you'd rather sign up your own
-account; `bun run seed:user` skips that by creating a ready-to-use account.
+Sign up in the app to create your own local account, or run
+`bun run seed:user` for a ready-to-use one.
 
 `build:cf` copies the TanStack Start shell (`_shell.html`) to `index.html` so
 the root and client routes (e.g. `/<nodeId>` zoom views) resolve through the
@@ -204,11 +203,9 @@ restored plaintext writes. D1 recovery history ages out under its normal retenti
 Identity is **Better Auth** (email + password, with email verification),
 sessions in D1. Signup is **open** — `SIGNUP_OPEN="true"`, human-gated by
 **Cloudflare Turnstile** (`TURNSTILE_SECRET_KEY` + the public
-`TURNSTILE_SITE_KEY`). Leave `SIGNUP_OPEN` unset to fall back to invite-only,
-where an account needs a code from the `INVITE_CODES` secret or a per-email
-invite; both stay valid as backdoors in every state, and the public
-`POST /api/waitlist` still collects emails (viewable by admins — the
-`ADMIN_USER_IDS` var, or `ADMIN_EMAILS` when that is unset — at `/admin/waitlist`).
+`TURNSTILE_SITE_KEY`). Set `SIGNUP_OPEN` to anything else to pause new
+signups (email and Google); existing accounts still sign in. There are no
+invite codes ([ADR 0011](./adr/0011-the-auth-gate.md)).
 
 The static shell is public so the login screen loads; only `/api/nodes` +
 `/api/kv` require a session. Set `BETTER_AUTH_SECRET`

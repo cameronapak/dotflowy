@@ -25,7 +25,6 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminFeedbackRouteImport } from './routes/admin.feedback'
 import { Route as AdminProCodesRouteImport } from './routes/admin.pro-codes'
 import { Route as AdminRestoreRouteImport } from './routes/admin.restore'
-import { Route as AdminWaitlistRouteImport } from './routes/admin.waitlist'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -107,11 +106,6 @@ const AdminRestoreRoute = AdminRestoreRouteImport.update({
   path: '/restore',
   getParentRoute: () => AdminRoute,
 } as any)
-const AdminWaitlistRoute = AdminWaitlistRouteImport.update({
-  id: '/waitlist',
-  path: '/waitlist',
-  getParentRoute: () => AdminRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -129,7 +123,6 @@ export interface FileRoutesByFullPath {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
-  '/admin/waitlist': typeof AdminWaitlistRoute
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRoutesByTo {
@@ -147,7 +140,6 @@ export interface FileRoutesByTo {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
-  '/admin/waitlist': typeof AdminWaitlistRoute
   '/admin': typeof AdminIndexRoute
 }
 export interface FileRoutesById {
@@ -167,7 +159,6 @@ export interface FileRoutesById {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
-  '/admin/waitlist': typeof AdminWaitlistRoute
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRouteTypes {
@@ -188,7 +179,6 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
-    | '/admin/waitlist'
     | '/admin/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -206,7 +196,6 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
-    | '/admin/waitlist'
     | '/admin'
   id:
     | '__root__'
@@ -225,7 +214,6 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
-    | '/admin/waitlist'
     | '/admin/'
   fileRoutesById: FileRoutesById
 }
@@ -358,13 +346,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRestoreRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/admin/waitlist': {
-      id: '/admin/waitlist'
-      path: '/waitlist'
-      fullPath: '/admin/waitlist'
-      preLoaderRoute: typeof AdminWaitlistRouteImport
-      parentRoute: typeof AdminRoute
-    }
   }
 }
 
@@ -372,7 +353,6 @@ interface AdminRouteChildren {
   AdminFeedbackRoute: typeof AdminFeedbackRoute
   AdminProCodesRoute: typeof AdminProCodesRoute
   AdminRestoreRoute: typeof AdminRestoreRoute
-  AdminWaitlistRoute: typeof AdminWaitlistRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
 
@@ -380,7 +360,6 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminFeedbackRoute: AdminFeedbackRoute,
   AdminProCodesRoute: AdminProCodesRoute,
   AdminRestoreRoute: AdminRestoreRoute,
-  AdminWaitlistRoute: AdminWaitlistRoute,
   AdminIndexRoute: AdminIndexRoute,
 }
 

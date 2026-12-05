@@ -1,6 +1,6 @@
 # Dotflowy Privacy Policy
 
-**Effective date:** July 11, 2026 · **Last updated:** November 28, 2026
+**Effective date:** July 11, 2026 · **Last updated:** December 5, 2026
 
 Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma limited liability company. This policy says exactly what data we handle, where it lives, who can see it, and what we will never do with it. We'd rather over-disclose than hide anything.
 
@@ -13,7 +13,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 ## What we collect
 
-**Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. We store Google access and refresh tokens encrypted and don't keep Google ID tokens. During beta, the invite code you signed up with. After you sign up and your email is confirmed, we send you one welcome email from Cam. We don't track whether you open it or click its links. If you reply, your message goes to Cam's inbox, which Google hosts.
+**Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. We store Google access and refresh tokens encrypted and don't keep Google ID tokens. If you signed up with an invite code while signups were invite-only, we keep a record of it. After you sign up and your email is confirmed, we send you one welcome email from Cam. We don't track whether you open it or click its links. If you reply, your message goes to Cam's inbox, which Google hosts.
 
 **Your notes.** The outline you write is the product — we store it so we can sync and display it. That's the only reason.
 
@@ -23,7 +23,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 **Thank-you rewards.** To issue and deliver rewards, maintain their history, and prevent misuse, we store a code hash and partial label, the issuing administrator, a private reason or issue reference, creation and claim-deadline dates, redemption time and account, delivery status, access dates, and any related subscription identifiers and billing dates. A reason or reference may include information from public GitHub feedback. We also keep account-linked redemption-attempt counts and timing to limit abuse. Reward records live in Cloudflare D1 and are available only to authorized administrators and, for your own reward status and dates, to you. Internal reasons are not shown to recipients. For an existing subscription, Stripe processes the related subscription change and reward identifier; we do not send Stripe the internal reason or full reward code.
 
-**Waitlist.** If you join the waitlist, we store the email you submitted, only to send you an invite.
+**Waitlist.** We no longer run a waitlist. If you joined it before signups opened, we keep the email you submitted only to tell you Dotflowy is open.
 
 **Operational logs.** Cloudflare, our hosting provider, processes every request and may transiently log IP addresses and request metadata for security and operations. We don't build profiles from logs.
 

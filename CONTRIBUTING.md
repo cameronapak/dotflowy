@@ -31,10 +31,9 @@ bun install
 bun run setup    # copies .dev.vars, generates BETTER_AUTH_SECRET, applies local D1 schema
 ```
 
-`setup` is idempotent — safe to re-run any time. Production signup is open, but
-the local default keeps it invite-gated: the local invite code is
-**`dev-invite`**, the code to use when creating a local account by hand. Set
-`SIGNUP_OPEN=true` in `.dev.vars` to mirror prod's open signup locally.
+`setup` is idempotent — safe to re-run any time. Signup is open locally, as in
+production (`SIGNUP_OPEN` in `wrangler.jsonc`). Set `SIGNUP_OPEN=false` in
+`.dev.vars` to try the paused-signup state.
 
 ### Worktrees provision themselves
 
@@ -85,10 +84,8 @@ need `ws: true` — the string shorthand does not upgrade WebSockets
 
 `bun run seed:user` creates a ready-to-use dev account
 (`dev@dotflowy.local` / `dotflowy-dev`) through the real sign-up endpoint —
-run it once the Worker is up and sign in with those credentials. It reads the
-invite code from your local `.dev.vars` `INVITE_CODES` (or skips it when
-`SIGNUP_OPEN=true`), so it works whatever your invite value is. Prefer your
-own account? Sign up by hand with invite code `dev-invite`.
+run it once the Worker is up and sign in with those credentials. Prefer your
+own account? Sign up in the app.
 
 ### Check local HTTP and WebSocket sync
 
@@ -139,8 +136,8 @@ JSON records with Playwright's `page.on("console", ...)` before navigation:
 The records contain no frames, outline text, IDs, URLs, or raw errors. They
 stay in the local browser console and are omitted from release builds.
 
-Local auth testing should use a real local account created with the invite code
-from your local `.dev.vars`. If you temporarily add an auth bypass for manual
+Local auth testing should use a real local account, created in the app or with
+`bun run seed:user`. If you temporarily add an auth bypass for manual
 testing, keep it uncommitted and exclude it from PRs unless the PR is explicitly
 about productizing that bypass.
 

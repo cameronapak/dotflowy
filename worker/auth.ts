@@ -29,12 +29,7 @@ import {
 } from "./account-deletion";
 import { revokeCaptureKeys } from "./capture-keys";
 import { sendEmail } from "./email";
-import {
-  isSignupOpen,
-  matchesSharedInviteCode,
-  normalizeEmail,
-} from "./identity";
-import { isRedeemableInvite, redeemInvite } from "./invites";
+import { isSignupOpen } from "./identity";
 import { mcpProvider } from "./mcp-provider";
 import { recordWelcome } from "./membership";
 import { FOUNDING_SEAT_LIMIT, countFoundingSeats } from "./plan";
@@ -45,19 +40,6 @@ import {
 } from "./pro-reward";
 import { trialCheckoutParams } from "./pro-trial";
 import { sendWelcomeEmail, type WelcomeUser } from "./welcome-email";
-
-/** Any undecoded JSON request-body field as the auth hooks see it (Better Auth
- *  parses the body only after this gate runs). */
-type AuthBodyField =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly AuthBodyField[]
-  | { readonly [key: string]: AuthBodyField };
-
-/** Type guard for undecoded request-body fields reaching the auth hooks. */
-const isString = (v: AuthBodyField): v is string => typeof v === "string";
 
 /** The slice of the Worker env Better Auth needs. */
 export interface AuthEnv {
@@ -71,10 +53,6 @@ export interface AuthEnv {
   /** The deployment's public origin (e.g. https://dotflowy.example.com), used
    *  for cookie/redirect URLs and as a trusted origin. Unset in local dev. */
   BETTER_AUTH_URL?: string;
-  /** Comma-separated invite codes gating signup (alpha is invite-only). Unset
-   *  or empty = signup CLOSED — nobody can create an account. Rotate the
-   *  secret to revoke every outstanding code at once. */
-  INVITE_CODES?: string;
   /** Open-signup switch (#293) — semantics documented on IdentityEnv
    *  (worker/identity.ts), decided by the pure `isSignupOpen` gate. */
   SIGNUP_OPEN?: string;
@@ -310,7 +288,7 @@ export function createAuth(
         },
         // afterDelete runs once the identity rows are gone. Better Auth's core
         // deletes user/session/account; the mcp OAuth rows and the email-keyed
-        // waitlist + invites rows are cleaned here. Best-effort AND non-fatal
+        // rows of the retired waitlist + invites tables are cleaned here. Best-effort AND non-fatal
         // (ADR 0051): the account is already deleted, so a failure here must
         // be logged (Workers Logs + Sentry pick up console.error), never
         // surfaced as an error on a deletion that already happened.
@@ -325,7 +303,7 @@ export function createAuth(
     },
     // Google can create accounts only while signup is open. Keep the hard
     // disableSignUp gate otherwise: disableImplicitSignUp can be bypassed with
-    // requestSignUp. Invited users redeem their code through email signup first.
+    // requestSignUp.
     // Existing-account sign-in and linking are unaffected by this signup gate.
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
@@ -377,59 +355,23 @@ export function createAuth(
     // the local dev origins explicitly; prod is covered by baseURL. e2e (:3210)
     // mocks /api/auth, so it never reaches this, but trusting it costs nothing.
     trustedOrigins: ["http://localhost:3000", "http://localhost:3210"],
-    // Email signup gate. Google applies the same open/closed switch above;
-    // invite redemption stays on this email path. MCP dynamic registration
-    // creates OAuth clients, not users. Hiding UI alone is not a signup gate.
+    // Email signup gate. Google applies the same open/closed switch above. MCP
+    // dynamic registration creates OAuth clients, not users. Hiding UI alone is
+    // not a signup gate.
     //
-    // Three states (#293), all decided here except the captcha:
-    //  - OPEN (SIGNUP_OPEN === "true"): the invite requirement is SKIPPED. The
-    //    Turnstile plugin (registered below) still gates the endpoint, so signup
-    //    is human-verified, not code-gated. A supplied invite is still redeemed
-    //    harmlessly by the after-hook.
-    //  - INVITE (default): the request must carry a valid code (below).
-    //  - CLOSED: the invite state with no codes configured — fails closed.
-    //
-    // A signup is accepted when the supplied code is EITHER:
-    //  (a) a per-email, single-use invite bound to this exact email (#251 —
-    //      minted from the waitlist, redeemed here), OR
-    //  (b) in the shared INVITE_CODES secret (kept as an admin/testing backdoor).
-    // An unset INVITE_CODES and no matching per-email invite fails CLOSED: no
-    // codes, no signups; sign-in is untouched.
-    //
-    // Redemption is split across before/after ON PURPOSE. `before` only
-    // VALIDATES (a read) so a valid code isn't burned when account creation then
-    // fails downstream (duplicate email, weak password). `after` stamps the code
-    // redeemed — but only on a real success (the endpoint sets `returned` to an
-    // APIError on failure), via a conditional UPDATE that can't double-burn. The
-    // email uniqueness of the user table already stops two accounts sharing one
-    // email-bound code, so this is belt-and-braces.
+    // Two states, decided by the pure `isSignupOpen` (worker/identity.ts):
+    //  - OPEN (SIGNUP_OPEN === "true", prod): accepted here. The Turnstile
+    //    plugin (registered below) still gates the endpoint, so signup is
+    //    human-verified.
+    //  - CLOSED (anything else): every email signup is refused. Sign-in is
+    //    untouched. This is the kill switch; there is no invite backdoor
+    //    (invite-only signup was retired, ADR 0011).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-up/email") return;
-        // Open signup: no invite required (Turnstile already gated this request
-        // in the captcha plugin's onRequest). Accept and let the after-hook
-        // redeem any invite that happened to ride along.
         if (isSignupOpen(env)) return;
-        const beforeBody = ctx.body;
-        const supplied = isString(beforeBody?.inviteCode)
-          ? beforeBody.inviteCode.trim()
-          : "";
-        const email = isString(beforeBody?.email)
-          ? normalizeEmail(beforeBody.email)
-          : "";
-        // (a) A per-email single-use invite bound to this address.
-        if (
-          supplied &&
-          email &&
-          (await isRedeemableInvite(env, email, supplied))
-        ) {
-          return; // valid; the after-hook stamps it once the account exists
-        }
-        // (b) The shared INVITE_CODES backdoor.
-        if (matchesSharedInviteCode(supplied, env.INVITE_CODES)) return;
         throw new APIError("FORBIDDEN", {
-          message:
-            "Signups aren't open right now. Ask for an invite code, or join the waitlist.",
+          message: "Signups are paused right now. Please check back soon.",
         });
       }),
       after: createAuthMiddleware(async (ctx) => {
@@ -441,20 +383,6 @@ export function createAuth(
           if (userId) await revokeCaptureKeys(env.DB, userId);
           return;
         }
-        if (ctx.path !== "/sign-up/email") return;
-        // Only burn the code on a genuine account creation. On failure the
-        // endpoint's result — surfaced here as `ctx.context.returned` — is an
-        // APIError, so we leave the invite unredeemed and reusable.
-        if (ctx.context.returned instanceof APIError) return;
-        const afterBody = ctx.body;
-        const supplied = isString(afterBody?.inviteCode)
-          ? afterBody.inviteCode.trim()
-          : "";
-        const email = isString(afterBody?.email)
-          ? normalizeEmail(afterBody.email)
-          : "";
-        // No-op when `supplied` was the INVITE_CODES backdoor (no invites row).
-        if (supplied && email) await redeemInvite(env, email, supplied);
       }),
     },
     // Billing (issue #162): the @better-auth/stripe plugin owns the whole

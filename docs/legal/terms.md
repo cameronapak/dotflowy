@@ -1,6 +1,6 @@
 # Dotflowy Terms of Service
 
-**Effective date:** July 11, 2026 · **Last updated:** November 18, 2026
+**Effective date:** July 11, 2026 · **Last updated:** December 5, 2026
 
 Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma limited liability company ("we," "us"). These terms are an agreement between you and FAITH TOOLS SOFTWARE SOLUTIONS, LLC covering your use of Dotflowy (the app at app.dotflowy.com, the dotflowy.com website, and the Dotflowy API and MCP endpoints — together, "the Service").
 
@@ -8,7 +8,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 ## 1. Who can use Dotflowy
 
-You must be at least 13 years old. During beta, creating an account also requires an invite code. By creating an account you confirm the information you give us is accurate and you'll keep your credentials secure. You're responsible for activity under your account.
+You must be at least 13 years old. By creating an account you confirm the information you give us is accurate and you'll keep your credentials secure. You're responsible for activity under your account.
 
 ## 2. Beta status
 
