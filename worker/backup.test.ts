@@ -1,9 +1,6 @@
 /**
- * Off-site backup pure pieces (#221): the R2 key layout, sweep targeting, the
- * restore date guard, and the snapshot schema's accept/reject at the trust
- * boundary (e2e can't reach any of this — seedOutline mocks the Worker). The
- * live pieces (cron sweep, DO export/restore, R2 I/O) are verified by hand via
- * `wrangler dev --test-scheduled` — see docs/runbooks/offsite-backup-r2.md.
+ * Off-site backup keys, sweep targeting, snapshot validation and coordinated
+ * R2 purge. The real account-deletion workflow lives in capture-real.test.ts.
  */
 
 import { expect, test } from "bun:test";
@@ -12,11 +9,13 @@ import { Schema } from "effect";
 import type { Node } from "../src/data/wire-schema";
 
 import {
+  OutlineBackupQueue,
   OutlineSnapshotSchema,
   backupKey,
   backupKeyForDate,
   backupPrefix,
   backupTargets,
+  deleteOutlineBackups,
   isBackupDateKey,
   utcDateKey,
 } from "./backup";
@@ -87,6 +86,56 @@ test("backupTargets maps ids through the resolver and dedupes the owner DO", () 
   ]);
   // A stray literal 'default' row must not double-export the owner DO.
   expect(backupTargets(["owner", "default"], resolve)).toEqual(["default"]);
+});
+
+test("a purge waits for an in-flight backup write before deleting every page", async () => {
+  const queue = new OutlineBackupQueue();
+  const first = "backups/default/2026-07-16.json";
+  const last = "backups/default/2026-07-17.json";
+  const neighbor = "backups/default-neighbor/2026-07-17.json";
+  const archive = "retired/backups/default/2026-07-17.json";
+  const keys = new Set([first, neighbor, archive]);
+  const started = Promise.withResolvers<void>();
+  const finishWrite = Promise.withResolvers<void>();
+  const writing = queue.run(async () => {
+    started.resolve();
+    await finishWrite.promise;
+    keys.add(last);
+  });
+  await started.promise;
+
+  const pages: (string | undefined)[] = [];
+  const purging = queue.run(() =>
+    deleteOutlineBackups(
+      {
+        async list(options) {
+          expect(options?.prefix).toBe("backups/default/");
+          pages.push(options?.cursor);
+          const key = options?.cursor ? last : first;
+          // SAFETY: the purge only uses each object's key.
+          const objects = keys.has(key) ? [{ key } as R2Object] : [];
+          return options?.cursor
+            ? { objects, truncated: false, delimitedPrefixes: [] }
+            : {
+                objects,
+                truncated: true,
+                cursor: "next",
+                delimitedPrefixes: [],
+              };
+        },
+        async delete(objects) {
+          for (const key of [objects].flat()) keys.delete(key);
+        },
+      },
+      "default",
+    ),
+  );
+  await Promise.resolve();
+  expect(pages).toEqual([]);
+  finishWrite.resolve();
+  await Promise.all([writing, purging]);
+  expect(pages).toEqual([undefined, "next"]);
+  expect([...keys]).toEqual([neighbor, archive]);
 });
 
 test("OutlineSnapshotSchema accepts a well-formed snapshot and rejects malformed ones at the trust boundary", () => {

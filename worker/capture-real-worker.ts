@@ -71,9 +71,14 @@ export default {
         title: await Effect.runPromise(unfurlTitleE(input.text!)),
       });
     }
-    const stub = env.USER_OUTLINE.get(
-      env.USER_OUTLINE.idFromName(resolveUserId(input.userId, env)),
-    );
+    const doName = resolveUserId(input.userId, env);
+    const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(doName));
+
+    if (url.pathname === "/fixture/write-backup") {
+      return Response.json({
+        written: await stub.writeBackup(doName, input.now ?? Date.now()),
+      });
+    }
 
     if (url.pathname === "/fixture/restore-snapshot") {
       await stub.restoreSnapshot({ nodes: [], kv: [] });

@@ -3,8 +3,8 @@
 Daily off-platform backups of every user's outline to R2, plus the operator
 restore path that reads them back. This is the belt-and-suspenders tier above
 the free 30-day Point-in-Time Recovery ([restore-user-pitr.md](./restore-user-pitr.md)):
-it answers "older than 30 days" and "the Cloudflare account itself is the blast
-radius", and it is what allows the legal pages to claim off-site backups.
+it provides a separate daily recovery copy if the outline database or its PITR
+history is unavailable, not a longer retention window.
 Ticket [#221](https://github.com/cameronapak/dotflowy/issues/221), research in
 [#155](https://github.com/cameronapak/dotflowy/issues/155).
 
@@ -13,7 +13,10 @@ Ticket [#221](https://github.com/cameronapak/dotflowy/issues/221), research in
 - A **cron trigger** (`0 9 * * *` UTC, `wrangler.jsonc`) runs `runBackupSweep`
   (`worker/index.ts`): `SELECT id FROM "user"` in D1 (the authoritative id set —
   deliberately not the eventually-consistent DO enumeration API), owner mapped to
-  the `'default'` DO, then per DO: `exportSnapshot()` RPC → one JSON object in R2.
+  the `'default'` DO, then per DO: `writeBackup()` RPC → one JSON object in R2.
+  The DO serializes its R2 writes with account deletion. Deletion purges that
+  DO's normal backup prefix before removing the identity; even a sweep with a
+  stale user list skips an erased outline.
 - **Key layout:** `backups/<doName>/<YYYY-MM-DD>.json` (UTC date). One object per
   DO per day; a same-day re-run overwrites, never duplicates. `<doName>` is the
   DO name (`user.id`, or `default` for the owner-bridge account).
@@ -22,27 +25,37 @@ exportedAt, seq, nodes, kv }`. kv `value`s stay the raw stored JSON TEXT, so a
   restore round-trips the kv table byte-for-byte.
 - Per-user failures are contained (try/catch + Sentry + `console.error`); the
   sweep always finishes the list and logs `ok/total` to Workers Logs.
-- **Subrequest note:** each user costs ~2 subrequests (DO RPC + R2 put). A cron
-  invocation allows 1,000, so this design is fine to roughly ~450 users; shard
-  the sweep before then.
+- **Subrequest note:** the cron makes one DO RPC per outline; each DO writes
+  its own R2 object. Monitor sweep duration as the user count grows.
 
-## One-time setup (before the first deploy with this change)
+## Bucket setup and 30-day retention rollout
 
 ```sh
-# 1. Create the bucket the binding in wrangler.jsonc points at
+# For a new environment only, create the bucket the binding points at.
 bunx wrangler r2 bucket create dotflowy-backups
 
-# 2. Expire snapshots after 90 days (the retention promise: daily granularity,
-#    ~90-day depth; PITR covers the fine-grained recent window)
-bunx wrangler r2 bucket lifecycle add dotflowy-backups backups-expire-90d --prefix backups/ --expire-days 90
+# Inspect existing rules, then add and verify expiry before removing the old rule.
+bunx wrangler r2 bucket lifecycle list dotflowy-backups
+bunx wrangler r2 bucket lifecycle add dotflowy-backups backups-expire-30d backups/ --expire-days 30
+bunx wrangler r2 bucket lifecycle list dotflowy-backups
+
+# If the old 90-day rule is present under this name:
+bunx wrangler r2 bucket lifecycle remove dotflowy-backups --name backups-expire-90d
+bunx wrangler r2 bucket lifecycle list dotflowy-backups
 ```
 
-Verify: `bunx wrangler r2 bucket lifecycle list dotflowy-backups`.
-(Flag names drift across wrangler versions — `bunx wrangler r2 bucket lifecycle add --help` if it complains.)
+Verify the enabled expiry applies to `backups/` at 30 days, the old rule is
+gone, and no rule was changed for the retired archives or recovery manifests
+outside that prefix ([ADR 0075](../adr/0075-finalize-backend-retirement.md)).
+R2 applies expiration asynchronously based on object upload time. After it
+has processed the rule, spot-check that normal snapshots uploaded more than
+30 days ago are gone. Keep expiration in the bucket: it works even when cron
+is paused or failing, without a daily bucket-wide list and delete pass.
 
-Then `bun run deploy` as usual. The cron registers with the deploy; confirm under
-the Worker's **Settings → Triggers** in the dashboard, and watch the first run in
-Workers Logs (`backup sweep: N/N DOs exported`).
+Deploy when no previous-version backup sweep is running: older Workers could
+write to R2 outside the DO's deletion guard. Confirm the scheduled trigger
+under **Settings → Triggers** and watch the first run in Workers Logs
+(`backup sweep: N/N DOs exported`).
 
 ## Listing a user's backups
 
@@ -76,8 +89,8 @@ Exactly one of `userId` / `email`, like the PITR route. Live tabs are kicked
 seq is bumped and the changelog emptied, so no client can "resume" a stale view.
 
 Prefer the PITR restore whenever the loss is inside the 30-day window (finer
-granularity — any minute, not one snapshot per day); use this path for older
-losses or anything that outlived the PITR window.
+granularity — any minute, not one snapshot per day); use this path when PITR
+is unavailable and a daily snapshot still exists.
 
 ### Known limits (accepted for beta)
 
@@ -91,15 +104,13 @@ losses or anything that outlived the PITR window.
   leave it over the cap: nothing locks (edits/deletes still work, per #170),
   but net-growth writes 403 until the user prunes or upgrades. Say so when you
   hand the account back.
-- **One snapshot = one RPC message**, capped at 32 MiB serialized. An outline
-  past that ceiling fails its nightly export (caught + reported to Sentry every
-  night — watch for a recurring `backup sweep: export failed for DO …`) and a
-  chunked export path would need building. Far above today's outlines; the
-  Sentry noise is the tripwire.
+- **Snapshot writes serialize the outline in memory.** Watch for a recurring
+  `backup sweep: export failed for DO …` in Logs and Sentry. A snapshot that
+  outgrows the DO's memory budget would need a streaming export path.
 - **Old snapshots must keep decoding.** The restore path validates against the
   shared `NodeSchema`; when a new required `Node` field lands, the snapshot
   boundary needs a backfill (or a `SNAPSHOT_VERSION` bump) or every pre-change
-  snapshot in the 90-day depth becomes unrestorable — this is on the
+  snapshot in the 30-day window becomes unrestorable — this is on the
   new-`Node`-field checklist in `docs/architecture.md`.
 
 ## Local dev / verification

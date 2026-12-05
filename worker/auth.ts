@@ -33,6 +33,7 @@ import {
   isSignupOpen,
   matchesSharedInviteCode,
   normalizeEmail,
+  resolveUserId,
 } from "./identity";
 import { isRedeemableInvite, redeemInvite } from "./invites";
 import { mcpProvider } from "./mcp-provider";
@@ -273,13 +274,9 @@ export function createAuth(
         // beforeDelete runs while the account still exists and BEFORE Better
         // Auth reports success — the property the teardown needs: the endpoint
         // must never answer "deleted" unless Stripe is already cancelled and
-        // the outline is already wiped (afterDelete also has env + user, but a
-        // failure there happens AFTER the success response — too late to keep
-        // the promise). A throw here ABORTS the deletion with nothing
-        // destroyed — exactly what we want if Stripe cancellation fails (a
-        // paying subscription must never outlive its account). Order matters:
-        // guard → Stripe (external, must succeed) → DO wipe (irreversible,
-        // last).
+        // the outline and its R2 backups are wiped. A failure here aborts
+        // deletion before the identity is removed, so the user can retry.
+        // Order matters: guard → Stripe (must succeed) → R2 purge and DO wipes.
         beforeDelete: async (user) => {
           if (isOwnerAccount(user.id, env.OWNER_USER_ID)) {
             throw new APIError("FORBIDDEN", {
@@ -292,12 +289,12 @@ export function createAuth(
           // best-effort afterDelete sweep: deleteUser doesn't cascade the
           // Stripe plugin's table, and a failed afterDelete would orphan it).
           await cancelActiveSubscriptions(env, user.id);
-          // Non-owner, so resolveUserId(user.id) === user.id: the caller's own
-          // DO, resolved from the authenticated user.id (never client input).
+          // Use the same authenticated DO name for storage and backup keys.
+          const doName = resolveUserId(user.id, env);
           const stub = env.USER_OUTLINE.get(
-            env.USER_OUTLINE.idFromName(user.id),
+            env.USER_OUTLINE.idFromName(doName),
           );
-          await stub.wipe();
+          await stub.wipe(doName);
           // Retained storage uses the original user.id namespace, not 'default'.
           // A failure aborts deletion before identity rows vanish (ADR 0051).
           await env.SHARD.get(env.SHARD.idFromName(user.id)).wipe();

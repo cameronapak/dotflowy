@@ -107,6 +107,35 @@ export function backupKey(doName: string, at: number): string {
   return backupKeyForDate(doName, utcDateKey(at));
 }
 
+/** Serialize a single outline's R2 writes and purge without blocking DO input. */
+export class OutlineBackupQueue {
+  private tail = Promise.resolve();
+
+  run<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(operation);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+}
+
+export async function deleteOutlineBackups(
+  bucket: Pick<R2Bucket, "list" | "delete">,
+  doName: string,
+): Promise<void> {
+  const prefix = backupPrefix(doName);
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    if (page.objects.length > 0) {
+      await bucket.delete(page.objects.map(({ key }) => key));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
+}
+
 /**
  * The DO names one sweep must export: every D1 user id mapped through the
  * caller-supplied resolver — the SAME `resolveUserId` the request path and the

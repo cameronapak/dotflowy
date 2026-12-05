@@ -48,7 +48,6 @@ import { runApiKeyReminderSweep } from "./api-key-reminders";
 import { createAuth, type AuthEnv } from "./auth";
 import {
   OutlineSnapshotSchema,
-  backupKey,
   backupKeyForDate,
   backupPrefix,
   backupTargets,
@@ -118,7 +117,8 @@ import {
 // events in v10; the wrapper must be what wrangler resolves by name. The type
 // alias preserves the `UserOutlineDO` type name the bindings/stubs below use.
 export const UserOutlineDO = Sentry.instrumentDurableObjectWithSentry(
-  workerSentryOptions,
+  (env: ConstructorParameters<typeof BaseUserOutlineDO>[1]) =>
+    workerSentryOptions(env),
   BaseUserOutlineDO,
 );
 type UserOutlineDO = BaseUserOutlineDO;
@@ -1614,23 +1614,17 @@ async function runBackupSweep(env: Env, now: number): Promise<void> {
     results.map((r) => r.id),
     (id) => resolveUserId(id, env),
   );
-  let failed = 0;
+  let exported = 0;
   for (const doName of targets) {
     try {
       const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(doName));
-      const snapshot = await stub.exportSnapshot();
-      await env.BACKUPS.put(backupKey(doName, now), JSON.stringify(snapshot), {
-        httpMetadata: { contentType: "application/json" },
-      });
+      if (await stub.writeBackup(doName, now)) exported++;
     } catch (err) {
-      failed++;
       console.error(`backup sweep: export failed for DO ${doName}`, err);
       Sentry.captureException(err);
     }
   }
-  console.log(
-    `backup sweep: ${targets.length - failed}/${targets.length} DOs exported`,
-  );
+  console.log(`backup sweep: ${exported}/${targets.length} DOs exported`);
 }
 
 const handler = {

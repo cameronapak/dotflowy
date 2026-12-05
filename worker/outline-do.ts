@@ -35,7 +35,12 @@ import {
   type DailyIndexRow,
 } from "../src/data/week-start-migration";
 import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
-import { SNAPSHOT_VERSION } from "./backup";
+import {
+  OutlineBackupQueue,
+  SNAPSHOT_VERSION,
+  backupKey,
+  deleteOutlineBackups,
+} from "./backup";
 import { canResumeChangelog, planChangeFrames } from "./changelog";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import { legacyNumberedFrame, touchesNumbered } from "./numbered-compat";
@@ -160,7 +165,7 @@ function toSqlValue(key: string, value: FieldChangeValue): SqlVal {
 }
 
 interface Env {
-  // The DO uses only its own colocated SQLite storage; it needs no bindings.
+  BACKUPS: R2Bucket;
   /** Public Sentry DSN (wrangler.jsonc var), read by the Sentry DO wrapper in
    *  worker/index.ts (#227). Unset => error monitoring is dormant. */
   SENTRY_DSN?: string;
@@ -180,6 +185,7 @@ interface Env {
  */
 export class UserOutlineDO extends DurableObject<Env> {
   private sql: SqlStorage;
+  private backupQueue = new OutlineBackupQueue();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1352,8 +1358,9 @@ export class UserOutlineDO extends DurableObject<Env> {
   // --- account deletion ------------------------------------------------------
 
   /**
-   * Permanently erase this user's outline + side-collections and drop every
-   * live sync socket. Called from the self-serve account-deletion lifecycle
+   * Erase this user's R2 backups, outline and side-collections and drop every
+   * live sync socket. Waits for any pending backup write before purging R2.
+   * Called from the self-serve account-deletion lifecycle
    * (worker/auth.ts `user.deleteUser.beforeDelete`) AFTER the user's Stripe
    * subscription is cancelled and BEFORE Better Auth removes the D1 identity
    * rows, so a deletion always takes the DO with it (ticket #224).
@@ -1375,15 +1382,21 @@ export class UserOutlineDO extends DurableObject<Env> {
    * client also hard-navigates away at the auth boundary, so this is belt-and-
    * suspenders, not the only teardown.
    */
-  async wipe(): Promise<void> {
-    for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.close(1000, "account deleted");
-      } catch {
-        // already gone
+  wipe(doName: string): Promise<void> {
+    return this.backupQueue.run(async () => {
+      await deleteOutlineBackups(this.env.BACKUPS, doName);
+      for (const ws of this.ctx.getWebSockets()) {
+        try {
+          ws.close(1000, "account deleted");
+        } catch {
+          // already gone
+        }
       }
-    }
-    await this.ctx.storage.deleteAll();
+      await this.ctx.storage.deleteAll();
+      // A sweep may already have selected this account. Remember the fence
+      // even if the DO is evicted before that sweep reaches it.
+      await this.ctx.storage.put("backups-erased", true);
+    });
   }
 
   // --- one-time import from the legacy D1 tables -----------------------------
@@ -1492,12 +1505,23 @@ export class UserOutlineDO extends DurableObject<Env> {
 
   // --- off-site backup: R2 export / snapshot restore (ticket #221) -----------
 
+  writeBackup(doName: string, now: number): Promise<boolean> {
+    return this.backupQueue.run(async () => {
+      if (await this.ctx.storage.get<boolean>("backups-erased")) return false;
+      await this.env.BACKUPS.put(
+        backupKey(doName, now),
+        JSON.stringify(this.exportSnapshot()),
+        { httpMetadata: { contentType: "application/json" } },
+      );
+      return true;
+    });
+  }
+
   /**
    * The whole outline as one portable JSON value: every node plus every kv row
    * with its `value` left as the RAW stored TEXT (parsed by nobody on the way
    * out, inserted verbatim on the way back), so a snapshot round-trips the kv
-   * table byte-for-byte. Read by the daily cron sweep in worker/index.ts and
-   * written to R2 keyed `backups/<doName>/<YYYY-MM-DD>.json`.
+   * table byte-for-byte.
    */
   exportSnapshot(): OutlineSnapshot {
     return {
