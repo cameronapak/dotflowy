@@ -251,7 +251,6 @@ export function useDragSelect() {
       }
 
       if (!target.matches(GUTTER)) return;
-      e.preventDefault();
       const anchor =
         rowKey ??
         keyAtY(
