@@ -256,6 +256,12 @@ export function createAuth(
     // Google signups arrive verified from Google's claim, so they never pass
     // through afterEmailVerification. Runs after the creating transaction.
     databaseHooks: {
+      account: {
+        // Better Auth encrypts access and refresh tokens, but not ID tokens.
+        // Sign-in consumes the ID token before persistence; we don't reuse it.
+        create: { before: discardOAuthIdToken },
+        update: { before: discardOAuthIdToken },
+      },
       user: {
         create: {
           after: async (user) => {
@@ -350,6 +356,7 @@ export function createAuth(
     // deprecated `requireLocalEmailVerified: false`; it becomes unconditional
     // next minor.)
     account: {
+      encryptOAuthTokens: true,
       accountLinking: {
         // Google reports emailVerified, so this is belt-and-braces today; it
         // matters once local emails get verified (then implicit linking works).
@@ -695,3 +702,9 @@ export function createAuth(
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+function discardOAuthIdToken(account: { idToken?: string | null }) {
+  return Promise.resolve(
+    account.idToken != null ? { data: { idToken: null } } : undefined,
+  );
+}

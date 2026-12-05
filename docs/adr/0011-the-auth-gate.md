@@ -80,6 +80,12 @@ the hardReset teardown rule by construction; on an MCP OAuth hop the AuthScreen 
 `/api/auth/mcp/authorize?<query>` as the `callbackURL`, so the Google callback itself resumes the
 authorize flow top-level.
 
+Better Auth encrypts Google access and refresh tokens before writing them to D1,
+using the auth secret. It consumes the Google ID token during sign-in but does
+not encrypt it, so the account create/update hooks discard it before storage.
+Dotflowy does not use stored Google tokens to call Google APIs. Migration 0026
+clears old token values and expirations without changing account links or sessions.
+
 Google-only users can set a password through the existing emailed Forgot password flow. Account
 deletion still requires password confirmation, and API keys still bind to a password version;
 their UI/error guidance points Google-only users to this flow rather than weakening those guards.

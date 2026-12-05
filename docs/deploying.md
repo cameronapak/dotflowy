@@ -185,6 +185,20 @@ approved manual operations. Wrangler still applies
 Durable Object class migrations declared in `wrangler.jsonc`; review changes to
 that migration list before merging.
 
+For migration 0026, repeat the [Google token cleanup SQL](../migrations/0026_clear_legacy_google_tokens.sql)
+once after the new Worker is live and previous-version requests have drained.
+The old Worker could still write plaintext between the migration and deployment.
+An authorized operator can run:
+
+```sh
+bunx --no-install wrangler d1 execute dotflowy-db --remote --file migrations/0026_clear_legacy_google_tokens.sql
+```
+
+The cleanup also clears any new encrypted Google token values already written,
+but preserves account links and sessions; signing in again replenishes the
+encrypted values. Repeat after redeploying the fixed Worker if an intervening rollback
+restored plaintext writes. D1 recovery history ages out under its normal retention.
+
 ## Auth
 
 Identity is **Better Auth** (email + password, with email verification),

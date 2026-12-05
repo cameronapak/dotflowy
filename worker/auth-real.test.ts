@@ -1,3 +1,4 @@
+import { symmetricDecrypt } from "better-auth/crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Schema } from "effect";
 import { build } from "esbuild";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 
 let mf: Miniflare;
 let directory: string;
+const fixtureSecret = "disposable-google-auth-test-secret";
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "dotflowy-google-auth-"));
@@ -79,7 +81,7 @@ beforeAll(async () => {
             DB: { type: "d1" as const, id: "google-auth-db" },
             BETTER_AUTH_SECRET: {
               type: "text" as const,
-              value: "disposable-google-auth-test-secret",
+              value: fixtureSecret,
             },
             BETTER_AUTH_URL: {
               type: "text" as const,
@@ -126,6 +128,7 @@ beforeAll(async () => {
               return new ProviderResponse(
                 JSON.stringify({
                   access_token: "fixture-access-token",
+                  refresh_token: "fixture-refresh-token",
                   token_type: "Bearer",
                   expires_in: 3600,
                   id_token: `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${payload}.fixture-signature`,
@@ -330,6 +333,78 @@ test("open Google signup creates a verified account and later sign-ins reuse it 
   expect(
     (await session("invite", await google("invite", email)))?.user.id,
   ).toBe(first!.user.id);
+});
+
+test("Google tokens are encrypted, ID tokens are not stored, and legacy cleanup preserves sign-in", async () => {
+  const email = "google-token-storage@auth.test";
+  const first = await session("open", await google("open", email));
+  expect(first?.user.email).toBe(email);
+  const db = await mf.getD1Database("DB");
+  const readAccount = () =>
+    db
+      .prepare(
+        "SELECT accessToken, refreshToken, idToken, accountId, accessTokenExpiresAt, refreshTokenExpiresAt FROM account WHERE providerId = 'google' AND userId = ?",
+      )
+      .bind(first!.user.id)
+      .first<{
+        accessToken: string | null;
+        refreshToken: string | null;
+        idToken: string | null;
+        accountId: string;
+        accessTokenExpiresAt: string | null;
+        refreshTokenExpiresAt: string | null;
+      }>();
+  const expectEncryptedTokens = async () => {
+    const account = await readAccount();
+    expect(account).toMatchObject({
+      accountId: `google:${email}`,
+      idToken: null,
+    });
+    expect(
+      await symmetricDecrypt({
+        key: fixtureSecret,
+        data: account!.accessToken!,
+      }),
+    ).toBe("fixture-access-token");
+    expect(
+      await symmetricDecrypt({
+        key: fixtureSecret,
+        data: account!.refreshToken!,
+      }),
+    ).toBe("fixture-refresh-token");
+  };
+  await expectEncryptedTokens();
+
+  await db
+    .prepare(
+      "UPDATE account SET accessToken = ?, refreshToken = ?, idToken = ?, accessTokenExpiresAt = ?, refreshTokenExpiresAt = ? WHERE providerId = 'google' AND userId = ?",
+    )
+    .bind(
+      "legacy-access",
+      "legacy-refresh",
+      "legacy-id",
+      "2026-01-01",
+      "2026-01-01",
+      first!.user.id,
+    )
+    .run();
+  const migration = await readFile(
+    "migrations/0026_clear_legacy_google_tokens.sql",
+    "utf8",
+  );
+  await db.exec(migration.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
+  expect(await readAccount()).toEqual({
+    accountId: `google:${email}`,
+    accessToken: null,
+    refreshToken: null,
+    idToken: null,
+    accessTokenExpiresAt: null,
+    refreshTokenExpiresAt: null,
+  });
+
+  const again = await session("invite", await google("invite", email));
+  expect(again?.user.id).toBe(first!.user.id);
+  await expectEncryptedTokens();
 });
 
 test.each(["invite", "malformed"])(
