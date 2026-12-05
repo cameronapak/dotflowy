@@ -1092,6 +1092,17 @@ async function dragFrom(
   await page.mouse.up();
 }
 
+test("a plain gutter click leaves the previously focused bullet", async ({
+  page,
+}) => {
+  await load(page);
+  await focus(page, "a");
+  const p = await gutter(page, "b");
+  await page.mouse.click(p.x, p.y);
+  await expect(focused(page)).toHaveCount(0);
+  await expect(page.locator("li[data-selected]")).toHaveCount(0);
+});
+
 test("a gutter drag selects the sibling run and survives the release click", async ({
   page,
 }) => {
