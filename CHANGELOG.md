@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.1
+
+### Patch Changes
+
+- 32d8aae: Clicking the empty space beside a bullet now leaves the previously focused bullet, without changing drag-to-select.
+
 ## 3.19.0
 
 ### Minor Changes
