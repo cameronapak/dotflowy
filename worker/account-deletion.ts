@@ -162,12 +162,12 @@ export async function cancelActiveSubscriptions(
  *   they may already be gone; deleting them by `userId` is idempotent and makes
  *   cleanup correct whether or not D1 enforced the cascade.
  * - the `waitlist` row (migration 0005) and the `invites` row (migration 0007)
- *   are keyed on the EMAIL, not a user id — a user who joined the waitlist or
- *   was invited still has one, both carry PII (the address), and "delete my
- *   account" is a privacy-erasure promise that covers them. Deleted under the
- *   SAME normalization their inserts used (`normalizeEmail`, worker/invites.ts
- *   — the waitlist insert in worker/index.ts applies the identical
- *   trim+lowercase).
+ *   are keyed on the EMAIL, not a user id. Both tables are retired (invite-only
+ *   signup ended; nothing writes them now) but keep historical rows: a user who
+ *   joined the waitlist or was invited may still have one, both carry PII (the
+ *   address), and "delete my account" is a privacy-erasure promise that covers
+ *   them. Deleted under the trim+lowercase (`normalizeEmail`) their inserts
+ *   used.
  *
  * Best-effort by design: it runs in `afterDelete`, when the identity rows are
  * already gone, so any leftover here is unreachable (nothing routes to a

@@ -16,7 +16,7 @@
  *   while bun run announce --limit 200 | grep -q 'Announced'; do :; done
  *
  * Auth: signs in as an admin (email + password) through the real Better Auth
- * endpoint — the same pattern as scripts/invite.ts — and forwards the session
+ * endpoint and forwards the session
  * cookie. Set a session cookie directly with DOTFLOWY_SESSION_COOKIE to skip the
  * sign-in (e.g. copied from the browser). The admin must satisfy the endpoint's
  * gate (ADMIN_USER_IDS / ADMIN_EMAILS, wrangler.jsonc) or the endpoint 404s.

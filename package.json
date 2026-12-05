@@ -1,6 +1,6 @@
 {
   "name": "dotflowy",
-  "version": "3.19.1",
+  "version": "3.19.2",
   "private": true,
   "description": "A local-first outline editor built with TanStack Start and TanStack DB.",
   "license": "O'Saasy",
@@ -22,7 +22,6 @@
     "seed:user": "bun scripts/seed-user.ts",
     "comp:dev-plan": "bun scripts/comp-dev-plan.ts",
     "mint:mcp-token": "bun scripts/mint-mcp-token.ts",
-    "invite": "bun scripts/invite.ts",
     "announce": "bun scripts/announce.ts",
     "deploy": "bun run build:cf && wrangler deploy",
     "gen:og": "bun scripts/gen-og.ts",

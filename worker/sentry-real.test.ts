@@ -62,11 +62,6 @@ test("Worker failures retain release, fixed route tags, and scrubbed request con
               value: "disposable-sentry-fixture-secret-only",
             },
             BETTER_AUTH_URL: { type: "text", value: "http://localhost" },
-            WAITLIST_LIMIT: {
-              type: "rate-limit",
-              namespace: "sentry-waitlist",
-              simple: { limit: 60, period: 60 },
-            },
           },
           exports: {
             UserOutlineDO: { type: "durable-object", storage: "sqlite" },
@@ -117,11 +112,15 @@ test("Worker failures retain release, fixed route tags, and scrubbed request con
       received = Promise.withResolvers<void>();
     }
     // Also exercise a non-MCP request so the category cannot leak from a
-    // previous request's isolation scope. D1 is reached by the public waitlist.
-    const response = await mf.dispatchFetch("http://localhost/api/waitlist", {
+    // previous request's isolation scope. D1 is reached by the capture-key
+    // lookup before any session exists.
+    const response = await mf.dispatchFetch("http://localhost/api/capture", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "fixture@example.test" }),
+      headers: {
+        authorization: `Bearer dfk_${"a".repeat(64)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: "fixture@example.test" }),
     });
     expect(response.status).toBe(500);
     await received.promise;

@@ -20,11 +20,6 @@ const PAGES = [
     description: "Generate 30-day thank-you codes and see who used them.",
   },
   {
-    to: "/admin/waitlist",
-    title: "Waitlist",
-    description: "See who is waiting and copy their emails.",
-  },
-  {
     to: "/admin/restore",
     title: "Restore a user",
     description:

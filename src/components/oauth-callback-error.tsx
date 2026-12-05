@@ -18,9 +18,9 @@ interface OAuthErrorMessages {
 }
 
 const MESSAGES: OAuthErrorMessages = {
-  // Google account creation is disabled while signup is invite-only.
+  // Google account creation is disabled while signup is closed (SIGNUP_OPEN).
   signup_disabled:
-    "Google signup isn't open right now. Sign up with your email and an invite code, confirm your email, then continue with Google.",
+    "Signups are paused right now, so we couldn't create a new account. If you already have one, sign in with it.",
   // An email+password account exists at this address but isn't linked, and
   // implicit linking refused (unverified local email). The fix is the
   // explicit, authenticated path.
