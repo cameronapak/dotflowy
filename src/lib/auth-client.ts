@@ -16,6 +16,12 @@ import { toast } from "sonner";
  */
 const authClient = createAuthClient({
   plugins: [stripeClient({ subscription: true })],
+  fetchOptions: {
+    // Better Auth keeps the `fetch` it sees at creation. Look it up on each
+    // call instead: the live demo swaps in its in-browser `/api` at boot
+    // (src/demo/backend.ts), and a bundle may evaluate this module first.
+    customFetchImpl: (input, init) => window.fetch(input, init),
+  },
 });
 
 export const {
