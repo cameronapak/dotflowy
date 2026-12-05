@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.3
+
+### Patch Changes
+
+- 7caf94b: Signing up no longer mentions invite codes or a waitlist, and the sign-in and sign-up screens have a cleaner look.
+
 ## 3.19.2
 
 ### Patch Changes
