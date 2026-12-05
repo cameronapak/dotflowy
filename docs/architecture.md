@@ -238,7 +238,7 @@ landing/              # dotflowy.com marketing site (own package, Vite config, a
   src/components/     # shared SiteChrome and page components
   src/routes/         # landing pages
 e2e/                  # browser behavior tests; fixtures mock the data API
-migrations/           # D1 SQL migrations (0001 nodes, 0002 kv = DO import source; 0003 Better Auth; 0004 OAuth/MCP; 0005 waitlist)
+migrations/           # D1 SQL migrations (0001 nodes, 0002 kv = DO import source; 0003 Better Auth; 0004 OAuth/MCP; 0005 waitlist, retired)
 wrangler.jsonc        # Worker + assets + Durable Object + D1 bindings (+ nodejs_compat)
 docs/adr/             # one ADR per load-bearing decision (history in git log)
 vite.config.ts        # SPA mode + /api dev proxy

@@ -2,19 +2,18 @@
 
 /**
  * Launch-day "Dotflowy is open" blast (map #151 / ticket #294). When signup
- * graduates from invite-only to public, every waitlist row (migration 0005) gets
- * one announcement email. The counterpart to worker/invites.ts's MINT/SEND half:
- * same shape, same reasons.
+ * graduated from invite-only to public, every row of the retired waitlist
+ * (migration 0005, no longer collected) gets one announcement email.
  *
  *  - The send runs on the Worker because it goes through the ONE email seam
  *    (worker/email.ts -> the `send_email` binding), which only exists inside
  *    `fetch`. scripts/announce.ts is the thin admin-authenticated trigger.
  *  - Idempotency is a `notifiedAt` stamp on the waitlist row (migration 0009),
- *    mirroring `invites.redeemedAt`: a row is claimed by a CONDITIONAL UPDATE
+ *    a row is claimed by a CONDITIONAL UPDATE
  *    (`WHERE notifiedAt IS NULL`) and only the winner sends, so a re-run or a
  *    concurrent batch can't double-send. That's what makes the CLI resumable.
  *
- * Unlike an invite, the announcement carries no per-recipient secret — every
+ * The announcement carries no per-recipient secret — every
  * waiter gets the identical message — so the email body is built once per batch.
  */
 

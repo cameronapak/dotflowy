@@ -10,7 +10,6 @@ import {
   isAdminSession,
   isPlausibleEmail,
   isSignupOpen,
-  matchesSharedInviteCode,
   normalizeEmail,
   resolveUserId,
 } from "./identity";
@@ -95,16 +94,4 @@ test("isSignupOpen opens ONLY on the exact string 'true' and fails closed otherw
   expect(isSignupOpen({})).toBe(false);
   for (const value of ["", "TRUE", "True", "1", "yes", " true "])
     expect(isSignupOpen({ SIGNUP_OPEN: value })).toBe(false);
-});
-
-test("matchesSharedInviteCode matches an exact, case-sensitive listed code and denies everything else", () => {
-  // Unset, empty, or whitespace-only INVITE_CODES denies every code.
-  for (const codes of [undefined, "", "   ", " , , "])
-    expect(matchesSharedInviteCode("anything", codes)).toBe(false);
-  expect(matchesSharedInviteCode("", "alpha,beta")).toBe(false);
-  // List whitespace is tolerated.
-  expect(matchesSharedInviteCode("alpha", "alpha, beta")).toBe(true);
-  expect(matchesSharedInviteCode("beta", " alpha , beta ")).toBe(true);
-  expect(matchesSharedInviteCode("gamma", "alpha,beta")).toBe(false);
-  expect(matchesSharedInviteCode("ALPHA", "alpha,beta")).toBe(false);
 });

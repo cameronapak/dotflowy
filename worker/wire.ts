@@ -93,26 +93,8 @@ export const WeekStartPostBody = Schema.Union([
   }),
 ]);
 
-/** POST /api/waitlist — public alpha-waitlist signup (invite-only signup gate,
- *  worker/auth.ts). Email plausibility is checked in the route handler; the
- *  schema only guards the shape. */
-export const WaitlistPostBody = Schema.Struct({
-  email: Schema.String,
-  source: Schema.optional(Schema.String),
-});
-
-/** POST /api/admin/invite — mint per-email single-use invite codes (#251).
- *  Admin-gated in the route (session + ADMIN_EMAILS). Provide `emails` to invite
- *  specific addresses, or `all`/`limit` to pull pending waitlist rows. The
- *  schema only guards shape; targeting is resolved in the route. */
-export const AdminInvitePostBody = Schema.Struct({
-  emails: Schema.optional(Schema.Array(Schema.String)),
-  all: Schema.optional(Schema.Boolean),
-  limit: Schema.optional(Schema.Number),
-});
-
 /** POST /api/admin/announce — email the launch "Dotflowy is open" blast (#294).
- *  Same shape + admin gate as /api/admin/invite. Provide `emails` to announce to
+ *  Admin-gated in the route (session + ADMIN_USER_IDS). Provide `emails` to announce to
  *  specific addresses, or `all`/`limit` to pull not-yet-notified waitlist rows.
  *  The schema only guards shape; targeting + idempotent stamping live in the
  *  route (runAnnounceBatch -> sendAnnouncements). */

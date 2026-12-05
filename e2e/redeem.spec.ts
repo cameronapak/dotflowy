@@ -35,13 +35,13 @@ test("redemption keeps signup and explicit sign-in on the gift page", async ({
   await page.goto("/redeem");
   await page.getByRole("button", { name: "Sign up", exact: true }).click();
   await page
-    .getByPlaceholder("Email", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("recipient@example.test");
   await page
-    .getByPlaceholder("Password", { exact: true })
+    .getByLabel("Password", { exact: true })
     .fill("disposable-password");
   await page
-    .getByPlaceholder("Confirm password", { exact: true })
+    .getByLabel("Confirm password", { exact: true })
     .fill("disposable-password");
   await page.getByRole("button", { name: "Sign up", exact: true }).click();
   await expect(page.getByText(/Account created/)).toBeVisible();

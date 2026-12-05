@@ -2,7 +2,7 @@
  * The Worker's auth/identity gates, as pure functions (map #151 / ticket #232).
  *
  * These decide tenant isolation (which DO a session touches), admin access, and
- * the shape/validity of the invite + email inputs. They use NO Workers globals
+ * the shape/validity of email inputs. They use NO Workers globals
  * and NO bindings — only plain string env fields — so they import cleanly under
  * `bun test` (worker/identity.test.ts). e2e can't reach them (the mock
  * intercepts `/api/auth`), so unit tests are the only coverage this
@@ -15,11 +15,10 @@ export interface IdentityEnv {
   /** The owner's Better Auth `user.id`; collapses that one account to the
    *  constant 'default' DO. See resolveUserId. */
   OWNER_USER_ID?: string;
-  /** Signup mode (#293). The string "true" (exactly) OPENS self-serve signup —
-   *  the invite requirement is skipped (Turnstile still gates it). Unset, empty,
-   *  or anything else keeps signup INVITE-ONLY. Fail-closed by construction:
-   *  only the literal "true" opens the door, so a typo/garbage value stays gated.
-   *  Ships UNSET (deploy keeps signup gated; flipping it on is a runbook step). */
+  /** Signup switch (#293). The string "true" (exactly) OPENS self-serve signup
+   *  (Turnstile still gates it). Unset, empty, or anything else CLOSES it.
+   *  Fail-closed by construction: only the literal "true" opens the door, so a
+   *  typo/garbage value stays closed. wrangler.jsonc sets it for prod. */
   SIGNUP_OPEN?: string;
   /** Comma-separated Better Auth `user.id`s allowed on admin surfaces — the
    *  PINNED admin identity (item 3, #232). When non-empty this is the sole
@@ -87,32 +86,15 @@ export function isAdminSession(
 
 /**
  * Is self-serve signup OPEN (#293)? Fail-closed: ONLY the exact string "true"
- * opens it — unset, empty, "TRUE", "1", "yes", or any other value keeps signup
- * invite-gated. When open, the /sign-up/email invite requirement is skipped
- * (Turnstile still enforces the captcha); when closed, today's behaviour holds.
- * A supplied invite code is still validated/redeemed harmlessly either way.
+ * opens it — unset, empty, "TRUE", "1", "yes", or any other value closes email
+ * and Google signup alike (Turnstile still enforces the captcha when open).
  */
 export function isSignupOpen(env: { SIGNUP_OPEN?: string }): boolean {
   return env.SIGNUP_OPEN === "true";
 }
 
-/** Good-enough shape check for an address someone wants an invite sent to.
+/** Good-enough shape check for an address an admin email batch targets.
  *  Deliverability is unknowable here; this only rejects obvious junk. */
 export function isPlausibleEmail(email: string): boolean {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-/**
- * Does `supplied` match the shared INVITE_CODES backdoor? Pure half of the
- * signup gate's branch (b) (worker/auth.ts) — the per-email single-use path (a)
- * needs a D1 read and stays there. Fail-closed: an empty/whitespace-only
- * INVITE_CODES, or an empty supplied code, denies. Codes are matched verbatim
- * (already trimmed by the caller); no normalization.
- */
-export function matchesSharedInviteCode(
-  supplied: string,
-  inviteCodes: string | undefined,
-): boolean {
-  if (!supplied) return false;
-  return splitList(inviteCodes).includes(supplied);
 }

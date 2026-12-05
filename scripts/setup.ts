@@ -87,4 +87,4 @@ if ((await warm.exited) !== 0) {
 
 log("Setup complete. Next:");
 log("  bun run cf:dev       # start the app (http://localhost:8787)");
-log("  Sign up with invite code: dev-invite");
+log("  bun run seed:user   # or sign up in the app");
