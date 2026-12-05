@@ -1,10 +1,9 @@
 /**
  * Off-site backup of per-user Durable Object outlines to R2 (ticket #221,
- * map #151; research in #155). Pure pieces only — key layout, sweep targeting,
- * and the snapshot schema the restore path validates against — so they're
- * unit-testable without a DO or an R2 bucket (worker/backup.test.ts). The DO
- * RPCs (`exportSnapshot`/`restoreSnapshot`) live in worker/outline-do.ts; the
- * cron sweep and admin routes in worker/index.ts. Operator steps in
+ * map #151; research in #155). Keys, sweep targeting, snapshot validation,
+ * and paginated purge can be tested without a DO or R2 (worker/backup.test.ts).
+ * The DO RPCs live in worker/outline-do.ts; the cron sweep and admin routes
+ * in worker/index.ts. Operator steps in
  * docs/runbooks/offsite-backup-r2.md.
  */
 
@@ -121,8 +120,18 @@ export class OutlineBackupQueue {
   }
 }
 
+type BackupPage = { objects: { key: string }[] } & (
+  | { truncated: false }
+  | { truncated: true; cursor: string }
+);
+
+interface BackupPurgeBucket {
+  list(options: { prefix: string; cursor?: string }): Promise<BackupPage>;
+  delete(keys: string[]): Promise<void>;
+}
+
 export async function deleteOutlineBackups(
-  bucket: Pick<R2Bucket, "list" | "delete">,
+  bucket: BackupPurgeBucket,
   doName: string,
 ): Promise<void> {
   const prefix = backupPrefix(doName);

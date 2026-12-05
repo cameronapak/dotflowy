@@ -109,22 +109,16 @@ test("a purge waits for an in-flight backup write before deleting every page", a
     deleteOutlineBackups(
       {
         async list(options) {
-          expect(options?.prefix).toBe("backups/default/");
-          pages.push(options?.cursor);
-          const key = options?.cursor ? last : first;
-          // SAFETY: the purge only uses each object's key.
-          const objects = keys.has(key) ? [{ key } as R2Object] : [];
-          return options?.cursor
-            ? { objects, truncated: false, delimitedPrefixes: [] }
-            : {
-                objects,
-                truncated: true,
-                cursor: "next",
-                delimitedPrefixes: [],
-              };
+          expect(options.prefix).toBe("backups/default/");
+          pages.push(options.cursor);
+          const key = options.cursor ? last : first;
+          const objects = keys.has(key) ? [{ key }] : [];
+          return options.cursor
+            ? { objects, truncated: false }
+            : { objects, truncated: true, cursor: "next" };
         },
         async delete(objects) {
-          for (const key of [objects].flat()) keys.delete(key);
+          for (const key of objects) keys.delete(key);
         },
       },
       "default",
