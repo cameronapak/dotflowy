@@ -6,11 +6,10 @@
  * Each request is routed to the current user's Durable Object (UserOutlineDO),
  * whose colocated SQLite holds that user's entire outline. See docs/adr/0008-sync-via-a-per-user-durable-object.md.
  *
- * Identity = Better Auth (worker/auth.ts), email + password signup gated by an
- * invite code during alpha (INVITE_CODES), sessions in D1. The static shell is
+ * Identity = Better Auth (worker/auth.ts), open email + password and Google
+ * signup behind the SIGNUP_OPEN switch, sessions in D1. The static shell is
  * PUBLIC (the login screen must load); only the data API (/api/nodes, /api/kv)
- * is gated, by a valid session. /api/waitlist is the one other public route —
- * it collects emails from people who want an invite. The DO
+ * is gated, by a valid session. The DO
  * routing key is the session's stable `user.id` — a DO name is *permanent*, so
  * it must never be an email or any value that can change (see resolveUserId).
  *
@@ -73,11 +72,6 @@ import {
   normalizeEmail,
   resolveUserId,
 } from "./identity";
-import {
-  mintInvites,
-  pendingWaitlistEmails,
-  type InviteBatchResult,
-} from "./invites";
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
 import { handleMcpAuthRequest } from "./mcp-provider";
@@ -99,7 +93,6 @@ import { isHttpUrlString, rateLimitedTitleE, unfurlTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 import {
   AdminAnnouncePostBody,
-  AdminInvitePostBody,
   AdminRestorePostBody,
   AdminSnapshotRestorePostBody,
   KvClaimBody,
@@ -108,7 +101,6 @@ import {
   NodesDeleteBody,
   NodesPatchBody,
   NodesPostBody,
-  WaitlistPostBody,
   WeekStartPostBody,
 } from "./wire";
 
@@ -158,8 +150,6 @@ interface Env extends AuthEnv {
   UNFURL_LIMIT: RateLimit;
   /** Account-scoped external Quick-add and key-management abuse limit. */
   CAPTURE_LIMIT: RateLimit;
-  /** Per-IP rate limiter for the public alpha-waitlist endpoint. */
-  WAITLIST_LIMIT: RateLimit;
   /** Comma-separated Better Auth `user.id`s allowed on admin surfaces — the
    *  PINNED admin identity (#232). When set, this is the sole admin check and
    *  ADMIN_EMAILS is ignored, closing the register-the-admin-email-first path
@@ -700,115 +690,13 @@ function handleWeekStart(
   });
 }
 
-// --- Waitlist (public) --------------------------------------------------------
-
-/** Origins allowed to POST the waitlist form cross-origin: the landing site
- *  (prod + its local dev port). Same-origin app requests need no CORS. */
-const WAITLIST_ALLOWED_ORIGINS = new Set([
-  "https://dotflowy.com",
-  "https://www.dotflowy.com",
-  "http://localhost:3100",
-]);
-
-function waitlistCorsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get("Origin");
-  return origin && WAITLIST_ALLOWED_ORIGINS.has(origin)
-    ? { "access-control-allow-origin": origin, vary: "Origin" }
-    : {};
-}
-
-/**
- * POST /api/waitlist — the alpha waitlist behind the invite-only signup gate
- * (worker/auth.ts). PUBLIC by design (the people submitting have no account),
- * so it's hardened the other way: per-IP rate limit, shape-validated body,
- * normalized email into one D1 table. A duplicate email is a silent no-op and
- * still returns ok — the response never reveals whether an address is already
- * on the list.
- */
-function handleWaitlist(
-  request: Request,
-  env: Env,
-): Effect.Effect<Response, BadRequest> {
-  return Effect.gen(function* () {
-    const cors = waitlistCorsHeaders(request);
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          ...cors,
-          "access-control-allow-methods": "POST, OPTIONS",
-          "access-control-allow-headers": "content-type",
-          "access-control-max-age": "86400",
-        },
-      });
-    }
-    if (request.method !== "POST")
-      return json({ error: "method not allowed" }, 405, cors);
-
-    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    const { success } = yield* Effect.promise(() =>
-      env.WAITLIST_LIMIT.limit({ key: ip }),
-    );
-    if (!success) return json({ error: "rate limited" }, 429, cors);
-
-    const { email, source } = yield* decodeBody(request, WaitlistPostBody);
-    const normalized = email.trim().toLowerCase();
-    if (!isPlausibleEmail(normalized)) {
-      return yield* Effect.fail(new BadRequest({ reason: "invalid email" }));
-    }
-    yield* Effect.promise(() =>
-      env.DB.prepare(
-        "INSERT INTO waitlist (email, source, createdAt) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING",
-      )
-        .bind(normalized, source === "landing" ? "landing" : "app", Date.now())
-        .run(),
-    );
-    return json({ ok: true }, 200, cors);
-  });
-}
-
-/** Default number of pending waitlist rows a batch invites when neither
- *  explicit emails nor `all` is given. Kept small so a bare call is safe. */
-const INVITE_BATCH_DEFAULT = 25;
-const INVITE_BATCH_MAX = 500;
-
-/**
- * Resolve the target addresses for an admin invite batch, then mint + email a
- * per-email single-use code for each (#251). Explicit `emails` win; otherwise it
- * pulls pending (not-yet-invited) waitlist rows — every row with `all`, else the
- * oldest `limit`. Runs on the Worker because mintInvites sends through the
- * `send_email` binding, which only exists here.
- */
-async function runInviteBatch(
-  env: Env,
-  body: { emails?: readonly string[]; all?: boolean; limit?: number },
-  origin: string,
-): Promise<InviteBatchResult & { count: number }> {
-  const signupUrl = `${origin}/`;
-  let targets: string[];
-  if (body.emails && body.emails.length > 0) {
-    targets = body.emails.map(normalizeEmail).filter(isPlausibleEmail);
-  } else {
-    const limit = body.all
-      ? null
-      : Math.max(
-          1,
-          Math.min(body.limit ?? INVITE_BATCH_DEFAULT, INVITE_BATCH_MAX),
-        );
-    targets = await pendingWaitlistEmails(env, limit);
-  }
-  const result = await mintInvites(env, targets, signupUrl);
-  return { ...result, count: result.invited.length };
-}
-
 /** Default number of pending waitlist rows a batch announces to when neither
  *  explicit emails nor `all` is given. Kept small so a bare call is safe. */
 const ANNOUNCE_BATCH_DEFAULT = 25;
 const ANNOUNCE_BATCH_MAX = 500;
 
 /** The public site where signup is now open (#294). The launch blast points at
- *  the marketing origin, NOT the app origin the invite email uses — signup
- *  graduated to public here. Pinned, not derived from url.origin. */
+ *  the marketing origin, NOT the app origin. Pinned, not derived from url.origin. */
 const ANNOUNCE_SIGNUP_URL = "https://dotflowy.com";
 
 /**
@@ -948,8 +836,8 @@ function handleApiRequest(
       );
     }
 
-    // Public signup config (#293): the SPA reads whether signup is OPEN (hide
-    // the invite field) and the PUBLIC Turnstile site key (render the widget).
+    // Public signup config (#293): the SPA reads whether signup is OPEN (offer
+    // the sign-up form or say signups are paused) and the PUBLIC Turnstile site key (render the widget).
     // No session, no DO — dumb + static, like the OAuth discovery routes. Sits
     // before the session gate on purpose (the signed-out AuthScreen fetches it).
     // A missing key returns null so the client renders no widget, which matches
@@ -982,54 +870,6 @@ function handleApiRequest(
       return json(config);
     }
 
-    // Alpha waitlist: POST is PUBLIC (submitters have no account yet) — must
-    // sit before the session gate below; its hardening lives in handleWaitlist.
-    // GET is the ADMIN view (the /admin/waitlist page): session + the
-    // ADMIN_EMAILS allowlist. Non-admins get the same 404 as a route that
-    // doesn't exist — the admin surface shouldn't advertise itself.
-    if (url.pathname === "/api/waitlist") {
-      if (request.method === "GET") {
-        const session = yield* Effect.promise(() =>
-          auth.api.getSession({ headers: request.headers }),
-        );
-        if (!isAdminSession(session, env)) {
-          return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
-        }
-        const { results } = yield* Effect.promise(() =>
-          env.DB.prepare(
-            "SELECT email, source, createdAt FROM waitlist ORDER BY createdAt DESC",
-          ).all<{ email: string; source: string; createdAt: number }>(),
-        );
-        return json({ entries: results });
-      }
-      return yield* handleWaitlist(request, env);
-    }
-
-    // Admin-only: mint + email per-email single-use invite codes (#251). Sits
-    // before the generic session gate so it can 404 (not 401) for non-admins —
-    // the admin surface shouldn't advertise itself, same as the waitlist GET.
-    // Session + ADMIN_EMAILS gated; driven by scripts/invite.ts. Lives on the
-    // Worker because the send needs the `send_email` binding, which only exists
-    // here.
-    if (url.pathname === "/api/admin/invite") {
-      // Admin-gate FIRST, then method-check: a non-admin gets the same 404 for
-      // any method, so a wrong-method probe can't confirm the route exists (the
-      // 405 is only for authenticated admins). Mirrors the waitlist GET.
-      const session = yield* Effect.promise(() =>
-        auth.api.getSession({ headers: request.headers }),
-      );
-      if (!isAdminSession(session, env)) {
-        return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
-      }
-      if (request.method !== "POST") {
-        return json({ error: "method not allowed" }, 405);
-      }
-      const body = yield* decodeBody(request, AdminInvitePostBody);
-      return json(
-        yield* Effect.promise(() => runInviteBatch(env, body, url.origin)),
-      );
-    }
-
     if (url.pathname === "/api/admin/reconnect-notice") {
       const bearerAuthorized = reconnectBearerAuthorized(
         request.headers.get("authorization"),
@@ -1060,8 +900,8 @@ function handleApiRequest(
     }
 
     // Admin-only: email the launch "Dotflowy is open" blast to the waitlist
-    // (#294). Same 404-not-401 admin gate + method order as /api/admin/invite —
-    // the surface shouldn't advertise itself. Driven by scripts/announce.ts.
+    // (#294). Admin-gate FIRST, then method-check: a non-admin gets the same
+    // 404 for any method (not 401), so a probe can't confirm the route — the surface shouldn't advertise itself. Driven by scripts/announce.ts.
     // Lives on the Worker because the send needs the `send_email` binding; the
     // `notifiedAt` stamp (migration 0009) makes it safe to re-run.
     if (url.pathname === "/api/admin/announce") {
@@ -1080,7 +920,7 @@ function handleApiRequest(
 
     // Admin-only: restore ONE user's outline to a point in the DO's free 30-day
     // Point-in-Time Recovery window (#220). Same 404-not-401 admin gate as the
-    // waitlist/invite routes (the surface shouldn't advertise itself). Isolation
+    // announce route (the surface shouldn't advertise itself). Isolation
     // is by construction: the route addresses one DO by the target's user id, so
     // no other user is ever touched. The route resolves the id (never the email)
     // and routes through resolveUserId, so restoring the OWNER hits the 'default'
@@ -1804,7 +1644,7 @@ const handler = {
       ),
     )
       .catch((err) => {
-        // Reachable unauthenticated via /api/waitlist, so the body must NOT echo
+        // Reachable unauthenticated (public routes), so the body must NOT echo
         // the internal error string (audit #159, finding 1) — it goes to Workers
         // Logs + Sentry (#227) instead, and the client gets a constant. Sentry's
         // `withSentry` never sees this rejection on its own: the `.catch`

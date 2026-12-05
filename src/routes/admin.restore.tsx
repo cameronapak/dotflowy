@@ -50,7 +50,7 @@ function AdminRestore() {
   const [result, setResult] = useState<RestoreResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A 404 (access removed since the gate checked) flips the whole page to
-  // "Not found.", exactly like the waitlist page.
+  // "Not found.", exactly like the other admin pages.
   const [denied, setDenied] = useState(false);
 
   const trimmedId = identifier.trim();

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 
 for (const signupOpen of [true, false]) {
-  test(`Google entry points preserve ${signupOpen ? "open" : "invite-only"} signup and the MCP return path`, async ({
+  test(`Google entry points preserve ${signupOpen ? "open" : "closed"} signup and the MCP return path`, async ({
     page,
   }, info) => {
     await page.route("**/api/auth/get-session", (route) =>
@@ -35,28 +35,24 @@ for (const signupOpen of [true, false]) {
     // Initial lazy app/bootstrap mounting uses the test budget, not an
     // interaction assertion's 5s budget (notably on a cold Vite server).
     await google.waitFor({ state: "visible" });
-    await page
-      .getByRole("button", {
-        name: signupOpen ? "Sign up" : "Have an invite?",
-        exact: true,
-      })
-      .click();
-    await expect(
-      page.getByPlaceholder("Confirm password", { exact: true }),
-    ).toBeVisible();
     if (signupOpen) {
+      await page.getByRole("button", { name: "Sign up", exact: true }).click();
+      await expect(
+        page.getByLabel("Confirm password", { exact: true }),
+      ).toBeVisible();
       await expect(google).toBeVisible();
-      await expect(page.getByPlaceholder("Invite code")).toHaveCount(0);
     } else {
-      await expect(google).toHaveCount(0);
-      await expect(page.getByPlaceholder("Invite code")).toBeVisible();
+      // Closed signup offers no sign-up form; Google stays for existing users.
+      await expect(page.getByText("New accounts are paused")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Sign up", exact: true }),
+      ).toHaveCount(0);
     }
+    await expect(page.getByText(/invite/i)).toHaveCount(0);
     await page.screenshot({
-      path: info.outputPath(`${signupOpen ? "open" : "invite"}-signup.png`),
+      path: info.outputPath(`${signupOpen ? "open" : "closed"}-signup.png`),
       fullPage: true,
     });
-    if (!signupOpen)
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const sent = page.waitForRequest("**/api/auth/sign-in/social");
     await google.click();
     const body = (await sent).postDataJSON();
@@ -74,7 +70,7 @@ for (const signupOpen of [true, false]) {
 }
 
 for (const [error, guidance] of [
-  ["signup_disabled", /invite code/],
+  ["signup_disabled", /Signups are paused/],
   ["account_not_linked", /Confirm your email first/],
 ] as const) {
   test(`Google ${error} explains the next step without dropping the MCP query`, async ({

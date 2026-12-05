@@ -15,8 +15,8 @@ Dotflowy's sole admin and had to remember their URLs. Admins now get one
    More menu's Account and help section share `AppMenuItems`, so one **Admin**
    row below Settings covers both. Find lists one **Open admin** command. There
    is no shortcut, dock tab, submenu, or command for a destructive operation.
-2. **`/admin` is a list of links.** Feedback inbox, Pro codes, Waitlist, Restore a user,
-   in that order, with Restore marked destructive. Opening a link never changes
+2. **`/admin` is a list of links.** Feedback inbox, Pro codes, Restore a user,
+   in that order (the Waitlist page left with invite-only signup, 0011), with Restore marked destructive. Opening a link never changes
    data; Restore keeps its own review step. Each admin page starts with the
    same **Admin** and **Back to outline** links, which wrap on phones. Pro codes
    generates standalone 30-day thank-you codes, records an internal reason,
@@ -45,4 +45,4 @@ no-store`, and 401 without a session. The client never names an admin
    `ADMIN_EMAILS`, so admin no longer follows an email address. Cam approved
    this. Local admin testing sets a local ID in `.dev.vars`.
 
-Invite, announce, and off-site backup tools stay script- or API-only.
+Announce and off-site backup tools stay script- or API-only.

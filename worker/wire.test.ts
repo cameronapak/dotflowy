@@ -21,7 +21,6 @@ import {
   NodesDeleteBody,
   NodesPatchBody,
   NodesPostBody,
-  WaitlistPostBody,
   WeekStartPostBody,
   type Node,
 } from "./wire";
@@ -144,12 +143,6 @@ test.each<[string, AnyBody, WirePayload]>([
   ],
   ["KvDeleteBody: keys", KvDeleteBody, { keys: ["#a", "#b"] }],
   [
-    "WaitlistPostBody: email + source",
-    WaitlistPostBody,
-    { email: "a@b.com", source: "landing" },
-  ],
-  ["WaitlistPostBody: email alone", WaitlistPostBody, { email: "a@b.com" }],
-  [
     "AdminRestorePostBody: email + ISO time",
     AdminRestorePostBody,
     { email: "a@b.com", at: "2026-07-16T12:00:00Z" },
@@ -200,8 +193,6 @@ test.each<[string, AnyBody, WirePayload]>([
     { rows: [{ value: 1 }] },
   ],
   ["KvDeleteBody: a non-string key", KvDeleteBody, { keys: [1] }],
-  ["WaitlistPostBody: a missing email", WaitlistPostBody, {}],
-  ["WaitlistPostBody: a non-string email", WaitlistPostBody, { email: 42 }],
   [
     "AdminRestorePostBody: an object at",
     AdminRestorePostBody,

@@ -323,10 +323,10 @@ export function useGlobalActions(opts: {
       a.push({
         id: "g:admin",
         label: "Open admin",
-        description: "Feedback inbox, waitlist, and user restore",
+        description: "Feedback inbox, Pro codes, and user restore",
         icon: ShieldIcon,
         scope: "global",
-        keywords: ["admin", "feedback", "inbox", "waitlist", "restore"],
+        keywords: ["admin", "feedback", "inbox", "pro", "codes", "restore"],
         run: () => void navigate({ to: "/admin" }),
       });
 

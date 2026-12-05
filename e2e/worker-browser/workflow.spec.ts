@@ -959,12 +959,12 @@ test("a share survives sign-in, saves only on Add to Today, and a cross-site pos
     document.body.append(form);
     form.submit();
   });
-  await expect(page.getByPlaceholder("Email")).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
   // The shared text left the address bar before the sign-in screen rendered.
   expect(new URL(page.url()).hash).toBe("");
   expect(new URL(page.url()).pathname).toBe("/share");
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 
   const preview = page.getByRole("figure", { name: "Shared content" });
@@ -1055,9 +1055,9 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   });
   const authorizeUrl = `${origin}/api/auth/mcp/authorize?${query}`;
   await page.goto(authorizeUrl);
-  await expect(page.getByPlaceholder("Email")).toBeVisible();
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
     page.getByRole("heading", { name: "Connect to Dotflowy" }),

@@ -93,7 +93,6 @@ beforeAll(async () => {
               type: "text" as const,
               value: "fixture-secret",
             },
-            INVITE_CODES: { type: "text" as const, value: "fixture-invite" },
           },
         },
         dev: {
@@ -288,9 +287,9 @@ test("open Google signup creates a verified account and later sign-ins reuse it 
   expect(first?.user).toMatchObject({ email, emailVerified: true });
   expect(first?.user.id).toBeTruthy();
 
-  const again = await google("invite", email);
+  const again = await google("closed", email);
   expect(again.headers.get("location")).toBe("http://localhost/");
-  expect((await session("invite", again))?.user.id).toBe(first!.user.id);
+  expect((await session("closed", again))?.user.id).toBe(first!.user.id);
   const db = await mf.getD1Database("DB");
   expect(
     await db
@@ -302,7 +301,7 @@ test("open Google signup creates a verified account and later sign-ins reuse it 
   // Google-only accounts can acquire a password through the existing mailbox
   // proof, without creating a second user or losing Google access.
   expect(
-    (await request("invite", "/request-password-reset", { email })).status,
+    (await request("closed", "/request-password-reset", { email })).status,
   ).toBe(200);
   const reset = await db
     .prepare(
@@ -313,27 +312,27 @@ test("open Google signup creates a verified account and later sign-ins reuse it 
   expect(reset).not.toBeNull();
   expect(
     (
-      await request("invite", "/reset-password", {
+      await request("closed", "/reset-password", {
         token: reset!.identifier.slice("reset-password:".length),
         newPassword: "new-fixture-password",
       })
     ).status,
   ).toBe(200);
-  const passwordLogin = await request("invite", "/sign-in/email", {
+  const passwordLogin = await request("closed", "/sign-in/email", {
     email,
     password: "new-fixture-password",
   });
   expect(passwordLogin.status).toBe(200);
-  expect((await session("invite", passwordLogin))?.user.id).toBe(
+  expect((await session("closed", passwordLogin))?.user.id).toBe(
     first!.user.id,
   );
   expect(
-    (await session("invite", await google("invite", email)))?.user.id,
+    (await session("closed", await google("closed", email)))?.user.id,
   ).toBe(first!.user.id);
 });
 
-test.each(["invite", "malformed"])(
-  "%s signup refuses new Google users even with requestSignUp, while email invites still work",
+test.each(["closed", "malformed"])(
+  "%s signup refuses new Google and email users, and no invite code reopens it",
   async (mode) => {
     const email = `${mode}@auth.test`;
     const refused = await google(mode, email, true);
@@ -351,18 +350,24 @@ test.each(["invite", "malformed"])(
 
     const signup = {
       email,
-      name: "Invited Fixture",
+      name: "Closed Fixture",
       password: "fixture-password",
     };
     expect((await request(mode, "/sign-up/email", signup)).status).toBe(403);
-    const invited = await request(mode, "/sign-up/email", {
-      ...signup,
-      inviteCode: "fixture-invite",
-    });
-    expect(invited.status).toBe(200);
+    // The retired invite backdoor stays shut: the old local code is ignored.
+    expect(
+      (
+        await request(mode, "/sign-up/email", {
+          ...signup,
+          inviteCode: "dev-invite",
+        })
+      ).status,
+    ).toBe(403);
+    const opened = await request("open", "/sign-up/email", signup);
+    expect(opened.status).toBe(200);
     // SAFETY: Successful email signup includes token, which is null while verification is required.
     expect(
-      ((await invited.json()) as { token: string | null }).token,
+      ((await opened.json()) as { token: string | null }).token,
     ).toBeNull();
   },
 );
@@ -385,21 +390,21 @@ test("Google links only verified matching password accounts, preserving their id
         .bind(user.id)
         .run();
 
-    const result = await google("invite", email);
+    const result = await google("closed", email);
     if (verified) {
       expect(result.headers.get("location")).toBe("http://localhost/");
-      expect((await session("invite", result))?.user.id).toBe(user.id);
-      const passwordLogin = await request("invite", "/sign-in/email", {
+      expect((await session("closed", result))?.user.id).toBe(user.id);
+      const passwordLogin = await request("closed", "/sign-in/email", {
         email,
         password: "fixture-password",
       });
       expect(passwordLogin.status).toBe(200);
-      expect((await session("invite", passwordLogin))?.user.id).toBe(user.id);
+      expect((await session("closed", passwordLogin))?.user.id).toBe(user.id);
     } else {
       expect(
         new URL(result.headers.get("location")!).searchParams.get("error"),
       ).toBe("account_not_linked");
-      expect(await session("invite", result)).toBeNull();
+      expect(await session("closed", result)).toBeNull();
       expect(
         await db
           .prepare(
