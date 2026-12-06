@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.19.4
+
+### Patch Changes
+
+- 72b6f50: Account deletion now removes daily outline backups. The backup retention runbook now specifies 30 days.
+- a67ea31: Google sign-in now encrypts stored access and refresh tokens and no longer keeps ID tokens.
+
 ## 3.19.3
 
 ### Patch Changes
