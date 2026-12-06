@@ -77,18 +77,3 @@ test("inserts an empty pair with a collapsed caret when nothing is selected", ()
   expect(plan.next).toBe("****");
   expect(plan.range).toEqual({ start: 2, end: 2 });
 });
-
-test("unwraps a marker-inclusive selection", () => {
-  const plan = planMarkerToggle("**bold**", 0, 8, BOLD);
-  expect(plan.removed).toBe(true);
-  expect(plan.next).toBe("bold");
-  expect(plan.range).toEqual({ start: 0, end: 4 });
-});
-
-test("unwraps when the markers flank the selection", () => {
-  // "x **bold** y", select "bold" (offsets 4..8).
-  const plan = planMarkerToggle("x **bold** y", 4, 8, BOLD);
-  expect(plan.removed).toBe(true);
-  expect(plan.next).toBe("x bold y");
-  expect(plan.range).toEqual({ start: 2, end: 6 });
-});

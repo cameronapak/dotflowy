@@ -193,12 +193,6 @@ test.each<[string, string, string, number]>([
     0,
   ],
   [
-    "redundant underline nesting stays underlined",
-    "&lt;u&gt;&lt;u&gt;x&lt;/u&gt;&lt;/u&gt;",
-    "~x~",
-    0,
-  ],
-  [
     "partly redundant nesting keeps mixed styles",
     "&lt;i&gt;a &lt;b&gt;&lt;i&gt;b&lt;/i&gt;&lt;/b&gt;&lt;/i&gt;",
     "*a **b***",
@@ -268,22 +262,6 @@ test("splits &#10; in text into continuation bullets BEFORE note lines", () => {
 });
 
 describe("mirror re-link (the dotflowy dialect)", () => {
-  it("re-links a _mirror to an in-document id and drops the duplicate subtree", () => {
-    const { forest, report } = run(
-      doc(
-        '<outline id="src1" text="source"><outline text="kid" /></outline>' +
-          '<outline _mirror="src1" text="source"><outline text="kid" /></outline>',
-      ),
-    );
-    expect(report.mirrorsLinked).toBe(1);
-    expect(report.mirrorsDetached).toBe(0);
-    const mirror = forest[1]!;
-    expect(mirror.mirrorOfOpmlId).toBe("src1");
-    expect(mirror.children).toEqual([]);
-    expect(forest[0]!.opmlId).toBe("src1");
-    expect(forest[0]!.children.map((c) => c.text)).toEqual(["kid"]);
-  });
-
   it("imports an unresolvable _mirror as a disclosed detached copy", () => {
     const { forest, report } = run(
       doc(

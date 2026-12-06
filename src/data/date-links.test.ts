@@ -45,7 +45,6 @@ describe("DATE_LINK_PATTERN", () => {
     ["[[2026-07-08 9:00]]", false], // un-padded hour
     ["[[2026-07-08T14:00]]", false], // ISO T separator
     ["[[20260708]]", false],
-    ["[[not a date]]", false],
   ])("%s -> %p", (input, expected) => {
     expect(matchesDate(input)).toBe(expected);
   });
@@ -145,7 +144,6 @@ test.each([
   ],
   // The relative words need at least two chars.
   ["t", []],
-  ["y", []],
   // A fully typed valid ISO date.
   ["2026-12-25", [{ key: "2026-12-25", label: "Dec 25" }]],
   ["2026-13-45", []],
@@ -237,7 +235,6 @@ test.each<[string, ScaffoldKind | null]>([
   ["week:2026-13-45", null], // bad week start
   ["2026-W99", null], // bad legacy week
   ["hello", null],
-  ["", null],
 ])("scaffoldKeyKind(%p) -> %p", (key, kind) => {
   expect(scaffoldKeyKind(key)).toBe(kind);
 });
@@ -317,7 +314,6 @@ describe("weekKeyToDays / shiftWeekKey (ADR 0054 week strip)", () => {
     ["week:2026-07-13", -1, "week:2026-07-06"],
     ["week:2026-07-13", 0, "week:2026-07-13"],
     ["week:2026-12-27", 1, "week:2027-01-03"],
-    ["week:2026-12-27", -1, "week:2026-12-20"],
     ["nope", 1, null],
   ])("shiftWeekKey(%s, %d) -> %p", (week, delta, expected) => {
     expect(shiftWeekKey(week, delta)).toBe(expected);

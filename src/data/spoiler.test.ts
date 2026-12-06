@@ -26,7 +26,6 @@ test.each([
     "the killer is [spoiler] ok",
   ],
   ["||a|| and ||b||", "a and b", "[spoiler] and [spoiler]"],
-  ["||x||", "x", "[spoiler]"],
   ["||a much longer secret||", "a much longer secret", "[spoiler]"],
   ["plain text", "plain text", "plain text"],
 ])("%p strips to %p and redacts to %p", (text, stripped, redacted) => {

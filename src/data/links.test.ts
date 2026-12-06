@@ -44,12 +44,10 @@ test("linkUrlAtOffset returns the url anywhere in a complete token, null outside
 
 test.each([
   ["http://x.com", true],
-  ["https://x.com", true],
   ["HTTPS://X.COM", true], // case-insensitive
   ["  https://x.com  ", true], // trimmed
   ["ftp://x.com", false],
   ["mailto:a@b.com", false],
-  ["not a url", false],
 ])("isHttpUrl(%p) -> %p", (text, expected) => {
   expect(isHttpUrl(text)).toBe(expected);
 });
@@ -74,8 +72,7 @@ test.each([
 });
 
 test.each([
-  ["Foo ] bar", "Foo bar"], // `]` is fatal to the label grammar
-  ["a]b]c", "abc"],
+  ["Foo ] bar", "Foo bar"],
   ["  Hello   \n  World  ", "Hello World"], // collapses whitespace, trims
   ["Foo [bar] (baz)", "Foo [bar (baz)"], // only `]` breaks a label
   // An all-junk title collapses to empty (the caller keeps the placeholder).

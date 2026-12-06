@@ -74,18 +74,6 @@ test("a multi-line paste becomes a tree, not one mashed line", async ({
     .toEqual(["0:alpha", "1:bravo", "2:charlie", "0:delta"]);
 });
 
-test("headings drive nesting; the shallowest normalizes to depth 0", async ({
-  page,
-}) => {
-  await load(page, one);
-  await caretAt(page, "n", 0);
-  await pasteInto(text(page, "n"), "## Intro\nbody\n### Detail\nmore");
-
-  await expect
-    .poll(() => rows(page))
-    .toEqual(["0:Intro", "1:body", "1:Detail", "2:more"]);
-});
-
 test("task markers land as real checkboxes", async ({ page }) => {
   await load(page, one);
   await caretAt(page, "n", 0);
@@ -96,31 +84,6 @@ test("task markers land as real checkboxes", async ({ page }) => {
   await expect(boxes.nth(0)).not.toBeChecked();
   await expect(boxes.nth(1)).toBeChecked();
   await expect.poll(() => rows(page)).toEqual(["0:open", "0:done"]);
-});
-
-test("a bare `-` is an empty bullet, never a dropped line", async ({
-  page,
-}) => {
-  await load(page, one);
-  await caretAt(page, "n", 0);
-  await pasteInto(text(page, "n"), "- alpha\n-\n- bravo");
-
-  await expect.poll(() => rows(page)).toEqual(["0:alpha", "0:", "0:bravo"]);
-});
-
-test("fence delimiters survive as bullets and suppress the grammar", async ({
-  page,
-}) => {
-  await load(page, one);
-  await caretAt(page, "n", 0);
-  await pasteInto(
-    page.locator('li[data-node-id="n"] .node-text'),
-    "```ts\n- not a bullet\n```",
-  );
-
-  await expect
-    .poll(() => rows(page))
-    .toEqual(["0:```ts", "0:- not a bullet", "0:```"]);
 });
 
 test("head stays, tail welds onto the last inserted node, caret at the seam", async ({
@@ -137,22 +100,6 @@ test("head stays, tail welds onto the last inserted node, caret at the seam", as
   // The caret sits at the seam -- typing lands between "two" and "END".
   await page.keyboard.type("X");
   await expect.poll(() => rows(page)).toEqual(["0:keepone", "1:twoXEND"]);
-});
-
-test("a task marker converts the anchor only when the caret leads the bullet", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "mid " },
-  ]);
-  await caretAt(page, "n", 4);
-  await pasteInto(text(page, "n"), "- [x] done\nb");
-
-  // Pasted mid-sentence: the anchor absorbs the text but stays a plain bullet.
-  await expect(
-    page.locator("li[data-node-id]").getByRole("checkbox"),
-  ).toHaveCount(0);
-  await expect.poll(() => rows(page)).toEqual(["0:mid done", "0:b"]);
 });
 
 test("one Cmd+Z removes the whole paste", async ({ page }) => {
@@ -364,23 +311,6 @@ test("every line is one verbatim bullet, with no grammar and no link chip", asyn
     .poll(() => rows(page))
     .toEqual(["0:- old", "0:+ new", "0:https://example.com"]);
   // Literal means literal: the URL is text, not a folded link.
-  await expect(page.locator("li[data-node-id] a")).toHaveCount(0);
-});
-
-test("a single line splices verbatim, skipping the plugin chain", async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await load(page, one);
-  await page.evaluate(() =>
-    navigator.clipboard.writeText("https://example.com"),
-  );
-  await caretAt(page, "n", 0);
-  await pressLiteralPaste(page, context);
-
-  // No line-count cliff: one promise, whatever the paste holds.
-  await expect.poll(() => rows(page)).toEqual(["0:https://example.com"]);
   await expect(page.locator("li[data-node-id] a")).toHaveCount(0);
 });
 

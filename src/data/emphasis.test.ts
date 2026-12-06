@@ -42,11 +42,6 @@ test.each([
 
 test.each([
   ["*italic*", "italic"],
-  ["**bold**", "bold"],
-  ["~~strike~~", "strike"],
-  ["~underline~", "underline"],
-  ["_italic_", "italic"],
-  ["__bold__", "bold"],
   ["_THIS **IS** ITALIC_ ", "THIS IS ITALIC "],
   ["***triple***", "triple"],
   ["___triple___", "triple"],

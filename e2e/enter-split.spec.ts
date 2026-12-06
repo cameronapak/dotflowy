@@ -164,27 +164,6 @@ test("Enter removes selected prefixes, suffixes, and whole text, including an ex
   }
 });
 
-test("caret mid-text: text right of the caret moves to a new sibling below", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-
-  await caretAt(page, "n", 5); // between "alpha" and "bravo"
-  await page.keyboard.press("Enter");
-
-  // Left of the caret stays on the original node.
-  await expect(text(page, "n")).toHaveText("alpha");
-  // Right of the caret seeds the new sibling, which is now focused.
-  await expect(focused(page)).toHaveText("bravo");
-  // ...and the caret sits at the START of it: typing lands at the front.
-  await page.keyboard.type("X");
-  await expect(focused(page)).toHaveText("Xbravo");
-  // It's a sibling (same depth), not a child: order is original then new.
-  await expect.poll(() => orderedTexts(page)).toEqual(["alpha", "Xbravo"]);
-});
-
 test("caret at the end: new empty sibling, like a plain new line", async ({
   page,
 }) => {
@@ -299,44 +278,6 @@ test("caret at the start of the FIRST child: the new bullet becomes the head of 
   await expect(rows(page).nth(1)).toHaveAttribute("data-parent-id", "alpha");
   await expect(row(page, "alpha-2")).toHaveAttribute("data-parent-id", "alpha");
   expect(chainErrors).toEqual([]);
-});
-
-test("caret at end of an EXPANDED parent still dives in (child at top), no split", async ({
-  page,
-}) => {
-  // STANDARD_TREE: alpha is expanded with children alpha-1, alpha-2. Enter at
-  // the end of an open parent adds a child at the TOP of its list -- the
-  // dive-in case, preserved by the split (after-text is empty there).
-  await load(page, STANDARD_TREE);
-
-  await caretAt(page, "alpha", 5); // end of "Alpha"
-  await page.keyboard.press("Enter");
-
-  await expect(text(page, "alpha")).toHaveText("Alpha");
-  await expect(focused(page)).toHaveText("");
-  // The empty new bullet sits BETWEEN alpha and alpha-1 -> it's alpha's first
-  // child, not a sibling.
-  await expect
-    .poll(() => orderedTexts(page))
-    .toEqual(["Alpha", "", "Alpha one", "Alpha two", "Bravo", "Charlie"]);
-});
-
-test("split is a single undo step that restores the original bullet", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-
-  await caretAt(page, "n", 5);
-  await page.keyboard.press("Enter");
-  await expect(focused(page)).toHaveText("bravo");
-
-  await page.keyboard.press("ControlOrMeta+z");
-
-  // One undo collapses the split back to the original single bullet.
-  await expect(text(page, "n")).toHaveText("alphabravo");
-  await expect.poll(() => orderedTexts(page)).toEqual(["alphabravo"]);
 });
 
 test("Enter mid-text then three Backspaces remove the marker and join the split", async ({

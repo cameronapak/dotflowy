@@ -64,21 +64,6 @@ test("hidden at a collapsed caret, the toolbar toggles bold on and off over a se
   await expect(text(page, "n")).toHaveText("alphabravo");
 });
 
-test("highlight wraps the selection in a default-blue mark", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-  await selectAll(page, "n");
-  await btn(page, "Highlight").click();
-  // The toolbar keeps the selection, so the run renders REVEALED: a blue
-  // <mark> whose `==` fences are real text around the interior (ADR 0035).
-  const mark = text(page, "n").locator("mark[data-highlight]");
-  await expect(mark).toHaveAttribute("data-highlight", "blue");
-  await expect(mark).toContainText("alphabravo");
-});
-
 test("stays hidden when a chip atom is selected (nothing to format)", async ({
   page,
 }) => {

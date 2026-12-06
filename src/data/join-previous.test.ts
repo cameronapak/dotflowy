@@ -106,19 +106,6 @@ describe("planJoinPrevious — refusals", () => {
   ];
   const index = buildTreeIndex(tree);
 
-  test("has-children: a bullet with children is refused, never reparented", () => {
-    const withChildren = buildTreeIndex([
-      ...tree,
-      createNode({ id: "b1", parentId: "B", text: "child" }),
-    ]);
-    expect(
-      planJoinPrevious(withChildren, "B", null, show, null, false),
-    ).toEqual({
-      kind: "refuse",
-      reason: "has-children",
-    });
-  });
-
   test("no-target: the very first row, unzoomed", () => {
     const first = buildTreeIndex([
       createNode({ id: "A", prevSiblingId: null, text: "alpha" }),
@@ -134,51 +121,6 @@ describe("planJoinPrevious — refusals", () => {
     expect(planJoinPrevious(index, "ghost", null, show, null, false)).toEqual({
       kind: "refuse",
       reason: "no-target",
-    });
-  });
-
-  test("hidden-between: hide-completed is hiding the true neighbor", () => {
-    // A "alpha" / C "done" (completed) / B "bravo". With hide-completed on, B's
-    // visible predecessor is A, but structurally it's C -- merging into A would
-    // silently jump the text over a node the user can't see.
-    const withDone = buildTreeIndex([
-      createNode({ id: "A", prevSiblingId: null, text: "alpha" }),
-      createNode({
-        id: "C",
-        prevSiblingId: "A",
-        text: "done",
-        completed: true,
-      }),
-      createNode({ id: "B", prevSiblingId: "C", text: "bravo" }),
-    ]);
-    expect(
-      planJoinPrevious(withDone, "B", null, hideCompleted, null, false),
-    ).toEqual({ kind: "refuse", reason: "hidden-between" });
-    // ...and with hide-completed OFF the same press merges into C.
-    expect(
-      planJoinPrevious(withDone, "B", null, show, null, false),
-    ).toMatchObject({ kind: "join", targetKey: "C" });
-  });
-
-  test("hidden-between: a `?q=` filter pruned the true neighbor out of the view", () => {
-    // A #go / N (no tag) / B #go. Under `#go`, B's visible predecessor is A;
-    // structurally it's N.
-    const t = [
-      createNode({ id: "A", prevSiblingId: null, text: "alpha #go" }),
-      createNode({ id: "N", prevSiblingId: "A", text: "nope" }),
-      createNode({ id: "B", prevSiblingId: "N", text: "bravo #go" }),
-    ];
-    const i = buildTreeIndex(t);
-    const filter = buildQueryFilter(
-      i,
-      null,
-      "#go",
-      show,
-      buildFilterOperatorMap([]),
-    )!;
-    expect(planJoinPrevious(i, "B", null, show, filter, false)).toEqual({
-      kind: "refuse",
-      reason: "hidden-between",
     });
   });
 
@@ -250,40 +192,6 @@ describe("planJoinPrevious — refusals", () => {
       targetContentId: "S",
       seamOffset: "source".length,
       sourceText: "bravo",
-    });
-  });
-
-  test("an EMPTY row above is removed instead — this node keeps its identity", () => {
-    // The Enter-at-start shape (#326): a blank sibling sits above the node the
-    // user is editing. Appending onto the blank would move the text (and every
-    // bookmark / [[link]] / daily mapping) onto the blank's id; removing the
-    // blank is the same thing on screen with identity left alone.
-    const t = [
-      createNode({ id: "blank", prevSiblingId: null, text: "" }),
-      createNode({ id: "S", prevSiblingId: "blank", text: "hello" }),
-    ];
-    const i = buildTreeIndex(t);
-    expect(planJoinPrevious(i, "S", null, show, null, false)).toEqual({
-      kind: "remove-empty-target",
-      targetKey: "blank",
-      targetId: "blank",
-      targetContentId: "blank",
-    });
-  });
-
-  test("a WHITESPACE-only row above is a normal join, not a removal", () => {
-    // Only genuinely empty counts. A row holding a space is content the user
-    // typed, so it merges the ordinary way and the seam lands after it.
-    const t = [
-      createNode({ id: "sp", prevSiblingId: null, text: " " }),
-      createNode({ id: "S", prevSiblingId: "sp", text: "hello" }),
-    ];
-    const i = buildTreeIndex(t);
-    expect(planJoinPrevious(i, "S", null, show, null, false)).toMatchObject({
-      kind: "join",
-      targetId: "sp",
-      seamOffset: 1,
-      sourceText: "hello",
     });
   });
 

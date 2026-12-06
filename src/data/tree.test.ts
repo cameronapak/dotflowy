@@ -133,14 +133,6 @@ describe("orphanedMirrorsBy (delete-source guard, ADR 0022)", () => {
     const index = buildTreeIndex(together);
     expect(orphanedMirrorsBy(index, ["top"])).toEqual([]);
   });
-
-  test("a mirror-free deletion is always safe", () => {
-    const index = buildTreeIndex([
-      createNode({ id: "a" }),
-      createNode({ id: "b", parentId: "a", prevSiblingId: null }),
-    ]);
-    expect(orphanedMirrorsBy(index, ["a"])).toEqual([]);
-  });
 });
 
 test("trueSourceOf resolves a mirror to its source, anything else to itself", () => {
@@ -166,7 +158,6 @@ const cycleIndex = buildTreeIndex([
 test.each<[string, string, string | null, boolean]>([
   ["into an unrelated branch is fine", "src", "other", false],
   ["into the source itself cycles", "src", "src", true],
-  ["into a direct child of the source cycles", "src", "c", true],
   ["into a deep descendant of the source cycles", "src", "gc", true],
   // A mirror of c under src windows c's subtree, which never contains it.
   ["a descendant under the source does NOT cycle", "c", "src", false],

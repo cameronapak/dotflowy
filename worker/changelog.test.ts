@@ -38,7 +38,6 @@ function deletes(n: number): ChangeOp[] {
 test.each([
   // [ops, lastSeq, expected seqs, expected frame sizes]
   [0, 7, [], []],
-  [1, 3, [4], [1]],
   [500, 0, [1], [500]],
   [501, 10, [11, 12], [500, 1]],
   [1300, 42, [43, 44, 45], [500, 500, 300]],

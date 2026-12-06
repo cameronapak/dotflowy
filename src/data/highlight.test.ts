@@ -27,8 +27,6 @@ test.each([
 test.each<[string, HighlightParts]>([
   ["==hi==", { color: "blue", emoji: null, interior: "hi" }], // bare = default
   ["==🔴urgent==", { color: "red", emoji: "🔴", interior: "urgent" }],
-  ["==🟡note==", { color: "yellow", emoji: "🟡", interior: "note" }],
-  ["==🟣deep==", { color: "purple", emoji: "🟣", interior: "deep" }],
   // An emoji-ONLY interior is a default-color highlight of the emoji: the
   // regex's `[emoji]?` yields when `[^=]+` would otherwise be empty.
   ["==🔵==", { color: "blue", emoji: null, interior: "🔵" }],

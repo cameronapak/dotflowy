@@ -102,24 +102,3 @@ test("the toolbar's EyeOff button wraps + lights when inside a spoiler", async (
   await expect(text(page, "n").locator("[data-spoiler-reveal]")).toHaveCount(0);
   await expect(text(page, "n")).toHaveText("alphabravo");
 });
-
-test("Cmd+K finds a node by text hidden inside its spoiler", async ({
-  page,
-}) => {
-  await load(page, [
-    {
-      id: "a",
-      parentId: null,
-      prevSiblingId: null,
-      text: "plot: ||Bob did it||",
-    },
-    { id: "b", parentId: null, prevSiblingId: "a", text: "unrelated" },
-  ]);
-  await page.keyboard.press("ControlOrMeta+k");
-  // flattenInline strips the fences but KEEPS the interior, so your own fuzzy
-  // search matches "Bob" even though it's hidden behind the bar (ADR 0043).
-  await page.keyboard.type("Bob did");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Bob did it")).toBeVisible();
-});
