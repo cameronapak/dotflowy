@@ -56,6 +56,12 @@ Plugin, seam, token, or kit UI: read [`docs/plugins.md`](./docs/plugins.md).
 
 Writing, reviewing, or pruning a test: read [`CONTRIBUTING.md#testing`](./CONTRIBUTING.md#testing). **A perf guard asserts a countable invariant.**
 
+- **Test what a regression would break and nothing cheaper catches:** security and auth, destructive writes, idempotent retries, resolution edge cases, external formats. Do not test that something renders, copy, config values, or a twin of an existing test.
+- **Extend an existing case before adding one.** Add a `test.each` row only for a new branch.
+- **Test each behavior at one layer:** the lowest one that can fail. Do not repeat a parser case in Playwright.
+- **A bug fix needs a regression test that fails without the fix.**
+- **Wait on state, never a fixed sleep.** CI warns on new `waitForTimeout` and `Bun.sleep` lines.
+
 ## Effect
 
 **The typed-error channel in Effect is the error model.** Opensrc path and `kv-api.ts` throw: [`CONTRIBUTING.md`](./CONTRIBUTING.md).
