@@ -255,6 +255,16 @@ test("clicking the badge opens the places list and jumps to the source", async (
   await expect(page.locator("h2.zoomed-title")).toContainText("alpha source");
 });
 
+// Slice 2b: caret nav across the mirror boundary. Arrow Up/Down walks ROW KEYS
+// (visible-order's path address), so pressing Down from a mirror enters the
+// mirror's OWN windowed copy of the source's children -- never the source's real
+// row elsewhere in the view. Same MIRROR_TREE (A + a1/a2; P > M -> A); visible
+// order is A, a1, a2, P, M, then M's windowed a1, a2.
+//
+// Both copies of a source child share data-node-id AND data-parent-id (they are
+// the same instance node, rendered at two paths), so they're indistinguishable
+// by attribute. Document order IS the flat visible order, so nth(0) is the real
+// row under the source and nth(1) is the windowed copy under the mirror.
 test("arrow nav walks between windowed instances and back to the mirror", async ({
   page,
 }) => {

@@ -72,7 +72,7 @@ test.each([
 });
 
 test.each([
-  ["Foo ] bar", "Foo bar"],
+  ["Foo ] bar", "Foo bar"], // `]` is fatal to the label grammar
   ["  Hello   \n  World  ", "Hello World"], // collapses whitespace, trims
   ["Foo [bar] (baz)", "Foo [bar (baz)"], // only `]` breaks a label
   // An all-junk title collapses to empty (the caller keeps the placeholder).

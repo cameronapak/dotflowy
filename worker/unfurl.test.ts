@@ -113,7 +113,7 @@ test.each([
   ["http://224.0.0.1/", false],
   ["http://240.0.0.1/", false],
   ["http://255.255.255.255/", false],
-  ["http://0x7f.1/", false],
+  ["http://0x7f.1/", false], // WHATWG normalizes to 127.0.0.1
   ["http://[::ffff:198.18.0.1]/", false],
 ])("isAllowedUnfurlTarget(%p) is %p (SSRF guard)", (url, ok) => {
   expect(isAllowedUnfurlTarget(url)).toBe(ok);
