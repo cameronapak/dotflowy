@@ -383,6 +383,7 @@ browser.
 - Grow an existing journey before you add a spec. Add a spec only when the flow
   is user-critical and no faster test can cover it.
 - A bug fix gets its regression test at the lowest layer that reproduces it.
+  Confirm the test fails without the fix.
 - Locate by role or label (`getByRole`, `getByLabel`); reach for a CSS locator
   only when no accessible one exists. Press `ControlOrMeta+…`, never a bare
   `Meta+`.

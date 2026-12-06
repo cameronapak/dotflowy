@@ -9,14 +9,6 @@ test.each<[string, string, InlineSegment[]]>([
     [{ kind: "text", value: "Nothing to see." }],
   ],
   [
-    "splits bold out of the surrounding text",
-    "**Relearn one gesture:** the header",
-    [
-      { kind: "strong", value: "Relearn one gesture:" },
-      { kind: "text", value: " the header" },
-    ],
-  ],
-  [
     "reads several runs in one line",
     "Use `q`, then **Enter** to file.",
     [

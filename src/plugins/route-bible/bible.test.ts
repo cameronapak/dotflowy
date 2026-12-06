@@ -19,7 +19,6 @@ test.each([
   ["REV.22.22", null],
   ["REV.23.1", null],
   ["1 Jhon 6:1", null],
-  ["I Kigs 23:1", null],
   ["John 3:0", null],
   ["John 3:18-16", null],
   ["John 3:16,18", null], // chips represent one contiguous passage

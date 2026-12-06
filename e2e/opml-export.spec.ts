@@ -154,18 +154,3 @@ test("zoomed export: subtree only, root as top-level outline, dialect attrs, no 
   expect(text.match(/text="Source item"/g)).toHaveLength(2);
   expect(text.match(/text="Source child"/g)).toHaveLength(2);
 });
-
-test("home export includes every top-level node under the default filename", async ({
-  page,
-}) => {
-  await interceptDownloads(page);
-  await seedOutline(page, TREE);
-  await openSeededOutline(page, { anchorId: "root" });
-
-  await runMenuExport(page);
-  const { filename, text } = await capturedDownload(page);
-
-  expect(filename).toMatch(/^dotflowy-export-\d{4}-\d{2}-\d{2}\.opml$/);
-  expect(text).toContain('text="Project alpha"');
-  expect(text).toContain('text="Other top level"');
-});

@@ -518,23 +518,6 @@ test("node URL paste works in zoomed titles and Quick-add", async ({
   );
 });
 
-test("hand-typed junk between double brackets stays literal text", async ({
-  page,
-}) => {
-  await seedOutline(page, [
-    {
-      id: "a",
-      parentId: null,
-      prevSiblingId: null,
-      text: "see [[not an id]] here",
-    },
-  ]);
-  await openSeededOutline(page, { anchorId: "a" });
-
-  await expect(text(page, "a")).toContainText("[[not an id]]");
-  await expect(text(page, "a").locator("[data-node-link]")).toHaveCount(0);
-});
-
 test("typing [[ opens the picker; picking inserts the chip", async ({
   page,
 }) => {

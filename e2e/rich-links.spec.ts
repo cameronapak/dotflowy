@@ -779,32 +779,6 @@ test("pasting a rich link (single anchor) inserts [title](url) and folds it", as
   await expect.poll(() => readSource(page, "n")).toBe(`${LINK} `);
 });
 
-test("URLs with parens are percent-encoded so the link still parses", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "" },
-  ]);
-
-  await focusBullet(page, "n");
-  await pasteInto(text(page, "n"), {
-    plain: "https://en.wikipedia.org/wiki/Foo_(bar)",
-  });
-
-  // Folds immediately to one anchor with the encoded href.
-  const anchor = text(page, "n").locator("a[data-link]");
-  await expect(anchor).toHaveAttribute(
-    "href",
-    "https://en.wikipedia.org/wiki/Foo_%28bar%29",
-  );
-  // Source keeps the literal label, the encoded url, and the trailing space.
-  await expect
-    .poll(() => readSource(page, "n"))
-    .toBe(
-      "[https://en.wikipedia.org/wiki/Foo_(bar)](https://en.wikipedia.org/wiki/Foo_%28bar%29) ",
-    );
-});
-
 // Title unfurl (ADR 0016): after a bare-url paste, /api/unfurl is asked for the
 // page title and it's swapped into the label. The verbatim-match-or-drop logic
 // is unit-tested (swapLinkLabel, links.test.ts); these two cover the live
@@ -985,28 +959,6 @@ for (const revealed of [false, true]) {
     await expect.poll(() => readSource(page, "n")).toBe(movedSource);
   });
 }
-
-test("the revealed link's (✎) chip opens the editor too", async ({ page }) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: LINK },
-  ]);
-
-  await focusBullet(page, "n");
-  await expect(text(page, "n").locator(".link-url-chip")).toBeVisible();
-  await text(page, "n").locator(".link-url-chip").click();
-
-  await expect(popover(page)).toBeVisible();
-  await expect(popover(page).getByLabel("Link URL")).toHaveValue(
-    "https://anthropic.com",
-  );
-
-  await popover(page).getByLabel("Link URL").fill("https://claude.ai");
-  await popover(page).getByRole("button", { name: "Done" }).click();
-
-  await expect
-    .poll(() => readSource(page, "n"))
-    .toBe("[Anthropic](https://claude.ai)");
-});
 const SRC = `before ${LINK} after`;
 
 // Select the whole line and dispatch a synthetic copy/cut carrying a

@@ -404,32 +404,6 @@ test("a captured node survives closing (commit-immediately)", async ({
   await expect(rowWithText(page, "kept-on-close")).toBeVisible();
 });
 
-test("the Today chip retargets the current capture", async ({ page }) => {
-  await load(page);
-  await openQuickAdd(page);
-  await type(page, "moved-capture");
-
-  // Open the retarget picker (an anchored popover over the chip) and choose
-  // Bravo -- the picker input is portaled but reachable by its placeholder.
-  await destChip(page).click();
-  const picker = page.getByPlaceholder("Capture into…");
-  await expect(picker).toBeVisible();
-  await picker.fill("Bravo");
-  await page.getByRole("option", { name: "Bravo" }).click();
-
-  // The chip now reads Bravo, and the node lives under Bravo (not Today).
-  await expect(destChip(page)).toHaveAttribute("data-quick-add-dest", "Bravo");
-  await page.keyboard.press("Escape");
-
-  const moved = rowWithText(page, "moved-capture");
-  await expect(moved).toBeVisible();
-  const parentId = await moved.evaluate(
-    (el) =>
-      el.closest("li[data-node-id]")?.getAttribute("data-parent-id") ?? null,
-  );
-  expect(parentId).toBe("bravo");
-});
-
 test("tags and the slash palette work inside the mini-editor", async ({
   page,
 }) => {

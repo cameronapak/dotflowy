@@ -83,6 +83,13 @@ jobs:
         run: |
           git fetch --no-tags origin "$GITHUB_BASE_REF"
           bun run check:changeset
+      # A fixed wait is slow when it is long enough and flaky when it is not.
+      # Warn on added lines only; existing waits are deliberate.
+      - name: Warn on fixed waits in tests
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff -U0 --no-color "origin/$GITHUB_BASE_REF...HEAD" -- '*.test.ts' '*.test.tsx' '*.spec.ts' \
+            | awk '/^\+\+\+ b\//{f=substr($0,7)} /^@@/{split($3,a,/[+,]/); n=a[2]-1} /^\+[^+]/{n++; if ($0 ~ /waitForTimeout\(|Bun\.sleep\(/) printf "::warning file=%s,line=%d::Fixed wait in a test. Wait on state instead (CONTRIBUTING.md#testing).\n", f, n}'
 
   worker:
     # The real-Worker browser suite needs nothing from checks. Its own runner

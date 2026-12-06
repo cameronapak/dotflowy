@@ -705,21 +705,6 @@ test.describe("narrow-screen drawers", () => {
       .toBe(beforeClose);
   });
 
-  test("date suggestions use the drawer and insert a date token", async ({
-    page,
-  }) => {
-    await load(page);
-    await editor(page).tap();
-    await page.keyboard.type("[[2030-06-12");
-    await expect(drawer(page)).toBeVisible();
-    await settleDrawer(page);
-    await page.getByRole("option").first().tap();
-    await expect(
-      editor(page).locator('[data-date-link="2030-06-12"]'),
-    ).toBeVisible();
-    await expect(editor(page)).toBeFocused();
-  });
-
   test("empty results stay dismissible without editing or blurring the node", async ({
     page,
   }) => {

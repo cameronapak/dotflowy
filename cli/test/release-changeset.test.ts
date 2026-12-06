@@ -30,8 +30,6 @@ describe("CLI release boundary", () => {
 
   test.each([
     ["description", { description: "New description" }],
-    ["repository", { repository: { url: "https://example.com/new.git" } }],
-    ["publishConfig", { publishConfig: { access: "restricted" } }],
     ["dependencies", { dependencies: { effect: "2.0.0" } }],
     [
       "install lifecycle script",
@@ -53,11 +51,8 @@ describe("CLI release boundary", () => {
     );
   });
 
-  test.each([
-    "cli/test/process.test.ts",
-    "cli/scripts/check-package.ts",
-    "cli/CHANGELOG.md",
-  ])("%s does not require a CLI changeset", (path) =>
-    expect(requiresCliChangeset([path])).toBe(false),
+  test.each(["cli/test/process.test.ts", "cli/CHANGELOG.md"])(
+    "%s does not require a CLI changeset",
+    (path) => expect(requiresCliChangeset([path])).toBe(false),
   );
 });

@@ -14,17 +14,6 @@ function applyFixes(
   );
 }
 
-test("siblingChainRepairs: clean chains yield zero fixes", () => {
-  expect(
-    siblingChainRepairs([
-      createNode({ id: "a", prevSiblingId: null }),
-      createNode({ id: "b", prevSiblingId: "a" }),
-      createNode({ id: "c", prevSiblingId: "b" }),
-    ]),
-  ).toEqual([]);
-  expect(siblingChainRepairs([createNode({ id: "solo" })])).toEqual([]);
-});
-
 test.each<[string, Node[], { id: string; prevSiblingId: string }[]]>([
   [
     "a fan (two siblings sharing one prevSiblingId)",

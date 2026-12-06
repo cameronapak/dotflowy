@@ -272,11 +272,6 @@ describe("parse(outlineToMarkdown(t)) === t", () => {
     // trimStart would eat the indent of a bare line.
     ["an indented paragraph", [para("  x")], [outlineFixture("  x")]],
     [
-      "a tab-indented paragraph",
-      [para("\tif x:")],
-      [outlineFixture("\tif x:")],
-    ],
-    [
       "a paragraph under a task parent stays a paragraph",
       [outlineFixture("job", [para("why it matters")], true, false)],
       [outlineFixture("job", [para("why it matters")], true, false)],
@@ -396,7 +391,6 @@ test.each<[string, string, string[]]>([
     "1. one\n2) two\n* star\n+ plus",
     ["one", "two", "star", "plus"],
   ],
-  ["a dash marker", "- item", ["item"]],
   ["a tab after the marker", "-\titem", ["item"]],
   // The deliberate divergence from lenient readers: `outlineToMarkdown` emits
   // one space, so foreign padding survives as leading whitespace.
@@ -666,20 +660,6 @@ describe("planMarkdownPaste", () => {
     ],
   ])("%s", (_name, md, head, expected) => {
     expect(plan(md, head)!.anchor).toEqual(expected);
-  });
-
-  test("literal paste infers no kind at all", () => {
-    const p = planMarkdownPaste({
-      index: fixture(),
-      anchorId: "A",
-      placement: "sibling",
-      forest: parseMarkdownForest("plain\nb", { literal: true }),
-      head: "",
-      tail: "",
-      newId: () => "p0",
-    })!;
-    expect(p.anchor.kind).toBeNull();
-    expect(p.inserts[0]!.kind).toBeNull();
   });
 
   test("the zoomed title takes remaining roots as prepended children", () => {

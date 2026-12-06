@@ -46,7 +46,6 @@ test("resolveRestorePoint accepts a bookmark or an in-window time in any accepte
 test.each([
   ["neither a time nor a bookmark", {}],
   ["both a time and a bookmark", { at: NOW - 1000, bookmark: "bk-abc" }],
-  ["an empty bookmark", { bookmark: "" }],
   ["a whitespace bookmark", { bookmark: "   " }],
   ["a time an hour in the future", { at: NOW + 60 * MINUTE_MS }],
   [

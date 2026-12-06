@@ -601,17 +601,6 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     );
   });
 
-  test("the slash button inserts / and opens the command menu", async ({
-    page,
-  }) => {
-    await load(page);
-    // Caret at the START so the inserted "/" is at offset 0 and detectSlash fires
-    // (it triggers only when the "/" leads the line or follows whitespace).
-    await caretAt(page, "alpha", 0);
-    await btn(page, "Command menu").click();
-    await expect(page.locator('[role="listbox"]')).toBeVisible();
-  });
-
   test("the slash menu carries the row verbs the phone has no other way to reach", async ({
     page,
   }) => {

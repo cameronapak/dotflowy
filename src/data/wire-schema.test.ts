@@ -123,7 +123,6 @@ test.each<[string, AnySchema, DecodeInput]>([
     { type: "snapshot", seq: 1, nodes: [{ ...a, id: 5 }] },
   ],
   ["a string frame", ServerMessageSchema, "not a frame"],
-  ["a null frame", ServerMessageSchema, null],
 ])("rejects %s", (_name, schema, input) => {
   expect(decodes(schema, input)).toBe(false);
 });

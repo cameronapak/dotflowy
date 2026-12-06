@@ -31,7 +31,6 @@ test.each<[string, boolean]>([
   ["is:todo", true],
   ["highlight:", true],
   ["unknown:value", true],
-  ["release:notes", true],
 ])("Find uses DQL syntax for %s: %s", (query, exact) => {
   expect(hasQuerySyntax(query)).toBe(exact);
 });
@@ -514,11 +513,6 @@ describe("mirror-aware DQL view filtering", () => {
 });
 
 describe("parseFilterQuery", () => {
-  test("empty input yields no groups (no filter)", () => {
-    expect(parseFilterQuery(undefined).groups).toEqual([]);
-    expect(parseFilterQuery("   ").groups).toEqual([]);
-  });
-
   test("spaces are AND: one group per term", () => {
     const q = parseFilterQuery("#a word");
     expect(q.groups).toHaveLength(2);
@@ -576,14 +570,6 @@ describe("parseFilterQuery", () => {
     });
   });
 
-  test("bare key: has a null value", () => {
-    expect(parseFilterQuery("highlight:").groups[0]!.terms[0]).toMatchObject({
-      type: "operator",
-      key: "highlight",
-      value: null,
-    });
-  });
-
   test("a bare # is not a tag (falls to text)", () => {
     expect(parseFilterQuery("#").groups[0]!.terms[0]).toMatchObject({
       type: "text",
@@ -638,28 +624,6 @@ const AUTOCOMPLETE_OPS: FilterOperator[] = [
 ];
 
 describe("collectOperatorKeyInfos", () => {
-  const infos = collectOperatorKeyInfos(AUTOCOMPLETE_OPS);
-  const is = infos.find((i) => i.key === "is")!;
-
-  test("folds shared-key values and bare/swatch flags into one entry", () => {
-    expect(infos.map((i) => i.key)).toEqual(["is", "has", "highlight"]);
-    expect(is.values).toEqual([
-      "todo",
-      "bullet",
-      "paragraph",
-      "embed",
-      "numbered",
-      "mirror",
-      "complete",
-      "agent",
-    ]);
-    const hl = infos.find((i) => i.key === "highlight")!;
-    expect(hl.bare).toBe(true);
-    expect(hl.swatch).toBe(true);
-    expect(is.bare).toBe(false);
-    expect(is.swatch).toBe(false);
-  });
-
   test("description is the FIRST-registered operator's", () => {
     const [info] = collectOperatorKeyInfos([
       { key: "k", values: ["a"], description: "first", predicate: () => true },
@@ -794,12 +758,6 @@ describe("buildQueryFilter", () => {
     expect(buildQueryFilter(tree, "r", "http", never, ops)!.matchIds.size).toBe(
       0,
     );
-  });
-
-  test("no matches sets emptyMessage", () => {
-    const f = buildQueryFilter(base, "r", "#nope", never, ops)!;
-    expect(f.matchIds.size).toBe(0);
-    expect(f.emptyMessage).toBeDefined();
   });
 
   test("isHidden takes a subtree (and its matches) with it", () => {

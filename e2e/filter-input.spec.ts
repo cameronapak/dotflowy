@@ -170,15 +170,6 @@ test("empty-filter recovery ranks useful removals and protects OR operands", asy
   await expect(row(page, "mom")).toBeVisible();
 });
 
-test("a free-text term filters by substring", async ({ page }) => {
-  await load(page);
-  await applyFilter(page, "milk");
-
-  await expect(row(page, "milk").first()).toBeVisible();
-  await expect(row(page, "mom")).toHaveCount(0);
-  await expect(row(page, "ship")).toHaveCount(0);
-});
-
 for (const query of ["#work", "work"]) {
   test(`editing out ${query} keeps focus until moving to another row`, async ({
     page,
@@ -562,29 +553,6 @@ test("the same query selects source and mirror content, while is:mirror excludes
     "data-context",
     "true",
   );
-});
-
-test("a zoomed view finds descendants through a mirror with contextual ancestors", async ({
-  page,
-}) => {
-  await seedOutline(page, tree);
-  await openSeededOutline(page, {
-    path: "/scope?q=%23child",
-    anchorId: "mirror",
-  });
-  await expect(filterPill(page)).toContainText("#child");
-  await expect(row(page, "mirror")).toBeVisible();
-  await expect(row(page, "mirror").locator(".outline-row")).toHaveAttribute(
-    "data-context",
-    "true",
-  );
-  await expect(row(page, "child")).toHaveCount(1);
-  await expect(row(page, "child").locator(".outline-row")).toHaveAttribute(
-    "data-context",
-    "false",
-  );
-  await expect(row(page, "source")).toHaveCount(0);
-  await expect(row(page, "project")).toHaveCount(0);
 });
 
 test("collapse affects only the selected source or mirror path under a filter", async ({

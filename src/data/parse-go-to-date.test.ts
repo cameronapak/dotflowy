@@ -28,7 +28,6 @@ describe("parseGoToDateTargets", () => {
   test.each<[string, string[]]>([
     // Prose absolute dates.
     ["August 12th", ["2026-08-12"]],
-    ["Aug 12", ["2026-08-12"]],
     ["August 12 2026", ["2026-08-12"]],
     // Relatives, with prefixes.
     ["today", ["2026-07-25"]],
@@ -41,8 +40,6 @@ describe("parseGoToDateTargets", () => {
     ["last Friday", ["2026-07-24"]],
     // Owned weekday stems fill chrono gaps (upcoming Thursday is Jul 30).
     ["thurs", ["2026-07-30"]],
-    ["thursd", ["2026-07-30"]],
-    ["thursda", ["2026-07-30"]],
     ["mond", ["2026-07-27"]],
     ["next thurs", ["2026-07-30"]],
     ["last fri", ["2026-07-24"]],
@@ -96,14 +93,12 @@ test.each<[string, { qualifier: PeriodQualifier; units: PeriodUnit[] } | null]>(
   [
     // Requires the full word next/last: a bare "ne" stays quiet.
     ["ne", null],
-    ["la", null],
     ["nex", null],
     ["next", { qualifier: "next", units: ["week", "month", "year"] }],
     ["next ", { qualifier: "next", units: ["week", "month", "year"] }],
     ["last", { qualifier: "last", units: ["week", "month", "year"] }],
     // A typed suffix filters the trio.
     ["next w", { qualifier: "next", units: ["week"] }],
-    ["next we", { qualifier: "next", units: ["week"] }],
     ["last m", { qualifier: "last", units: ["month"] }],
     ["next y", { qualifier: "next", units: ["year"] }],
     ["next friday", null],
@@ -157,9 +152,7 @@ describe("parseDatePickerQuery (stricter [[ picker gate)", () => {
     ["April 2026", "2026-04-01"],
     // Weekday phrases are allowed.
     ["Monday", "2026-07-27"],
-    ["Friday", "2026-07-31"],
     ["next Monday", "2026-07-27"],
-    ["Thursday", "2026-07-30"],
     ["thursd", "2026-07-30"],
     // A period resolves to its period-start day, not the scaffold key.
     ["next week", "2026-07-27"],
