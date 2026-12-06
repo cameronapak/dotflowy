@@ -74,11 +74,11 @@ The live demo on dotflowy.com runs the real app entirely in your browser. You do
 
 ## Data durability
 
-Your outline database has an automatic **30-day point-in-time recovery window** — if something is accidentally lost, we can restore it to any point in the last 30 days. We do our best, but no system is loss-proof, so export is always one click away: your full outline in OPML or Markdown, free, on every plan.
+Your outline database has an automatic **30-day point-in-time recovery window** — if something is accidentally lost, we can restore it to any point in the last 30 days. We also keep daily outline backups on a 30-day expiration policy. We do our best, but no system is loss-proof, so export is always one click away: your full outline in OPML or Markdown, free, on every plan.
 
 ## Deletion and retention
 
-You can **delete your account yourself, in the app**. Deletion removes your account record and your entire outline. Deleted data can persist in the recovery window described above for up to 30 days, after which it's gone for good. To be removed from the waitlist, email us and we'll delete your address.
+You can **delete your account yourself, in the app**. Deletion removes your account record, your entire outline, and its daily backups. Deleted outline data can persist in the point-in-time recovery window for up to 30 days. To be removed from the waitlist, email us and we'll delete your address.
 
 **Reward history.** We retain reward history indefinitely to keep a record of thank-you gifts and their delivery; code expiry or revocation does not automatically delete it. Deleting your account removes reward records linked to that account from our application database. Reward records linked to an in-app feedback report are also removed if that report is deleted. Unclaimed standalone codes and their internal reasons are not linked to a recipient account and remain in our history, including after they expire or are revoked. Contact us about personal information in these records or to exercise the rights described below. Stripe retains records under its own retention requirements.
 

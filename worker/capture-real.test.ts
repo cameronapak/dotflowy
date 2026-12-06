@@ -2231,6 +2231,23 @@ test("retained shards stay inert until authenticated account erasure, without af
     { value: "retain me" },
   ]);
 
+  const now = Date.parse("2026-11-07T09:00:00Z");
+  const bucket = await mf.getR2Bucket("BACKUPS");
+  const backup = `backups/${userId}/2026-11-07.json`;
+  const neighborBackup = `backups/${neighbor.userId}/2026-11-07.json`;
+  const archive = `retired/backups/${userId}/2026-11-07.json`;
+  for (const id of [userId, neighbor.userId]) {
+    const result = await fixture<{ written: boolean }>("write-backup", {
+      userId: id,
+      now,
+    });
+    expect(result.written).toBe(true);
+  }
+  expect(await (await bucket.get(backup))?.text()).toContain(
+    "erase only this outline",
+  );
+  await bucket.put(archive, "retained");
+
   const refused = await mf.dispatchFetch(
     "http://localhost/api/auth/delete-user",
     {
@@ -2244,6 +2261,7 @@ test("retained shards stay inert until authenticated account erasure, without af
     },
   );
   expect(refused.status).not.toBe(200);
+  expect(await bucket.head(backup)).not.toBeNull();
   expect(await shard.exec("SELECT value FROM retained_test")).toEqual([
     { value: "retain me" },
   ]);
@@ -2278,6 +2296,20 @@ test("retained shards stay inert until authenticated account erasure, without af
       "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('nodes','kv','changelog')",
     ),
   ).toEqual([]);
+  expect(await bucket.head(backup)).toBeNull();
+  expect(await bucket.head(neighborBackup)).not.toBeNull();
+  expect(await (await bucket.get(archive))?.text()).toBe("retained");
+  await mf.unsafeEvictDurableObject("capture-test", "UserOutlineDO", {
+    name: userId,
+  });
+  // Model a sweep that read the D1 user set before deletion but reached
+  // this outline after the deletion and an isolate restart.
+  const stale = await fixture<{ written: boolean }>("write-backup", {
+    userId,
+    now,
+  });
+  expect(stale.written).toBe(false);
+  expect(await bucket.head(backup)).toBeNull();
   expect(await neighborShard.exec("SELECT value FROM retained_test")).toEqual([
     { value: "retain me" },
   ]);

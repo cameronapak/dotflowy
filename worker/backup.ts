@@ -1,10 +1,9 @@
 /**
  * Off-site backup of per-user Durable Object outlines to R2 (ticket #221,
- * map #151; research in #155). Pure pieces only — key layout, sweep targeting,
- * and the snapshot schema the restore path validates against — so they're
- * unit-testable without a DO or an R2 bucket (worker/backup.test.ts). The DO
- * RPCs (`exportSnapshot`/`restoreSnapshot`) live in worker/outline-do.ts; the
- * cron sweep and admin routes in worker/index.ts. Operator steps in
+ * map #151; research in #155). Keys, sweep targeting, snapshot validation,
+ * and paginated purge can be tested without a DO or R2 (worker/backup.test.ts).
+ * The DO RPCs live in worker/outline-do.ts; the cron sweep and admin routes
+ * in worker/index.ts. Operator steps in
  * docs/runbooks/offsite-backup-r2.md.
  */
 
@@ -105,6 +104,45 @@ export function backupKeyForDate(doName: string, date: string): string {
 
 export function backupKey(doName: string, at: number): string {
   return backupKeyForDate(doName, utcDateKey(at));
+}
+
+/** Serialize a single outline's R2 writes and purge without blocking DO input. */
+export class OutlineBackupQueue {
+  private tail = Promise.resolve();
+
+  run<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(operation);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+}
+
+type BackupPage = { objects: { key: string }[] } & (
+  | { truncated: false }
+  | { truncated: true; cursor: string }
+);
+
+interface BackupPurgeBucket {
+  list(options: { prefix: string; cursor?: string }): Promise<BackupPage>;
+  delete(keys: string[]): Promise<void>;
+}
+
+export async function deleteOutlineBackups(
+  bucket: BackupPurgeBucket,
+  doName: string,
+): Promise<void> {
+  const prefix = backupPrefix(doName);
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    if (page.objects.length > 0) {
+      await bucket.delete(page.objects.map(({ key }) => key));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
 }
 
 /**
