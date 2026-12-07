@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.6
+
+### Patch Changes
+
+- 22cf249: On Android, the installed app no longer shows a white strip behind the gesture bar in dark mode.
+
 ## 3.19.5
 
 ### Patch Changes
