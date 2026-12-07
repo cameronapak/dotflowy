@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.8
+
+### Patch Changes
+
+- 00ca3b9: On Android keyboards such as Gboard and Hex, Backspace at the start of a bullet now works: it removes an empty bullet, clears a checkbox or bullet marker, and joins a bullet into the one above.
+
 ## 3.19.7
 
 ### Patch Changes
