@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.5
+
+### Patch Changes
+
+- 42872d7: Adding bullets on a phone with a flaky connection no longer wipes undo history. When another tab, device, or app does change your outline, history now clears quietly, and Undo explains why only if you press it.
+
 ## 3.19.4
 
 ### Patch Changes
