@@ -148,6 +148,19 @@ One unscoped `theme-color` meta follows the computed page background, which
 reflects both theme and Mode. iOS Safari does not reliably repaint a
 media-scoped tag.
 
+The Android navigation bar in an installed app (WebAPK) is not ours to theme
+live. Since Chrome 155 the strip behind the gesture bar shows the manifest
+`background_color`, which is fixed at install, ignores night mode, and has no
+dark variant Chrome reads ([crbug 575053132](https://issues.chromium.org/issues/575053132)).
+`theme-color` only sets the handle's contrast there. The manifest uses the
+default dark background, `#171717`, so the strip matches Dark; under Light it
+reads as a dark system bar, and themes keep their own page color above it.
+Installs pick up a new value only when Chrome updates or reinstalls the WebAPK.
+When Chrome draws standalone pages edge to edge (today only behind its
+`web-app-short-edges-cutout-mode` flag), `viewport-fit=cover` and the body's
+background and safe-area padding already paint the strip in the live theme,
+as on iPhone.
+
 ## Checks
 
 `e2e/color-themes.spec.ts` measures contrast from the real stylesheet for every

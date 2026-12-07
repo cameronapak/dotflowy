@@ -29,7 +29,8 @@ Use existing `--background` and foreground tokens. The cached startup theme and
 live `theme-color` synchronization already follow presets, custom themes and
 Light/Dark/System ([ADR 0082](./0082-color-themes.md)). No theme preference,
 JavaScript geometry controller, plugin seam or Node field is added. The static
-white manifest fallback remains; a zero-flash cold launch is not guaranteed.
+white manifest `theme_color` remains, and `background_color` is dark for the
+Android navigation bar (ADR 0082); a zero-flash cold launch is not guaranteed.
 
 The implementation was exercised in installed Chrome 156 on macOS 27.2,
 including native geometry, theme changes, System changes, narrow breadcrumbs,
