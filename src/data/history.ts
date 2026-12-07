@@ -104,6 +104,9 @@ export const waitForPendingCapturesE = capturesDrained.await;
 
 let epoch = 0;
 let busy = false;
+/** An external edit cleared history and the user has not been told yet. Undo
+ *  stays pressable so pressing it can explain why there is nothing to undo. */
+let clearedExternally = false;
 let state = {
   canUndo: false,
   canRedo: false,
@@ -125,7 +128,7 @@ function notify() {
   const u = undoStack.at(-1);
   const r = redoStack.at(-1);
   state = {
-    canUndo: !busy && !!u,
+    canUndo: !busy && (!!u || clearedExternally),
     canRedo: !busy && !!r,
     undoLabel: u ? `Undo ${u.label}` : "Undo",
     redoLabel: r ? `Redo ${r.label}` : "Redo",
@@ -138,13 +141,25 @@ export function setHistoryBusy(next: boolean) {
   notify();
 }
 
-/** Clear both directions on external edits or session replacement. */
-export function clearHistory(): boolean {
+/** Clear both directions on external edits or session replacement. An
+ *  `external` clear stays silent until the user presses Undo
+ *  (`takeClearedNotice`); other callers explain the clear themselves. */
+export function clearHistory(external = false): boolean {
   const hadHistory = undoStack.length + redoStack.length > 0;
+  clearedExternally = external && (hadHistory || clearedExternally);
   epoch++;
   undoStack.length = redoStack.length = 0;
   notify();
   return hadHistory;
+}
+
+/** Whether an Undo with nothing to undo should explain an external clear.
+ *  Answers true once per clear. */
+export function takeClearedNotice(): boolean {
+  if (!clearedExternally) return false;
+  clearedExternally = false;
+  notify();
+  return true;
 }
 
 /** Fold contiguous draft steps; never reorder an independent outline action. */
@@ -232,6 +247,7 @@ export function capture(
     label: options.label ?? (tag?.startsWith("text:") ? "typing" : "edit"),
   };
   undoStack.push(entry);
+  clearedExternally = false;
   const overflow =
     undoStack.length > MAX_ENTRIES ? undoStack.shift() : undefined;
   // A fresh action forks the timeline: the forward history no longer applies.

@@ -134,12 +134,20 @@ test("snapshots preserve unchanged authoring history but clear it for external e
     ),
   );
   await expect(alpha).toHaveText("External latest");
+  // The clear is silent; Undo stays pressable once to explain it.
+  await expect(page.getByText("History cleared", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByRole("option", { name: /^Undo Undo your/ }).click();
   await expect(
     page.getByText("History cleared", { exact: true }),
   ).toBeVisible();
+  await expect(alpha).toHaveText("External latest");
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder("Search nodes and commands...").fill("undo");
-  await expect(page.getByRole("option", { name: /^Undo / })).toHaveAttribute(
+  await expect(page.getByRole("option", { name: /^Undo/ })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
@@ -147,6 +155,39 @@ test("snapshots preserve unchanged authoring history but clear it for external e
   await expect(page.getByRole("option", { name: /^Redo / })).toHaveAttribute(
     "aria-disabled",
     "true",
+  );
+});
+
+test("a recovery snapshot holding only this tab's unechoed writes preserves history", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  // A stalled socket (an iPhone PWA back from the background) saves the new
+  // bullet over HTTP, but its echo never arrives. The echo timeout forces a
+  // fresh snapshot, which holds only this tab's own writes.
+  await seedOutline(page, STANDARD_TREE, { echoDelayMs: 30_000 });
+  await page.goto("/");
+  const charlie = page.locator(
+    'li[data-node-id="charlie"] > .outline-row .node-text',
+  );
+  await expect(charlie).toBeVisible({ timeout: 60_000 });
+  const snapshots = new Promise<void>((resolve) =>
+    page.on("console", (message) => {
+      if (message.text().includes('"event":"applied","mode":"snapshot"'))
+        resolve();
+    }),
+  );
+  await placeCaret(charlie, "end");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("From my phone");
+  await expect(page.locator("li[data-node-id]")).toHaveCount(6);
+  await snapshots;
+  await expect(page.getByText("From my phone")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await expect(page.getByRole("option", { name: /^Undo / })).toBeEnabled();
+  await expect(page.getByText("History cleared", { exact: true })).toHaveCount(
+    0,
   );
 });
 
@@ -362,12 +403,19 @@ test("external edits clear both history directions, but our own echoes do not", 
   await page.keyboard.press("ControlOrMeta+z");
   await expect(bravo).toHaveText("Bravo");
   await server.injectExternalChange([{ op: "delete", key: "charlie" }]);
+  await expect(page.locator('li[data-node-id="charlie"]')).toHaveCount(0);
+  await expect(page.getByText("History cleared", { exact: true })).toHaveCount(
+    0,
+  );
+  const alphaText = await alpha.textContent();
+  await page.keyboard.press("ControlOrMeta+z");
   await expect(
-    page.getByText("History cleared", { exact: false }),
+    page.getByText("History cleared", { exact: true }),
   ).toBeVisible();
+  await expect(alpha).toHaveText(alphaText!);
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder("Search nodes and commands...").fill("undo");
-  await expect(page.getByRole("option", { name: /^Undo / })).toHaveAttribute(
+  await expect(page.getByRole("option", { name: /^Undo/ })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
