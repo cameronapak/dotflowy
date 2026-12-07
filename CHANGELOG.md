@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.19.7
+
+### Patch Changes
+
+- 9b53e4a: On Android, tapping `/` or Select in the editing toolbar now opens the command menu or selection instead of running a command that opened under your finger.
+
 ## 3.19.6
 
 ### Patch Changes
