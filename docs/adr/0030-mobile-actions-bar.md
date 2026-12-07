@@ -103,7 +103,9 @@ back.) But the **action runs on `pointerup`, and only if the finger stayed withi
 it landed: the pill is `overflow-x-auto`, and firing on `pointerdown` meant a horizontal scroll of the strip
 triggered whatever button the finger started on. The `preventDefault` stays on `pointerdown` (it preserves
 focus and does NOT block the overflow scroll, which is governed by `touch-action`); the tap-vs-scroll split is
-the bullet-dot's movement-threshold mechanic (`use-drag-reorder.ts`).
+the bullet-dot's movement-threshold mechanic (`use-drag-reorder.ts`). Each button also cancels `touchend`, which
+suppresses the tap's synthesized click: Chromium hit-tests that click after `pointerup`, so on Android it landed on
+whatever the action had just opened under the finger (the `/` palette's first command, or the selection dock).
 
 **Why the bar is dumb chrome (a facade over the existing commands).** A `useMobileBarActions` hook inside
 `OutlineEditor` closes over `refs` / `findFocusedId` / the existing `commands` (`useNodeCommands`) /

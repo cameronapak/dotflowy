@@ -206,7 +206,8 @@ const TAP_MOVE_THRESHOLD = 10;
  * `TAP_MOVE_THRESHOLD` of where it landed — firing on `pointerdown` meant a
  * horizontal scroll of the pill triggered the button under your finger. The
  * `preventDefault` stays on `pointerdown` (that's what preserves focus; it does
- * NOT block the overflow scroll, which is governed by `touch-action`).
+ * NOT block the overflow scroll, which is governed by `touch-action`). The
+ * tap's own click is suppressed on `touchend`, so it cannot pass through.
  */
 function BarButton({
   label,
@@ -261,6 +262,12 @@ function BarButton({
       onPointerCancel={() => {
         start.current = null;
       }}
+      // The action already ran on pointerup. Chromium hit-tests a tap's click
+      // afterward, so it would land on what the action just opened under the
+      // finger (the `/` palette's first command, the selection dock). Cancelling
+      // touchend suppresses that synthesized click; a scroll's touchend is not
+      // cancelable, so the pill still scrolls.
+      onTouchEnd={(e) => e.preventDefault()}
     >
       {children}
     </button>
