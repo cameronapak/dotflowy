@@ -19,6 +19,7 @@ import {
   type HistoryLocation,
   type HistoryLabel,
   redo,
+  takeClearedNotice,
   undo,
   waitForPendingCapturesE,
   type RestorePlan,
@@ -222,7 +223,15 @@ const applyHistoryE = Effect.fn("History.restore")((
     yield* waitForSeqE(yield* waitForPendingWritesE);
     const expectedSeq = getAppliedSeq();
     plan = (kind === "undo" ? undo : redo)(getTreeIndex(), focusId, scope);
-    if (!plan) return null;
+    if (!plan) {
+      if (kind === "undo" && !scope && takeClearedNotice())
+        toast("History cleared", {
+          id: "history-cleared",
+          description:
+            "Your outline changed in another tab, device, or app, so there's nothing to undo.",
+        });
+      return null;
+    }
     clearPendingCaretOffset();
     const before = visibleChanges(plan.changedIds);
     if (plan.opCount < RESTORE_SLICE_OPS) {

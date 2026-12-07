@@ -7,7 +7,7 @@ import type { Node } from "./schema";
 
 import { openSettings } from "../components/settings-nav";
 import { persistBatchE } from "./api";
-import { nodesCollection, waitForSeqE } from "./collection";
+import { noteOwnWrites, nodesCollection, waitForSeqE } from "./collection";
 import { NodesLimitError, runPromise } from "./nodes-client-effect";
 import { notifySaveFailed } from "./save-failure";
 import { chainDisagreements } from "./sibling-chain";
@@ -24,6 +24,7 @@ async function persistStructuralBatch(
   ops: ChangeOp[],
   expectedSeq?: number,
 ): Promise<void> {
+  noteOwnWrites(ops);
   try {
     await runPromise(
       persistBatchE(ops, expectedSeq).pipe(

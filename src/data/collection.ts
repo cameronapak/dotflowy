@@ -2,7 +2,6 @@ import type { Socket } from "effect/socket";
 
 import { createCollection } from "@tanstack/react-db";
 import { Cause, Duration, Effect, Fiber, Schema, Stream } from "effect";
-import { toast } from "sonner";
 
 import type { ChangeOp, ServerMessage, SyncEvent } from "./realtime";
 import type { Node } from "./schema";
@@ -136,12 +135,9 @@ export function getAppliedSeq(): number {
   return appliedSeq;
 }
 
+/** Silent: Undo explains the clear if the user reaches for it. */
 function resetExternalHistory(): void {
-  if (clearHistory())
-    toast("History cleared", {
-      id: "history-cleared",
-      description: "Your outline changed in another tab, device, or app.",
-    });
+  clearHistory(true);
 }
 type SeqWaiter = { seq: number; resolve: () => void };
 const seqWaiters = new Set<SeqWaiter>();
@@ -171,6 +167,22 @@ export function echoedTextFor(id: string): string | undefined {
  * makes a task, then the checkbox blinks out a moment later (ADR 0010).
  */
 const ackedFields = new Map<string, { seq: number; changes: Partial<Node> }>();
+
+/**
+ * The latest row (null: deleted) this tab sent for each node whose own echo has
+ * not landed. A recovery snapshot (echo timeout, sequence gap) can contain
+ * those writes while the synced base predates them; they are this tab's own
+ * history, not an external edit, so they must not clear undo.
+ */
+const ownWrites = new Map<string, Node | null>();
+
+/** Record rows this tab is about to send. Structural batches call this too. */
+export function noteOwnWrites(ops: readonly ChangeOp[]): void {
+  for (const op of ops) {
+    if (op.op === "delete") ownWrites.set(op.key, null);
+    else ownWrites.set(op.value.id, op.value);
+  }
+}
 
 /** A synced row with any newer acknowledged field changes on top. */
 function withAckedFields(value: Node, seq: number): Node {
@@ -487,6 +499,16 @@ export const nodesCollection = createCollection({
           resetExternalHistory();
         begin();
         for (const op of ops) {
+          if (clientId === getWriteClientId()) {
+            const key = op.op === "delete" ? op.key : op.value.id;
+            const own = ownWrites.get(key);
+            if (
+              op.op === "delete"
+                ? own === null
+                : own && sameAuthoring(own, withNodeDefaults(op.value))
+            )
+              ownWrites.delete(key);
+          }
           if (op.op === "delete") {
             write({ type: "delete", key: op.key });
             echoedText.delete(op.key);
@@ -550,17 +572,32 @@ export const nodesCollection = createCollection({
         // before migrated nodes become visible to render and event handlers.
         if (msg.calendar) publishCalendarSync(msg.calendar);
         if (msg.type === "snapshot") {
+          // A row matching the synced base or this tab's own unechoed write
+          // is not news; neither is a missing row this tab deleted.
+          const snapshotNodes = new Map(
+            msg.nodes.map((node) => [node.id, withNodeDefaults(node)]),
+          );
           if (
             !ready ||
-            msg.nodes.length !== syncedNodes.size ||
-            msg.nodes.some((node) => {
-              const previous = syncedNodes.get(node.id);
+            [...syncedNodes.keys()].some(
+              (id) => !snapshotNodes.has(id) && ownWrites.get(id) !== null,
+            ) ||
+            [...snapshotNodes.values()].some((value) => {
+              const previous = syncedNodes.get(value.id);
+              const own = ownWrites.get(value.id);
               return (
-                !previous || !sameAuthoring(previous, withNodeDefaults(node))
+                !(previous && sameAuthoring(previous, value)) &&
+                !(own && sameAuthoring(own, value))
               );
             })
           )
             resetExternalHistory();
+          // Keep writes the snapshot does not cover yet; their echoes follow.
+          for (const [id, own] of ownWrites) {
+            const value = snapshotNodes.get(id);
+            if (own === null ? !value : value && sameAuthoring(own, value))
+              ownWrites.delete(id);
+          }
           // Replace the whole collection: truncate, then write the full set.
           // Idempotent on first connect (empty) and on a resync past the
           // changelog window. The cursor survives truncate (separate store).
@@ -701,12 +738,15 @@ export const nodesCollection = createCollection({
   // upstream.
   onInsert: async ({ transaction }) => {
     // SAFETY: insert mutations on this collection always carry the full Node row that was inserted.
-    await persistOrNotify(
-      createNodes(transaction.mutations.map((m) => m.modified as Node)),
-    );
+    const nodes = transaction.mutations.map((m) => m.modified as Node);
+    noteOwnWrites(nodes.map((value) => ({ op: "insert", value })));
+    await persistOrNotify(createNodes(nodes));
     return { refetch: false };
   },
   onUpdate: async ({ transaction }) => {
+    noteOwnWrites(
+      transaction.mutations.map((m) => ({ op: "update", value: m.modified })),
+    );
     // SAFETY: update mutations on this collection only change Node fields, and keys are node ids (getKey: node.id).
     await persistOrNotify(
       updateNodes(
@@ -720,9 +760,9 @@ export const nodesCollection = createCollection({
   },
   onDelete: async ({ transaction }) => {
     // SAFETY: delete mutation keys are node ids (getKey: node.id).
-    await persistOrNotify(
-      deleteNodes(transaction.mutations.map((m) => m.key as string)),
-    );
+    const ids = transaction.mutations.map((m) => m.key as string);
+    noteOwnWrites(ids.map((key) => ({ op: "delete", key })));
+    await persistOrNotify(deleteNodes(ids));
     return { refetch: false };
   },
 });
