@@ -13,20 +13,18 @@ const parsed = async (args: string[]) => {
   return value;
 };
 
-test("Node executable version matches the distributable package", async () => {
-  const child = Bun.spawn(
+test("Node executable version matches the distributable package", () => {
+  const child = Bun.spawnSync(
     [
       "node",
       fileURLToPath(new URL("../dist/main.js", import.meta.url)),
       "--version",
     ],
-    { stdout: "pipe", stderr: "pipe" },
+    { stdout: "pipe", stderr: "pipe", timeout: 5_000 },
   );
-  expect(await child.exited).toBe(0);
-  expect((await new Response(child.stdout).text()).trim()).toBe(
-    `dotflowy v${manifest.version}`,
-  );
-  expect(await new Response(child.stderr).text()).toBe("");
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString().trim()).toBe(`dotflowy v${manifest.version}`);
+  expect(child.stderr.toString()).toBe("");
 });
 
 test("I/O errors expose safe operation codes without native messages", async () => {
