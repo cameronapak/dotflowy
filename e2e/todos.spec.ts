@@ -369,6 +369,56 @@ test.describe("software-keyboard deletion", () => {
     await expect(text(page, "c")).toHaveText("");
   });
 
+  test("Gboard's silent Backspace deletes an empty row, but a typed key does not", async ({
+    page,
+  }) => {
+    await load(
+      page,
+      TREE.map((n) =>
+        n.id === "b"
+          ? { ...n, text: "keep" }
+          : n.id === "c"
+            ? { ...n, text: "", isTask: false, kind: "paragraph" }
+            : n,
+      ),
+    );
+    // Replays an Android Chrome + Gboard trace: a key with nothing before the
+    // caret is only keydown/keyup "Unidentified" (229); a typed key inputs.
+    const press = (typed: string | null) =>
+      text(page, "c").evaluate((el, typed) => {
+        const key = (type: string) =>
+          el.dispatchEvent(
+            new KeyboardEvent(type, {
+              key: "Unidentified",
+              keyCode: 229,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        key("keydown");
+        if (typed !== null)
+          el.dispatchEvent(
+            new InputEvent("beforeinput", {
+              bubbles: true,
+              cancelable: true,
+              inputType: "insertText",
+              data: typed,
+            }),
+          );
+        key("keyup");
+      }, typed);
+
+    await placeCaret(text(page, "c"), 0);
+    await press("x");
+    await expect(page.locator('li[data-node-id="c"]')).toHaveCount(1);
+
+    await placeCaret(text(page, "c"), 0);
+    await press(null);
+    await expect(page.locator('li[data-node-id="c"]')).toHaveCount(0);
+    await expect(text(page, "b")).toHaveText("keep");
+    await expect(text(page, "b")).toBeFocused();
+  });
+
   test("deleting the last character leaves a task until the next deletion intent", async ({
     page,
   }) => {
