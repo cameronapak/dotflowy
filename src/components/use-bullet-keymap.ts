@@ -165,7 +165,37 @@ export function useBulletKeymap({
         commands.onJoinPrevious(instanceId);
       }
     };
+    // Gboard on Chrome Android sends a Backspace with nothing before the caret
+    // as a bare "Unidentified" (229) keydown and keyup: no beforeinput, no
+    // input (device trace). Any other key inputs something in between. Replay
+    // that silent press as a Backspace keydown so it takes the path below.
+    let silentKeyAtStart = false;
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!silentKeyAtStart) return;
+      silentKeyAtStart = false;
+      if (
+        e.key === "Unidentified" &&
+        document.activeElement === el &&
+        isCaretAtStart(el)
+      )
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Backspace",
+            code: "Backspace",
+            keyCode: 8,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    };
+    const onInputActivity = () => {
+      silentKeyAtStart = false;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Unidentified") {
+        silentKeyAtStart = !e.isComposing && isCaretAtStart(el);
+        return;
+      }
       if (
         e.key !== "Backspace" ||
         e.isComposing ||
@@ -179,14 +209,21 @@ export function useBulletKeymap({
       handleBackspace(e);
     };
     const onBeforeInput = (e: InputEvent) => {
+      silentKeyAtStart = false;
       if (e.inputType === "deleteContentBackward" && !e.isComposing)
         handleBackspace(e);
     };
     el.addEventListener("keydown", onKeyDown, true);
+    el.addEventListener("keyup", onKeyUp, true);
     el.addEventListener("beforeinput", onBeforeInput);
+    el.addEventListener("input", onInputActivity);
+    el.addEventListener("compositionstart", onInputActivity);
     return () => {
       el.removeEventListener("keydown", onKeyDown, true);
+      el.removeEventListener("keyup", onKeyUp, true);
       el.removeEventListener("beforeinput", onBeforeInput);
+      el.removeEventListener("input", onInputActivity);
+      el.removeEventListener("compositionstart", onInputActivity);
     };
   }, [
     textRef,
