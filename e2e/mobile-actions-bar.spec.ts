@@ -612,6 +612,28 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     await expect(page.locator('[role="listbox"]')).toBeVisible();
   });
 
+  // A finger tap ends with a click that Chromium hit-tests after pointerup. The
+  // `/` palette and the selection dock open where the bar sits, so a tap must
+  // not also choose whatever its action just put under the finger.
+  test("a tap on / or Select does not click what opens under the finger", async ({
+    page,
+  }) => {
+    await load(page);
+    await caretAt(page, "alpha", 0);
+    await btn(page, "Command menu").tap();
+    await expect(page.locator('[role="listbox"]')).toBeVisible();
+    await expect(text(page, "alpha")).toHaveText("/Alpha");
+    await expect(text(page, "alpha")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await btn(page, "Select bullets").tap();
+    await expect(
+      page.getByRole("toolbar", { name: "Selection" }),
+    ).toContainText("3 selected");
+    await expect(page.getByRole("listbox", { name: "Commands" })).toBeVisible();
+    await expect(page.getByPlaceholder("Move under...")).toHaveCount(0);
+  });
+
   test("the slash menu carries the row verbs the phone has no other way to reach", async ({
     page,
   }) => {
