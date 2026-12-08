@@ -23,11 +23,8 @@ import {
   setColorThemePreference,
   useEditorFeatures,
 } from "../data/editor-features";
-import {
-  membershipPermissions,
-  peekMembership,
-  useMembership,
-} from "../data/membership";
+import { peekMembership, useMembership } from "../data/membership";
+import { membershipPermissions } from "../data/permissions";
 import { hasWindow } from "../env";
 import { COLOR_THEME_KEY, CUSTOM_THEME_KEY } from "../lib/storage-keys";
 import { THEME_COLORS } from "../themes.generated";

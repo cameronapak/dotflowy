@@ -10,7 +10,6 @@ import {
 
 import { subscription } from "../lib/auth-client";
 import { MembershipSchema, type Membership } from "./membership-schema";
-import { permissionsFor, type Can } from "./permissions";
 
 export async function startCheckout(
   plan: "unlimited" | "founding",
@@ -47,22 +46,6 @@ const Context = createContext<Snapshot & { reload: () => void }>({
 
 // Event-time access for the theme action, which is shared by Settings and ⌘K.
 export const peekMembership = () => snapshot;
-
-/** The client's copy of the permission table (ADR 0100), built from the
- *  server's membership answer. A display hint only: the Worker enforces. Null
- *  until membership is ready, so nothing is locked or offered while loading.
- *  Admin hints come from AdminAccessProvider, so admin is false here. */
-export const membershipPermissions = (
-  membership: Pick<Snapshot, "state" | "plan" | "legacyLeaf">,
-): Can | null =>
-  membership.state === "ready" && membership.plan !== null
-    ? permissionsFor({
-        plan: membership.plan,
-        admin: false,
-        scope: "session",
-        legacyLeaf: membership.legacyLeaf,
-      })
-    : null;
 
 export function MembershipProvider({ children }: { children: ReactNode }) {
   const [membership, setMembership] = useState<Snapshot>(initial);

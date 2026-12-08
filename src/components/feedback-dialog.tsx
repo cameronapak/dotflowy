@@ -16,7 +16,8 @@ import {
   setFeedbackOpener,
   submitFeedback,
 } from "../data/feedback";
-import { membershipPermissions, useMembership } from "../data/membership";
+import { useMembership } from "../data/membership";
+import { membershipPermissions } from "../data/permissions";
 import { PLAN_LABELS } from "../data/plans";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";

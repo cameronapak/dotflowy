@@ -31,13 +31,14 @@ import type { CommandCenterAction } from "../data/command-center";
 import { useAdminAccess } from "../data/admin-access";
 import { useEditorFeatures } from "../data/editor-features";
 import { openFeedbackReport } from "../data/feedback";
-import { membershipPermissions, useMembership } from "../data/membership";
+import { useMembership } from "../data/membership";
 import { toggleBookmark } from "../data/mutations";
 import {
   copyOutlineAsMarkdown,
   exportOutlineAsOpml,
   setViewCollapsed,
 } from "../data/outline-actions";
+import { membershipPermissions } from "../data/permissions";
 import { useTree } from "../data/useTree";
 import { getViewRootId } from "../data/view-state";
 import { signOutAndReload } from "../lib/auth-client";
@@ -82,9 +83,12 @@ export function useGlobalActions(opts: {
   const { daily } = useEditorFeatures();
   const { theme, setTheme } = useTheme();
   const colorTheme = useColorTheme();
-  const membership = useMembership();
-  const { plan, state: membershipState } = membership;
-  const can = membershipPermissions(membership);
+  const { plan, state: membershipState, legacyLeaf } = useMembership();
+  // Rebuilt only when its inputs change, so the action list stays memoized.
+  const can = useMemo(
+    () => membershipPermissions({ state: membershipState, plan, legacyLeaf }),
+    [membershipState, plan, legacyLeaf],
+  );
   const paid = !!can?.("agent.use");
   const { textSize, setTextSize } = useTextSize();
   const { showCompleted, setShowCompleted } = useShowCompleted();
@@ -266,7 +270,7 @@ export function useGlobalActions(opts: {
       label: "Theme: Custom",
       description: isCustomTheme(colorTheme)
         ? "Current theme"
-        : plan === "free"
+        : can && !can("theme.save", { theme: customThemeToReopen() })
           ? "Preview. Keep it with Pro or Founding."
           : "Pick your own colors",
       disabled: membershipState !== "ready",
@@ -399,7 +403,6 @@ export function useGlobalActions(opts: {
     ];
   }, [
     globalActions,
-    plan,
     paid,
     membershipState,
     can,

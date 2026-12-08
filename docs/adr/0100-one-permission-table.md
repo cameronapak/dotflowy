@@ -82,7 +82,7 @@ surface exposes, not what a caller may do.
    Sandbar Stream, MCP and WebMCP agent access and key scope).
 2. Done: admin routes, per-tool `requires` in the MCP registry, and the lock
    right passed as `outline.lock`.
-3. Done, client hints: `membershipPermissions` in `src/data/membership.tsx`
+3. Done, client hints: `membershipPermissions` in `src/data/permissions.ts`
    builds the same checker from the server's `/api/membership` answer (plan and
    the legacy Leaf flag), so no new endpoint is needed. Theme locks, the theme
    preview fallback, feedback kinds, and the command palette's paid actions use
