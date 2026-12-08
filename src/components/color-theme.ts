@@ -23,7 +23,11 @@ import {
   setColorThemePreference,
   useEditorFeatures,
 } from "../data/editor-features";
-import { peekMembership, useMembership } from "../data/membership";
+import {
+  membershipPermissions,
+  peekMembership,
+  useMembership,
+} from "../data/membership";
 import { hasWindow } from "../env";
 import { COLOR_THEME_KEY, CUSTOM_THEME_KEY } from "../lib/storage-keys";
 import { THEME_COLORS } from "../themes.generated";
@@ -86,13 +90,8 @@ function savedTheme(): ColorThemeId {
 
 function effectiveSavedTheme(): ColorThemeId {
   const id = savedTheme();
-  const membership = peekMembership();
-  return membership.state === "ready" &&
-    membership.plan === "free" &&
-    id !== "default" &&
-    !(membership.legacyLeaf && id === "leaf")
-    ? "default"
-    : id;
+  const can = membershipPermissions(peekMembership());
+  return can && !can("theme.save", { theme: id }) ? "default" : id;
 }
 
 function read(): ColorThemeId {
@@ -225,11 +224,7 @@ export function setColorTheme(id: ColorThemeId) {
     return;
   }
   draft = null;
-  if (
-    membership.plan === "free" &&
-    id !== "default" &&
-    !(membership.legacyLeaf && id === "leaf")
-  ) {
+  if (!membershipPermissions(membership)?.("theme.save", { theme: id })) {
     preview = id;
     paint(id);
     return;

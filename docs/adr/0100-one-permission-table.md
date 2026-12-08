@@ -6,8 +6,8 @@ status: accepted
 
 Who may do what is decided in one pure module, `src/data/permissions.ts`. It
 follows the `spoiler.ts` cross-tsconfig pattern
-([ADR 0014](./0014-validate-the-worker-do-trust-boundary.md)) so the client can
-import it too; today only the Worker does. It declares a
+([ADR 0014](./0014-validate-the-worker-do-trust-boundary.md)) so the client
+imports the same rules. It declares a
 typed [Permix](https://permix.letstri.dev) definition and one `rulesFor(principal)`
 function. Cam chose Permix over a hand-written `can()` module in December 2026.
 
@@ -24,8 +24,8 @@ session or, for MCP, to the token owner's `user` row read fresh per request.
 
 `isPaidPlan` is the single definition of a paid plan. Every Worker gate, the
 node ceiling, and trial eligibility read it, so a new plan name cannot be paid
-at one site and free at another. Client gates and email copy still compare plan
-names until phase 3.
+at one site and free at another. Email copy and plan labels still name plans,
+because they describe a plan rather than gate one.
 
 These stay outside the table because they are not yes/no facts about the
 caller: lock validation ([ADR 0067](./0067-owner-controlled-node-locking.md)),
@@ -82,7 +82,11 @@ surface exposes, not what a caller may do.
    Sandbar Stream, MCP and WebMCP agent access and key scope).
 2. Done: admin routes, per-tool `requires` in the MCP registry, and the lock
    right passed as `outline.lock`.
-3. Next, client hints: `/api/account-capabilities` returns the principal's
-   facts; gating comparisons use the table. `membership.plan` stays for labels
-   and billing copy.
-4. Delete the client's duplicated Leaf rule in `color-theme.ts`.
+3. Done, client hints: `membershipPermissions` in `src/data/membership.tsx`
+   builds the same checker from the server's `/api/membership` answer (plan and
+   the legacy Leaf flag), so no new endpoint is needed. Theme locks, the theme
+   preview fallback, feedback kinds, and the command palette's paid actions use
+   it. Admin hints stay with `AdminAccessProvider` (ADR 0090). `membership.plan`
+   stays for labels, billing, and upgrade copy.
+4. Done: the client's four copies of the Leaf rule are gone; `rulesFor` holds
+   the only one.

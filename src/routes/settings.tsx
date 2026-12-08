@@ -92,7 +92,11 @@ import {
   type EditorFeature,
   type EmptyDaysMode,
 } from "../data/editor-features";
-import { startCheckout, useMembership } from "../data/membership";
+import {
+  membershipPermissions,
+  startCheckout,
+  useMembership,
+} from "../data/membership";
 import { useNodeCount } from "../data/node-count";
 import {
   copyOutlineAsMarkdown,
@@ -1276,10 +1280,9 @@ function AppearanceSection() {
   const customTheme = isCustomTheme(colorTheme)
     ? colorTheme
     : customThemeToReopen();
+  const can = membershipPermissions(membership);
   const locked = (id: ColorThemeId) =>
-    membership.plan === "free" &&
-    id !== "default" &&
-    !(membership.legacyLeaf && id === "leaf");
+    !!can && !can("theme.save", { theme: id });
   const { textSize, setTextSize } = useTextSize();
   const preferences = useEditorFeatures();
   const [saving, setSaving] = useState<

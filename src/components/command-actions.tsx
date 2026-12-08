@@ -31,7 +31,7 @@ import type { CommandCenterAction } from "../data/command-center";
 import { useAdminAccess } from "../data/admin-access";
 import { useEditorFeatures } from "../data/editor-features";
 import { openFeedbackReport } from "../data/feedback";
-import { useMembership } from "../data/membership";
+import { membershipPermissions, useMembership } from "../data/membership";
 import { toggleBookmark } from "../data/mutations";
 import {
   copyOutlineAsMarkdown,
@@ -82,8 +82,10 @@ export function useGlobalActions(opts: {
   const { daily } = useEditorFeatures();
   const { theme, setTheme } = useTheme();
   const colorTheme = useColorTheme();
-  const { plan, state: membershipState, legacyLeaf } = useMembership();
-  const paid = plan !== null && plan !== "free";
+  const membership = useMembership();
+  const { plan, state: membershipState } = membership;
+  const can = membershipPermissions(membership);
+  const paid = !!can?.("agent.use");
   const { textSize, setTextSize } = useTextSize();
   const { showCompleted, setShowCompleted } = useShowCompleted();
   const spotlight = useSpotlightEnabled();
@@ -232,10 +234,7 @@ export function useGlobalActions(opts: {
     ];
     // Color themes (ADR 0082), then the light/dark Mode.
     for (const t of COLOR_THEMES) {
-      const locked =
-        plan === "free" &&
-        t.id !== "default" &&
-        !(legacyLeaf && t.id === "leaf");
+      const locked = !!can && !can("theme.save", { theme: t.id });
       a.push({
         id: `g:color-theme-${t.id}`,
         label: `Theme: ${t.label}`,
@@ -403,7 +402,7 @@ export function useGlobalActions(opts: {
     plan,
     paid,
     membershipState,
-    legacyLeaf,
+    can,
     history,
     theme,
     setTheme,
