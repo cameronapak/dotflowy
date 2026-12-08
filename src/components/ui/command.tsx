@@ -37,6 +37,7 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  initialFocus,
   finalFocus,
   animateResize = false,
   ...props
@@ -45,6 +46,7 @@ function CommandDialog({
   description?: string;
   className?: string;
   showCloseButton?: boolean;
+  initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
   finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
   /** Smooth Find's changing result count, without delaying open or selection. */
   animateResize?: boolean;
@@ -148,6 +150,7 @@ function CommandDialog({
         }}
         showCloseButton={showCloseButton}
         animate={false}
+        initialFocus={initialFocus}
         finalFocus={finalFocus}
       >
         {animateResize ? (

@@ -206,6 +206,66 @@ test("a swiped selection completes, reorders, and numbers its rows from the dock
     .toEqual([true, false]);
 });
 
+test("Delete and Move on a swiped selection keep the keyboard closed", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    ...STANDARD_TREE,
+    { id: "delta", parentId: null, prevSiblingId: "charlie", text: "Delta" },
+  ]);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const cdp = await page.context().newCDPSession(page);
+  const action = (name: string) =>
+    page
+      .locator("[data-selection-menu] .typing-suggestions")
+      .getByRole("option", { name, exact: true });
+  // Anything focused that types: a row's text or the picker's search box.
+  const typing = page.locator(".node-text:focus, input:focus");
+  // Focus lands after the commit that removes or opens something; let it.
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+
+  // Delete: the row goes, and no neighbor takes a caret.
+  await swipe(page, cdp, "charlie", 90);
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+  await action("Delete").click();
+  await expect(page.locator('li[data-node-id="charlie"]')).toHaveCount(0);
+  await settle();
+  await expect(typing).toHaveCount(0);
+
+  // Move: the picker opens without focusing its search box, and dismissing it
+  // brings the selection back, still without a caret.
+  await swipe(page, cdp, "delta", 90);
+  await expect.poll(() => selected(page)).toEqual(["delta"]);
+  await action("Move").click();
+  const search = page.getByPlaceholder("Move under...");
+  await expect(search).toBeVisible();
+  await settle();
+  await expect(typing).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+  await expect.poll(() => selected(page)).toEqual(["delta"]);
+  await settle();
+  await expect(typing).toHaveCount(0);
+
+  // Picking a destination (tapping the search box is the person's choice to
+  // type) moves the row and leaves nothing focused.
+  await action("Move").click();
+  await search.tap();
+  await search.fill("Alpha");
+  await page.getByRole("option", { name: "Alpha", exact: true }).tap();
+  await expect(
+    page.locator('li[data-node-id="delta"][data-parent-id="alpha"]'),
+  ).toBeVisible();
+  await settle();
+  await expect(typing).toHaveCount(0);
+});
+
 test("a circle tap toggles its row, and sliding from a circle selects the run", async ({
   page,
 }) => {
