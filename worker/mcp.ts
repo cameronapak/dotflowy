@@ -28,7 +28,8 @@ import {
   Schema,
 } from "effect";
 
-import { isAdminSession } from "./identity";
+import type { Can } from "../src/data/permissions";
+
 import {
   type AfterTextWrite,
   type McpFeedbackContext,
@@ -202,30 +203,22 @@ function publishedSchema(schema: Schema.Top): EffectJsonSchema.JsonSchema {
   return jsonSchema;
 }
 
-const toolList: ToolDescriptor[] = tools.map((tool) => {
+const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
   const descriptor: ToolDescriptor = {
     name: tool.name,
     description: tool.description,
     inputSchema: publishedSchema(tool.input),
     annotations: {
       title: tool.title,
-      readOnlyHint: tool.readOnly,
+      readOnlyHint: !tool.requires.includes("outline.write"),
       destructiveHint: tool.destructive,
       openWorldHint: tool.openWorld ?? false,
     },
   };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;
-});
-const adminOnlyTools = new Set(
-  tools.filter((tool) => tool.adminOnly).map((tool) => tool.name),
-);
-const planIndependent = new Set([
-  "get_pro_trial",
-  "submit_feedback",
-  "list_my_feedback",
-  "list_feedback",
-]);
+};
+const published = tools.map((tool) => ({ tool, descriptor: describe(tool) }));
 // Browser clients vary in their confirmation behavior. Leave irreversible
 // deletes, bulk imports, and sending feedback to the existing human UI until
 // there is a review path. New MCP tools are not implicitly exposed here.
@@ -277,7 +270,7 @@ function handleToolCall(
   params: RpcJson,
   store: OutlineStore,
   afterTextWrite: AfterTextWrite | undefined,
-  permission: "read" | "write",
+  can: Can,
   feedback: McpFeedbackContext | undefined,
 ): Effect.Effect<Response> {
   const call = decodeOrNull(CallToolParamsSchema, params);
@@ -289,15 +282,14 @@ function handleToolCall(
   const tool = tools.find((t) => t.name === call.name);
   if (
     !tool ||
-    (tool.adminOnly &&
-      (!feedback || !isAdminSession(feedback.session, feedback.env)))
+    (tool.requires.includes("admin.readFeedback") && !can("admin.readFeedback"))
   )
     return Effect.succeed(
       rpcError(id, INVALID_PARAMS, `unknown tool: ${call.name}`),
     );
 
   // Discovery is not authorization: refuse direct calls to hidden write tools.
-  if (permission === "read" && !tool.readOnly)
+  if (tool.requires.includes("outline.write") && !can("outline.write"))
     return Effect.succeed(
       rpcResult(id, {
         content: [
@@ -313,7 +305,7 @@ function handleToolCall(
   const decodeInput = Schema.decodeUnknownEffect(
     tool.input,
     ["submit_feedback", "list_my_feedback"].includes(tool.name) ||
-      tool.adminOnly
+      tool.requires.includes("admin.readFeedback")
       ? { onExcessProperty: "error" }
       : undefined,
   );
@@ -353,9 +345,8 @@ function handleToolCall(
 function dispatch(
   message: typeof JsonRpcMessageSchema.Type,
   store: OutlineStore,
-  agentAccess: boolean,
+  can: Can,
   afterTextWrite?: AfterTextWrite,
-  permission: "read" | "write" = "write",
   feedback?: McpFeedbackContext,
   browser = false,
 ): Effect.Effect<Response> {
@@ -372,34 +363,37 @@ function dispatch(
     case "tools/list":
       return Effect.succeed(
         rpcResult(id, {
-          tools: toolList.filter(
-            (tool) =>
-              (!browser ||
-                (browserTools.has(tool.name) &&
-                  (agentAccess || planIndependent.has(tool.name)))) &&
-              (permission !== "read" || tool.annotations.readOnlyHint) &&
-              (!adminOnlyTools.has(tool.name) ||
-                (feedback && isAdminSession(feedback.session, feedback.env))),
-          ),
+          // Bearer discovery keeps paid tools visible to a free caller so its
+          // client can show why calls fail; the browser hides them.
+          tools: published
+            .filter(
+              ({ tool }) =>
+                (!browser || browserTools.has(tool.name)) &&
+                tool.requires.every(
+                  (path) => can(path) || (path === "agent.use" && !browser),
+                ),
+            )
+            .map(({ descriptor }) => descriptor),
         }),
       );
     case "tools/call":
       // The entitlement gate: initialize/ping/tools/list stay open so a free
-      // connection can handshake and see WHY. Only the read-only trial setup
-      // information and feedback are exempt; feedback enforces its own kind
-      // entitlement, and admin inbox access follows the admin policy, not plan.
-      const trialInfo = decodeOrNull(CallToolParamsSchema, message.params);
-      if (browser && trialInfo && !browserTools.has(trialInfo.name))
+      // connection can handshake and see WHY. Tools that do not require
+      // agent.use are exempt; feedback enforces its own kind entitlement, and
+      // inbox access follows the admin policy, not plan.
+      const called = decodeOrNull(CallToolParamsSchema, message.params);
+      if (browser && called && !browserTools.has(called.name))
         return Effect.succeed(
           rpcError(id, INVALID_PARAMS, "tool is not available in the browser"),
         );
-      return agentAccess || planIndependent.has(trialInfo?.name ?? "")
+      const tool = called && tools.find((t) => t.name === called.name);
+      return can("agent.use") || (tool && !tool.requires.includes("agent.use"))
         ? handleToolCall(
             id,
             message.params,
             store,
             afterTextWrite,
-            permission,
+            can,
             feedback,
           )
         : Effect.succeed(rpcError(id, UPGRADE_REQUIRED, UPGRADE_MESSAGE));
@@ -420,17 +414,16 @@ function dispatch(
  * Outline provenance comes from each node-creating tool's required `sourceApp` argument
  * (ADR 0081), not from the bearer token.
  *
- * `agentAccess` is the caller's entitlement (#170): false for a free plan, which
- * refuses outline tool calls with an upgrade error while leaving the handshake,
- * discovery, trial information and separately authorized feedback open.
- * worker/index.ts resolves it from the token's plan.
+ * `can` is the caller's permission checker (ADR 0100). Without `agent.use`
+ * (a free plan) outline tool calls get an upgrade error while the handshake,
+ * discovery, trial information and separately authorized feedback stay open.
+ * worker/index.ts builds it from the caller's plan, admin role, and scope.
  */
 export function handleMcp(
   request: Request,
   store: OutlineStore,
-  agentAccess: boolean,
+  can: Can,
   afterTextWrite?: AfterTextWrite,
-  permission: "read" | "write" = "write",
   feedback?: McpFeedbackContext,
   browser = false,
 ): Effect.Effect<Response> {
@@ -476,9 +469,8 @@ export function handleMcp(
     return yield* dispatch(
       message,
       store,
-      agentAccess,
+      can,
       afterTextWrite,
-      permission,
       feedback,
       browser,
     );

@@ -18,10 +18,10 @@ import {
   type FeedbackReply,
   type FeedbackReplyMode,
 } from "../src/data/feedback-admin";
+import { permissionsFor } from "../src/data/permissions";
 import { PLAN_LABELS } from "../src/data/plans";
 import { sendEmail, type EmailEnv } from "./email";
-import { isAdminSession } from "./identity";
-import { getPlan } from "./plan";
+import { getPrincipal, sessionRole } from "./plan";
 
 export interface FeedbackEnv extends EmailEnv {
   DB: D1Database;
@@ -244,8 +244,17 @@ export const saveFeedback = Effect.fn("Feedback.save")(
       const prior = yield* existing();
       // Confirm already-sent paid feedback even after a downgrade, without re-tagging it.
       if (prior) return yield* replay(prior);
-      const plan = yield* database(() => getPlan(userId, env));
-      if (input.kind !== "bug" && plan !== "unlimited" && plan !== "founding")
+      const principal = yield* database(() =>
+        getPrincipal(
+          userId,
+          env,
+          source === "agent" ? "write" : "session",
+          session,
+        ),
+      );
+      const { plan } = principal;
+      const can = permissionsFor(principal);
+      if (!can("feedback.submit", { kind: input.kind }))
         return yield* Effect.fail(
           fail(
             403,
@@ -357,7 +366,8 @@ export const readFeedbackSubmissions = Effect.fn("Feedback.read")(function* (
   env: FeedbackEnv,
   session: FeedbackSession,
 ) {
-  if (!isAdminSession(session, env))
+  // A second line behind MCP's own check, which uses the caller's real scope.
+  if (!sessionRole(session, env)?.("admin.readFeedback"))
     return yield* Effect.fail(fail(404, "not_found", "Unknown tool."));
   const rows = yield* database(() =>
     env.DB.prepare(`
@@ -546,7 +556,7 @@ export const handleFeedbackInboxRequest = Effect.fn("Feedback.inbox")(
   ) =>
     respond(
       Effect.gen(function* () {
-        if (!session || !isAdminSession(session, env))
+        if (!session || !sessionRole(session, env)?.("admin.access"))
           return json({ error: "not_found" }, 404);
         if (request.method === "POST") {
           if (

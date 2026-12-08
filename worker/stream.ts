@@ -49,7 +49,7 @@ export const handleStreamCapture = Effect.fn("Stream.capture")(
             "Open Dotflowy Settings → Connections → Sandbar Stream to replace your authorization header and check your webhook URL.",
           );
         yield* rateLimit(env, `capture:${key.userId}`);
-        yield* requireCaptureConnectionPlan(env, key.userId);
+        yield* requireCaptureConnectionPlan(env, key.userId, "capture");
         const input = yield* decodeBody(request, StreamBody, false);
         if (!input.interaction_id.trim())
           return yield* fail(400, "invalid_input", "Send an interaction ID.");

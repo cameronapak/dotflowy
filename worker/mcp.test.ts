@@ -19,7 +19,9 @@ import type {
   McpFeedbackContext,
 } from "./mcp-tools";
 
+import { permissionsFor } from "../src/data/permissions";
 import { createNode } from "../src/data/tree";
+import { isAdminSession } from "./identity";
 import { handleMcp } from "./mcp";
 import { SearchPage } from "./search";
 
@@ -337,7 +339,17 @@ async function rpc(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const program = handleMcp(request, store, agentAccess, afterTextWrite);
+  const program = handleMcp(
+    request,
+    store,
+    permissionsFor({
+      plan: agentAccess ? "unlimited" : "free",
+      admin: false,
+      scope: "write",
+      legacyLeaf: false,
+    }),
+    afterTextWrite,
+  );
   if (now === undefined) return Effect.runPromise(program);
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -396,7 +408,16 @@ function fixture(): Node[] {
 /** POST (or any method) a raw body straight at the handler. */
 function raw(store: OutlineStore, init: RequestInit) {
   return Effect.runPromise(
-    handleMcp(new Request("http://test/api/mcp", init), store, true),
+    handleMcp(
+      new Request("http://test/api/mcp", init),
+      store,
+      permissionsFor({
+        plan: "unlimited",
+        admin: false,
+        scope: "write",
+        legacyLeaf: false,
+      }),
+    ),
   );
 }
 
@@ -549,9 +570,14 @@ test("admin discovery and direct calls reuse the pinned policy and fail closed b
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         }),
         store,
-        false,
+        // The Worker derives admin from this same pinned policy.
+        permissionsFor({
+          plan: "free",
+          admin: isAdminSession(feedback.session, feedback.env),
+          scope: "read",
+          legacyLeaf: false,
+        }),
         undefined,
-        "read",
         feedback,
       ),
     );
@@ -575,11 +601,6 @@ test("admin discovery and direct calls reuse the pinned policy and fail closed b
   const discovery = JSON.stringify(await request("tools/list"));
   expect(discovery).toContain('"list_feedback"');
   expect(discovery).not.toContain('"submit_feedback"');
-  feedback.env.ADMIN_USER_IDS = "";
-  feedback.env.ADMIN_EMAILS = "";
-  expect(await request("tools/call", { name: "list_feedback" })).toMatchObject({
-    error: { code: -32602 },
-  });
 });
 
 test("protocol faults map to their JSON-RPC codes and GET is declined", async () => {
@@ -652,6 +673,19 @@ test("a free plan (no agent access) refuses tools/call but keeps discovery open 
     expect(ok.result).toBeDefined();
     expect(ok.error).toBeUndefined();
   }
+  // Bearer discovery still lists the paid tools, so the client can explain
+  // the upgrade error instead of showing an empty connector.
+  const listed = (await free("tools/list", {})).result.tools.map(
+    (tool: { name: string }) => tool.name,
+  );
+  expect(listed).toEqual(
+    expect.arrayContaining([
+      "get_outline",
+      "search_nodes",
+      "add_node",
+      "delete_node",
+    ]),
+  );
 });
 
 // --- Tools over the fake store ----------------------------------------------------

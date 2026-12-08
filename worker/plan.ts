@@ -1,9 +1,12 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import type { CallerScope, Principal, RoleCan } from "../src/data/permissions";
 import type { PlanName as Plan } from "../src/data/plans";
 import type { ChangeOp } from "../src/data/wire-schema";
 
+import { isPaidPlan, rolePermissionsFor } from "../src/data/permissions";
 import { FREE_NODE_LIMIT } from "../src/data/plans";
+import { isAdminSession, type IdentityEnv } from "./identity";
 
 export { FREE_NODE_LIMIT };
 export type { Plan };
@@ -21,7 +24,7 @@ export type { Plan };
 /** The node ceiling a plan enforces: free is capped, paid is unlimited (`null`,
  *  which every gate below reads as "never reject"). */
 export function nodeLimitForPlan(plan: Plan): number | null {
-  return plan === "free" ? FREE_NODE_LIMIT : null;
+  return isPaidPlan(plan) ? null : FREE_NODE_LIMIT;
 }
 
 /**
@@ -120,6 +123,43 @@ export async function getPlan(
     .bind(userId, Date.now())
     .all<{ plan: string }>();
   return resolvePlan(result.results);
+}
+
+// Themes shipped free for a few hours on 2026-11-13. A read-only production
+// check found exactly one non-owner account with Leaf saved. Cam chose to let
+// that account keep Leaf. A stable ID keeps this exception small, independent
+// of email changes, and out of customer-facing copy. It grants nothing else.
+const LEGACY_LEAF_USER_ID = "N67xxLwtsZ7FA1YTv7u90gqF8y9k3i1f";
+export const hasLegacyLeaf = (userId: string) => userId === LEGACY_LEAF_USER_ID;
+
+/**
+ * The server-owned facts every permission check reads (ADR 0100). `userId` is
+ * the billing id, never the resolved DO id. Admin comes only from a session,
+ * so a caller without one (a capture key) is never an admin here.
+ */
+export async function getPrincipal(
+  userId: string,
+  env: { DB: D1Database } & IdentityEnv,
+  scope: CallerScope,
+  session?: { user: { id: string; email: string } } | null,
+): Promise<Principal> {
+  return {
+    plan: await getPlan(userId, env),
+    admin:
+      !!session && session.user.id === userId && isAdminSession(session, env),
+    scope,
+    legacyLeaf: hasLegacyLeaf(userId),
+  };
+}
+
+/** Role checks for a signed-in browser request, or null without a session.
+ *  Reads no billing storage, so admin surfaces cannot fail on a D1 error. */
+export function sessionRole(
+  session: { user: { id: string; email: string } } | null,
+  env: IdentityEnv,
+): RoleCan | null {
+  if (!session) return null;
+  return rolePermissionsFor(isAdminSession(session, env), "session");
 }
 
 /** Active founding seats, for the 50-seat checkout gate and the pricing
