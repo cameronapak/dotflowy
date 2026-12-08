@@ -93,8 +93,17 @@ import { isQuoteText, QUOTE_MARKER } from "../data/quote";
 import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
 import { bootstrapOutline } from "../data/seed";
-import { useSyncSelectionFillRows } from "../data/selection-fill";
-import { clearSelection, selectFromCaret } from "../data/selection-state";
+import {
+  getSelectionDragSet,
+  useSyncSelectionFillRows,
+} from "../data/selection-fill";
+import {
+  clearSelection,
+  getSelectionState,
+  selectFromCaret,
+  selectSingle,
+  selectSpan,
+} from "../data/selection-state";
 import {
   centerAfterMutation,
   centerAfterNavigation,
@@ -228,7 +237,11 @@ import {
 import { QueryFilterEmptyState } from "./query-filter";
 import { useQuoteMarkerBackspace } from "./quote-marker";
 import { useNativeFormatInput } from "./selection-format";
-import { SelectionActionsMenu, useSelectionMode } from "./selection-mode";
+import {
+  SelectionActionsMenu,
+  unselectRow,
+  useSelectionMode,
+} from "./selection-mode";
 import {
   SelectionFormatToolbar,
   type SelectionFormatActions,
@@ -255,6 +268,7 @@ import { atLineStart } from "./use-bullet-keymap";
 import { useCompletionTransition } from "./use-completion-transition";
 import { useDragReorder } from "./use-drag-reorder";
 import { useDragSelect } from "./use-drag-select";
+import { useRowSwipe } from "./use-row-swipe";
 import {
   interleaveStream,
   type ListItem,
@@ -730,6 +744,25 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // actions menu's ops. Installs window key/mouse listeners only while a
   // selection is active, and clears any stale selection on this view's mount.
   const selection = useSelectionMode({ refs, pendingFocus });
+
+  // Touch swipe on a row selects it, or unselects it when selected (ADR 0099).
+  // Addressed by the SWIPED row's key, never the focused row.
+  const onRowSwipePointerDown = useRowSwipe({
+    isSelected: (key) => !!getSelectionDragSet(key),
+    onSwipe: (key, action) => {
+      if (action === "unselect") {
+        unselectRow(key);
+        return;
+      }
+      // Drop any caret so the keyboard closes under the selection actions.
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      // With a selection open, a swipe adds the row, as tap-to-add does.
+      const anchor = getSelectionState()?.anchorId;
+      if (anchor) selectSpan(anchor, key);
+      else selectSingle(key);
+    },
+  });
 
   // Filter subscriptions stay inactive without a query, so ordinary keystrokes
   // do not rebuild the editor shell. Filtering never mutates a node (ADR 0015).
@@ -2066,6 +2099,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           onPointerDown={(e) => {
             onContentPointerDown(e);
             onDragSelectPointerDown(e);
+            onRowSwipePointerDown(e);
           }}
           onPointerUp={onContentPointerUp}
           onPointerCancel={onContentPointerCancel}
@@ -3338,16 +3372,34 @@ function useNodeCommands({
           });
         },
 
-        onToggleCompleted: (id, completed) => {
-          if (guardLocked(getTreeIndex(), id, rowOf(id))) return;
+        onToggleCompleted: (ids, completed) => {
           // A protected node can't be marked done (completing it would strike
           // through its whole subtree). This funnel catches every completion path
           // (Mod+Enter / Mod+D on a bullet OR the zoomed title, the todos
-          // checkbox). Un-marking (completed=false) is always allowed. See ADR 0015.
-          if (completed && guardProtected(id, "complete", rowOf(id))) return;
-          if (getTreeIndex().byId.get(id)?.completed === completed) return;
-          capture(getTreeIndex(), id, null, { label: "completion" });
-          toggleCompleted(id, completed);
+          // checkbox, the selection's Complete). Un-marking (completed=false) is
+          // always allowed. See ADR 0015. Many ids land as one undo step.
+          const idx = getTreeIndex();
+          const single = Predicate.isString(ids);
+          // A mirror row's done state is its source's (single callers already
+          // pass the content id; a selection passes instance ids).
+          const sources = new Set(
+            (single ? [ids] : ids).map((id) =>
+              isMirrorsEnabled() ? trueSourceOf(idx, id) : id,
+            ),
+          );
+          const targets = [...sources].filter((id) => {
+            if (guardLocked(idx, id, rowOf(id))) return false;
+            if (completed && guardProtected(id, "complete", rowOf(id)))
+              return false;
+            return idx.byId.get(id)?.completed !== completed;
+          });
+          if (!targets.length) return;
+          const apply = () => {
+            capture(idx, targets[0]!, null, { label: "completion" });
+            for (const id of targets) toggleCompleted(id, completed);
+          };
+          if (single) apply();
+          else runStructural(apply);
         },
 
         onSetTask: (ids, isTask) => {

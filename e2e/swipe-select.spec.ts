@@ -1,0 +1,348 @@
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
+
+import {
+  openSeededOutline,
+  seedOutline,
+  STANDARD_TREE,
+  type SeedNode,
+} from "./fixtures";
+
+// A sideways touch swipe on a row toggles it in the node selection (ADR 0099).
+// Real touch input through CDP, so the browser's touch-action and pointer
+// event pipeline decide what reaches the swipe, as on a phone.
+test.use({
+  hasTouch: true,
+  isMobile: true,
+  viewport: { width: 390, height: 844 },
+});
+
+const structure = async (page: Page) => {
+  const nodes: SeedNode[] = await page.evaluate(async () =>
+    (await fetch("/api/nodes")).json(),
+  );
+  return nodes.map((n) => [n.id, n.parentId, n.prevSiblingId]).sort();
+};
+
+const selected = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>("li[data-selected]"),
+      (li) => li.dataset.nodeId,
+    ),
+  );
+
+/** Where a row sits on screen, and how far the canvas is panned sideways. */
+const placement = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    const row = document.querySelector(`li[data-node-id="${id}"]`)!;
+    const canvas = document.querySelector(".outline-canvas-viewport")!;
+    return [Math.round(row.getBoundingClientRect().top), canvas.scrollLeft];
+  }, id);
+
+/** One finger: down at the row's text, optional hold, then move by (dx, dy)
+ *  over six steps, then lift. */
+async function swipe(
+  page: Page,
+  cdp: CDPSession,
+  id: string,
+  dx: number,
+  {
+    dy = 0,
+    holdMs = 0,
+    from = 30,
+    nth = 0,
+  }: { dy?: number; holdMs?: number; from?: number; nth?: number } = {},
+) {
+  const box = await page
+    .locator(`li[data-node-id="${id}"] > .outline-row .node-text`)
+    .nth(nth)
+    .boundingBox();
+  if (!box) throw new Error(`row ${id} has no text box`);
+  const x = box.x + Math.min(from, box.width / 2);
+  const y = box.y + box.height / 2;
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y }],
+  });
+  // Gesture duration, not a rendering wait.
+  if (holdMs) await new Promise((resolve) => setTimeout(resolve, holdMs));
+  for (let step = 1; step <= 6; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + (dx * step) / 6, y: y + (dy * step) / 6 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+}
+
+test("swiping a row selects it, again unselects it, and nothing moves", async ({
+  page,
+}) => {
+  const tree = [
+    ...STANDARD_TREE,
+    { id: "delta", parentId: null, prevSiblingId: "charlie", text: "Delta" },
+  ];
+  await seedOutline(page, tree);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const before = await structure(page);
+  const cdp = await page.context().newCDPSession(page);
+
+  // Too short, too vertical, or after a long-press hold: not a swipe.
+  await swipe(page, cdp, "charlie", 30);
+  await swipe(page, cdp, "charlie", -30);
+  await swipe(page, cdp, "charlie", 90, { dy: 120 });
+  await swipe(page, cdp, "charlie", 90, { holdMs: 500 });
+  await expect(page.locator(".outline-row[data-swiping]")).toHaveCount(0);
+  expect(await selected(page)).toEqual([]);
+
+  // Selecting opens the selection bar above the outline. The swiped row stays
+  // exactly where the finger left it: no vertical jump, no sideways pan.
+  const resting = await placement(page, "charlie");
+  await swipe(page, cdp, "charlie", 90);
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+  await expect(page.getByText("1 selected")).toBeVisible();
+  expect(await placement(page, "charlie")).toEqual(resting);
+  // A swipe is not a tap: no caret, so the phone keyboard stays closed.
+  await expect(page.locator(".node-text:focus")).toHaveCount(0);
+
+  // Another row joins the run; swiping it again takes it back out.
+  await swipe(page, cdp, "delta", 90);
+  await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
+  await swipe(page, cdp, "delta", 90);
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+
+  // Either direction toggles (Craft's swipe goes left): left adds, left removes.
+  await swipe(page, cdp, "delta", -90);
+  await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
+  await swipe(page, cdp, "delta", -90);
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+
+  // Unselecting the last row closes the bar, and the row still doesn't move.
+  await swipe(page, cdp, "charlie", 90);
+  await expect.poll(() => selected(page)).toEqual([]);
+  await expect(page.getByText("1 selected")).toHaveCount(0);
+  await expect.poll(() => placement(page, "charlie")).toEqual(resting);
+
+  // Swipes select; they never restructure the outline.
+  expect(await structure(page)).toEqual(before);
+});
+
+test("a swiped selection completes, reorders, and numbers its rows from the dock", async ({
+  page,
+}) => {
+  const tree = [
+    ...STANDARD_TREE,
+    { id: "delta", parentId: null, prevSiblingId: "charlie", text: "Delta" },
+    {
+      id: "echo",
+      parentId: null,
+      prevSiblingId: "delta",
+      text: "",
+      mirrorOf: "bravo",
+    },
+  ];
+  await seedOutline(page, tree);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const cdp = await page.context().newCDPSession(page);
+  const action = (name: string) =>
+    page
+      .locator("[data-selection-menu] .typing-suggestions")
+      .getByRole("option", { name, exact: true });
+  const nodes = async () => {
+    const list: SeedNode[] = await page.evaluate(async () =>
+      (await fetch("/api/nodes")).json(),
+    );
+    return new Map(list.map((n) => [n.id, n]));
+  };
+
+  // Move up keeps the selection open for another step.
+  await swipe(page, cdp, "charlie", 90);
+  await swipe(page, cdp, "delta", 90);
+  await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
+  await expect(action("Numbered list")).toBeVisible();
+  await action("Move up").click();
+  await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
+  await expect
+    .poll(async () => (await nodes()).get("charlie")?.prevSiblingId)
+    .toBe("alpha");
+
+  // Complete marks both done in one step and closes the selection.
+  await action("Complete").click();
+  await expect.poll(() => selected(page)).toEqual([]);
+  await expect
+    .poll(async () => {
+      const n = await nodes();
+      return [n.get("charlie")?.completed, n.get("delta")?.completed];
+    })
+    .toEqual([true, true]);
+
+  // One undo step restores both.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect
+    .poll(async () => {
+      const n = await nodes();
+      return [n.get("charlie")?.completed, n.get("delta")?.completed];
+    })
+    .toEqual([false, false]);
+
+  // A mirror row completes its source, whose state it shows. (Undo brought
+  // the earlier selection back, as on desktop; leave it first.)
+  await page
+    .getByRole("toolbar", { name: "Selection" })
+    .getByRole("button", { name: "Done" })
+    .click();
+  // Start past the mirror badge, a control that keeps its own presses.
+  await swipe(page, cdp, "echo", 90, { from: 140 });
+  await expect.poll(() => selected(page)).toEqual(["echo"]);
+  await action("Complete").click();
+  await expect
+    .poll(async () => {
+      const n = await nodes();
+      return [n.get("bravo")?.completed, n.get("echo")?.completed];
+    })
+    .toEqual([true, false]);
+});
+
+test("a circle tap toggles its row, and sliding from a circle selects the run", async ({
+  page,
+}) => {
+  const tree = [
+    ...STANDARD_TREE,
+    { id: "delta", parentId: null, prevSiblingId: "charlie", text: "Delta" },
+  ];
+  await seedOutline(page, tree);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const cdp = await page.context().newCDPSession(page);
+  const circleAt = async (id: string) => {
+    const box = (await page
+      .locator(`li[data-node-id="${id}"] > .outline-row`)
+      .boundingBox())!;
+    return { x: box.x + box.width - 17, y: box.y + box.height / 2 };
+  };
+  const touch = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    points: { x: number; y: number }[],
+  ) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  const scrollTop = () =>
+    page.evaluate(() => document.querySelector(".outline-scroll")!.scrollTop);
+
+  await swipe(page, cdp, "bravo", 90);
+  await expect.poll(() => selected(page)).toEqual(["bravo"]);
+
+  // Tapping an empty circle adds its row; tapping a filled one removes it.
+  const charlie = await circleAt("charlie");
+  await touch("touchStart", [charlie]);
+  await touch("touchEnd", []);
+  await expect.poll(() => selected(page)).toEqual(["bravo", "charlie"]);
+  await touch("touchStart", [charlie]);
+  await touch("touchEnd", []);
+  await expect.poll(() => selected(page)).toEqual(["bravo"]);
+  await expect(page.locator(".node-text:focus")).toHaveCount(0);
+
+  // Hold Delta's circle and slide up to Bravo's: the run between selects,
+  // and the outline doesn't scroll under the finger.
+  const before = await scrollTop();
+  const delta = await circleAt("delta");
+  const bravo = await circleAt("bravo");
+  await touch("touchStart", [delta]);
+  for (let step = 1; step <= 8; step++)
+    await touch("touchMove", [
+      { x: delta.x, y: delta.y + ((bravo.y - delta.y) * step) / 8 },
+    ]);
+  await touch("touchEnd", []);
+  await expect
+    .poll(() => selected(page))
+    .toEqual(["bravo", "charlie", "delta"]);
+  expect(await scrollTop()).toBe(before);
+
+  // Sliding from a filled circle unselects instead: Delta's circle up to
+  // Charlie's leaves only Bravo.
+  const charlie2 = await circleAt("charlie");
+  await touch("touchStart", [delta]);
+  for (let step = 1; step <= 6; step++)
+    await touch("touchMove", [
+      { x: delta.x, y: delta.y + ((charlie2.y - delta.y) * step) / 6 },
+    ]);
+  await touch("touchEnd", []);
+  await expect.poll(() => selected(page)).toEqual(["bravo"]);
+  expect(await scrollTop()).toBe(before);
+
+  // A filled slide over every selected row ends the selection on release.
+  await swipe(page, cdp, "charlie", 90);
+  await expect.poll(() => selected(page)).toEqual(["bravo", "charlie"]);
+  const charlie3 = await circleAt("charlie");
+  const bravo3 = await circleAt("bravo");
+  await touch("touchStart", [bravo3]);
+  for (let step = 1; step <= 6; step++)
+    await touch("touchMove", [
+      { x: bravo3.x, y: bravo3.y + ((charlie3.y - bravo3.y) * step) / 6 },
+    ]);
+  await touch("touchEnd", []);
+  await expect.poll(() => selected(page)).toEqual([]);
+
+  // From one filled circle, sliding up reaches unselected rows, so it grows
+  // the selection; sliding back down over selected rows unselects them.
+  const slide = async (from: string, to: string) => {
+    // Press once the swiped row has glided back into place.
+    await expect(page.locator(".outline-row[data-swipe-return]")).toHaveCount(
+      0,
+    );
+    const a = await circleAt(from);
+    const b = await circleAt(to);
+    const top = await scrollTop();
+    await touch("touchStart", [a]);
+    for (let step = 1; step <= 6; step++)
+      await touch("touchMove", [{ x: a.x, y: a.y + ((b.y - a.y) * step) / 6 }]);
+    await touch("touchEnd", []);
+    // The slide itself never scrolls the outline.
+    expect(await scrollTop()).toBe(top);
+  };
+  await swipe(page, cdp, "delta", 90);
+  await expect.poll(() => selected(page)).toEqual(["delta"]);
+  await slide("delta", "bravo");
+  await expect
+    .poll(() => selected(page))
+    .toEqual(["bravo", "charlie", "delta"]);
+  await slide("charlie", "delta");
+  await expect.poll(() => selected(page)).toEqual(["bravo"]);
+});
+
+test("swipes inside a mirror select and unselect the mirror's own rows", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    ...STANDARD_TREE,
+    {
+      id: "echo",
+      parentId: null,
+      prevSiblingId: "charlie",
+      text: "",
+      mirrorOf: "alpha",
+    },
+  ]);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const cdp = await page.context().newCDPSession(page);
+  // Selected rows by row key, which tells a mirror's copy from its source.
+  const keys = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "li[data-selected] > .outline-row .node-text",
+        ),
+        (el) => el.dataset.historyKey,
+      ),
+    );
+  // The second "alpha-1" / "alpha-2" rows are the copies under the mirror.
+  await swipe(page, cdp, "alpha-1", 90, { nth: 1 });
+  await swipe(page, cdp, "alpha-2", 90, { nth: 1 });
+  const both = await keys();
+  expect(both).toHaveLength(2);
+  expect(both.every((k) => k?.includes("echo"))).toBe(true);
+  // Unselecting the anchor keeps the mirror's other row, not the source's.
+  await expect(page.locator(".outline-row[data-swipe-return]")).toHaveCount(0);
+  await swipe(page, cdp, "alpha-1", 90, { nth: 1 });
+  await expect.poll(keys).toEqual([both[1]]);
+});

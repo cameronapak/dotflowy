@@ -38,9 +38,11 @@ position to the left gutter.
 Back navigation minimally reveals the node that led to the zoomed view rather
 than maintaining per-route horizontal scroll state.
 
-**Pointer and touch behavior.** A touch beginning on row text or empty row space
-uses native direction locking for horizontal canvas panning or vertical editor
-scrolling. A bullet tap zooms; a swipe beginning on the bullet also pans or
+**Pointer and touch behavior.** Amended by [ADR 0099](./0099-swipe-to-select.md):
+on a coarse pointer a sideways swipe on a row selects it instead of panning, so
+horizontal panning starts from the indent gutter or from space outside rows. A
+touch beginning there uses native direction locking for horizontal canvas
+panning or vertical editor scrolling. A bullet tap zooms; a swipe beginning on the bullet also pans or
 scrolls. To reorder with touch, hold for 350ms within the existing 5px movement
 threshold, then move. Earlier movement cancels the pending drag and leaves
 scrolling to the browser. The bullet permits native panning and pinch zoom;

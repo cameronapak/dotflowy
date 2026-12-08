@@ -597,6 +597,17 @@ test("Copy link targets the row, preserves the view, and opens that node", async
   await expect(menu).toHaveCount(0);
   await expect(page).toHaveURL(before);
   await expect(text(page, "alpha-1-a")).toBeFocused();
+  // The same menu copies the row's subtree as Markdown.
+  await row.hover();
+  await row
+    .getByRole("button", { name: "More actions for Alpha one", exact: true })
+    .click();
+  await menu
+    .getByRole("menuitem", { name: "Copy as Markdown", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("- Alpha one\n  - Alpha one deep");
   await openSeededOutline(page, {
     path: new URL(expected).pathname,
     anchorId: "alpha-1-a",
