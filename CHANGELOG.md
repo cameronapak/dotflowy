@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.21.0
+
+### Minor Changes
+
+- d50fa2d: Move a selected node to the top or bottom of its current list from node actions, preserving its content and children.
+
 ## 3.20.0
 
 ### Minor Changes
