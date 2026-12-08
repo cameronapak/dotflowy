@@ -258,9 +258,14 @@ function ProviderFrame({
   url: string;
   getCtx: () => PluginContext;
 }) {
-  const [result, setResult] = useState<EmbedDescriptor | null | undefined>(
-    undefined,
+  // A virtualized row remounts each time it scrolls back into the window. A
+  // descriptor fetched before already gives the frame's final size, so the
+  // remount renders at it instead of shrinking to the placeholder and growing
+  // back while the iframe reloads, which shifts the page around it.
+  const [result, setResult] = useState(() =>
+    queryClient.getQueryData<EmbedDescriptor | null>(["embed", url]),
   );
+  const [reveal] = useState(result === undefined);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const reported = useRef(false);
@@ -338,7 +343,7 @@ function ProviderFrame({
   return (
     <div
       className="overflow-hidden"
-      style={{ height: loaded ? undefined : 96 }}
+      style={{ height: loaded || !reveal ? undefined : 96 }}
     >
       <div
         className="embed-frame"
@@ -370,6 +375,8 @@ function ProviderFrame({
   );
 }
 
+const xHeights = new Map<string, number>();
+
 function XFrame({
   nodeId,
   id,
@@ -385,6 +392,17 @@ function XFrame({
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const reported = useRef(false);
+  // The widget reloads on every remount, so remember the post's height for
+  // the placeholder. See ProviderFrame for why a remount must keep its size.
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!loaded || !element) return;
+    const observer = new ResizeObserver(() =>
+      xHeights.set(id, element.offsetHeight),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loaded, id]);
   useEffect(() => {
     let active = true;
     const element = container.current;
@@ -419,7 +437,11 @@ function XFrame({
   }, [failed, nodeId, url, getCtx]);
   if (failed) return null;
   return (
-    <div className="relative min-h-24" data-x-embed>
+    <div
+      className="relative min-h-24"
+      style={{ minHeight: loaded ? undefined : xHeights.get(id) }}
+      data-x-embed
+    >
       {!loaded && (
         <Skeleton
           className="h-24 w-full motion-reduce:animate-none"
@@ -436,7 +458,9 @@ function XFrame({
 
 function AnimatedEmbedBody({ children }: { children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(96);
+  // Mount at the content's own height; animate only later changes, such as a
+  // first load growing past its placeholder.
+  const [height, setHeight] = useState<number | "auto">("auto");
   const reducedMotion = useReducedMotion();
   useLayoutEffect(() => {
     const element = content.current;
