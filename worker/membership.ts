@@ -3,7 +3,8 @@ import { Effect, Schema } from "effect";
 
 import type { Membership } from "../src/data/membership-schema";
 
-import { getPlan, type Plan } from "./plan";
+import { isPaidPlan } from "../src/data/permissions";
+import { getPlan, hasLegacyLeaf } from "./plan";
 import { giftWindow } from "./pro-reward";
 import { isTrialEligible } from "./pro-trial";
 
@@ -18,17 +19,6 @@ const storage = <A>(read: () => Promise<A>) =>
     try: read,
     catch: (cause) => new MembershipStorageError({ cause }),
   });
-
-// Themes shipped free for a few hours on 2026-11-13. A read-only production
-// check found exactly one non-owner account with Leaf saved. Cam chose to let
-// that account keep Leaf. A stable ID keeps this exception small, independent
-// of email changes, and out of customer-facing copy. It grants nothing else.
-const LEGACY_LEAF_USER_ID = "N67xxLwtsZ7FA1YTv7u90gqF8y9k3i1f";
-export const hasLegacyLeaf = (userId: string) => userId === LEGACY_LEAF_USER_ID;
-export const canSaveTheme = (userId: string, plan: Plan, theme: string) =>
-  theme === "default" ||
-  plan !== "free" ||
-  (hasLegacyLeaf(userId) && theme === "leaf");
 
 export const readMembership = Effect.fn("Membership.read")(function* (
   db: D1Database,
@@ -83,7 +73,7 @@ export const readMembership = Effect.fn("Membership.read")(function* (
         : null,
     rewardMessage: reward?.message ?? null,
     trialEligible:
-      plan === "free" && (yield* storage(() => isTrialEligible(db, userId))),
+      !isPaidPlan(plan) && (yield* storage(() => isTrialEligible(db, userId))),
     legacyLeaf: hasLegacyLeaf(userId),
     subs: results.map((row) => ({
       ...row,

@@ -35,7 +35,9 @@ no-store`, and 401 without a session. The client never names an admin
    form. A failed revalidation keeps the last answer, so a network blip cannot
    wipe an open page's drafts.
 5. **APIs still authorize every request.** The capability is a display hint.
-   Every admin route keeps its own `isAdminSession` check and 404s for
+   Every admin route checks `admin.access` itself
+   ([ADR 0100](./0100-one-permission-table.md)), which derives from
+   `isAdminSession`, and 404s for
    non-admins, so stale tabs, edited browser state, and direct calls stay
    refused.
 

@@ -2,12 +2,14 @@
 
 import { Data, Effect, Schema } from "effect";
 
+import type { CallerScope } from "../src/data/permissions";
 import type { CaptureSource } from "../src/data/source-apps";
 import type { CaptureResult } from "./capture-input";
 import type { UserOutlineDO } from "./outline-do";
 
 import { bareHttpUrl } from "../src/data/links";
 import { parseMarkdownForest } from "../src/data/markdown-import";
+import { permissionsFor } from "../src/data/permissions";
 import {
   CaptureBody,
   ApiKeyCreateBody,
@@ -25,7 +27,7 @@ import {
   rotateCaptureKey,
 } from "./capture-keys";
 import { resolveUserId } from "./identity";
-import { getPlan, nodeLimitForPlan } from "./plan";
+import { getPlan, getPrincipal, nodeLimitForPlan } from "./plan";
 import { rateLimitedTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 
@@ -129,8 +131,11 @@ export const rateLimit = Effect.fn("Capture.rateLimit")(function* (
 
 export const requireCaptureConnectionPlan = Effect.fn(
   "Capture.requireConnectionPlan",
-)(function* (env: CaptureEnv, userId: string) {
-  if ((yield* Effect.promise(() => getPlan(userId, env))) === "free")
+)(function* (env: CaptureEnv, userId: string, scope: CallerScope) {
+  const principal = yield* Effect.promise(() =>
+    getPrincipal(userId, env, scope),
+  );
+  if (!permissionsFor(principal)("capture.connect"))
     return yield* fail(
       403,
       "subscription_required",
@@ -416,7 +421,7 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
             listCaptureKeys(env.DB, userId),
           )).find((key) => key.id === input.id);
           if (entry?.captureSource === "sandbar-stream")
-            yield* requireCaptureConnectionPlan(env, userId);
+            yield* requireCaptureConnectionPlan(env, userId, "session");
           const rotated = yield* Effect.promise(() =>
             rotateCaptureKey(env.DB, userId, input, Date.now()),
           );
@@ -450,7 +455,7 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
             );
         }
         if (input.captureConnection?.source === "sandbar-stream") {
-          yield* requireCaptureConnectionPlan(env, userId);
+          yield* requireCaptureConnectionPlan(env, userId, "session");
           const { timeZone } = input.captureConnection;
           yield* Effect.try({
             try: () => new Intl.DateTimeFormat("en", { timeZone }),

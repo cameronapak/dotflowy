@@ -19,7 +19,9 @@ import type {
   McpFeedbackContext,
 } from "./mcp-tools";
 
+import { permissionsFor } from "../src/data/permissions";
 import { createNode } from "../src/data/tree";
+import { isAdminSession } from "./identity";
 import { handleMcp } from "./mcp";
 import { SearchPage } from "./search";
 
@@ -337,7 +339,17 @@ async function rpc(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const program = handleMcp(request, store, agentAccess, afterTextWrite);
+  const program = handleMcp(
+    request,
+    store,
+    permissionsFor({
+      plan: agentAccess ? "unlimited" : "free",
+      admin: false,
+      scope: "write",
+      legacyLeaf: false,
+    }),
+    afterTextWrite,
+  );
   if (now === undefined) return Effect.runPromise(program);
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -396,7 +408,16 @@ function fixture(): Node[] {
 /** POST (or any method) a raw body straight at the handler. */
 function raw(store: OutlineStore, init: RequestInit) {
   return Effect.runPromise(
-    handleMcp(new Request("http://test/api/mcp", init), store, true),
+    handleMcp(
+      new Request("http://test/api/mcp", init),
+      store,
+      permissionsFor({
+        plan: "unlimited",
+        admin: false,
+        scope: "write",
+        legacyLeaf: false,
+      }),
+    ),
   );
 }
 
@@ -549,9 +570,14 @@ test("admin discovery and direct calls reuse the pinned policy and fail closed b
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         }),
         store,
-        false,
+        // The Worker derives admin from this same pinned policy.
+        permissionsFor({
+          plan: "free",
+          admin: isAdminSession(feedback.session, feedback.env),
+          scope: "read",
+          legacyLeaf: false,
+        }),
         undefined,
-        "read",
         feedback,
       ),
     );

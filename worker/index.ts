@@ -39,6 +39,11 @@ import type { Node } from "./wire";
 import { AmpFeedbackConfig } from "../src/data/amp-feedback";
 import { CustomThemeId } from "../src/data/custom-theme";
 import {
+  permissionsFor,
+  scopePermissionsFor,
+  type ScopeCan,
+} from "../src/data/permissions";
+import {
   pendingAnnounceEmails,
   sendAnnouncements,
   type AnnounceBatchResult,
@@ -65,7 +70,6 @@ import { handleFeedbackRequest, handleFeedbackInboxRequest } from "./feedback";
 import { withFramePolicy } from "./frame-policy";
 import {
   OWNER_DO_ID,
-  isAdminSession,
   isPlausibleEmail,
   isSignupOpen,
   normalizeEmail,
@@ -74,10 +78,16 @@ import {
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
 import { handleMcpAuthRequest } from "./mcp-provider";
-import { acknowledgeWelcome, canSaveTheme, readMembership } from "./membership";
+import { acknowledgeWelcome, readMembership } from "./membership";
 import { legacyNumberedNode } from "./numbered-compat";
 import { UserOutlineDO as BaseUserOutlineDO } from "./outline-do";
-import { FREE_NODE_LIMIT, getPlan, nodeLimitForPlan } from "./plan";
+import {
+  FREE_NODE_LIMIT,
+  getPlan,
+  getPrincipal,
+  nodeLimitForPlan,
+  sessionPermissions,
+} from "./plan";
 import { handleRewards } from "./pro-reward";
 import { trialCheckout } from "./pro-trial";
 import {
@@ -425,6 +435,7 @@ function handleNodes(
   stub: DurableObjectStub<UserOutlineDO>,
   env: Env,
   billingUserId: string,
+  scope: ScopeCan,
 ): Effect.Effect<
   Response,
   | BadRequest
@@ -480,7 +491,7 @@ function handleNodes(
                 limit,
                 clientId,
                 expectedSeq,
-                true,
+                scope("outline.lock"),
                 supportsNumbered,
               ) as Promise<number | null | "stale" | "locked" | "upgrade">,
           );
@@ -527,7 +538,7 @@ function handleNodes(
             stub.patchNodes(
               updates,
               clientId,
-              true,
+              scope("outline.lock"),
               supportsNumbered,
             ) as Promise<number | "locked" | "upgrade">,
         );
@@ -617,8 +628,10 @@ function handleKv(
               )(row.value),
           );
           if (themeRows.length) {
-            const plan = yield* Effect.promise(() =>
-              getPlan(billingUserId, env),
+            const can = permissionsFor(
+              yield* Effect.promise(() =>
+                getPrincipal(billingUserId, env, "session"),
+              ),
             );
             for (const row of themeRows) {
               if (row.key !== "appearance:color-theme")
@@ -630,7 +643,7 @@ function handleKv(
                   () => new BadRequest({ reason: "invalid theme preference" }),
                 ),
               );
-              if (!canSaveTheme(billingUserId, plan, value.theme)) {
+              if (!can("theme.save", { theme: value.theme })) {
                 return json(
                   {
                     error: "paid_theme",
@@ -880,7 +893,8 @@ function handleApiRequest(
         : yield* Effect.promise(() =>
             auth.api.getSession({ headers: request.headers }),
           );
-      if (!bearerAuthorized && !isAdminSession(session, env)) {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      if (!bearerAuthorized && !can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
       if (request.method !== "POST") {
@@ -908,7 +922,8 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      if (!isAdminSession(session, env)) {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
       if (request.method !== "POST") {
@@ -929,7 +944,8 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      if (!isAdminSession(session, env)) {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
       if (request.method !== "POST") {
@@ -965,7 +981,8 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      if (!isAdminSession(session, env)) {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
       if (request.method !== "GET") {
@@ -1009,7 +1026,8 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      if (!isAdminSession(session, env)) {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
       if (request.method !== "POST") {
@@ -1102,13 +1120,22 @@ function handleApiRequest(
       // 'default'). A free token gets a clean in-protocol error on tool calls
       // (handleMcp), not a 500. An operator comps themselves with a manual
       // subscription row (getPlan treats it as paid).
-      const mcpPlan = yield* Effect.promise(() => getPlan(token.userId, env));
       // Token ownership gives the real account. Re-read server-owned identity
       // for current admin policy, including the legacy email fallback.
       const mcpUser = yield* Effect.promise(() =>
         env.DB.prepare('SELECT id, email FROM "user" WHERE id = ?')
           .bind(token.userId)
           .first<{ id: string; email: string }>(),
+      );
+      const mcpCan = permissionsFor(
+        yield* Effect.promise(() =>
+          getPrincipal(
+            token.userId,
+            env,
+            apiKey?.permission === "read" ? "read" : "write",
+            mcpUser ? { user: mcpUser } : null,
+          ),
+        ),
       );
       const outlineId = resolveUserId(token.userId, env);
       const classicStub = env.USER_OUTLINE.get(
@@ -1124,9 +1151,8 @@ function handleApiRequest(
       return yield* handleMcp(
         request,
         classicStub,
-        mcpPlan !== "free",
+        mcpCan,
         agentTextWrites(classicStub, outlineId, env, executionCtx),
-        apiKey?.permission === "read" ? "read" : "write",
         { env, session: mcpUser ? { user: mcpUser } : null, executionCtx },
       );
     }
@@ -1189,7 +1215,9 @@ function handleApiRequest(
               redirectHost: new URL(consent.redirectURI).host,
               scopes: consent.scope,
               email: session.user.email,
-              admin: isAdminSession(session, env),
+              admin: !!(yield* Effect.promise(() =>
+                sessionPermissions(session, env),
+              ))?.("admin.access"),
             },
             200,
             { "cache-control": "private, no-store" },
@@ -1227,14 +1255,17 @@ function handleApiRequest(
           409,
           headers,
         );
-      const plan = yield* Effect.promise(() => getPlan(session.user.id, env));
+      const can = permissionsFor(
+        yield* Effect.promise(() =>
+          getPrincipal(session.user.id, env, "session", session),
+        ),
+      );
       const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
       const response = yield* handleMcp(
         request,
         stub,
-        plan !== "free",
+        can,
         agentTextWrites(stub, userId, env, executionCtx),
-        "write",
         { env, session, executionCtx },
         true,
       );
@@ -1253,11 +1284,12 @@ function handleApiRequest(
     }
 
     // What this session may see in the app chrome (ADR 0090). A display hint
-    // only: every admin route keeps its own isAdminSession check.
+    // only: every admin route checks admin.access itself.
     if (url.pathname === "/api/account-capabilities") {
       if (request.method !== "GET")
         return json({ error: "method not allowed" }, 405, { Allow: "GET" });
-      return json({ admin: isAdminSession(session, env) }, 200, {
+      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      return json({ admin: !!can?.("admin.access") }, 200, {
         "cache-control": "private, no-store",
       });
     }
@@ -1414,7 +1446,13 @@ function handleApiRequest(
       yield* maybeSeed;
       // `stub` routes on the resolved `userId` (owner → 'default'); the plan
       // lookup takes the raw billing id (`session.user.id`) — see handleNodes.
-      return yield* handleNodes(request, stub, env, session.user.id);
+      return yield* handleNodes(
+        request,
+        stub,
+        env,
+        session.user.id,
+        scopePermissionsFor("session"),
+      );
     }
 
     if (url.pathname === "/api/daily/week-start") {
