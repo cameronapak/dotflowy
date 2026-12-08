@@ -629,12 +629,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // keystroke -- the exact bug ADR 0014 fixes. It stays stable because every
   // live value it needs is read through a ref or is itself stable. See
   // useNodeCommands.
+  // The row an active filter keeps while you work in it (ADR 0047): the focused
+  // row, or the row a structural edit is about to focus.
+  const [focusedFilterKey, setFocusedFilterKey] = useState<string | null>(null);
   const commands = useNodeCommands({
     refs,
     pendingFocus,
     pendingFocusAtStart,
     pendingFlash,
     findFocusedId,
+    retainFilterKey: setFocusedFilterKey,
     navigateZoom,
     startDrag,
     consumeClick,
@@ -766,7 +770,6 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
 
   // Filter subscriptions stay inactive without a query, so ordinary keystrokes
   // do not rebuild the editor shell. Filtering never mutates a node (ADR 0015).
-  const [focusedFilterKey, setFocusedFilterKey] = useState<string | null>(null);
   const filter = useViewFilter(viewCtx, isHidden, focusedFilterKey);
   // Mirrored for event-time reads: a structural paste asks, after it lands,
   // whether the bullets it created are actually on screen (ADR 0044).
@@ -1305,10 +1308,15 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // A virtualized row can disconnect without bubbling blur. Reconcile after
   // refs finish detaching/reattaching, not during an inline ref's transient null.
   useLayoutEffect(() => {
-    if (focusedFilterKey !== null && findFocusedId() !== focusedFilterKey) {
+    // A row still waiting for its queued focus keeps its retention.
+    if (
+      focusedFilterKey !== null &&
+      findFocusedId() !== focusedFilterKey &&
+      pendingFocus.current !== focusedFilterKey
+    ) {
       setFocusedFilterKey(null);
     }
-  }, [focusedFilterKey, findFocusedId, filter, virtualItems]);
+  }, [focusedFilterKey, findFocusedId, pendingFocus, filter, virtualItems]);
 
   const presentationReady = useMemo(
     () => rows.every((row) => rowIndex.has(row.key)),
@@ -2154,7 +2162,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
                 )
               )
                 return;
-              setFocusedFilterKey(null);
+              // Focus may have moved to another row, such as one Enter created.
+              setFocusedFilterKey(findFocusedId());
             }, 0);
           }}
         >
@@ -2853,6 +2862,9 @@ interface NodeCommandsArgs {
   /** Reverse-lookup of the focused row's key (stable). Caret nav walks from this
    *  so it addresses the right instance inside a mirror (ADR 0022). */
   findFocusedId: () => string | null;
+  /** Keep this row through an active filter before its queued focus lands,
+   *  such as a row Enter creates or Tab moves to a new render key. */
+  retainFilterKey: (key: string) => void;
   navigateZoom: (toRootId: string | null, pivot: string) => void;
   startDrag: ReturnType<typeof useDragReorder>["startDrag"];
   consumeClick: ReturnType<typeof useDragReorder>["consumeClick"];
@@ -2869,6 +2881,7 @@ function useNodeCommands({
   pendingFocusAtStart,
   pendingFlash,
   findFocusedId,
+  retainFilterKey,
   navigateZoom,
   startDrag,
   consumeClick,
@@ -3067,6 +3080,7 @@ function useNodeCommands({
               const key = focusKeyFor(plan.instanceId, plan.activeKey);
               pendingFocus.current = key;
               pendingFocusAtStart.current = plan.atStart;
+              retainFilterKey(key);
               if (plan.caret !== undefined)
                 setPendingCaretOffset(key, plan.caret);
             }
@@ -3096,6 +3110,7 @@ function useNodeCommands({
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
             pendingFlash.current = key;
+            retainFilterKey(key);
           }
         },
 
@@ -3122,6 +3137,7 @@ function useNodeCommands({
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
             pendingFlash.current = key;
+            retainFilterKey(key);
           }
         },
 
@@ -3150,6 +3166,7 @@ function useNodeCommands({
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
             pendingFlash.current = key;
+            retainFilterKey(key);
             // Spotlight (ADR 0060): a move-up reuses the DOM span, so focus
             // never leaves and the focusin centering never fires. Center the
             // moved row explicitly, two frames out.
@@ -3179,6 +3196,7 @@ function useNodeCommands({
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
             pendingFlash.current = key;
+            retainFilterKey(key);
             // Mirror of onMoveUp: focusin usually covers a move-down (the row
             // remounts), but explicit centering keeps the two symmetric.
             centerAfterMutation(() => refs.get(key) ?? null);
@@ -3582,10 +3600,10 @@ function useNodeCommands({
     // ADR 0014). The live tree is read via getTreeIndex() and the live view
     // state via getViewRootId()/getViewIsHidden() (view-state.ts) at call time,
     // and the remaining live values through refs (refs/pendingFocus/...), so the
-    // only real deps are the three stable callbacks; the module getters and the
+    // only real deps are the four stable callbacks; the module getters and the
     // flagged ref captures can't be listed and would defeat the pattern.
     // eslint-disable-next-line react-doctor/exhaustive-deps
-    [navigateZoom, startDrag, consumeClick],
+    [retainFilterKey, navigateZoom, startDrag, consumeClick],
   );
 }
 
