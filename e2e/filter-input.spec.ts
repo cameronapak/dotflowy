@@ -327,6 +327,42 @@ test("a row created with Enter stays while you work in it", async ({
   await expect(page.getByText("Draft")).toHaveCount(0);
 });
 
+test("a row that stops matching after Backspace-join stays while you work in it", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    { id: "plan", parentId: null, prevSiblingId: null, text: "Plan #work" },
+    {
+      id: "ship",
+      parentId: null,
+      prevSiblingId: "plan",
+      text: "Ship it #work",
+      // Backspace at a bullet's start first clears its marker; a paragraph joins.
+      kind: "paragraph",
+    },
+    { id: "mom", parentId: null, prevSiblingId: "ship", text: "Call mom" },
+  ]);
+  await openSeededOutline(page, { path: "/?q=%23work", anchorId: "plan" });
+  const ship = row(page, "ship").locator(".node-text");
+  // Editing out the tag keeps Ship it only through focus retention.
+  await ship.fill("Ship it");
+  await expect(ship).toBeFocused();
+  await placeCaret(ship, "start");
+  await ship.press("Backspace");
+
+  // The joined text turns the tag into #workShip, so Plan no longer matches.
+  const plan = row(page, "plan").locator(".node-text");
+  await expect(plan).toHaveText("Plan #workShip it");
+  await expect(plan).toBeFocused();
+  await page.waitForTimeout(50);
+  await expect(plan).toBeFocused();
+  await page.keyboard.type("s");
+  await expect(plan).toHaveText("Plan #worksShip it");
+
+  await filterPill(page).focus();
+  await expect(row(page, "plan")).toHaveCount(0);
+});
+
 test("a retained row stays filtered out after its focused editor unmounts", async ({
   page,
 }) => {

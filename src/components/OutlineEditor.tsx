@@ -3388,6 +3388,8 @@ function useNodeCommands({
             setPendingCaretOffset(plan.targetKey, plan.seamOffset);
             pendingFocus.current = plan.targetKey;
           });
+          // The joined text can stop matching an active filter.
+          retainFilterKey(plan.targetKey);
         },
 
         onToggleCompleted: (ids, completed) => {
