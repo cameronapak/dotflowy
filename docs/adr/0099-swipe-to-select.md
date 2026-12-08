@@ -43,7 +43,11 @@ checkboxes. At 56px of finger travel the row's resting slot takes the
 selection's own fill, or loses it when unselecting, so releasing changes no
 color: the row glides back into a slab that is already there. A swipe never
 focuses a row's text, so the keyboard stays closed, and a tap that starts
-right after a swipe is still a tap.
+right after a swipe is still a tap. The actions keep it closed too: Delete
+leaves the caret off the surviving neighbor, and Move and Mirror open their
+picker without focusing its search box. A selection that began with the
+caret in a row, as Shift+arrow and the toolbar's Select do, still gets its
+caret back.
 
 **Circles.** While a selection is open, every row shows a circle at its right
 end in place of the chevron, filled on selected rows (Craft). A tap on a circle

@@ -8,6 +8,8 @@ import {
   ForwardIcon,
   LockIcon,
   MaximizeIcon,
+  MoveToBottomIcon,
+  MoveToTopIcon,
   NumberedIcon,
   SelectIcon,
   TrashIcon,
@@ -130,6 +132,27 @@ export const unlockCommand: CommandSpec = {
   },
 };
 
+export const MOVE_TO_EDGE_COMMANDS: CommandSpec[] = [
+  {
+    id: "move-to-top",
+    label: "Move to top",
+    description: "Move to the first position in this sibling group",
+    icon: MoveToTopIcon,
+    keywords: ["move", "top", "first", "reorder"],
+    available: () => true,
+    run: (id, ctx) => ctx.mutations.onMoveToEdge(id, "top"),
+  },
+  {
+    id: "move-to-bottom",
+    label: "Move to bottom",
+    description: "Move to the last position in this sibling group",
+    icon: MoveToBottomIcon,
+    keywords: ["move", "bottom", "last", "reorder"],
+    available: () => true,
+    run: (id, ctx) => ctx.mutations.onMoveToEdge(id, "bottom"),
+  },
+];
+
 /**
  * The core's own slash commands. Move, Mirror, and Delete are structural (they
  * relink or prune the tree), not feature concepts, so they stay core; feature
@@ -187,6 +210,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
     available: () => true,
     run: (id, ctx) => ctx.mutations.onMoveDown(id),
   },
+  ...MOVE_TO_EDGE_COMMANDS,
   {
     id: "collapse",
     label: "Collapse",
