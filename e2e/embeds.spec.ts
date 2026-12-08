@@ -584,6 +584,99 @@ test("a preview resolving above the edited row preserves caret and screen positi
   ).toBe(true);
 });
 
+for (const [provider, viewport] of [
+  ["youtube", { width: 1280, height: 720 }],
+  ["youtube", { width: 390, height: 760 }],
+  ["x", { width: 1280, height: 720 }],
+  ["x", { width: 390, height: 760 }],
+] as const) {
+  test(`${provider === "x" ? "an X" : "a YouTube"} embed scrolled back into the window keeps its height at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await mockProvider(page);
+    // A real provider frame or widget takes a moment to reload on every remount.
+    await page.route("https://www.youtube.com/embed/**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.fallback();
+    });
+    await page.route("https://platform.twitter.com/widgets.js", (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `window.twttr={widgets:{createTweet:async(id,element)=>{await new Promise(r=>setTimeout(r,400));const tweet=document.createElement("article");tweet.setAttribute("data-testid","official-x-widget");tweet.style.cssText="height:300px";tweet.textContent="Tweet "+id;element.append(tweet);return tweet}}};`,
+      }),
+    );
+    const tail = (prefix: string, n: number, after: string | null) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `${prefix}${i}`,
+        parentId: null,
+        prevSiblingId: i ? `${prefix}${i - 1}` : after,
+        text: `Note ${prefix} ${i}`,
+      }));
+    await seedOutline(
+      page,
+      [
+        ...tail("above", 10, null),
+        {
+          ...TREE[0]!,
+          prevSiblingId: "above9",
+          text: provider === "x" ? "https://x.com/user/status/123456" : URL,
+        },
+        ...tail("below", 80, "media"),
+      ],
+      { kv: { "account-prefs": [allowed] } },
+    );
+    await page.goto("/");
+    const row = page.locator('li[data-node-id="media"]');
+    if (provider === "x")
+      await expect(page.getByTestId("official-x-widget")).toBeVisible({
+        timeout: 15000,
+      });
+    else
+      await expect(body(page).locator("iframe")).toHaveCSS("opacity", "1", {
+        timeout: 15000,
+      });
+    await expect
+      .poll(() => row.evaluate((el) => el.getBoundingClientRect().height))
+      .toBeGreaterThan(150);
+    // Let the reveal animation settle before reading the loaded height.
+    await page.waitForTimeout(300);
+    const height = await row.evaluate(
+      (el) => el.getBoundingClientRect().height,
+    );
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, 3600);
+    await expect(row).toHaveCount(0);
+    // Scroll back until the row remounts in the overscan above the viewport,
+    // then sample its height every frame while the frame reloads.
+    const sampled = page.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          const heights: number[] = [];
+          let start = 0;
+          const sample = () => {
+            const el = document.querySelector('li[data-node-id="media"]');
+            if (el) {
+              start ||= performance.now();
+              heights.push(el.getBoundingClientRect().height);
+            }
+            if (!start || performance.now() - start < 1_000)
+              requestAnimationFrame(sample);
+            else resolve(heights);
+          };
+          sample();
+        }),
+    );
+    await page.mouse.wheel(0, -1800);
+    await expect(async () => {
+      await page.mouse.wheel(0, -100);
+      await expect(row).toHaveCount(1, { timeout: 100 });
+    }).toPass({ intervals: [0] });
+    const heights = await sampled;
+    for (const h of heights) expect(h).toBeCloseTo(height, 0);
+  });
+}
+
 test("saved consent waits for the initial account read", async ({ page }) => {
   const requests = await mockProvider(page);
   await seedOutline(page, TREE, { kv: { "account-prefs": [allowed] } });
