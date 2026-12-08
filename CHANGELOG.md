@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.21.1
+
+### Patch Changes
+
+- e6912cf: Scrolling past an embed no longer makes the page jump: an embed that scrolls back into view keeps its size while it reloads.
+- 44d18c5: On a phone, deleting or moving rows you selected with a swipe no longer opens the keyboard. It comes back only if it was open when you started selecting.
+
 ## 3.21.0
 
 ### Minor Changes
