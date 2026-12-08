@@ -179,7 +179,13 @@ test("filtered mirror selection uses its own render path for visibility, caret e
   await expect(li(page, "a").nth(1)).not.toHaveAttribute("data-selected", /.*/);
   await expect(li(page, "b")).not.toHaveAttribute("data-selected", /.*/);
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("menuitem", { name: /^Move/ })).toBeFocused();
+  await expect(
+    page.getByRole("menuitem", { name: /^Copy link/ }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(text(page, "c").nth(0)).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -747,10 +753,15 @@ test("selection menu keyboard navigation preserves the slab, IME, and caret rest
   await page.keyboard.press(`${MOD}+a`);
   const menu = page.getByRole("menu", { name: "Selection actions" });
   const copy = menu.getByRole("menuitem", { name: /^Copy as Markdown/ });
-  const move = menu.getByRole("menuitem", { name: /^Move/ });
+  const move = menu.getByRole("menuitem", { name: /^Move(?! up| down)/ });
   await expect(copy).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: /^Copy link/ }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(move).toBeFocused();
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await expect(copy).toBeFocused();
   await page.keyboard.press("End");
@@ -789,6 +800,10 @@ test("selection menu keyboard navigation preserves the slab, IME, and caret rest
   await expect(page.locator("body")).not.toHaveClass(/dragging-active/);
   await page.mouse.up();
   await expect(copy).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: /^Copy link/ }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(move).toBeFocused();
   await page.keyboard.press("Home");
@@ -888,7 +903,13 @@ test("actions menu: Move relocates the whole run under one destination", async (
     menu.getByRole("menuitem", { name: /^Copy as Markdown/ }),
   ).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitem", { name: /^Move/ })).toBeFocused();
+  await expect(
+    page.getByRole("menuitem", { name: /^Copy link/ }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    menu.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+  ).toBeFocused();
   await page.keyboard.press("Space");
 
   // The destination picker opens; pick delta (not in the moved subtrees).

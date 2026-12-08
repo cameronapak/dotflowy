@@ -1088,6 +1088,75 @@ body:has(.outline-shell) {
   background: var(--row-hover);
 }
 
+/* Swipe to select (ADR 0099, use-row-swipe.ts). Rows keep vertical
+   scrolling and pinch zoom; horizontal touch moves belong to the swipe. The
+   offset applies only during the gesture, so idle rows create no containing
+   block for fixed descendants. */
+@media (pointer: coarse) {
+  .outline-row {
+    touch-action: pan-y pinch-zoom;
+  }
+  .outline-node {
+    transition: background-color 150ms ease-out;
+  }
+}
+.outline-row[data-swiping],
+.outline-row[data-swipe-return] {
+  translate: var(--swipe-x, 0px) 0;
+}
+/* A row sliding right must not widen the canvas: the selection actions' scroll into
+   view would pan the outline sideways to reveal the part that sticks out. */
+.outline-node:has(> .outline-row[data-swipe-right]) {
+  overflow-x: clip;
+}
+.outline-row[data-swipe-return] {
+  transition: translate 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Once a release would toggle, the row's slot (the li, which doesn't move)
+   takes the selection's own fill, so letting go changes nothing. */
+.outline-node[data-swipe-tint="select"] {
+  background-color: oklch(from var(--primary) l c h / 0.1);
+  border-radius: 6px;
+}
+.outline-node.outline-node[data-swipe-tint="unselect"] {
+  background-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .outline-row[data-swipe-return] {
+    transition: none;
+  }
+}
+
+/* Selection circles (ADR 0099, after Craft): while a selection is open, every row shows a
+   circle at its right end, filled on selected rows. Tapping a row already
+   adds it, so the circles only make that visible. The circle takes the
+   chevron's place. */
+@media (pointer: coarse) {
+  .outline-list:has(li[data-selected]) {
+    & .outline-node > .outline-row::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      width: 18px;
+      height: 18px;
+      translate: 0 -50%;
+      border-radius: 999px;
+      border: 1.5px solid var(--muted-foreground);
+      opacity: 0.5;
+      pointer-events: none;
+    }
+    & .outline-node[data-selected] > .outline-row::before {
+      border-color: var(--primary);
+      background: radial-gradient(circle, var(--primary) 45%, transparent 50%);
+      opacity: 1;
+    }
+    & .collapse-toggle {
+      visibility: hidden;
+    }
+  }
+}
+
 /*
  * Protection indicator. A muted glyph leading a plugin-protected or owner-
  * locked node -- a quiet, always-on signifier, not a control. Sits in its own

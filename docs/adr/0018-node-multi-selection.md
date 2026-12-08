@@ -72,7 +72,8 @@ while you have a caret you're editing one bullet. The transitions are the whole 
   the drag looking broken past a group's end. Dragging back shrinks the run again. A bullet
   press stays drag-to-reorder, and a plain click still clears. Touch gets none of this: a
   long press already belongs to reorder and native text selection.
-- **Enter with touch (2026-12-04, issue #476).** Two visible entries, no gesture: a
+- **Enter with touch (2026-12-04, issue #476).** Two visible entries, plus the swipe and
+  selection circles of [ADR 0099](./0099-swipe-to-select.md): a
   **Select** button at the end of the mobile actions bar (ADR 0030), and a core `/select`
   command, the phone's per-bullet menu (ADR 0094). Both select the caret's row and drop the
   caret, so the keyboard closes. While selected on a coarse pointer, a **tap on a row

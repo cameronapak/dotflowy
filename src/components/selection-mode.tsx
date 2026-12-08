@@ -10,19 +10,31 @@ import {
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
-import { CopyIcon, CopyPlusIcon, ForwardIcon, TrashIcon } from "@/lib/icons";
+import {
+  CopyIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CircleCheckIcon,
+  CircleIcon,
+  CopyPlusIcon,
+  ForwardIcon,
+  LinkIcon,
+  TrashIcon,
+} from "@/lib/icons";
 
+import type { SelectionData } from "../data/selection-state";
 import type { CommandSpec, PluginContext } from "../plugins/types";
 import type { MenuListItem } from "./slash-menu-list";
 
+import { copyAsMarkdown, copyNodeLinks } from "../data/command-center";
 import {
   lockCommand,
+  numberedCommand,
   paragraphCommand,
   unlockCommand,
 } from "../data/core-commands";
 import { isMirrorsEnabled } from "../data/flags";
 import { capture } from "../data/history";
-import { outlineToMarkdown } from "../data/markdown";
 import {
   indentManyNodes,
   outdentManyNodes,
@@ -47,6 +59,7 @@ import {
   countSubtreeNodes,
   orphanedMirrorsBy,
   subtreeContainsLocked,
+  trueSourceOf,
 } from "../data/tree";
 import { getTreeIndex, useTreeIndex } from "../data/tree-store";
 import {
@@ -131,14 +144,7 @@ function makeSelectionOps({
 
   // Copy the selected roots' subtrees as a markdown bullet list (reuses the
   // ADR 0017 serializer verbatim). Read-only, so the selection persists.
-  const copy = () => {
-    const md = outlineToMarkdown(getTreeIndex(), getSelectionRootIds());
-    if (!md) return;
-    navigator.clipboard
-      .writeText(md)
-      .then(() => toast.success("Copied as Markdown"))
-      .catch(() => toast.error("Couldn't copy to clipboard"));
-  };
+  const copy = () => void copyAsMarkdown(getTreeIndex(), getSelectionRootIds());
 
   // Delete every selected root (and its subtree) in ONE atomic batch
   // (removeManyNodes inside runStructural -- ADR 0009), then focus the surviving
@@ -523,17 +529,90 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
     // the compatibility mousedown, focus, and click (no zoom, no caret). A
     // scroll or a multi-finger touch is left alone. The selection bar exits.
     let tap: { x: number; y: number } | null = null;
+    // Selection circles: a touch that starts on a row's circle owns the
+    // gesture. A tap toggles that row. A slide from an empty circle selects the
+    // run from it to the row under the finger. A slide from a filled circle
+    // takes its mode from the first row it reaches: an unselected row grows
+    // the selection that way, a selected one unselects the stretch the finger
+    // covers. The outline doesn't scroll.
+    let circle: {
+      key: string;
+      over: string;
+      y: number;
+      /** The selection at press time, when the press was on a filled circle. */
+      start: SelectionData | null;
+      mode: "select" | "unselect" | null;
+      emptied: boolean;
+    } | null = null;
     const onTouchStart = (e: TouchEvent) => {
       const t = e.touches[0];
       tap = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+      const key = tap && t ? circleKeyAt(e.target, t.clientX) : null;
+      const state = getSelectionState();
+      const filled =
+        !!state && e.target instanceof Element
+          ? !!e.target.closest("li[data-selected]")
+          : false;
+      circle =
+        key && t
+          ? {
+              key,
+              over: key,
+              y: t.clientY,
+              start: filled ? state : null,
+              mode: filled ? null : "select",
+              emptied: false,
+            }
+          : null;
     };
     const onTouchMove = (e: TouchEvent) => {
       const t = e.touches[0];
+      if (circle && t) {
+        if (e.cancelable) e.preventDefault();
+        tap = null;
+        const key = rowKeyAt(document.elementFromPoint(t.clientX, t.clientY));
+        if (key && key !== circle.over) {
+          circle.over = key;
+          const { start } = circle;
+          const upward = t.clientY < circle.y;
+          circle.mode ??=
+            start && rootIndexOf(start.rootIds, key) !== -1
+              ? "unselect"
+              : "select";
+          if (start && circle.mode === "unselect")
+            circle.emptied = !unselectStretch(start, circle.key, key, upward);
+          else {
+            circle.emptied = false;
+            // Growing from a filled circle keeps the run's far end.
+            const base = start
+              ? rowKeyFor(
+                  parentKeyOf(start.anchorId),
+                  upward ? start.rootIds.at(-1)! : start.rootIds[0]!,
+                )
+              : circle.key;
+            selectSpan(base, key);
+          }
+        }
+        return;
+      }
       if (tap && t && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 10)
         tap = null;
     };
     const onTouchEnd = (e: TouchEvent) => {
       const target = e.target instanceof Element ? e.target : null;
+      if (circle) {
+        const { key, emptied } = circle;
+        circle = null;
+        if (e.cancelable) e.preventDefault();
+        // A slide that unselected every row ends selection on release, so the
+        // listeners outlive the gesture.
+        if (emptied) clearSelection();
+        if (!tap) return;
+        tap = null;
+        if (target?.closest("li[data-selected]")) unselectRow(key);
+        else selectSpan(getSelectionState()?.anchorId ?? key, key);
+        return;
+      }
       if (!tap || !e.cancelable || target?.closest("[data-selection-menu]"))
         return;
       tap = null;
@@ -553,7 +632,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
     });
     window.addEventListener("touchmove", onTouchMove, {
       capture: true,
-      passive: true,
+      passive: false,
     });
     window.addEventListener("touchend", onTouchEnd, {
       capture: true,
@@ -571,9 +650,92 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
   return { active, ops };
 }
 
+/** The index in `roots` of the selected root holding row `key`, or -1. */
+function rootIndexOf(roots: readonly string[], key: string): number {
+  const index = getTreeIndex();
+  let id: string | null = instanceIdForKey(key);
+  while (id && !roots.includes(id)) id = index.byId.get(id)?.parentId ?? null;
+  return id ? roots.indexOf(id) : -1;
+}
+
+/** A slide from a filled circle (ADR 0099): unselect the stretch of `from`'s
+ *  run between the pressed row and the row under the finger, against the
+ *  selection at press time. A finger past the run's end clears to that end.
+ *  The selection stays one sibling run, so when the stretch is in the middle,
+ *  the part on the anchor's side stays (the focus's side, when the anchor
+ *  itself goes). Returns false when nothing would stay selected; the caller
+ *  then clears on release and leaves the selection as it is meanwhile.
+ */
+function unselectStretch(
+  from: SelectionData,
+  pressedKey: string,
+  overKey: string,
+  upward: boolean,
+): boolean {
+  const roots = from.rootIds;
+  const i = rootIndexOf(roots, pressedKey);
+  if (i === -1) return true;
+  let j = rootIndexOf(roots, overKey);
+  if (j === -1) j = upward ? 0 : roots.length - 1;
+  const lo = Math.min(i, j);
+  const hi = Math.max(i, j);
+  const before = roots.slice(0, lo);
+  const after = roots.slice(hi + 1);
+  if (!before.length && !after.length) return false;
+  const anchorAt = roots.indexOf(instanceIdForKey(from.anchorId));
+  const focusAt = roots.indexOf(instanceIdForKey(from.focusId));
+  // Keep the anchor's side; when the anchor goes, the focus's side.
+  const side = anchorAt < lo || anchorAt > hi ? anchorAt : focusAt;
+  const keep = (side > hi && after.length) || !before.length ? after : before;
+  // Root ids are instance ids; selectSpan takes row keys (mirror-aware).
+  const key = (id: string) => rowKeyFor(parentKeyOf(from.anchorId), id);
+  if (keep.includes(roots[anchorAt]!))
+    selectSpan(
+      from.anchorId,
+      key(keep[0] === roots[anchorAt] ? keep.at(-1)! : keep[0]!),
+    );
+  else selectSpan(key(keep[0]!), key(keep.at(-1)!));
+  return true;
+}
+
+/** A swipe or circle tap on a selected row (ADR 0099): take the row out of
+ *  the selection. The selection stays one sibling run (ADR 0018), so the run is cut
+ *  at the row, keeping the part on the anchor's side; the last row clears it.
+ *  A swipe on a row inside a selected subtree unselects its selected root.
+ */
+export function unselectRow(key: string) {
+  const state = getSelectionState();
+  if (state && !unselectStretch(state, key, key, false)) clearSelection();
+}
+
+/** The row key of the outline row holding `el`, if any. */
+function rowKeyAt(el: Element | null): string | null {
+  return (
+    el
+      ?.closest("li.outline-node")
+      ?.querySelector<HTMLElement>(":scope > .outline-row .node-text")?.dataset
+      .historyKey ?? null
+  );
+}
+
+/** Selection circles: the row whose circle (its right 44px) is under `x`. */
+function circleKeyAt(target: EventTarget | null, x: number): string | null {
+  // The circles only render on coarse pointers (styles.css).
+  if (!(target instanceof Element)) return null;
+  if (!window.matchMedia("(pointer: coarse)").matches) return null;
+  if (target.closest("[data-selection-menu]")) return null;
+  const row = target
+    .closest("li.outline-node")
+    ?.querySelector<HTMLElement>(":scope > .outline-row");
+  if (!row || x < row.getBoundingClientRect().right - 44) return null;
+  return rowKeyAt(row);
+}
+
 // --- the actions menu -------------------------------------------------------
 
-type SelItem = MenuListItem & { run: () => void };
+// `keep`: the action leaves the selection open (copies, and Move up/down,
+// which you repeat to walk the block).
+type SelItem = MenuListItem & { run: () => void; keep?: boolean };
 
 /**
  * The selection actions menu: auto-appears anchored to the **active (focus) edge**
@@ -647,9 +809,9 @@ export function SelectionActionsMenu({
     const item = items[i];
     if (!item) return;
     item.run();
-    // Copy is read-only and keeps the selection; everything else exits selection
+    // Copies are read-only and keep the selection; everything else exits selection
     // mode (the core ops already clear; a plugin runMany doesn't, so clear here).
-    if (item.id !== "sel-copy") clearSelection();
+    if (!item.keep) clearSelection();
   };
 
   if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;
@@ -776,6 +938,9 @@ function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
   const count = countSubtreeNodes(useTreeIndex(), rootIds);
   return (
     <div
+      // The band keeps the rows still while this bar opens and closes, so a
+      // row doesn't jump out from under the finger that selected it.
+      data-subheader-anchor-rows
       data-selection-menu
       role="toolbar"
       aria-label="Selection"
@@ -805,6 +970,12 @@ function buildItems(
   selectionCommandSpecs: CommandSpec[],
 ): SelItem[] {
   const index = getTreeIndex();
+  // A mirror row shows its source's done state.
+  const allDone = rootIds.every(
+    (id) =>
+      index.byId.get(isMirrorsEnabled() ? trueSourceOf(index, id) : id)
+        ?.completed,
+  );
   const core: SelItem[] = [
     {
       id: "sel-copy",
@@ -812,6 +983,16 @@ function buildItems(
       description: "Copy the selected nodes",
       icon: CopyIcon,
       run: ops.copy,
+      keep: true,
+    },
+    {
+      id: "sel-copy-link",
+      label: rootIds.length > 1 ? "Copy links" : "Copy link to node",
+      description: "Copy a URL to each selected node",
+      icon: LinkIcon,
+      // A mirror keeps its own identity, as the palette's copy link does.
+      run: () => void copyNodeLinks(rootIds),
+      keep: true,
     },
     {
       id: "sel-move",
@@ -832,12 +1013,41 @@ function buildItems(
       run: ops.mirror,
     });
   }
+  // Move up/down keep the selection, so repeated taps walk the block.
+  core.push(
+    {
+      id: "sel-complete",
+      label: allDone ? "Mark incomplete" : "Complete",
+      description: allDone
+        ? "Clear the selected bullets' done state"
+        : "Mark the selected bullets done",
+      icon: allDone ? CircleIcon : CircleCheckIcon,
+      run: () => getCtx().mutations.onToggleCompleted(rootIds, !allDone),
+    },
+    {
+      id: "sel-move-up",
+      label: "Move up",
+      description: "Reorder above the previous sibling",
+      icon: ArrowUpIcon,
+      run: () => ops.reorder("up"),
+      keep: true,
+    },
+    {
+      id: "sel-move-down",
+      label: "Move down",
+      description: "Reorder below the next sibling",
+      icon: ArrowDownIcon,
+      run: () => ops.reorder("down"),
+      keep: true,
+    },
+  );
   // Commands that opted in via `runMany` -- the plugins' (To-do, Send to Today)
   // plus core's `/paragraph` (ADR 0045) -- kept only when they apply to at least
   // one selected node (To-do hides when all are already tasks).
   const pluginItems: SelItem[] = [
     ...selectionCommandSpecs,
     paragraphCommand,
+    numberedCommand,
     lockCommand,
     unlockCommand,
   ]

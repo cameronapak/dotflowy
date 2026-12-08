@@ -71,7 +71,13 @@ for (const mirrored of [false, true]) {
     await placeCaret(text(page, target), "end");
     await page.keyboard.press("Shift+ArrowDown");
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: /^Move/ })).toBeFocused();
+    await expect(
+      page.getByRole("menuitem", { name: /^Copy link/ }),
+    ).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+    ).toBeFocused();
     await expect(page.locator(`li[data-node-id="${target}"]`)).toHaveAttribute(
       "data-selected",
       "top",
@@ -584,7 +590,13 @@ test("selecting a mirror selects the INSTANCE, so delete removes only the mirror
   // Menu arrows preserve the instance selection. Escape restores its caret;
   // subsequent editor arrows stay in this instance, never its source copy.
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("menuitem", { name: /^Move/ })).toBeFocused();
+  await expect(
+    page.getByRole("menuitem", { name: /^Copy link/ }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(text(page, "M")).toBeFocused();
   await page.keyboard.press("ArrowDown");

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 import type { PluginContext } from "../plugins/types";
 
+import { getOutlineScroller } from "../data/outline-scroll";
 import { usePluginChrome } from "../plugins/registry";
 import { QueryFilterBar } from "./query-filter";
 import { SelectionStatus } from "./selection-mode";
@@ -36,6 +37,23 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     snapOpen: false,
   });
   const openRef = useRef(false);
+  // While a `data-subheader-anchor-rows` child (touch selection's bar) opens or
+  // closes the band, scroll the outline by each frame's height change so the
+  // rows below stay where they are instead of sliding under the finger.
+  const bandRef = useRef<HTMLDivElement>(null);
+  const anchorRows = useRef({ active: false, height: 0 });
+  const followBand = useCallback((latest?: { height?: string | number }) => {
+    const band = bandRef.current;
+    const anchor = anchorRows.current;
+    if (!band) return;
+    // Mid-animation, Motion reports the height it is about to paint; the DOM
+    // still holds the previous frame's. "auto" (reduced motion) is NaN here.
+    const animated = Number(latest?.height);
+    const height = Number.isFinite(animated) ? animated : band.offsetHeight;
+    if (anchor.active)
+      getOutlineScroller()?.scrollBy(0, height - anchor.height);
+    anchor.height = height;
+  }, []);
   // The band initially uses its natural document height until the layout effects
   // below measure it. That prevents a forced 0px frame whenever the editor (and
   // this subheader) remounts during a day switch. Once measured, later open/close
@@ -61,6 +79,13 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
       content.querySelector("[data-subheader-snap-open]"),
     );
     openRef.current = has;
+    // Anchor through the whole change: also on close, after the child is gone.
+    // The band can take its new height in the same commit that adds the bar,
+    // so correct against the height remembered from before it (this observer
+    // callback runs before the frame paints).
+    if (content.querySelector("[data-subheader-anchor-rows]"))
+      anchorRows.current.active = true;
+    followBand();
     // offsetHeight on the bordered shell — scrollHeight on the inner row
     // clipped the bottom border under overflow-hidden.
     const nextHeight = has ? shell.offsetHeight : 0;
@@ -73,7 +98,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
       // observing an intermediate open=true/snap=false render.
       snapOpen: shouldSnapOpen || (has && current.snapOpen),
     }));
-  }, []);
+  }, [followBand]);
 
   useLayoutEffect(() => {
     const content = contentRef.current;
@@ -111,7 +136,13 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
           ? { duration: 0.15, ease: "easeOut" }
           : { duration: 0 }
       }
+      ref={bandRef}
+      onUpdate={followBand}
       onAnimationComplete={() => {
+        followBand();
+        anchorRows.current.active = !!contentRef.current?.querySelector(
+          "[data-subheader-anchor-rows]",
+        );
         if (snapOpen) setBand((current) => ({ ...current, snapOpen: false }));
       }}
       className="overflow-hidden bg-background"

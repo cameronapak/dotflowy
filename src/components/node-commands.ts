@@ -30,7 +30,10 @@ export interface NodeCommands {
   // on screen -- rather than reparenting children or merging across anything
   // hidden.
   onJoinPrevious: (id: string) => void;
-  onToggleCompleted: (id: string, completed: boolean) => void;
+  onToggleCompleted: (
+    ids: string | readonly string[],
+    completed: boolean,
+  ) => void;
   /** Arrays convert eligible sources in one transaction and undo step. */
   onSetTask: (ids: string | readonly string[], isTask: boolean) => void;
   onSetKind: (
