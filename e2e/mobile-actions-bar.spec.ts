@@ -642,7 +642,14 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     await btn(page, "Command menu").click();
     // Phones get no row ⋯ button (#192), so `/` holds the bullet's row verbs.
     const list = page.locator('[role="listbox"]');
-    for (const name of ["Move up", "Move down", "Zoom in", "Delete"])
+    for (const name of [
+      "Move up",
+      "Move down",
+      "Move to top",
+      "Move to bottom",
+      "Zoom in",
+      "Delete",
+    ])
       await expect(list.getByRole("option", { name })).toHaveCount(1);
     await list.getByRole("option", { name: "Collapse" }).click();
     await expect(text(page, "alpha-1")).toHaveCount(0);

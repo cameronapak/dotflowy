@@ -29,6 +29,7 @@ import type { MenuListItem } from "./slash-menu-list";
 import { copyAsMarkdown, copyNodeLinks } from "../data/command-center";
 import {
   lockCommand,
+  MOVE_TO_EDGE_COMMANDS,
   numberedCommand,
   paragraphCommand,
   unlockCommand,
@@ -37,6 +38,7 @@ import { isMirrorsEnabled } from "../data/flags";
 import { capture } from "../data/history";
 import {
   indentManyNodes,
+  moveNodesToEdge,
   outdentManyNodes,
   removeManyNodes,
   reorderManyNodes,
@@ -118,6 +120,7 @@ export interface SelectionOps {
   indent: () => void;
   outdent: () => void;
   reorder: (direction: "up" | "down") => void;
+  moveToEdge: (edge: "top" | "bottom") => void;
   caretAbove: () => void;
   caretBelow: () => void;
   exitToCaret: () => void;
@@ -320,6 +323,18 @@ function makeSelectionOps({
     });
   };
 
+  const moveToEdge = (edge: "top" | "bottom") => {
+    const state = getSelectionState();
+    if (!state) return;
+    runStructural(() => {
+      const drop = capture(getTreeIndex(), state.anchorId, null, {
+        label: "move",
+      });
+      if (moveNodesToEdge(state.rootIds, edge)) refreshSelection();
+      else drop();
+    });
+  };
+
   // Plain Up: drop the caret onto the visible row just ABOVE the top of the
   // selection (visual motion, even though selection is sibling-scoped).
   const caretAbove = () => {
@@ -385,6 +400,7 @@ function makeSelectionOps({
     indent,
     outdent,
     reorder,
+    moveToEdge,
     caretAbove,
     caretBelow,
     exitToCaret,
@@ -1040,6 +1056,20 @@ function buildItems(
       run: () => ops.reorder("down"),
       keep: true,
     },
+  );
+  // The whole run moves as one block, in order, and stays selected.
+  core.push(
+    ...MOVE_TO_EDGE_COMMANDS.map((spec) => {
+      const edge = spec.id === "move-to-top" ? "top" : "bottom";
+      return {
+        id: `sel-${spec.id}`,
+        label: spec.label,
+        description: spec.description,
+        icon: spec.icon,
+        run: () => ops.moveToEdge(edge),
+        keep: true,
+      };
+    }),
   );
   // Commands that opted in via `runMany` -- the plugins' (To-do, Send to Today)
   // plus core's `/paragraph` (ADR 0045) -- kept only when they apply to at least
