@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { PlanName } from "../data/plans";
 import type { CaptureKeyEntry } from "./capture-keys-dialog";
 
+import { isPaidPlan } from "../data/permissions";
 import { useSession } from "../lib/auth-client";
 import { openMembership } from "./membership-opener";
 import { Button } from "./ui/button";
@@ -98,7 +99,7 @@ export function StreamSetupDialog({
   plan: PlanName | null;
 }) {
   const { data: session } = useSession();
-  const subscribed = plan !== null && plan !== "free";
+  const subscribed = plan !== null && isPaidPlan(plan);
   const [keys, setKeys] = useState<CaptureKeyEntry[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [timeZone, setTimeZone] = useState(

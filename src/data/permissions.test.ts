@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { permissionsFor, type Principal } from "./permissions";
+import {
+  membershipPermissions,
+  permissionsFor,
+  type Principal,
+} from "./permissions";
 
 const caller = (overrides: Partial<Principal>): Principal => ({
   plan: "free",
@@ -157,4 +161,38 @@ test.each([
     typeof can
   >;
   expect(can(...args)).toBe(expected);
+});
+
+// The client's checker must stay null until the server has answered, so
+// nothing is locked or offered while loading or after a failed fetch.
+test.each([
+  ["loading", { state: "loading", plan: null, legacyLeaf: false }],
+  ["error", { state: "error", plan: null, legacyLeaf: false }],
+] as const)("%s membership has no checker", (_name, membership) => {
+  expect(membershipPermissions(membership)).toBeNull();
+});
+
+test("a ready membership carries its plan and the legacy Leaf flag", () => {
+  const free = membershipPermissions({
+    state: "ready",
+    plan: "free",
+    legacyLeaf: false,
+  });
+  const legacy = membershipPermissions({
+    state: "ready",
+    plan: "free",
+    legacyLeaf: true,
+  });
+  const founding = membershipPermissions({
+    state: "ready",
+    plan: "founding",
+    legacyLeaf: false,
+  });
+  expect(free?.("theme.save", { theme: "leaf" })).toBe(false);
+  expect(legacy?.("theme.save", { theme: "leaf" })).toBe(true);
+  expect(legacy?.("theme.save", { theme: "dusk" })).toBe(false);
+  expect(free?.("agent.use")).toBe(false);
+  expect(founding?.("agent.use")).toBe(true);
+  // Admin hints come from AdminAccessProvider, never from membership.
+  expect(founding?.("admin.access")).toBe(false);
 });

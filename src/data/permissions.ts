@@ -1,6 +1,6 @@
 // The one table of who may do what (ADR 0100). Pure and binding-free, like
-// spoiler.ts, so the client can later hint from the same rules the Worker
-// enforces. Today only the Worker imports it.
+// spoiler.ts, so the Worker enforces and the client hints from the same rules
+// (the client builds its checker with membershipPermissions).
 //
 // A check answers a yes/no question about the CALLER: their plan, admin role,
 // and credential scope. Facts that are not yes/no about the caller stay where
@@ -105,6 +105,24 @@ export const permissionsFor = (principal: Principal) =>
   createCheck<PermissionDefinition>(rulesFor(principal));
 
 export type Can = ReturnType<typeof permissionsFor>;
+
+/** The client's copy of the table, built from the server's /api/membership
+ *  answer. A display hint only: the Worker enforces. Null until membership is
+ *  ready, so nothing is locked or offered while loading or after an error.
+ *  Admin hints come from AdminAccessProvider, so admin is false here. */
+export const membershipPermissions = (membership: {
+  state: "loading" | "error" | "ready";
+  plan: PlanName | null;
+  legacyLeaf: boolean;
+}): Can | null =>
+  membership.state === "ready" && membership.plan !== null
+    ? permissionsFor({
+        plan: membership.plan,
+        admin: false,
+        scope: "session",
+        legacyLeaf: membership.legacyLeaf,
+      })
+    : null;
 export type PermissionPath = RulesPaths<PermissionDefinition>;
 
 /** Credential-only checks for hot paths that must not read the account, such

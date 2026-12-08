@@ -17,6 +17,7 @@ import {
   submitFeedback,
 } from "../data/feedback";
 import { useMembership } from "../data/membership";
+import { membershipPermissions } from "../data/permissions";
 import { PLAN_LABELS } from "../data/plans";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -43,9 +44,9 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 /** Mount once inside AuthGate. The opener never reads the outline or full URL. */
 export function FeedbackDialog() {
   const membership = useMembership();
-  const paid =
-    membership.state === "ready" &&
-    (membership.plan === "unlimited" || membership.plan === "founding");
+  const can = membershipPermissions(membership);
+  // Paid membership is what ideas and questions need; bugs are open to all.
+  const paid = !!can?.("feedback.submit", { kind: "idea" });
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<FeedbackKind>("bug");
   const [message, setMessage] = useState("");
@@ -100,7 +101,7 @@ export function FeedbackDialog() {
     return () => setFeedbackOpener(null);
   }, [stage, message, attempt]);
 
-  const allowed = kind === "bug" || paid;
+  const allowed = can ? can("feedback.submit", { kind }) : kind === "bug";
 
   function review(event: React.FormEvent) {
     event.preventDefault();

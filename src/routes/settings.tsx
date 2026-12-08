@@ -98,6 +98,7 @@ import {
   copyOutlineAsMarkdown,
   exportOutlineAsOpml,
 } from "../data/outline-actions";
+import { membershipPermissions } from "../data/permissions";
 import { FREE_NODE_LIMIT, PLAN_LABELS, type PlanName } from "../data/plans";
 import { childrenOf } from "../data/tree";
 import { getTreeIndex } from "../data/tree-store";
@@ -1276,10 +1277,9 @@ function AppearanceSection() {
   const customTheme = isCustomTheme(colorTheme)
     ? colorTheme
     : customThemeToReopen();
+  const can = membershipPermissions(membership);
   const locked = (id: ColorThemeId) =>
-    membership.plan === "free" &&
-    id !== "default" &&
-    !(membership.legacyLeaf && id === "leaf");
+    !!can && !can("theme.save", { theme: id });
   const { textSize, setTextSize } = useTextSize();
   const preferences = useEditorFeatures();
   const [saving, setSaving] = useState<

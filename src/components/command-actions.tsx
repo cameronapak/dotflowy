@@ -38,6 +38,7 @@ import {
   exportOutlineAsOpml,
   setViewCollapsed,
 } from "../data/outline-actions";
+import { membershipPermissions } from "../data/permissions";
 import { useTree } from "../data/useTree";
 import { getViewRootId } from "../data/view-state";
 import { signOutAndReload } from "../lib/auth-client";
@@ -83,7 +84,12 @@ export function useGlobalActions(opts: {
   const { theme, setTheme } = useTheme();
   const colorTheme = useColorTheme();
   const { plan, state: membershipState, legacyLeaf } = useMembership();
-  const paid = plan !== null && plan !== "free";
+  // Rebuilt only when its inputs change, so the action list stays memoized.
+  const can = useMemo(
+    () => membershipPermissions({ state: membershipState, plan, legacyLeaf }),
+    [membershipState, plan, legacyLeaf],
+  );
+  const paid = !!can?.("agent.use");
   const { textSize, setTextSize } = useTextSize();
   const { showCompleted, setShowCompleted } = useShowCompleted();
   const spotlight = useSpotlightEnabled();
@@ -232,10 +238,7 @@ export function useGlobalActions(opts: {
     ];
     // Color themes (ADR 0082), then the light/dark Mode.
     for (const t of COLOR_THEMES) {
-      const locked =
-        plan === "free" &&
-        t.id !== "default" &&
-        !(legacyLeaf && t.id === "leaf");
+      const locked = !!can && !can("theme.save", { theme: t.id });
       a.push({
         id: `g:color-theme-${t.id}`,
         label: `Theme: ${t.label}`,
@@ -267,7 +270,7 @@ export function useGlobalActions(opts: {
       label: "Theme: Custom",
       description: isCustomTheme(colorTheme)
         ? "Current theme"
-        : plan === "free"
+        : can && !can("theme.save", { theme: customThemeToReopen() })
           ? "Preview. Keep it with Pro or Founding."
           : "Pick your own colors",
       disabled: membershipState !== "ready",
@@ -400,10 +403,9 @@ export function useGlobalActions(opts: {
     ];
   }, [
     globalActions,
-    plan,
     paid,
     membershipState,
-    legacyLeaf,
+    can,
     history,
     theme,
     setTheme,
