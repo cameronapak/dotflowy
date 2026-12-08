@@ -1,6 +1,7 @@
 import {
   ArrowDown01Icon,
   ArrowDown02Icon,
+  ArrowDownDoubleIcon,
   ArrowExpandIcon,
   ArrowLeft01Icon,
   ArrowLeft02Icon,
@@ -10,6 +11,7 @@ import {
   ArrowTurnForwardIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
+  ArrowUpDoubleIcon,
   AudioWave01Icon,
   BookOpen01Icon,
   Bookmark01Icon,
@@ -180,6 +182,8 @@ export const MonitorIcon = createIcon(ModernTvIcon);
 export const MoonIcon = createIcon(Moon02Icon);
 export const MoreIcon = createIcon(MoreHorizontalIcon);
 export const MoveIcon = createIcon(Move01Icon);
+export const MoveToBottomIcon = createIcon(ArrowDownDoubleIcon);
+export const MoveToTopIcon = createIcon(ArrowUpDoubleIcon);
 export const NumberedIcon = createIcon(LeftToRightListNumberIcon);
 export const OutdentIcon = createIcon(ListIndentDecreaseIcon);
 export const PaletteIcon = createIcon(Palette);

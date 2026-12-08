@@ -54,7 +54,22 @@ chose the ⋯ button.
    without navigating or changing access permissions. It also appears in
    Find through the shared action list.
 
+## Move to sibling edges
+
+Move to top and Move to bottom sit beside Move up/down in the row menu, Find,
+`/`, and the selection menu. They use their own double-chevron icons so they
+read apart from the one-step moves. They relink the selected instance, or a
+selection's whole sibling run in order, to the first or last position among
+all stored siblings, including filtered or hidden siblings. They never cross a
+parent boundary and preserve content and every subtree. The selection stays
+active afterwards, as it does for Move up/down.
+
+`moveNodesToEdge` runs the moves through `moveNode` inside one structural
+transaction and undo step. Existing parent-lock guards still apply; a run
+already at its edge creates no history entry. Quick-add excludes both
+commands, like the other structural row verbs.
+
 ## Not changed
 
-Selection (0018) keeps its own multi-node menu. Right-click on text stays
+Selection (0018) keeps its own menu. Right-click on text stays
 with the browser and the plugin `onContextMenu` seam.

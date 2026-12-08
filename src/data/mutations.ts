@@ -721,6 +721,38 @@ export function reorderManyNodes(
 }
 
 /**
+ * Move a contiguous sibling run (one node, or a node selection's roots in
+ * order) to the first or last position under its CURRENT parent, keeping the
+ * run's order. Edges are the stored sibling list, including filtered or hidden
+ * siblings, and the run never leaves its parent. Returns whether anything moved,
+ * so a move already at its edge adds no undo step. Rebuilds the index between
+ * moves; wrap in `runStructural` so the run lands as one batch (ADR 0009).
+ */
+export function moveNodesToEdge(
+  rootIds: readonly string[],
+  edge: "top" | "bottom",
+): boolean {
+  const start = buildTreeIndex(getLiveNodes());
+  const first = rootIds[0] ? start.byId.get(rootIds[0]) : undefined;
+  if (!first) return false;
+  const parentId = first.parentId;
+  const selected = new Set(rootIds);
+  let after =
+    edge === "top"
+      ? null
+      : (childrenOf(start, parentId)
+          .filter((n) => !selected.has(n.id))
+          .at(-1)?.id ?? null);
+  let moved = false;
+  for (const id of rootIds) {
+    if (moveNode(buildTreeIndex(getLiveNodes()), id, parentId, after))
+      moved = true;
+    after = id;
+  }
+  return moved;
+}
+
+/**
  * Move `nodeId` to be a child of `newParentId`, positioned immediately after
  * `afterSiblingId` (or as the first child when `afterSiblingId` is null). This
  * is the fused move that drag-and-drop performs: it changes parent AND sibling
