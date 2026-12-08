@@ -76,6 +76,7 @@ import {
   mirrorReplacementReason,
   moveDown,
   moveNode,
+  moveNodesToEdge,
   moveUp,
   outdent,
   removeNode,
@@ -3181,6 +3182,23 @@ function useNodeCommands({
             pendingFlash.current = key;
             // Mirror of onMoveUp: focusin usually covers a move-down (the row
             // remounts), but explicit centering keeps the two symmetric.
+            centerAfterMutation(() => refs.get(key) ?? null);
+          }
+        },
+
+        onMoveToEdge: (id, edge) => {
+          const plan = runStructural(() => {
+            const instanceId = instanceIdForKey(id);
+            const drop = capture(getTreeIndex(), id, null, { label: "move" });
+            if (moveNodesToEdge([instanceId], edge))
+              return { instanceId, activeKey: id };
+            drop();
+            return null;
+          });
+          if (plan) {
+            const key = focusKeyFor(plan.instanceId, plan.activeKey);
+            pendingFocus.current = key;
+            pendingFlash.current = key;
             centerAfterMutation(() => refs.get(key) ?? null);
           }
         },

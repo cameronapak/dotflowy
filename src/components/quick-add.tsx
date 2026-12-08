@@ -177,6 +177,8 @@ const STRUCTURAL_COMMAND_IDS = new Set([
   "mirror",
   "move-up",
   "move-down",
+  "move-to-top",
+  "move-to-bottom",
   "collapse",
   "expand",
   "zoom",
@@ -1113,6 +1115,7 @@ function QuickAddOverlay({
       onOutdent: noop,
       onMoveUp: noop,
       onMoveDown: noop,
+      onMoveToEdge: noop,
       onDeleteNode: noop,
       // Structural nav is suppressed by construction here, and a capture draft
       // has no "bullet above" to join into -- the mini editor binds no Backspace

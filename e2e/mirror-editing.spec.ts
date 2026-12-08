@@ -76,7 +76,7 @@ for (const mirrored of [false, true]) {
     ).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(
-      page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+      page.getByRole("menuitem", { name: /^Move(?! up| down| to)/ }),
     ).toBeFocused();
     await expect(page.locator(`li[data-node-id="${target}"]`)).toHaveAttribute(
       "data-selected",
@@ -595,7 +595,7 @@ test("selecting a mirror selects the INSTANCE, so delete removes only the mirror
   ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(
-    page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+    page.getByRole("menuitem", { name: /^Move(?! up| down| to)/ }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(text(page, "M")).toBeFocused();

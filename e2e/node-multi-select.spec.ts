@@ -184,7 +184,7 @@ test("filtered mirror selection uses its own render path for visibility, caret e
   ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(
-    page.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+    page.getByRole("menuitem", { name: /^Move(?! up| down| to)/ }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(text(page, "c").nth(0)).toBeFocused();
@@ -753,7 +753,7 @@ test("selection menu keyboard navigation preserves the slab, IME, and caret rest
   await page.keyboard.press(`${MOD}+a`);
   const menu = page.getByRole("menu", { name: "Selection actions" });
   const copy = menu.getByRole("menuitem", { name: /^Copy as Markdown/ });
-  const move = menu.getByRole("menuitem", { name: /^Move(?! up| down)/ });
+  const move = menu.getByRole("menuitem", { name: /^Move(?! up| down| to)/ });
   await expect(copy).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(
@@ -908,7 +908,7 @@ test("actions menu: Move relocates the whole run under one destination", async (
   ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(
-    menu.getByRole("menuitem", { name: /^Move(?! up| down)/ }),
+    menu.getByRole("menuitem", { name: /^Move(?! up| down| to)/ }),
   ).toBeFocused();
   await page.keyboard.press("Space");
 

@@ -122,7 +122,7 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
     .locator('[data-result-id="alpha"]')
     .getByRole("button", { name: "Node actions" })
     .tap();
-  await page.getByRole("option", { name: /^Move to/ }).tap();
+  await page.getByRole("option", { name: /^Move to…/ }).tap();
   const move = page.getByRole("dialog", { name: "Move node", exact: true });
   await expect(move.getByRole("combobox")).toBeFocused();
   await move.getByRole("combobox").fill("Bravo");

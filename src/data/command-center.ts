@@ -23,7 +23,12 @@ import type { CommandCenterAction } from "./command-center-types";
 import type { Node, TreeIndex } from "./tree";
 
 import { commandSpecs } from "../plugins/registry";
-import { lockCommand, paragraphCommand, unlockCommand } from "./core-commands";
+import {
+  lockCommand,
+  MOVE_TO_EDGE_COMMANDS,
+  paragraphCommand,
+  unlockCommand,
+} from "./core-commands";
 import { isMirrorsEnabled } from "./flags";
 import { outlineToMarkdown } from "./markdown";
 import { childrenOf } from "./tree";
@@ -187,6 +192,18 @@ export function buildNodeVerbActions(
         focusNode(id);
       },
     },
+    ...MOVE_TO_EDGE_COMMANDS.map((spec): CommandCenterAction => ({
+      id: `node:${spec.id}`,
+      label: spec.label,
+      description: spec.description,
+      icon: spec.icon,
+      scope: "node",
+      keywords: spec.keywords,
+      run: () => {
+        spec.run(id, bridge.getCtx());
+        focusNode(id);
+      },
+    })),
     {
       id: "node:complete",
       label: node.completed ? "Mark incomplete" : "Complete",

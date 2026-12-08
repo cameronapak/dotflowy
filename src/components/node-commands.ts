@@ -18,6 +18,8 @@ export interface NodeCommands {
   // reparents into the parent's adjacent sibling. See ADR 0009.
   onMoveUp: (id: string) => void;
   onMoveDown: (id: string) => void;
+  // Reorder within the current sibling group, never reparenting at an edge.
+  onMoveToEdge: (id: string, edge: "top" | "bottom") => void;
   // Delete a bullet and its entire subtree, then focus a neighbor.
   onDeleteNode: (id: string) => void;
   // Backspace at the start of a paragraph that HAS text: merge it into the row

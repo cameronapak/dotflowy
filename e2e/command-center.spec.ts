@@ -571,6 +571,155 @@ test("a row's More button and Mod+Shift+. open that bullet's actions", async ({
   await expect(page.locator('li[data-node-id="zephyr"]')).toHaveCount(0);
 });
 
+test("move to top and bottom keep the selected subtree in its sibling group", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    { id: "before", parentId: null, prevSiblingId: null, text: "Before" },
+    { id: "parent", parentId: null, prevSiblingId: "before", text: "Parent" },
+    { id: "after", parentId: null, prevSiblingId: "parent", text: "After" },
+    { id: "first", parentId: "parent", prevSiblingId: null, text: "First" },
+    {
+      id: "target",
+      parentId: "parent",
+      prevSiblingId: "first",
+      text: "Target",
+    },
+    { id: "last", parentId: "parent", prevSiblingId: "target", text: "Last" },
+    { id: "child", parentId: "target", prevSiblingId: null, text: "Child" },
+    { id: "deep", parentId: "child", prevSiblingId: null, text: "Deep" },
+  ]);
+  await openSeededOutline(page, { anchorId: "parent" });
+  const rows = page.locator(".outline-row .node-text");
+  const original = [
+    "Before",
+    "Parent",
+    "First",
+    "Target",
+    "Child",
+    "Deep",
+    "Last",
+    "After",
+  ];
+  await expect(rows).toHaveText(original);
+
+  // Whole-node selection includes the subtree; the move must not reparent it.
+  await text(page, "target").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
+  await expect(rows).toHaveText([
+    "Before",
+    "Parent",
+    "First",
+    "Last",
+    "Target",
+    "Child",
+    "Deep",
+    "After",
+  ]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rows).toHaveText(original);
+
+  // A multi-node run moves as one block, keeps its order, and stays selected.
+  const li = (id: string) => page.locator(`li[data-node-id="${id}"]`);
+  await text(page, "first").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
+  await expect(rows).toHaveText([
+    "Before",
+    "Parent",
+    "Last",
+    "First",
+    "Target",
+    "Child",
+    "Deep",
+    "After",
+  ]);
+  await expect(li("first")).toHaveAttribute("data-selected", "top");
+  await expect(li("deep")).toHaveAttribute("data-selected", "bottom");
+  await expect(li("last")).not.toHaveAttribute("data-selected", /.*/);
+  await page.getByRole("menuitem", { name: /^Move to top/ }).click();
+  await expect(rows).toHaveText(original);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rows).toHaveText([
+    "Before",
+    "Parent",
+    "Last",
+    "First",
+    "Target",
+    "Child",
+    "Deep",
+    "After",
+  ]);
+  // History ignores a second undo until the first one's echo lands, so
+  // restore the original order with another edge move instead.
+  await text(page, "last").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
+  await expect(rows).toHaveText(original);
+  await page.keyboard.press("Escape");
+
+  // A row menu must target its row even with the caret on another node.
+  const row = page.locator('li[data-node-id="target"] > .outline-row');
+  for (let i = 0; i < 2; i++) {
+    await text(page, "after").click();
+    await row.hover();
+    await row.getByRole("button", { name: "More actions for Target" }).click();
+    await page.getByRole("menuitem", { name: /^Move to top/ }).click();
+    await expect(rows).toHaveText([
+      "Before",
+      "Parent",
+      "Target",
+      "Child",
+      "Deep",
+      "First",
+      "Last",
+      "After",
+    ]);
+  }
+  // Repeating an edge action is a no-op, with no extra undo step.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rows).toHaveText(original);
+
+  // Find shares the actions and can move a whole top-level subtree.
+  await text(page, "parent").click();
+  await openPalette(page);
+  await page.getByRole("option", { name: /^Move to bottom/ }).click();
+  await expect(rows).toHaveText([
+    "Before",
+    "After",
+    "Parent",
+    "First",
+    "Target",
+    "Child",
+    "Deep",
+    "Last",
+  ]);
+  await openSeededOutline(page, { anchorId: "parent" });
+  await expect(rows).toHaveText([
+    "Before",
+    "After",
+    "Parent",
+    "First",
+    "Target",
+    "Child",
+    "Deep",
+    "Last",
+  ]);
+  // Slash actions use stored siblings even when the last sibling is filtered out.
+  await openSeededOutline(page, {
+    path: "/parent?q=Target",
+    anchorId: "target",
+  });
+  await placeCaret(text(page, "target"), "start");
+  await page.keyboard.type("/bottom");
+  await page.getByRole("option", { name: /^Move to bottom/ }).click();
+  await openSeededOutline(page, { path: "/parent", anchorId: "target" });
+  await expect(rows).toHaveText(["First", "Last", "Target", "Child", "Deep"]);
+});
+
 test("Copy link targets the row, preserves the view, and opens that node", async ({
   page,
   context,
