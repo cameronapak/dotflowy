@@ -13,8 +13,7 @@ test.each([
   ["John 3:16", "https://route.bible/jhn.3.16?src=dotflowy"],
   ["1 John 2:1", "https://route.bible/1jn.2.1?src=dotflowy"],
   ["Genesis 1", "https://route.bible/gen.1?src=dotflowy"],
-  ["Jhon 3:16", "https://route.bible/jhn.3.16?src=dotflowy"],
-  ["II Kngs 25:30", "https://route.bible/2ki.25.30?src=dotflowy"],
+  ["II Kings 25:30", "https://route.bible/2ki.25.30?src=dotflowy"],
   ["REV.22.21", "https://route.bible/rev.22.21?src=dotflowy"],
   ["REV.22.22", null],
   ["REV.23.1", null],
@@ -27,6 +26,28 @@ test.each([
   ["Hello 3", null], // not a book
   ["Revelation 99:99", null], // out of range
   ["just some plain text", null],
+  // Only exact book names and abbreviations chip. The parser also reads
+  // everyday words and misspellings as books ("is 2:15" -> Isaiah 2:15,
+  // "number 3" -> Numbers 3, "item 3" -> 1 Timothy 3, "like 3:30" -> Luke 3:30).
+  ["is 3", null],
+  ["Is 3", null],
+  ["is 3 4", null],
+  ["is 2:15", null],
+  ["Isa 53:5", "https://route.bible/isa.53.5?src=dotflowy"],
+  ["Isa 3", "https://route.bible/isa.3?src=dotflowy"],
+  ["am 5", null],
+  ["Act 3", null],
+  ["Acts 3", "https://route.bible/act.3?src=dotflowy"],
+  ["Pro 2", null],
+  ["number 3", null],
+  ["item 3", null],
+  ["seconds 3", null],
+  ["like 3:30", null],
+  ["Jhon 3:16", null],
+  ["II Kngs 25:30", null],
+  ["Numbers 3", "https://route.bible/num.3?src=dotflowy"],
+  ["Song of Solomon 2", "https://route.bible/sng.2?src=dotflowy"],
+  ["Ps 23", "https://route.bible/psa.23?src=dotflowy"],
   ["", null],
 ])("resolveBibleRef(%p) url -> %p", (ref, url) => {
   expect(resolveBibleRef(ref)?.url ?? null).toBe(url);
@@ -72,6 +93,15 @@ test.each([
 
 test.each([
   ["Read John 3:16 today", `Read [John 3:16](${JOHN_URL}) today`],
+  [
+    "Read John 3:16, then (Gen 1).",
+    `Read [John 3:16](${JOHN_URL}), then ([Gen 1](https://route.bible/gen.1?src=dotflowy)).`,
+  ],
+  // A reference must end at a word boundary: "is 3k" is not Isaiah 3, and a
+  // verse glued to letters does not fall back to the bare chapter.
+  ["it is 3k now", "it is 3k now"],
+  ["it is 33k now", "it is 33k now"],
+  ["John 3:16a", "John 3:16a"],
   // Invalid candidates and existing markdown or code stay put.
   [
     "Hello 3 [John 3:16](https://example.com) `Romans 8:28`",
