@@ -300,6 +300,69 @@ test("a row that still matches after editing stays visible on blur", async ({
   await expect(editor).not.toBeFocused();
 });
 
+test("a row created with Enter stays while you work in it", async ({
+  page,
+}) => {
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { path: "/?q=%23work", anchorId: "milk" });
+  const milk = row(page, "milk").locator(".node-text");
+  await placeCaret(milk, "end");
+  await milk.press("Enter");
+
+  // The new row never matched, yet it renders and owns the caret.
+  const rows = page.locator("li[data-node-id]");
+  await expect(rows).toHaveCount(3);
+  const created = rows.nth(1).locator(".node-text");
+  await expect(created).toBeFocused();
+  await page.keyboard.type("Draft");
+  await expect(created).toHaveText("Draft");
+  await expect(milk).toHaveText("Buy milk #work");
+  // Focus leaves the outline between rows. The created row survives it.
+  await page.waitForTimeout(50);
+  await expect(created).toBeFocused();
+
+  await page.keyboard.press("ArrowUp");
+  await expect(milk).toBeFocused();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByText("Draft")).toHaveCount(0);
+});
+
+test("a row that stops matching after Backspace-join stays while you work in it", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    { id: "plan", parentId: null, prevSiblingId: null, text: "Plan #work" },
+    {
+      id: "ship",
+      parentId: null,
+      prevSiblingId: "plan",
+      text: "Ship it #work",
+      // Backspace at a bullet's start first clears its marker; a paragraph joins.
+      kind: "paragraph",
+    },
+    { id: "mom", parentId: null, prevSiblingId: "ship", text: "Call mom" },
+  ]);
+  await openSeededOutline(page, { path: "/?q=%23work", anchorId: "plan" });
+  const ship = row(page, "ship").locator(".node-text");
+  // Editing out the tag keeps Ship it only through focus retention.
+  await ship.fill("Ship it");
+  await expect(ship).toBeFocused();
+  await placeCaret(ship, "start");
+  await ship.press("Backspace");
+
+  // The joined text turns the tag into #workShip, so Plan no longer matches.
+  const plan = row(page, "plan").locator(".node-text");
+  await expect(plan).toHaveText("Plan #workShip it");
+  await expect(plan).toBeFocused();
+  await page.waitForTimeout(50);
+  await expect(plan).toBeFocused();
+  await page.keyboard.type("s");
+  await expect(plan).toHaveText("Plan #worksShip it");
+
+  await filterPill(page).focus();
+  await expect(row(page, "plan")).toHaveCount(0);
+});
+
 test("a retained row stays filtered out after its focused editor unmounts", async ({
   page,
 }) => {
@@ -496,6 +559,37 @@ test("editing a mirrored descendant keeps only the focused path and its context 
   await expect(
     page.getByRole("region", { name: "No filter matches" }),
   ).toContainText('"#child"');
+});
+
+test("a retained row in a mirror stays visible after Tab", async ({ page }) => {
+  await seedOutline(page, [
+    ...tree.map((node) =>
+      node.id === "child" ? { ...node, prevSiblingId: "first" } : node,
+    ),
+    {
+      id: "first",
+      parentId: "source",
+      prevSiblingId: null,
+      text: "First step",
+    },
+  ]);
+  await openSeededOutline(page, { path: "/?q=%23child", anchorId: "scope" });
+  const editor = row(page, "child").last().locator(".node-text");
+  await editor.fill("Verify mirror traversal");
+  await expect(editor).toBeFocused();
+  await placeCaret(editor, "start");
+  await editor.press("Tab");
+
+  // Indenting moves the row under First step, which changes its render key.
+  const moved = row(page, "child").locator(".node-text");
+  await expect(moved).toHaveCount(1);
+  await expect(moved).toBeFocused();
+  await expect(row(page, "first")).toBeVisible();
+  await page.keyboard.type(" now");
+  await expect(moved).toHaveText("Verify mirror traversal now");
+
+  await filterPill(page).focus();
+  await expect(row(page, "child")).toHaveCount(0);
 });
 
 test("recovery counts stay local through mirrors and respect the completed setting", async ({
