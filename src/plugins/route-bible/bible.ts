@@ -10,6 +10,7 @@
 
 import {
   autocompletePassage,
+  BOOK_ALIAS_TO_OSIS,
   OSIS_BOOK_NAMES,
   toDisplayRef,
   toResolverUrl,
@@ -24,7 +25,9 @@ import { LINK_PATTERN, encodeUrlForMarkdown } from "../../data/links";
 // The Seam-A token fragment: detection PROPOSES, the parser DISPOSES. Mirrors
 // grab-bcv's own (internal, unexported) natural-text reference pattern, plus a
 // leading boundary so a reference must start at text-start, whitespace, or `(`
-// (so it never matches mid-word and `(John 3:16)` still chips).
+// (so it never matches mid-word and `(John 3:16)` still chips), and a trailing
+// one so it must end at text-end, whitespace, or punctuation ("is 3k" is not
+// Isaiah 3).
 //
 //   (?<=^|[\s(])         start-of-text, whitespace, or an opening paren
 //   (?:[1-3]\s*)?        optional book number -- "1 John", "2 Cor"
@@ -32,16 +35,46 @@ import { LINK_PATTERN, encodeUrlForMarkdown } from "../../data/links";
 //   (?:\s+of\s+[A-Za-z]+)?  "Song of Solomon"
 //   \s+\d+               a chapter -- REQUIRED, so a book name alone never chips
 //   (?:(?::|\s)\d+(?:-\d+)?)?  an optional `:verse` (or space-verse) with range
+//   (?!\w|:\d)           no word character next, and no `:digit` -- so backtracking
+//                        can't drop a glued verse ("John 3:16a") to chip "John 3"
 //
 // Deliberately liberal (case-insensitive, space-or-colon verse separator) per
 // ADR 0001 -- it over-matches, and `resolveBibleRef` rejects anything grab-bcv
-// won't parse ("Hello 3", "Revelation 99:99"). Tighten the regex later if the
-// false positives ("Matthew 5 minutes") are felt in real use.
+// won't parse ("Hello 3", "Revelation 99:99") or whose book word isn't an exact
+// book name or abbreviation (`isExactBookAlias`).
+// "Matthew 5 minutes" still chips; tighten further if that is felt in real use.
 export const BIBLE_REF_PATTERN =
-  "(?<=^|[\\s(])(?:[1-3]\\s*)?[A-Za-z]+(?:\\s+of\\s+[A-Za-z]+)?\\s+\\d+(?:(?::|\\s)\\d+(?:-\\d+)?)?";
+  "(?<=^|[\\s(])(?:[1-3]\\s*)?[A-Za-z]+(?:\\s+of\\s+[A-Za-z]+)?\\s+\\d+(?:(?::|\\s)\\d+(?:-\\d+)?)?(?!\\w|:\\d)";
 
 /** The route.bible base every reference resolves against. */
 const ROUTE_BIBLE_BASE = "https://route.bible";
+
+// Book aliases that are also everyday English: "it is 3", "standup is 2:15",
+// "I am 5 min out", "Act 3", "AirPods Pro 2", "PR 3". These never chip in prose;
+// the full name or a longer abbreviation ("Isa 53:5") does. Standard Bible abbreviations that collide
+// less often ("Gen 3", "Rev 3", "Col 3", "Ps 23") are left out on purpose.
+const EVERYDAY_WORD_ALIASES = new Set([
+  "is",
+  "am",
+  "he",
+  "re",
+  "act",
+  "ex",
+  "pro",
+  "pr",
+]);
+
+/** Whether prose text names its book exactly: one of grab-bcv's aliases and not
+ *  an everyday word. grab-bcv also fuzzy-matches ("number" -> Numbers, "item"
+ *  -> 1 Timothy, "like" -> Luke, "Jhon" -> John), which chips ordinary prose and
+ *  clock times, so a typo never chips; the passage editor still accepts one. */
+function isExactBookAlias(token: string): boolean {
+  const key = token
+    .replace(/[\s\d:.-]+$/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return BOOK_ALIAS_TO_OSIS.has(key) && !EVERYDAY_WORD_ALIASES.has(key);
+}
 
 /**
  * Validate a detected candidate and build its route.bible URL, or null if it
@@ -52,6 +85,7 @@ const ROUTE_BIBLE_BASE = "https://route.bible";
 export function resolveBibleRef(token: string): { url: string } | null {
   const parsed = tryParsePassage(token);
   if (!parsed.ok) return null;
+  if (!isExactBookAlias(token)) return null;
   try {
     return {
       url: toResolverUrl(ROUTE_BIBLE_BASE, parsed.value, {
