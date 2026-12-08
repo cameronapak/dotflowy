@@ -13,7 +13,7 @@ import {
   type Reward,
   type RewardResult,
 } from "../src/data/pro-reward";
-import { sessionPermissions } from "./plan";
+import { sessionRole } from "./plan";
 
 export const REWARD_DAYS_MS = 30 * 86400_000;
 const BILLABLE =
@@ -1021,12 +1021,7 @@ const readInput = Effect.fn("Rewards.readInput")(function* (
 
 export const handleRewards = Effect.fn("Rewards.request")(
   function* (request: Request, env: Env, session: Session, admin: boolean) {
-    if (
-      admin &&
-      !(yield* storage(() => sessionPermissions(session, env)))?.(
-        "admin.access",
-      )
-    )
+    if (admin && !sessionRole(session, env)?.("admin.access"))
       return json({ error: "not found" }, 404);
     if (!session) return json({ error: "unauthorized" }, 401);
     const url = new URL(request.url);

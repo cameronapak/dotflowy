@@ -1,10 +1,10 @@
 /// <reference types="@cloudflare/workers-types" />
 
-import type { CallerScope, Can, Principal } from "../src/data/permissions";
+import type { CallerScope, Principal, RoleCan } from "../src/data/permissions";
 import type { PlanName as Plan } from "../src/data/plans";
 import type { ChangeOp } from "../src/data/wire-schema";
 
-import { isPaidPlan, permissionsFor } from "../src/data/permissions";
+import { isPaidPlan, rolePermissionsFor } from "../src/data/permissions";
 import { FREE_NODE_LIMIT } from "../src/data/plans";
 import { isAdminSession, type IdentityEnv } from "./identity";
 
@@ -152,15 +152,14 @@ export async function getPrincipal(
   };
 }
 
-/** The checker for a signed-in browser request, or null without a session. */
-export async function sessionPermissions(
+/** Role checks for a signed-in browser request, or null without a session.
+ *  Reads no billing storage, so admin surfaces cannot fail on a D1 error. */
+export function sessionRole(
   session: { user: { id: string; email: string } } | null,
-  env: { DB: D1Database } & IdentityEnv,
-): Promise<Can | null> {
+  env: IdentityEnv,
+): RoleCan | null {
   if (!session) return null;
-  return permissionsFor(
-    await getPrincipal(session.user.id, env, "session", session),
-  );
+  return rolePermissionsFor(isAdminSession(session, env), "session");
 }
 
 /** Active founding seats, for the 50-seat checkout gate and the pricing

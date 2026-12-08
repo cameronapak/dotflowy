@@ -21,7 +21,7 @@ import {
 import { permissionsFor } from "../src/data/permissions";
 import { PLAN_LABELS } from "../src/data/plans";
 import { sendEmail, type EmailEnv } from "./email";
-import { getPrincipal, sessionPermissions } from "./plan";
+import { getPrincipal, sessionRole } from "./plan";
 
 export interface FeedbackEnv extends EmailEnv {
   DB: D1Database;
@@ -367,8 +367,7 @@ export const readFeedbackSubmissions = Effect.fn("Feedback.read")(function* (
   session: FeedbackSession,
 ) {
   // A second line behind MCP's own check, which uses the caller's real scope.
-  const can = yield* database(() => sessionPermissions(session, env));
-  if (!can?.("feedback.readInbox"))
+  if (!sessionRole(session, env)?.("admin.readFeedback"))
     return yield* Effect.fail(fail(404, "not_found", "Unknown tool."));
   const rows = yield* database(() =>
     env.DB.prepare(`
@@ -557,8 +556,7 @@ export const handleFeedbackInboxRequest = Effect.fn("Feedback.inbox")(
   ) =>
     respond(
       Effect.gen(function* () {
-        const can = yield* database(() => sessionPermissions(session, env));
-        if (!session || !can?.("admin.access"))
+        if (!session || !sessionRole(session, env)?.("admin.access"))
           return json({ error: "not_found" }, 404);
         if (request.method === "POST") {
           if (

@@ -4,9 +4,10 @@ status: accepted
 
 # One permission table, checked with Permix
 
-Who may do what is decided in one pure module, `src/data/permissions.ts`, that
-the Worker and the client both import (the `spoiler.ts` cross-tsconfig pattern,
-[ADR 0014](./0014-validate-the-worker-do-trust-boundary.md)). It declares a
+Who may do what is decided in one pure module, `src/data/permissions.ts`. It
+follows the `spoiler.ts` cross-tsconfig pattern
+([ADR 0014](./0014-validate-the-worker-do-trust-boundary.md)) so the client can
+import it too; today only the Worker does. It declares a
 typed [Permix](https://permix.letstri.dev) definition and one `rulesFor(principal)`
 function. Cam chose Permix over a hand-written `can()` module in December 2026.
 
@@ -18,11 +19,13 @@ credential scope. The `Principal` holds only server-owned facts: `plan`,
 from [ADR 0086](./0086-scoped-expiring-api-keys.md); OAuth MCP tokens are
 `write`), and the one legacy Leaf account. The Worker builds it with
 `getPrincipal` in `worker/plan.ts` from the billing `user.id`, never the
-resolved DO id. Admin comes only from a session that passes `isAdminSession`.
+resolved DO id. Admin comes only from `isAdminSession`, applied to the browser
+session or, for MCP, to the token owner's `user` row read fresh per request.
 
-`isPaidPlan` is the single definition of a paid plan. Every gate, the node
-ceiling, and trial eligibility read it, so a new plan name cannot be paid at one
-site and free at another.
+`isPaidPlan` is the single definition of a paid plan. Every Worker gate, the
+node ceiling, and trial eligibility read it, so a new plan name cannot be paid
+at one site and free at another. Client gates and email copy still compare plan
+names until phase 3.
 
 These stay outside the table because they are not yes/no facts about the
 caller: lock validation ([ADR 0067](./0067-owner-controlled-node-locking.md)),
@@ -43,9 +46,13 @@ hydration to send rules to the client either: function rules such as
 moves to the table, send it the principal's facts and run the same `rulesFor`.
 
 A denied check keeps each route's existing status code and message; Permix
-answers the question, and the route still owns its response. Signed-in routes
-get their checker from `sessionPermissions`; every admin route asks for
-`admin.access`, which requires a browser session.
+answers the question, and the route still owns its response. Plan gates build
+their checker with `getPrincipal` and `permissionsFor`.
+
+Admin surfaces use `sessionRole` instead, which checks `admin.access` (browser
+session only) and `admin.readFeedback` without reading billing storage. An
+admin check therefore adds no D1 read and cannot turn a 404 into a 500 when D1
+fails. `rolePermissionsFor` shares its rules with the full table.
 
 Hot paths that must not read the account use `scopePermissionsFor(scope)`,
 which shares the credential rules with the full table. The editor's field and
@@ -63,7 +70,7 @@ declaration drives discovery, direct calls, and the published `readOnlyHint`:
 - Without `outline.write` (a Read-only key), discovery hides the tool and a
   direct call gets the read-only message. A tool that does not require it is
   published read-only.
-- Without `feedback.readInbox` (not an admin), the tool is hidden and a direct
+- Without `admin.readFeedback` (not an admin), the tool is hidden and a direct
   call is an unknown tool.
 
 The browser allowlist from ADR 0098 stays separate: it names which tools a

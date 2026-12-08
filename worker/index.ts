@@ -86,7 +86,7 @@ import {
   getPlan,
   getPrincipal,
   nodeLimitForPlan,
-  sessionPermissions,
+  sessionRole,
 } from "./plan";
 import { handleRewards } from "./pro-reward";
 import { trialCheckout } from "./pro-trial";
@@ -893,7 +893,7 @@ function handleApiRequest(
         : yield* Effect.promise(() =>
             auth.api.getSession({ headers: request.headers }),
           );
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       if (!bearerAuthorized && !can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
@@ -922,7 +922,7 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
@@ -944,7 +944,7 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
@@ -981,7 +981,7 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
@@ -1026,7 +1026,7 @@ function handleApiRequest(
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
       );
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       if (!can?.("admin.access")) {
         return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
       }
@@ -1114,12 +1114,6 @@ function handleApiRequest(
           },
         );
       }
-      // MCP (agent access) is a paid capability (#152/#170). Resolve the plan
-      // from the token's `userId` — the Better Auth id the subscription table is
-      // keyed on (never the resolved DO id, which collapses the owner to
-      // 'default'). A free token gets a clean in-protocol error on tool calls
-      // (handleMcp), not a 500. An operator comps themselves with a manual
-      // subscription row (getPlan treats it as paid).
       // Token ownership gives the real account. Re-read server-owned identity
       // for current admin policy, including the legacy email fallback.
       const mcpUser = yield* Effect.promise(() =>
@@ -1127,6 +1121,12 @@ function handleApiRequest(
           .bind(token.userId)
           .first<{ id: string; email: string }>(),
       );
+      // MCP (agent access) is a paid capability (#152/#170). Resolve the plan
+      // from the token's `userId`, the Better Auth id the subscription table is
+      // keyed on (never the resolved DO id, which collapses the owner to
+      // 'default'). A free token gets a clean in-protocol error on tool calls
+      // (handleMcp), not a 500. An operator comps themselves with a manual
+      // subscription row (getPlan treats it as paid).
       const mcpCan = permissionsFor(
         yield* Effect.promise(() =>
           getPrincipal(
@@ -1215,9 +1215,7 @@ function handleApiRequest(
               redirectHost: new URL(consent.redirectURI).host,
               scopes: consent.scope,
               email: session.user.email,
-              admin: !!(yield* Effect.promise(() =>
-                sessionPermissions(session, env),
-              ))?.("admin.access"),
+              admin: !!sessionRole(session, env)?.("admin.access"),
             },
             200,
             { "cache-control": "private, no-store" },
@@ -1288,7 +1286,7 @@ function handleApiRequest(
     if (url.pathname === "/api/account-capabilities") {
       if (request.method !== "GET")
         return json({ error: "method not allowed" }, 405, { Allow: "GET" });
-      const can = yield* Effect.promise(() => sessionPermissions(session, env));
+      const can = sessionRole(session, env);
       return json({ admin: !!can?.("admin.access") }, 200, {
         "cache-control": "private, no-store",
       });

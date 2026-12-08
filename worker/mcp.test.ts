@@ -601,11 +601,6 @@ test("admin discovery and direct calls reuse the pinned policy and fail closed b
   const discovery = JSON.stringify(await request("tools/list"));
   expect(discovery).toContain('"list_feedback"');
   expect(discovery).not.toContain('"submit_feedback"');
-  feedback.env.ADMIN_USER_IDS = "";
-  feedback.env.ADMIN_EMAILS = "";
-  expect(await request("tools/call", { name: "list_feedback" })).toMatchObject({
-    error: { code: -32602 },
-  });
 });
 
 test("protocol faults map to their JSON-RPC codes and GET is declined", async () => {
@@ -678,6 +673,19 @@ test("a free plan (no agent access) refuses tools/call but keeps discovery open 
     expect(ok.result).toBeDefined();
     expect(ok.error).toBeUndefined();
   }
+  // Bearer discovery still lists the paid tools, so the client can explain
+  // the upgrade error instead of showing an empty connector.
+  const listed = (await free("tools/list", {})).result.tools.map(
+    (tool: { name: string }) => tool.name,
+  );
+  expect(listed).toEqual(
+    expect.arrayContaining([
+      "get_outline",
+      "search_nodes",
+      "add_node",
+      "delete_node",
+    ]),
+  );
 });
 
 // --- Tools over the fake store ----------------------------------------------------

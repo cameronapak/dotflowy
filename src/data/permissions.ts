@@ -1,5 +1,6 @@
 // The one table of who may do what (ADR 0100). Pure and binding-free, like
-// spoiler.ts, so the Worker enforces and the client hints from the same rules.
+// spoiler.ts, so the client can later hint from the same rules the Worker
+// enforces. Today only the Worker imports it.
 //
 // A check answers a yes/no question about the CALLER: their plan, admin role,
 // and credential scope. Facts that are not yes/no about the caller stay where
@@ -22,21 +23,28 @@ export type ScopeDefinition = {
   outline: ["read", "write", "lock"];
 };
 
-export type PermissionDefinition = ScopeDefinition & {
-  /** Outline tools over MCP, the CLI, and WebMCP. A paid capability. */
-  agent: ["use"];
-  /** `daily` appends to a daily note (`/api/capture`, Apple Shortcut);
-   *  `connect` manages or receives a paid external connection such as Sandbar
-   *  Stream (ADR 0097). */
-  capture: ["daily", "connect"];
-  theme: [{ name: "save"; type: { theme: string }; required: true }];
-  feedback: [
-    { name: "submit"; type: { kind: FeedbackKind }; required: true },
-    "readInbox",
-  ];
-  /** Operator surfaces: restore, backups, announce, rewards, the inbox UI. */
-  admin: ["access"];
+/** What the credential plus the admin role allow, with no plan lookup. Admin
+ *  surfaces check this so they never depend on billing storage. */
+export type RoleDefinition = {
+  /** `access`: operator pages (restore, backups, announce, rewards, the inbox
+   *  UI), browser session only. `readFeedback`: the feedback inbox, also over
+   *  an admin's MCP token or Read-only/Read and write key. */
+  admin: ["access", "readFeedback"];
 };
+
+export type PermissionDefinition = ScopeDefinition &
+  RoleDefinition & {
+    /** Outline tools over MCP, the CLI, and WebMCP. A paid capability. */
+    agent: ["use"];
+    /** `daily` appends to a daily note (`/api/capture`, Apple Shortcut);
+     *  `connect` manages or receives a paid external connection such as Sandbar
+     *  Stream (ADR 0097). */
+    capture: ["daily", "connect"];
+    theme: [{ name: "save"; type: { theme: string }; required: true }];
+    feedback: [
+      { name: "submit"; type: { kind: FeedbackKind }; required: true },
+    ];
+  };
 
 /** How the caller reached the Worker. `session` is the signed-in browser;
  *  `capture`, `read`, and `write` are API-key presets (ADR 0086), and OAuth
@@ -63,6 +71,11 @@ const outlineRules = (scope: CallerScope) => ({
   lock: scope === "session",
 });
 
+const roleRules = (admin: boolean, scope: CallerScope) => ({
+  access: admin && scope === "session",
+  readFeedback: admin && scope !== "capture",
+});
+
 export function rulesFor(principal: Principal) {
   const paid = isPaidPlan(principal.plan);
   const { scope } = principal;
@@ -70,7 +83,8 @@ export function rulesFor(principal: Principal) {
     agent: { use: paid },
     outline: outlineRules(scope),
     capture: {
-      daily: scope === "capture" || scope === "write",
+      // A session captures through the share target (/api/share).
+      daily: scope !== "read",
       connect: paid,
     },
     theme: {
@@ -81,9 +95,8 @@ export function rulesFor(principal: Principal) {
     },
     feedback: {
       submit: ({ kind }: { kind: FeedbackKind }) => kind === "bug" || paid,
-      readInbox: principal.admin && scope !== "capture",
     },
-    admin: { access: principal.admin && scope === "session" },
+    admin: roleRules(principal.admin, scope),
   };
 }
 
@@ -99,3 +112,9 @@ export type PermissionPath = RulesPaths<PermissionDefinition>;
 export const scopePermissionsFor = (scope: CallerScope) =>
   createCheck<ScopeDefinition>({ outline: outlineRules(scope) });
 export type ScopeCan = ReturnType<typeof scopePermissionsFor>;
+
+/** Role checks without a plan lookup, for admin surfaces. Agrees with
+ *  `permissionsFor` by construction. */
+export const rolePermissionsFor = (admin: boolean, scope: CallerScope) =>
+  createCheck<RoleDefinition>({ admin: roleRules(admin, scope) });
+export type RoleCan = ReturnType<typeof rolePermissionsFor>;

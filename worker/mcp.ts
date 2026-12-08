@@ -203,7 +203,7 @@ function publishedSchema(schema: Schema.Top): EffectJsonSchema.JsonSchema {
   return jsonSchema;
 }
 
-const toolList: ToolDescriptor[] = tools.map((tool) => {
+const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
   const descriptor: ToolDescriptor = {
     name: tool.name,
     description: tool.description,
@@ -217,7 +217,8 @@ const toolList: ToolDescriptor[] = tools.map((tool) => {
   };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;
-});
+};
+const published = tools.map((tool) => ({ tool, descriptor: describe(tool) }));
 // Browser clients vary in their confirmation behavior. Leave irreversible
 // deletes, bulk imports, and sending feedback to the existing human UI until
 // there is a review path. New MCP tools are not implicitly exposed here.
@@ -281,7 +282,7 @@ function handleToolCall(
   const tool = tools.find((t) => t.name === call.name);
   if (
     !tool ||
-    (tool.requires.includes("feedback.readInbox") && !can("feedback.readInbox"))
+    (tool.requires.includes("admin.readFeedback") && !can("admin.readFeedback"))
   )
     return Effect.succeed(
       rpcError(id, INVALID_PARAMS, `unknown tool: ${call.name}`),
@@ -304,7 +305,7 @@ function handleToolCall(
   const decodeInput = Schema.decodeUnknownEffect(
     tool.input,
     ["submit_feedback", "list_my_feedback"].includes(tool.name) ||
-      tool.requires.includes("feedback.readInbox")
+      tool.requires.includes("admin.readFeedback")
       ? { onExcessProperty: "error" }
       : undefined,
   );
@@ -364,13 +365,15 @@ function dispatch(
         rpcResult(id, {
           // Bearer discovery keeps paid tools visible to a free caller so its
           // client can show why calls fail; the browser hides them.
-          tools: toolList.filter(
-            (descriptor, index) =>
-              (!browser || browserTools.has(descriptor.name)) &&
-              tools[index]!.requires.every(
-                (path) => can(path) || (path === "agent.use" && !browser),
-              ),
-          ),
+          tools: published
+            .filter(
+              ({ tool }) =>
+                (!browser || browserTools.has(tool.name)) &&
+                tool.requires.every(
+                  (path) => can(path) || (path === "agent.use" && !browser),
+                ),
+            )
+            .map(({ descriptor }) => descriptor),
         }),
       );
     case "tools/call":

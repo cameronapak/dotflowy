@@ -129,14 +129,24 @@ test.each([
   [
     "admin read key inbox",
     caller({ admin: true, scope: "read" }),
-    "feedback.readInbox",
+    "admin.readFeedback",
     undefined,
     true,
   ],
   [
+    "admin capture key inbox",
+    caller({ admin: true, scope: "capture" }),
+    "admin.readFeedback",
+    undefined,
+    false,
+  ],
+  // The share target captures from a signed-in session.
+  ["session daily", caller({}), "capture.daily", undefined, true],
+  ["free session connect", caller({}), "capture.connect", undefined, false],
+  [
     "paid non-admin inbox",
     caller({ plan: "founding" }),
-    "feedback.readInbox",
+    "admin.readFeedback",
     undefined,
     false,
   ],
