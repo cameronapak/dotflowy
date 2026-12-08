@@ -51,6 +51,7 @@ import {
   isWholeViewSelected,
   refreshSelection,
   selectAllInView,
+  selectionStartedFromCaret,
   selectSingle,
   selectSpan,
   useIsSelectionActive,
@@ -232,7 +233,9 @@ function makeSelectionOps({
       capture(getTreeIndex(), deletable[0]!, null, { label: "delete" });
       removeManyNodes(deletable);
     });
-    pendingFocus.current = above ?? below ?? rootId;
+    // A selection begun without a caret (a swipe) keeps the keyboard closed.
+    if (selectionStartedFromCaret())
+      pendingFocus.current = above ?? below ?? rootId;
     clearSelection();
   };
 
@@ -250,7 +253,12 @@ function makeSelectionOps({
   const move = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids], "move", restoreOnDismiss());
+    openMoveDialog(
+      [...ids],
+      "move",
+      restoreOnDismiss(),
+      selectionStartedFromCaret(),
+    );
     clearSelection();
   };
 
@@ -260,7 +268,12 @@ function makeSelectionOps({
   const mirror = () => {
     const ids = getSelectionRootIds();
     if (ids.length === 0) return;
-    openMoveDialog([...ids], "mirror", restoreOnDismiss());
+    openMoveDialog(
+      [...ids],
+      "mirror",
+      restoreOnDismiss(),
+      selectionStartedFromCaret(),
+    );
     clearSelection();
   };
 

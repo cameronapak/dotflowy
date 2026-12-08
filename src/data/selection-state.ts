@@ -368,6 +368,28 @@ const selectionActor = createActor(selectionMachine).start();
 
 const snapshot = () => selectionActor.getSnapshot();
 
+// Whether a row's text held the caret when the current selection began. On a
+// phone that means the keyboard was open; a swipe or circle tap starts with
+// none, and an action that ends the selection must not raise it (ADR 0099).
+// Every keyboard entry (Shift+arrow, Cmd+A) starts from a caret. Read at the
+// idle -> selecting flip, synchronously inside the entry's send.
+let startedFromCaret = false;
+let wasSelecting = false;
+selectionActor.subscribe((snap) => {
+  const selecting = snap.value === "selecting";
+  if (selecting && !wasSelecting) {
+    const el = document.activeElement;
+    startedFromCaret = el instanceof HTMLElement && !!el.closest(".node-text");
+  }
+  wasSelecting = selecting;
+});
+
+/** Whether the current (or just-cleared) selection began with the caret in a
+ *  row's text, so ending it may put a caret back. */
+export function selectionStartedFromCaret(): boolean {
+  return startedFromCaret;
+}
+
 // --- public API (now backed by the actor) -----------------------------------
 
 /** The selected ROOT ids (subtrees implied), in visible order. Empty when no

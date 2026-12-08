@@ -90,6 +90,7 @@ export function MoveDialog() {
   const [targets, setTargets] = useState<string[] | null>(null);
   const [mode, setMode] = useState<MoveMode>("move");
   const [query, setQuery] = useState("");
+  const [focusSearch, setFocusSearch] = useState(true);
   const onClose = useRef<MoveDialogClose | null>(null);
   const mounted = useSyncExternalStore(
     () => () => {},
@@ -98,11 +99,12 @@ export function MoveDialog() {
   );
 
   useEffect(() => {
-    setMoveDialogOpener((nodeIds, nextMode, close) => {
+    setMoveDialogOpener((nodeIds, nextMode, close, nextFocusSearch = true) => {
       onClose.current?.(false);
       onClose.current = close ?? null;
       setTargets(nodeIds);
       setMode(nextMode);
+      setFocusSearch(nextFocusSearch);
       setQuery("");
     });
     return () => {
@@ -116,6 +118,7 @@ export function MoveDialog() {
     <MoveDialogInner
       nodeIds={targets}
       mode={mode}
+      focusSearch={focusSearch}
       onOpenChange={(next, picked = false) => {
         if (!next) {
           setTargets(null);
@@ -134,12 +137,15 @@ export function MoveDialog() {
 function MoveDialogInner({
   nodeIds,
   mode,
+  focusSearch,
   onOpenChange,
   query,
   setQuery,
 }: {
   nodeIds: string[] | null;
   mode: MoveMode;
+  /** False leaves the search box unfocused on open (no phone keyboard). */
+  focusSearch: boolean;
   /** `picked` is true when a destination was chosen, not a dismissal. */
   onOpenChange: (next: boolean, picked?: boolean) => void;
   query: string;
@@ -301,6 +307,7 @@ function MoveDialogInner({
     <CommandDialog
       open={open}
       onOpenChange={(next) => onOpenChange(next)}
+      initialFocus={focusSearch ? undefined : false}
       title={copy.title}
       description={copy.description}
     >
