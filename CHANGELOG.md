@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.21.5
+
+### Patch Changes
+
+- 0e05c9e: Pressing Cmd+B, Cmd+I, Cmd+U, Cmd+Shift+X, Cmd+Shift+S, or Cmd+Shift+H on selected text a second time now removes the formatting it just added, instead of inserting an empty pair of markers.
+
 ## 3.21.4
 
 ### Patch Changes
