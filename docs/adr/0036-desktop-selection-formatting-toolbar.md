@@ -55,14 +55,17 @@ or _flanking_ it) and **guards a single-char marker against a doubled one**
 (`*` must not match `**`, `~` not `~~`), which is the only real subtlety now that
 v1 emphasis is flat (no nesting).
 
-**Every marker toggle re-selects the interior.** After a wrap the interior stays
-selected, so the toolbar button stays lit and a re-press of the button, a hotkey
-(`Mod+B`/`Mod+I`/`Mod+U`/`Mod+Shift+X`, spoiler's `Mod+Shift+S`), or the matching
-slash command toggles straight back off. The keymap and slash path first
-collapsed the caret just past the interior to leave no lingering range, but then
-a second `Mod+B` had no selection to unwrap and inserted an empty `****` pair,
-which read as broken (feedback report #8). `toggleWrapSelection` now always
-re-selects, so it takes no `reselect` option.
+**Every toggle re-selects the interior.** After a wrap the interior stays
+selected, so the toolbar button stays lit and a re-press of the button or its
+hotkey (`Mod+B`/`Mod+I`/`Mod+U`/`Mod+Shift+X`, spoiler's `Mod+Shift+S`,
+highlight's `Mod+Shift+H`) toggles straight back off. The hotkeys first
+collapsed the caret just past the interior to leave no lingering range (and
+highlight's was add-only), but then a second `Mod+B` had no selection to unwrap
+and inserted an empty `****` pair, which read as broken (feedback report #8).
+`toggleWrapSelection` now always re-selects, so it takes no `reselect` option,
+and the highlight hotkey uses the toolbar's `toggleHighlightSelection`. The
+slash commands share the same toggles, but typing `/` replaces any selection, so
+in practice they insert an empty pair with the caret inside.
 
 **Highlight and link are the two special cases.**
 
@@ -86,9 +89,9 @@ re-selects, so it takes no `reselect` option.
   on a second press reads as a bug; toggle is what a formatting toolbar is.
 - **A generic marker toggle for highlight.** Its in-source color emoji would be
   left as literal junk on a naive fence-strip; the whole-run strip is correct.
-- **Re-select on the keymap path too.** The lingering range broke the e2e
-  reload between iterations; collapsing matches the original keyboard feel and is
-  side-effect-free.
+- **Collapse the caret after a hotkey wrap.** Chosen first, to match the old
+  keyboard feel and leave no lingering range for the e2e reloads, then reversed:
+  a second press inserted an empty pair instead of unwrapping (report #8).
 - **Fixed toolbar position.** Disconnected from the text; the floating capsule
   reads as attached to the selection.
 - **All-pointer (desktop + touch).** Collides with the OS selection callout on
@@ -100,5 +103,7 @@ re-selects, so it takes no `reselect` option.
 
 **e2e.** `e2e/selection-format-toolbar.spec.ts` covers fine-pointer mount /
 collapsed-caret hide, bold toggle on+off with the lit state, highlight
-default-blue, link create via the popover, and coarse-pointer non-mount. The
+default-blue, link create via the popover, and coarse-pointer non-mount.
+`e2e/emphasis.spec.ts` covers each marker hotkey toggling off on a second press.
+The
 pure planner is unit-tested in `src/data/inline-wrap.test.ts`.

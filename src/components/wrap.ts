@@ -1,7 +1,7 @@
 // Selection-wrap helpers for marker-fenced inline tokens (ADR 0025 / 0035 /
-// 0036). The emphasis slash commands + keymap (`/bold`, Cmd+B, ...), the
-// highlight plugin, and the desktop selection formatting toolbar all want to
-// wrap the current SELECTION in a marker pair (or, with no selection, insert an
+// 0036). The emphasis, spoiler, and highlight slash commands + keymaps
+// (`/bold`, Cmd+B, ...) and the selection formatting toolbars all TOGGLE a
+// marker pair over the current SELECTION (or, with no selection, insert an
 // empty pair). Everything operates in SOURCE space (readSource +
 // getSelectionRange + setCaretOffset/setSelectionOffsets) so a folded link
 // elsewhere on the line keeps its url; mirrors paste.ts's mechanics.
@@ -52,45 +52,6 @@ export function readActiveSelectionSource(): {
   return { source, start: range.start, end: range.end };
 }
 
-/** Wrap the selection (or insert an empty pair) inside the focused
- *  contentEditable, placing the caret just after the wrapped interior (or at the
- *  start of an empty pair). ADD-only -- pressing it twice double-wraps. Kept for
- *  the highlight plugin's keymap/slash, whose in-source color emoji makes a
- *  clean toggle-off the color menu's job. Returns false when nothing is focused. */
-export function wrapSelectionOrInsert(
-  nodeId: string,
-  marker: MarkerPair,
-  onTextChange: (id: string, text: string) => void,
-): boolean {
-  const el = activeEditable();
-  if (!el) return false;
-
-  const source = readSource(el);
-  const range = getSelectionRange(el) ?? {
-    start: source.length,
-    end: source.length,
-  };
-  const { start, end } = range;
-  const hasSelection = end > start;
-
-  const interior = source.slice(start, end);
-  const next =
-    source.slice(0, start) +
-    marker.pre +
-    interior +
-    marker.post +
-    source.slice(end);
-
-  const caret = hasSelection
-    ? start + marker.pre.length + interior.length
-    : start + marker.pre.length;
-
-  onTextChange(nodeId, next);
-  decorate(el, next, caret, false);
-  setCaretOffset(el, caret);
-  return true;
-}
-
 /** TOGGLE the marker over the current selection: unwrap if already wrapped,
  *  else wrap (an empty selection inserts an empty pair with the caret inside).
  *  Used by the emphasis and spoiler keymap/slash and the selection toolbars.
@@ -134,9 +95,10 @@ const HIGHLIGHT_MARKER: MarkerPair = { pre: "==", post: "==" };
  *  which is exactly how the toolbar leaves the selection after a wrap) -- is
  *  stripped back to its interior WITH its color emoji removed (via
  *  parseHighlight); anything else is wrapped in the bare, default-blue `==`
- *  fence (recolor stays the right-click menu). The toolbar's one highlight
- *  button. Detection MUST match the button's lit state (which also uses
- *  `detectMarkerWrap`) or a lit button re-press would double-wrap into
+ *  fence (recolor stays the right-click menu). Backs the toolbar's highlight
+ *  button and the highlight plugin's `/highlight` + Mod+Shift+H. Detection
+ *  MUST match the button's lit state (which also uses `detectMarkerWrap`) or a
+ *  lit button re-press would double-wrap into
  *  `====run====` instead of toggling off. Emphasis's clean marker toggle can't
  *  own the strip because the color emoji rides inside the source (ADR 0035).
  *  Returns false when nothing is focused. */

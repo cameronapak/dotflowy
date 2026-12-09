@@ -219,7 +219,8 @@ test("Cmd+B wraps a selection in **bold**", async ({ page }) => {
 test("each marker hotkey pressed twice on a selection toggles it back off", async ({
   page,
 }) => {
-  // Emphasis plus spoiler (ADR 0043), which shares the same marker toggle.
+  // Emphasis plus spoiler (ADR 0043) and highlight (ADR 0035), which share the
+  // toolbar's toggles.
   // The wrapped run stays revealed under the selection, so its markers show.
   const hotkeys = [
     ["ControlOrMeta+b", "**alphabravo**"],
@@ -227,6 +228,7 @@ test("each marker hotkey pressed twice on a selection toggles it back off", asyn
     ["ControlOrMeta+u", "~alphabravo~"],
     ["ControlOrMeta+Shift+x", "~~alphabravo~~"],
     ["ControlOrMeta+Shift+s", "||alphabravo||"],
+    ["ControlOrMeta+Shift+h", "==alphabravo=="],
   ] as const;
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },

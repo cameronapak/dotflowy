@@ -126,11 +126,11 @@ export default definePlugin({
     },
   ],
 
-  // Seam C: `/spoiler` toggles the `||` fence over the selection (or inserts an
-  // empty pair with the caret inside). A plain marker toggle -- no in-source
-  // metadata like highlight's color emoji -- so it rides the clean
-  // `toggleWrapSelection` (the wrapped interior stays selected, so re-running
-  // unwraps it).
+  // Seam C: `/spoiler` inserts an empty `||` pair with the caret inside (typing
+  // `/` replaces any selection). A plain marker toggle -- no in-source
+  // metadata like highlight's color emoji -- so it and Mod+Shift+S ride the
+  // clean `toggleWrapSelection` (the wrapped interior stays selected, so a
+  // second Mod+Shift+S unwraps it).
   commands: [
     {
       id: "spoiler",
