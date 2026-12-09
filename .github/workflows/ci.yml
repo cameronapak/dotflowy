@@ -102,8 +102,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Worker browser
         run: |
-          # Use the same mirror workaround as the app shards below.
-          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+          bash scripts/ci-apt-sources.sh
           bunx playwright install --with-deps chromium
       - name: Real Worker browser persistence
         run: bun run test:e2e:worker-browser
@@ -139,9 +138,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Chromium
         run: |
-          # Slow Azure mirror downloads can exhaust the job before tests start.
-          # https://github.com/actions/runner-images/issues/14823
-          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+          bash scripts/ci-apt-sources.sh
           # These shards run headless Chromium only. WebKit's 185 system
           # packages install once, in the app-webkit job.
           bunx playwright install --with-deps --only-shell chromium
@@ -197,7 +194,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install WebKit
         run: |
-          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+          bash scripts/ci-apt-sources.sh
           bunx playwright install --with-deps webkit
       # One worker. Two workers have five green runs here; raising it is its
       # own measured change. The one failure seen at two was the editor race
