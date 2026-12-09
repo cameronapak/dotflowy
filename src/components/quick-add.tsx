@@ -280,7 +280,7 @@ const MiniNodeEditor = forwardRef<
   );
   const toggleNativeMarker = useCallback(
     (marker: MarkerPair) => {
-      toggleWrapSelection(node.id, marker, (_id, text) => onText(text), true);
+      toggleWrapSelection(node.id, marker, (_id, text) => onText(text));
     },
     [node.id, onText],
   );

@@ -55,14 +55,14 @@ or _flanking_ it) and **guards a single-char marker against a doubled one**
 (`*` must not match `**`, `~` not `~~`), which is the only real subtlety now that
 v1 emphasis is flat (no nesting).
 
-**`reselect`: the toolbar re-selects, the keymap collapses.** After a toolbar
-wrap the interior is re-selected, so the button stays lit and a re-press toggles
-straight back off. The emphasis **keymap/slash** path passes `reselect: false` —
-it collapses the caret just past the interior, **byte-identical to the old
-add-only behavior for a fresh selection**, so the keyboard path is unchanged (and
-crucially leaves no lingering range, which otherwise destabilized the e2e page
-reloads). The keymap toggle still _unwraps_ a selected formatted run — a genuine
-improvement over the old blind double-wrap — it just doesn't keep the selection.
+**Every marker toggle re-selects the interior.** After a wrap the interior stays
+selected, so the toolbar button stays lit and a re-press of the button, a hotkey
+(`Mod+B`/`Mod+I`/`Mod+U`/`Mod+Shift+X`, spoiler's `Mod+Shift+S`), or the matching
+slash command toggles straight back off. The keymap and slash path first
+collapsed the caret just past the interior to leave no lingering range, but then
+a second `Mod+B` had no selection to unwrap and inserted an empty `****` pair,
+which read as broken (feedback report #8). `toggleWrapSelection` now always
+re-selects, so it takes no `reselect` option.
 
 **Highlight and link are the two special cases.**
 

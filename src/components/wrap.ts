@@ -93,21 +93,16 @@ export function wrapSelectionOrInsert(
 
 /** TOGGLE the marker over the current selection: unwrap if already wrapped,
  *  else wrap (an empty selection inserts an empty pair with the caret inside).
- *  Used by the emphasis keymap/slash and the selection toolbar.
+ *  Used by the emphasis and spoiler keymap/slash and the selection toolbars.
  *
- *  `reselect` decides the resting caret after a wrap:
- *  - `false` (keymap/slash): collapse just past the interior — byte-identical to
- *    the old add-only behavior for a fresh selection, so the keyboard path is
- *    unchanged (and leaves no lingering range).
- *  - `true` (toolbar): re-select the interior, so a re-press toggles straight
- *    back off and the toolbar button stays lit.
+ *  A wrap re-selects the interior, so a re-press of the same hotkey, command,
+ *  or toolbar button toggles straight back off, and a toolbar button stays lit.
  *
  *  Returns false when nothing is focused. */
 export function toggleWrapSelection(
   nodeId: string,
   marker: MarkerPair,
   onTextChange: (id: string, text: string) => void,
-  reselect = false,
 ): boolean {
   const el = activeEditable();
   if (!el) return false;
@@ -123,7 +118,7 @@ export function toggleWrapSelection(
   // revealOffset = the affected run's end, so it reveals (real, selectable text)
   // instead of folding into an atom under the caret/selection.
   decorate(el, plan.next, plan.range.end, false);
-  if (reselect && plan.range.start !== plan.range.end)
+  if (plan.range.start !== plan.range.end)
     setSelectionOffsets(el, plan.range.start, plan.range.end);
   else setCaretOffset(el, plan.range.end);
   return true;
