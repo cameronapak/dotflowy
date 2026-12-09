@@ -816,6 +816,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // stream (ADR 0070): the day stream around a daily note. A filter shows the
   // single root, because a filter transforms one root.
   const stream = useViewStream(rootId, filter === null);
+  // Whether a plugin claims this root as a stream at all, filter or not. A
+  // claimed root that is not a node (a placeholder anchor, issue #608) is
+  // the plugin's to resolve, never "doesn't exist".
+  const claimedRoot = useViewStream(rootId, true) !== null;
   // `?day=` on load: start the stream there. Planned once, when the stream is
   // first ready -- on a cold load the daily index arrives after the first
   // render, so the plan waits for it. Later writes follow the scroll position
@@ -850,7 +854,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     stream && streamView?.anchor === stream.anchor ? streamView.inView : null;
   const trailRoot =
     stream && inViewSection
-      ? (stream.resolve(inViewSection) ?? stream.trailFor(inViewSection))
+      ? (stream.resolve(inViewSection) ??
+        stream.trailFor(inViewSection) ??
+        rootId)
       : rootId;
   const trail = useTrail(trailRoot);
   // Select the one boolean, so other account preferences never re-render the
@@ -1856,6 +1862,15 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   useEffect(() => {
     if (!stream) setViewSectionRoot(null);
   }, [stream]);
+  // A root with no node of its own (a plugin's placeholder anchor) targets its
+  // anchor section's node once it exists, however it was created, so commands
+  // and "is this on screen" checks see the page's real root.
+  useEffect(() => {
+    if (!stream || zoomedNode !== null || getViewRootId() !== rootId) return;
+    const anchorId = stream.resolve(stream.anchor);
+    if (anchorId && getTreeIndex().byId.has(anchorId))
+      setViewSectionRoot(anchorId);
+  }, [stream, zoomedNode, rootId, streamSnapshot.sections]);
 
   /** Point commands at the section an element belongs to, and keep that
    *  section visible while it is being worked in. */
@@ -2060,7 +2075,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     );
   };
 
-  if (rootId !== null && zoomedNode === null && hasNodes) {
+  // A stream can stand on a root that is not a node yet: a plugin's
+  // placeholder section (a day opened before it has a note, issue #608).
+  if (rootId !== null && zoomedNode === null && hasNodes && !claimedRoot) {
     return (
       <div className="mx-auto max-w-[720px] p-6 max-sm:px-4">
         <div className="outline-empty">

@@ -92,7 +92,8 @@ Read side-collections with `subscribeChanges` and `useSyncExternalStore`.
 `useLiveQuery` hard-fails the `/` prerender. Readiness rides `toArrayWhenReady()`.
 
 `rootId` is route-owned: `routes/index.tsx` gives `null`; `routes/$nodeId.tsx`
-gives `nodeId`. The editor remounts per zoom via `key={nodeId}`.
+gives `nodeId`. A `YYYY-MM-DD` `nodeId` is a date with no Daily note yet: the
+Daily plugin's view stream renders it as a placeholder (ADR 0070, issue #608). The editor remounts per zoom via `key={nodeId}`.
 
 ### Why flat, not nested
 

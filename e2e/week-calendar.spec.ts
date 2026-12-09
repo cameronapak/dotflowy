@@ -214,113 +214,31 @@ test("clicking another day navigates to that day's node", async ({ page }) => {
   await expect(pill(page, DAY)).not.toHaveAttribute("data-selected");
 });
 
-test("the latest day click wins while an earlier creation is pending", async ({
-  page,
-}) => {
-  const EARLIER = "2030-06-10";
-  const LATEST = "2030-06-16";
-  let earlierId = "";
-  let latestId = "";
-  let releaseEarlierClaim = () => {};
-  let releaseLatestClaim = () => {};
-  let markEarlierClaimSeen = () => {};
-  let markLatestClaimSeen = () => {};
-  const earlierClaimSeen = new Promise<void>((resolve) => {
-    markEarlierClaimSeen = resolve;
+/** Record every write a daily get-or-create makes: node batches and
+ *  daily-index claims. Browsing must leave both untouched (issue #608). */
+function recordWrites(page: Page) {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() !== "POST") return;
+    if (url.pathname === "/api/nodes") writes.push("nodes");
+    if (url.pathname === "/api/kv" && url.searchParams.get("op") === "claim")
+      writes.push("claim");
   });
-  const latestClaimSeen = new Promise<void>((resolve) => {
-    markLatestClaimSeen = resolve;
-  });
-  const earlierClaimReleased = new Promise<void>((resolve) => {
-    releaseEarlierClaim = resolve;
-  });
-  const latestClaimReleased = new Promise<void>((resolve) => {
-    releaseLatestClaim = resolve;
-  });
-  await load(
-    page,
-    [
-      ...STANDARD_TREE,
-      {
-        id: "the-day",
-        parentId: null,
-        prevSiblingId: "charlie",
-        text: "A day",
-      },
-    ],
-    { kv: dailyIndexKv([{ key: DAY, nodeId: "the-day" }]) },
-  );
-  await page.route(
-    (url) => url.pathname === "/api/kv",
-    async (route) => {
-      const request = route.request();
-      // SAFETY: the fixture decodes every claim POST with KvClaimBody; optional
-      // fields keep unrelated /api/kv requests outside the held branches.
-      const body = request.postDataJSON() as {
-        key?: string;
-        value?: { nodeId?: string };
-      } | null;
-      const isClaim =
-        request.method() === "POST" &&
-        new URL(request.url()).searchParams.get("op") === "claim";
-      if (isClaim && body?.key === EARLIER) {
-        earlierId = body.value?.nodeId ?? "";
-        markEarlierClaimSeen();
-        await earlierClaimReleased;
-      } else if (isClaim && body?.key === LATEST) {
-        latestId = body.value?.nodeId ?? "";
-        markLatestClaimSeen();
-        await latestClaimReleased;
-      }
-      await route.fallback();
-    },
-  );
+  return writes;
+}
 
-  await clientNavigate(page, "/the-day");
-  await expect(strip(page)).toBeVisible();
-  await pill(page, EARLIER).click();
-  await earlierClaimSeen;
-  await pill(page, LATEST).click();
-  await latestClaimSeen;
-  expect(earlierId).not.toBe("");
-  expect(latestId).not.toBe("");
-
-  // Settle the earlier request while the latest remains blocked. The earlier
-  // node write proves get-or-create progressed past its held claim; the route
-  // must remain on the source because only the latest click may navigate.
-  const earlierWriteResponse = page.waitForResponse((response) => {
-    const request = response.request();
-    if (
-      new URL(request.url()).pathname !== "/api/nodes" ||
-      request.method() !== "POST"
-    ) {
-      return false;
-    }
-    // SAFETY: the fixture decodes every structural POST with NodesPostBody
-    // before replying, so an operations array has this tested id shape.
-    const body = request.postDataJSON() as {
-      ops?: Array<{ value?: { id?: string } }>;
-    } | null;
-    return Boolean(
-      body?.ops?.some((operation) => operation.value?.id === earlierId),
-    );
-  });
-  releaseEarlierClaim();
-  const response = await earlierWriteResponse;
-  await response.finished();
+/** Two frames, so an async write a click started has had time to send. */
+async function settle(page: Page) {
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  await expect(page).toHaveURL(/\/the-day$/);
+}
 
-  releaseLatestClaim();
-  await expect(page).toHaveURL(new RegExp(`/${latestId}$`));
-});
-
-test("clicking an un-minted day creates it WITHOUT seeding a child (seed-free)", async ({
+test("clicking a day with no note opens it empty, writes nothing, and typing creates it", async ({
   page,
 }) => {
   const NEW = "2030-06-14"; // same Calendar week, no node/mapping yet
@@ -340,24 +258,61 @@ test("clicking an un-minted day creates it WITHOUT seeding a child (seed-free)",
 
   await clientNavigate(page, "/the-day");
   await expect(strip(page)).toBeVisible();
+  const writes = recordWrites(page);
 
-  // The target day has no mapping yet: clicking it get-or-creates + zooms.
+  // The day is addressed by its date until it has a note.
   await pill(page, NEW).click();
-  // Landed on a freshly-minted day node (a generated id, not "the-day").
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await expect(page).not.toHaveURL(/\/the-day$/);
-  const newId = page.url().split("/").pop()!;
-  expect(newId).not.toBe("the-day");
+  await expect(page).toHaveURL(new RegExp(`/${NEW}$`));
+  await expect(pill(page, NEW)).toHaveAttribute("data-selected", "");
+  const placeholder = page.locator(
+    `[data-stream-item="placeholder"][data-section="${NEW}"]`,
+  );
+  await expect(placeholder).toContainText("June 14, 2030");
+  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
 
-  // Its badge confirms it's the clicked day...
+  // Looking wrote nothing, and leaving leaves nothing behind.
+  await pill(page, DAY).click();
+  await expect(page).toHaveURL(/\/the-day$/);
+  await pill(page, NEW).click();
+  await expect(page).toHaveURL(new RegExp(`/${NEW}$`));
+  await settle(page);
+  expect(writes).toEqual([]);
+
+  // The first keystroke creates the day, and every keystroke lands in it.
+  await page.locator(`[data-stream-entry="${NEW}"]`).click();
+  await page.keyboard.type("Gym at 7 #work");
   await expect(
-    page.locator("h2.zoomed-title [data-daily-date]"),
-  ).toHaveAttribute("data-daily-date", NEW);
+    page.locator(`[data-stream-item="title"][data-section="${NEW}"]`),
+  ).toBeVisible();
+  await expect(placeholder).toHaveCount(0);
+  // The caret stays on the date page while the note is written there.
+  await expect(page).toHaveURL(new RegExp(`/${NEW}$`));
+  await expect(page.locator(":focus")).toContainText("Gym at 7");
+  expect(writes).toContain("claim");
+  expect(writes).toContain("nodes");
 
-  // ...and it is SEED-FREE: back home, the new day node has zero children (no
-  // stray entry line, unlike the write-intent Today button -- ADR 0041/0054).
-  await clientNavigate(page, "/");
-  await expect(page.locator(`li[data-parent-id="${newId}"]`)).toHaveCount(0);
+  // A filter needs a real root: the date resolves to the new note.
+  // Writing hides the chrome until the pointer moves or Escape.
+  await page.keyboard.press("Escape");
+  await page.locator("[data-tag]", { hasText: "work" }).first().click();
+  await expect(page).not.toHaveURL(new RegExp(`/${NEW}`));
+  await expect(page).toHaveURL(/[?&]q=/);
+  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
+  await expect(
+    page.locator(".node-text").filter({ hasText: "Gym at 7" }),
+  ).toBeVisible();
+
+  // The day is a real note now: its pill opens the node, not the date.
+  await pill(page, DAY).click();
+  await expect(page).toHaveURL(/\/the-day$/);
+  await pill(page, NEW).click();
+  await expect(page).not.toHaveURL(new RegExp(`/${NEW}$`));
+  await expect(
+    page.locator(`h2.zoomed-title [data-daily-date="${NEW}"]`),
+  ).toBeVisible();
+  await expect(
+    page.locator(".node-text").filter({ hasText: "Gym at 7" }),
+  ).toHaveCount(1);
 });
 
 test("dragging a node onto a day pill moves its subtree, stays put, and undoes in one step", async ({
@@ -730,4 +685,73 @@ test("month label opens a picker that jumps to a far day (ADR 0055)", async ({
   await expect(strip(page)).toBeVisible();
   await expect(pill(page, FAR)).toHaveAttribute("data-selected", "");
   await expect(page.getByTestId("week-calendar-month")).toHaveText("July 2030");
+});
+
+test("the month picker opens a day with no note without writing", async ({
+  page,
+}) => {
+  const FAR = "2030-07-15"; // no node or mapping
+  await load(
+    page,
+    [
+      ...STANDARD_TREE,
+      {
+        id: "the-day",
+        parentId: null,
+        prevSiblingId: "charlie",
+        text: "A day",
+      },
+    ],
+    { kv: dailyIndexKv([{ key: DAY, nodeId: "the-day" }]) },
+  );
+
+  await clientNavigate(page, "/the-day");
+  await expect(strip(page)).toBeVisible();
+  const writes = recordWrites(page);
+
+  await page.getByTestId("week-calendar-month").click();
+  await page.getByTestId("month-picker-next").click();
+  await page
+    .getByTestId("week-calendar-month-picker")
+    .locator(`[data-day-key="${FAR}"]`)
+    .click();
+
+  await expect(page).toHaveURL(new RegExp(`/${FAR}$`));
+  await expect(pill(page, FAR)).toHaveAttribute("data-selected", "");
+  await expect(page.getByTestId("week-calendar-month")).toHaveText("July 2030");
+  await expect(
+    page.locator(`[data-stream-item="placeholder"][data-section="${FAR}"]`),
+  ).toBeVisible();
+  await settle(page);
+  expect(writes).toEqual([]);
+
+  // Still nothing after leaving, so no background write was in flight.
+  await pill(page, "2030-07-16").click();
+  await expect(page).toHaveURL(/\/2030-07-16$/);
+  await clientNavigate(page, "/the-day");
+  await expect(pill(page, DAY)).toHaveAttribute("data-selected", "");
+  await settle(page);
+  expect(writes).toEqual([]);
+});
+
+test("a date URL for a day that already has a note opens the note", async ({
+  page,
+}) => {
+  await load(
+    page,
+    [
+      ...STANDARD_TREE,
+      {
+        id: "the-day",
+        parentId: null,
+        prevSiblingId: "charlie",
+        text: "A day",
+      },
+    ],
+    { kv: dailyIndexKv([{ key: DAY, nodeId: "the-day" }]) },
+  );
+  // Reload, Back, and bookmarks reach a date route after its day has a note.
+  await clientNavigate(page, `/${DAY}?q=alpha`);
+  await expect(page).toHaveURL(/\/the-day\?q=alpha$/);
+  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
 });

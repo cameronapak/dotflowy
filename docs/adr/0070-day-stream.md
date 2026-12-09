@@ -22,9 +22,19 @@ Today retains write-intent seeding; date browsing remains seed-free. The Week
 strip and Week start options remain available. CLI, MCP, and capture are unchanged.
 An old `/$nodeId?day=...` URL opens the anchor node named in the path, ignoring
 the stream-only day parameter, as the existing stream-off fallback already did.
-Visiting an empty day through date navigation may create its dated node and
-scaffold, but does not seed a child. Unlike streaming, browsing those dates is
-not a placeholder-only preview.
+Browsing to a day with no note writes nothing (issue
+[#608](https://github.com/cameronapak/dotflowy/issues/608)). Date chips, week-strip
+pills, and the month picker open the date itself at `/YYYY-MM-DD`. With the
+stream off, that route gets a one-day stream: the Empty day placeholder, whose
+first keystroke creates the day, its scaffold, and the typed entry through the
+existing get-or-create. Once the day has a note, those surfaces open the node.
+Today, `/today`, and Cmd+K's Go to Today still create and seed the day. Existing
+empty days are left as they are.
+A date route whose day already has a note resolves to the note's address,
+except on the page where that note was just written, so the caret stays; a
+`?q=` filter resolves it there too. Before re-enabling the stream, check that a
+deleted day's old `/<dayId>` URL still shows "doesn't exist" rather than an
+Empty day placeholder: the editor skips that notice for any root a stream claims.
 
 This is a client release, not a remote kill switch: an already-open old bundle
 keeps its old behavior until reloaded. Re-enabling the stream requires a code

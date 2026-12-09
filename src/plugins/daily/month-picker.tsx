@@ -1,7 +1,6 @@
 // Compact account-week month calendar popover for the week strip (ADR 0055).
-// Purpose-built — no react-day-picker. Day pick → seed-free goToDate.
+// Purpose-built — no react-day-picker. Day pick → write-free goToDate.
 
-import { Effect } from "effect";
 import { useMemo, useState } from "react";
 
 import { ChevronLeftIcon, ChevronRightIcon } from "@/lib/icons";
@@ -142,14 +141,8 @@ export function MonthPickerButton({
                   onClick={() => {
                     if (!inMonth) return;
                     // In the Day stream, scroll to the day (ADR 0070).
-                    if (key !== selectedDayKey && !scrollStreamTo(key)) {
-                      const ctx = getCtx();
-                      ctx.run(
-                        Effect.promise(() =>
-                          goToDate(key, ctx, { morph: false }),
-                        ),
-                      );
-                    }
+                    if (key !== selectedDayKey && !scrollStreamTo(key))
+                      goToDate(key, getCtx(), { morph: false });
                     setOpen(false);
                     onPicked();
                   }}

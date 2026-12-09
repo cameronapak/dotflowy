@@ -16,7 +16,6 @@
 // no parallel week math.
 
 import { useParams } from "@tanstack/react-router";
-import { Effect } from "effect";
 import { useReducedMotion } from "motion/react";
 import {
   useLayoutEffect,
@@ -46,8 +45,10 @@ import {
 import { useEditorFeatures } from "../../data/editor-features";
 import { scrollStreamTo, useStreamView } from "../../data/view-stream";
 import { useScaffoldKey } from "./daily-index";
+import { useDateRouteAlias } from "./date-route-alias";
+import { isDayRoute } from "./day-stream";
 import { useDaysWithContent } from "./days-with-content";
-import { getOrCreateDay } from "./get-or-create";
+import { dateTarget } from "./get-or-create";
 import { MonthPickerButton } from "./month-picker";
 
 const WEEKDAY_INITIALS = {
@@ -65,18 +66,22 @@ type SelectionHandoff = {
 };
 
 let pendingSelectionHandoff: SelectionHandoff | null = null;
-let latestSelectionRequest = 0;
 
 export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   const { weekStart, weekStrip } = useEditorFeatures();
+  useDateRouteAlias();
   const params = useParams({ strict: false });
   const rootId = params.nodeId ?? null;
   // Reactive: the zoom root's scaffold key (null unless it maps to a scaffold
   // node). The strip only shows for a DAY -- week/month/year/container pages and
   // non-daily pages get nothing ("which day is selected?" has no answer there).
+  // A date route (a day with no note yet, issue #608) is its own day.
   const scaffoldKey = useScaffoldKey(rootId ?? "");
-  const routeDay =
-    scaffoldKey && scaffoldKeyKind(scaffoldKey) === "day" ? scaffoldKey : null;
+  const routeDay = isDayRoute(rootId)
+    ? rootId
+    : scaffoldKey && scaffoldKeyKind(scaffoldKey) === "day"
+      ? scaffoldKey
+      : null;
   // In the Day stream the selected day follows the scroll (ADR 0070): the day
   // in view, not the route's anchor day.
   const streamView = useStreamView();
@@ -255,50 +260,23 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                     setOffset(0);
                     return;
                   }
-                  const request = ++latestSelectionRequest;
+                  // Write-free (issue #608): the day's note, or its date
+                  // while it has none. A PLAIN navigation, not a zoom morph --
+                  // the selection pill IS the transition (ADR 0054).
                   const calendar = event.currentTarget.closest("nav");
-                  const ctx = getCtx();
-                  // Seed-free get-or-create (the date-chip semantics, ADR
-                  // 0038/0041: no seeded entry line, no ?focus=last), but a
-                  // PLAIN navigation (`morph: false`) -- the selection pill IS
-                  // the transition, so a zoom morph would stack a redundant
-                  // title pop-in over it (ADR 0054).
-                  ctx.run(
-                    Effect.promise(async () => {
-                      const dayId = await getOrCreateDay(key, {
-                        failureToast: "Couldn't open that daily note",
-                      });
-                      // Latest click wins. Also drop a late continuation when
-                      // another navigation already detached this calendar.
-                      if (
-                        !dayId ||
-                        request !== latestSelectionRequest ||
-                        !calendar?.isConnected
-                      ) {
-                        return;
-                      }
-                      const paintedSelection =
-                        calendar.querySelector<HTMLElement>(
-                          "[data-week-calendar-selection]",
-                        );
-                      const destinationButton =
-                        calendar.querySelector<HTMLElement>(
-                          `[data-day-key="${key}"]`,
-                        );
-                      pendingSelectionHandoff =
-                        !reduceMotion && paintedSelection && destinationButton
-                          ? {
-                              dayKey: key,
-                              // Measure at commit time, after any resize or
-                              // in-flight prior tween, not at click time.
-                              x:
-                                paintedSelection.getBoundingClientRect().left -
-                                destinationButton.getBoundingClientRect().left,
-                            }
-                          : null;
-                      ctx.nav.open(dayId);
-                    }),
+                  const paintedSelection = calendar?.querySelector<HTMLElement>(
+                    "[data-week-calendar-selection]",
                   );
+                  pendingSelectionHandoff =
+                    !reduceMotion && paintedSelection
+                      ? {
+                          dayKey: key,
+                          x:
+                            paintedSelection.getBoundingClientRect().left -
+                            event.currentTarget.getBoundingClientRect().left,
+                        }
+                      : null;
+                  getCtx().nav.open(dateTarget(key));
                 }}
                 className={cn(
                   "group relative flex w-full scale-100 flex-col items-center gap-0.5 rounded-md border-2 border-transparent px-1 py-1.5 text-xs transition-[color,background-color,border-color,transform] after:pointer-events-none after:absolute after:-inset-1 after:rounded-md after:border-[3px] after:border-transparent after:content-[''] data-[external-drop-active]:scale-[1.03] data-[external-drop-active]:border-primary data-[external-drop-active]:bg-muted! data-[external-drop-active]:text-foreground! data-[external-drop-active]:after:border-primary/20",

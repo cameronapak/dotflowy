@@ -1,6 +1,6 @@
 // The daily-note get-or-create engine (ADR 0001 / 0041 / 0052), extracted from
 // `index.tsx` so BOTH the plugin definition and the week-calendar subheader
-// strip (ADR 0054) can import `goToDate` without an import cycle (index.tsx
+// strip (ADR 0054) can import date navigation without an import cycle (index.tsx
 // imports the strip for its slot; the strip imports nav from here).
 //
 // The cascade is CLAIM-FIRST: when the local replica shows a scaffold/day node
@@ -566,22 +566,28 @@ export async function getOrCreateDay(
   return null;
 }
 
-/** get-or-create the day, then navigate to it -- a date-chip click (a reference,
- *  seed-free; the Today button navigates the route with focus=last instead).
+/** Where opening a date lands: the day's note when it exists, otherwise the
+ *  date itself, whose page stands in until something is written there (issue
+ *  #608). Reads only, so browsing dates never writes. */
+export function dateTarget(key: string): string {
+  const id = getMappedId(key);
+  return id && hasNode(id) ? id : key;
+}
+
+/** Open a date -- a date-chip click or a month-picker pick (a reference,
+ *  seed-free and write-free; the Today button creates and seeds instead).
  *  `morph` (default true) picks the nav: a date chip is an element in the
  *  outgoing view, so it MORPHS into the new title (`ctx.nav.zoom`). Pass false
- *  for a PLAIN swap when another element already carries the transition. */
-export async function goToDate(
+ *  for a PLAIN swap when another element already carries the transition. A date
+ *  with no note has no title to morph into, so it always swaps. */
+export function goToDate(
   key: string,
   ctx: PluginContext,
   opts?: { morph?: boolean },
-): Promise<void> {
-  const dayId = await getOrCreateDay(key, {
-    failureToast: "Couldn't open that daily note",
-  });
-  if (!dayId) return; // getOrCreateDay owns the generic toast now (F3)
-  if (opts?.morph === false) ctx.nav.open(dayId);
-  else ctx.nav.zoom(dayId);
+): void {
+  const target = dateTarget(key);
+  if (opts?.morph === false || target === key) ctx.nav.open(target);
+  else ctx.nav.zoom(target);
 }
 
 // --- scaffold-only mint (ADR 0057): Cmd+K → week/month/year without a day ----

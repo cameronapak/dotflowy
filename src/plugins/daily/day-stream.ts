@@ -18,6 +18,7 @@ import { getLiveNodes } from "../../data/live-nodes";
 import { appendChild } from "../../data/mutations";
 import { runStructural } from "../../data/structural";
 import { buildTreeIndex, childrenOf, type TreeIndex } from "../../data/tree";
+import { getTreeIndex } from "../../data/tree-store";
 import {
   formatDayBadge,
   formatDayRelative,
@@ -74,10 +75,22 @@ function maxKey(...keys: (string | null)[]): string {
   return sorted[sorted.length - 1]!;
 }
 
+/** A route root that is a date, not a node id: a day opened before it has a
+ *  note (issue #608). First-party ids never take the `YYYY-MM-DD` shape; a node
+ *  that somehow has one (a raw API write) still opens as itself. */
+export function isDayRoute(rootId: string | null): rootId is string {
+  return (
+    rootId !== null &&
+    scaffoldKeyKind(rootId) === "day" &&
+    !getTreeIndex().byId.has(rootId)
+  );
+}
+
 function createDayStream(
   anchor: string,
   emptyMode: ViewStream["emptyMode"],
   today: string,
+  single: boolean,
 ): ViewStream {
   // The daily index can drop rows for a moment while a claim re-syncs it.
   // Remember each day's node, and never narrow the bounds, so that gap does not
@@ -109,6 +122,8 @@ function createDayStream(
     anchor,
     emptyMode,
     keys(before, after) {
+      // One day alone: its page, with nothing to scroll into.
+      if (single) return { keys: [anchor], atStart: true, atEnd: true };
       const { first, last } = bounds();
       const start = Math.max(-before, dayDiff(anchor, first));
       const end = Math.min(after, dayDiff(anchor, last));
@@ -117,6 +132,7 @@ function createDayStream(
       return { keys, atStart: start > -before, atEnd: end < after };
     },
     offsetOf(key) {
+      if (single) return key === anchor ? 0 : null;
       if (scaffoldKeyKind(key) !== "day") return null;
       // A day past the bounds is not a section: the caller navigates there
       // instead, which anchors a new stream on it.
@@ -170,24 +186,30 @@ function createDayStream(
 let cached: { rootId: string; stream: ViewStream; sig: string } | null = null;
 
 /** Seam N: the Day stream for a zoomed day note, or null when the root is not
- *  a day or the Day stream option is off. Same object until its inputs change. */
+ *  a day or the Day stream option is off. A date route always gets a stream:
+ *  with the option off, a one-day stream whose placeholder creates the note on
+ *  its first keystroke, so opening a date writes nothing (issue #608). Same
+ *  object until its inputs change. */
 export function dayStreamFor(rootId: string): ViewStream | null {
   const features = getEditorFeatures();
-  if (!features.dayStream) return null;
+  const dateRoute = isDayRoute(rootId);
+  if (!features.dayStream && !dateRoute) return null;
   // The index can drop a row for a moment while a claim re-syncs it (a
   // quick-add into today). A day root keeps its day through that gap, so the
   // stream does not collapse to one day and lose the scroll position.
-  const key =
-    getKeyForNode(rootId) ??
-    (cached?.rootId === rootId ? cached.stream.anchor : null);
+  const key = dateRoute
+    ? rootId
+    : (getKeyForNode(rootId) ??
+      (cached?.rootId === rootId ? cached.stream.anchor : null));
   if (key === null || scaffoldKeyKind(key) !== "day") return null;
+  const single = !features.dayStream;
   const today = localDateKey();
-  const sig = `${rootId}|${key}|${features.emptyDays}|${today}`;
+  const sig = `${rootId}|${key}|${features.emptyDays}|${today}|${single}`;
   if (cached?.sig !== sig)
     cached = {
       rootId,
       sig,
-      stream: createDayStream(key, features.emptyDays, today),
+      stream: createDayStream(key, features.emptyDays, today, single),
     };
   return cached.stream;
 }
