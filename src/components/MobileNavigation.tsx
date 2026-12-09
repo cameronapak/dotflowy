@@ -9,6 +9,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
 } from "react";
@@ -18,6 +19,7 @@ import { HomeIcon } from "@/lib/icons";
 import type { HeaderSlotSpec, PluginContext } from "../plugins/types";
 
 import { useEditorFeatures } from "../data/editor-features";
+import { useDockAway } from "../hooks/use-dock-away";
 import { softwareKeyboardOpen } from "../hooks/use-keyboard-viewport";
 import { useOpaqueChrome } from "../hooks/use-opaque-chrome";
 
@@ -72,6 +74,8 @@ export default function MobileNavigation({
   // Until then the dock would paint Home alone and then grow a second tab.
   const { ready, error } = useEditorFeatures();
   const [keyboard, setKeyboard] = useState(false);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const away = useDockAway(dockRef, rootId);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -118,7 +122,12 @@ export default function MobileNavigation({
 
   return (
     <NavigationContext value={{ slots, getCtx }}>
-      <div className="mobile-navigation" hidden={keyboard}>
+      <div
+        ref={dockRef}
+        className="mobile-navigation"
+        hidden={keyboard}
+        data-away={away || undefined}
+      >
         {opaque ? (
           <nav
             className="mobile-navigation-solid"

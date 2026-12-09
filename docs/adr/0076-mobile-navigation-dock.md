@@ -93,9 +93,8 @@ Reduced motion, reduced transparency, increased contrast, forced colors, or
 missing backdrop-filter support replace TabBar with opaque SPA links and the
 header's glass groups with bordered opaque controls, through one shared check.
 This unmounts the glass effects rather than merely making them opaque.
-The dock never auto-minimizes or follows scroll velocity. Labels and native link
-semantics remain available to keyboard and assistive-technology users. Header
-and dock targets are at least 44 CSS pixels.
+Labels and native link semantics remain available to keyboard and
+assistive-technology users. Header and dock targets are at least 44 CSS pixels.
 
 The header pads its sides with `max(12px, env(safe-area-inset-*))`; the
 body's existing padding keeps the top inset.
@@ -107,6 +106,26 @@ pixels hides it, normalized for pinch zoom, leaving editing controls in charge.
 This shares the existing docked-keyboard heuristic, not a universal keyboard API:
 floating keyboards and engines without Visual Viewport cannot be detected.
 Overlays retain the app's existing focus handling and modal layering.
+
+## Stepping aside
+
+Cameron asked for issue #610, which amends this ADR's earlier "the dock never
+auto-minimizes" rule. The dock slides below the screen once the reader
+scrolls the outline down by 24px, and returns after 24px of scrolling up, at
+either end of the outline, on navigation, and when keyboard focus enters it.
+Only scrolling that follows a finger or wheel counts, and only in the direction
+that input asks for. The virtualizer re-seating rows, caret reveals, Spotlight
+tweens, and drag autoscroll therefore never move it, and an iOS rubber band
+past either end keeps it shown. It does not follow scroll velocity.
+
+The dock also steps aside while a sheet or dialog is open, such as Quick-add or
+More, while the touch selection's actions occupy the bottom edge
+([ADR 0099](./0099-swipe-to-select.md)), and while the caret sits where the dock
+would cover it, as with a hardware keyboard. The software keyboard still hides
+it outright. Stepping aside uses the `translate` property, leaving `transform`
+to the dock's entrance animation. Reduced motion fades instead of sliding.
+A dock that has stepped aside takes no taps but stays in the accessibility
+tree.
 
 ## Verification and limits
 
