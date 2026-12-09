@@ -87,6 +87,31 @@ test("mobile destinations, search, capture, and filter use existing app behavior
   );
 });
 
+test("dock waits for account preferences instead of growing from Home to Home and Today", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  let releasePrefs!: () => void;
+  const prefsHeld = new Promise<void>((resolve) => (releasePrefs = resolve));
+  await page.route(
+    (url) =>
+      url.pathname === "/api/kv" &&
+      url.searchParams.get("collection") === "account-prefs",
+    async (route) => {
+      if (route.request().method() === "GET") await prefsHeld;
+      await route.fallback();
+    },
+  );
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const nav = page.getByRole("navigation", { name: "Outline navigation" });
+  // The glass header shares the dock's Suspense boundary, so the dock has
+  // mounted by now; it must not appear until Daily's preference is known.
+  await expect(page.locator(".mobile-glass-header")).toBeVisible();
+  await expect(page.locator(".mobile-navigation")).toHaveCount(0);
+  releasePrefs();
+  await expect(nav.getByRole("link")).toHaveCount(2);
+});
+
 test("Find menus and overlay handoffs work inside the native phone sheet", async ({
   page,
 }) => {
@@ -141,19 +166,22 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
 test("dock respects keyboard geometry, accessibility preferences, feature settings and desktop boundary", async ({
   page,
 }) => {
-  await seedOutline(page, STANDARD_TREE, {
-    kv: {
-      "account-prefs": [
-        {
-          key: "editor-feature:daily",
-          value: { key: "editor-feature:daily", enabled: false },
-        },
-      ],
-    },
-  });
+  await seedOutline(page, STANDARD_TREE);
   await openSeededOutline(page, { anchorId: "alpha" });
   const nav = page.getByRole("navigation", { name: "Outline navigation" });
-  await expect(nav.getByRole("link")).toHaveCount(1);
+  await expect(nav.getByRole("link")).toHaveCount(2);
+  // Home alone would only duplicate Back, so Daily off removes the dock.
+  const setDaily = async (label: string) => {
+    await page.getByRole("button", { name: "Search", exact: true }).tap();
+    await page
+      .getByRole("combobox", { name: "Find nodes and actions" })
+      .fill("Daily notes");
+    await page.getByRole("option", { name: label }).tap();
+  };
+  await setDaily("Turn off Daily notes");
+  await expect(page.locator(".mobile-navigation")).toHaveCount(0);
+  await setDaily("Turn on Daily notes");
+  await expect(nav.getByRole("link")).toHaveCount(2);
   for (const width of [320, 767]) {
     await page.setViewportSize({ width, height: 844 });
     const targets = await page

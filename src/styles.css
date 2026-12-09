@@ -608,6 +608,24 @@ body:has(.outline-shell) {
   display: flex;
   justify-content: center;
   pointer-events: none;
+  /* It mounts once its tabs are known, so rise in rather than pop. No forwards
+     fill: once in, the entrance must not pin opacity or transform over later
+     transitions such as scrolling away. */
+  animation: mobile-navigation-enter 300ms cubic-bezier(0.23, 1, 0.32, 1)
+    backwards;
+}
+
+@keyframes mobile-navigation-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-navigation {
+    animation: none;
+  }
 }
 
 .dark .mobile-navigation {

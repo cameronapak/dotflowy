@@ -17,6 +17,7 @@ import { HomeIcon } from "@/lib/icons";
 
 import type { HeaderSlotSpec, PluginContext } from "../plugins/types";
 
+import { useEditorFeatures } from "../data/editor-features";
 import { softwareKeyboardOpen } from "../hooks/use-keyboard-viewport";
 import { useOpaqueChrome } from "../hooks/use-opaque-chrome";
 
@@ -67,6 +68,9 @@ export default function MobileNavigation({
   const rootId = useParams({ strict: false }).nodeId ?? null;
   const { day } = useSearch({ strict: false });
   const opaque = useOpaqueChrome();
+  // Plugin tabs such as Today register once the account's preferences settle.
+  // Until then the dock would paint Home alone and then grow a second tab.
+  const { ready, error } = useEditorFeatures();
   const [keyboard, setKeyboard] = useState(false);
 
   useEffect(() => {
@@ -108,6 +112,9 @@ export default function MobileNavigation({
       ? "home"
       : (slots.find((slot) => slot.mobileTab?.isActive(rootId, day))?.id ??
         null);
+
+  // Home alone is no navigation, so without a plugin tab there is no dock.
+  if ((!ready && !error) || destinations.length === 0) return null;
 
   return (
     <NavigationContext value={{ slots, getCtx }}>

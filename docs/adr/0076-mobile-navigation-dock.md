@@ -64,8 +64,12 @@ the outline header, but not beside the narrow-screen header's Quick-add control.
 The plugin supplies its label, icon, existing href, active-state predicate, and
 optional same-tab `onSelect` handler; core owns layout and SPA links. Daily owns
 Today, including the distinction between a day note, another scaffold node, and
-a Day stream section. Turning Daily notes off removes Today, leaving Home,
-without changing stored nodes.
+a Day stream section. Turning Daily notes off removes Today and with it the
+whole dock, without changing stored nodes: Home alone duplicates Back and the
+breadcrumb sheet, so Cameron chose no dock over a one-button dock. The dock stays
+unmounted until the account's editor preferences settle, then rises in once with
+its final tabs; before this, it painted Home alone and grew a Today tab a moment
+later.
 Other zoomed pages select neither tab. No invented destinations or Node fields.
 
 ## Glass and fallbacks
