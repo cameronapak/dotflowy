@@ -52,7 +52,7 @@ and `muted-foreground` from the theme's background, foreground, and primary,
 and clamps `primary`'s lightness so its own `primary-foreground` reads on it.
 `destructive` keeps the theme's red but clamps its lightness like tag ink, and
 a near-gray registry destructive takes a plain red so danger stays red.
-Liquid Glass surfaces take their sheet and tint from the same tokens.
+Narrow-screen sheets and chrome paint with the same tokens.
 
 Settings use the same contrast contracts on their actual card surfaces. The
 Active status uses the standard secondary Badge (12px, foreground on a quiet
@@ -119,8 +119,8 @@ as any string so a new id never breaks other preferences.
 `localStorage` (`dotflowy:color-theme`) mirrors the account value. The
 no-flash script in `__root.tsx` applies `themed theme-<id>` on `<html>` and the
 status bar color before first paint; the account value wins once it loads.
-Themes are classes, not `data-theme`, because Liquid Glass reads
-`[data-theme]` and Picture-in-Picture copies only `className`.
+Themes are classes, not `data-theme`, because Picture-in-Picture copies only
+`className`.
 
 Pick a theme in Settings → Appearance or from ⌘K ("Theme: …"). Settings shows
 the theme as one row like Mode: the current theme opens a menu of every choice,

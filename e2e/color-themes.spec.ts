@@ -568,7 +568,7 @@ test("a phone picks a theme from the Theme sheet", async ({ page }) => {
   await page.goto("/settings");
   await pickTheme(page, "Leaf");
   await expect(page.locator("html")).toHaveClass(/\btheme-leaf\b/);
-  await expect(page.locator("dialog[open].lg-sheet-dialog")).toHaveCount(0);
+  await expect(page.locator(".menu-sheet[data-open]")).toHaveCount(0);
   await page.getByRole("button", { name: "Theme, Leaf" }).click();
   await expect(
     page.getByRole("menuitemradio", { name: "Leaf", exact: true }),

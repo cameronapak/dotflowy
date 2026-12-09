@@ -523,7 +523,12 @@ function CaptureTargetPicker({
           }
         }}
       />
-      <CommandList className="max-h-56">
+      {/* Keep focus in the search field while an option is pressed: a blur
+          would drop the phone keyboard and move the sheet before the click. */}
+      <CommandList
+        className="max-h-56"
+        onMouseDown={(event) => event.preventDefault()}
+      >
         {showHome && (
           <CommandGroup heading="Top level">
             <CommandItem

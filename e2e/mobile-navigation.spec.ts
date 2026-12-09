@@ -63,7 +63,7 @@ test("mobile destinations, search, capture, and filter use existing app behavior
   await expect
     .poll(() =>
       page
-        .locator(".lg-sheet")
+        .locator(".menu-sheet")
         .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
     .toBe(836);
@@ -197,8 +197,6 @@ test("dock respects keyboard geometry, accessibility preferences, feature settin
     expect(targets.every(Boolean)).toBe(true);
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(page.locator(".mobile-navigation .lg-glass")).toHaveCount(0);
-  await expect(page.locator(".mobile-glass-header .lg-glass")).toHaveCount(0);
   await expect(
     page.locator(".mobile-glass-header .glass-header-solid-group"),
   ).toHaveCount(1);

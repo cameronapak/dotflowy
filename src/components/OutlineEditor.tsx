@@ -1433,8 +1433,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const maybeExtend = useCallback(() => {
     if (!streamRef.current || extendingRef.current) return;
     // Do not extend the background stream while a modal sheet is in use.
-    // Resume on the next scroll after it releases the native top layer.
-    if (document.querySelector("dialog[open].lg-sheet-dialog")) return;
+    // Resume on the next scroll after it closes.
+    if (document.querySelector(".menu-sheet[data-open]")) return;
     const snapshot = snapshotRef.current;
     const list = itemsRef.current;
     const cache = virtualizer.measurementsCache;
@@ -4204,7 +4204,7 @@ function CollapsedCrumbs({
   hidden: Node[];
   rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
-  /** Narrow screens: the glass toolbar's trigger. Without a Home crumb beside
+  /** Narrow screens: the phone toolbar's trigger. Without a Home crumb beside
    *  it, the menu lists Home first (ADR 0076). */
   trigger?: ReactElement<ComponentProps<"button">>;
 }) {

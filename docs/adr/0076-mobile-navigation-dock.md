@@ -5,9 +5,9 @@ status: accepted
 # Mobile navigation dock
 
 Below 768px, the outline puts **Home** and **Today** in a centered bottom dock.
-Both keep visible labels. The top of the page is a glass toolbar in the iOS
+Both keep visible labels. The top of the page is a toolbar in the iOS
 shape: the way back on the leading edge, then **Search** and **More** sharing
-one piece of glass, then **Quick-add** as the one prominent action. Desktop keeps
+one rounded group, then **Quick-add** as the one prominent action. Desktop keeps
 its existing controls. This is a width decision, like narrow-screen sheets
 ([ADR 0066](./0066-narrow-screen-menu-drawers.md)), not the pointer-type decision
 that controls the editing toolbar ([ADR 0030](./0030-mobile-actions-bar.md)).
@@ -27,7 +27,7 @@ parent's name, or a Home glyph at the top level. A chevron beside it opens the
 existing breadcrumb sheet, listing Home first and then every other ancestor.
 The focused node is not repeated; it is the page title below.
 
-Cameron chose this over a glass restyle of the old trail, Home › … › parent,
+Cameron chose this over a restyle of the old trail, Home › … › parent,
 after comparing both in a live lab. The old trail lost the Home button and the
 parent name at 320px, and the restyle lost the parent name at 360px. Back +
 chevron keeps a truncated parent name at both. Apple's
@@ -42,7 +42,7 @@ narrow screens only. The accepted cost is a long sheet that scrolls to Sign out.
 The unread-release dot moves to the More trigger, and its name gains
 "(new releases available)". Search this view stays first in the View section.
 Plugin header slots without a dock tab, such as Scribble's off-switch, join
-Search and More in their glass group; the Spotlight indicator stays outside it.
+Search and More in their group; the Spotlight indicator stays outside it.
 
 ## Existing behavior and plugin ownership
 
@@ -72,27 +72,29 @@ its final tabs; before this, it painted Home alone and grew a Today tab a moment
 later.
 Other zoomed pages select neither tab. No invented destinations or Node fields.
 
-## Glass and fallbacks
+## Solid chrome, no glass
 
-Use the MIT-licensed `@onlymoein/liquidglass` TabBar for the dock and its
-Toolbar, ToolbarGroup and Button for the header, pinned to 0.16.4. Load them
-with the mobile chunks, not desktop's initial editor graph. Scope palette
-overrides to each surface and follow Dotflowy's theme, not the OS appearance:
-the package reads `prefers-color-scheme`, so the header pins both its light and
-dark values. Use the package's own glass, selection lens and scroll-edge band
-without an additional background or selected fill. The one exception: while
-the subheader is open, the band stops at the toolbar's bottom edge, because its
-24px fade would otherwise wash over the opaque subheader, such as the focus
-band. Quick-add's fill is
-`--primary`. Narrow-screen menus use the package's Sheet, not its Menu,
-as amended in [ADR 0066](./0066-narrow-screen-menu-drawers.md).
-Do not mark the editable outline `data-liquidglass-backdrop`: cloning an editor
-and continuously refreshing that copy is inappropriate for this surface.
+The header, dock, and editing toolbar are opaque controls in the theme's own
+background, with a soft shadow in place of hairline borders (`--chrome-shadow`
+in `styles.css`). No narrow-screen chrome uses `backdrop-filter`. This replaces
+the `@onlymoein/liquidglass` TabBar, Toolbar, and Button the dock and header
+first used, and the shared check that swapped them for bordered controls.
 
-Reduced motion, reduced transparency, increased contrast, forced colors, or
-missing backdrop-filter support replace TabBar with opaque SPA links and the
-header's glass groups with bordered opaque controls, through one shared check.
-This unmounts the glass effects rather than merely making them opaque.
+Issue #581 asked for a lighter option on older phones. Measured in Chromium at
+phone size with a throttled CPU, glass left scrolling at 60 fps but cost frames
+whenever it animated: on one core slowed 3x, opening More ran at 27 fps with 25
+missed frames on glass against 46 fps with 6 missed solid. Following the OS
+alone could not reach iPhone users, because Safari never reports reduced
+transparency. Cameron compared glass, frost, the bordered fallback, and this
+soft style live on his phone and chose the soft style for everyone, removing
+the package rather than offering it as a setting. A different glass library
+(such as Glisse) is a separate, later decision.
+
+The current dock tab is a quiet fill. Increased contrast and forced colors add
+a 1px foreground ring to it and replace the soft shadow with a foreground edge.
+The header is a native `role="toolbar"`: arrow keys, Home, and End move between
+its controls. Quick-add's fill is `--primary`. Narrow-screen menus use the
+shadcn Drawer, as amended in [ADR 0066](./0066-narrow-screen-menu-drawers.md).
 Labels and native link semantics remain available to keyboard and
 assistive-technology users. Header and dock targets are at least 44 CSS pixels.
 
@@ -133,12 +135,10 @@ Browser journeys cover navigation, selection, search, real capture persistence
 through the app API contract, Filter focus, Back and the breadcrumb sheet, the
 More menu, Daily-off, reduced-motion fallback, keyboard geometry, target sizes,
 and the 767px/768px boundary. Check rendered
-light, dark, opaque, narrow, and editing states, plus existing header, capture,
+light, dark, increased-contrast, narrow, and editing states, plus existing header, capture,
 Day stream, and editing-toolbar journeys. Run the real Worker app before delivery.
 
-Chromium supplies live refraction; WebKit supplies frost, blur, and rim without
-the same live backdrop refraction. Neither desktop emulation nor Linux WebKit
+Neither desktop emulation nor Linux WebKit
 proves real iPhone keyboard animation, safe-area reporting, screen-reader
 behavior, or battery/GPU cost. Keep those on the physical-device checklist.
-Pinning, integrity verification, an MIT license, and an advisory check are useful
-adoption checks, not a security certification. No automated monitoring is implied.
+No automated monitoring is implied.

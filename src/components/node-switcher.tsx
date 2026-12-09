@@ -200,6 +200,11 @@ function readFocusedNodeId(): string | null {
   return active?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? null;
 }
 
+/** Keep focus in the search field while a result is pressed: a blur would drop
+ *  the phone keyboard and move the sheet before the click lands. */
+const keepInputFocus = (event: { preventDefault: () => void }) =>
+  event.preventDefault();
+
 export function NodeSwitcher() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -847,7 +852,7 @@ function SwitcherDialog({
           }
         />
         {actionNodeId ? (
-          <CommandList>
+          <CommandList onMouseDown={keepInputFocus}>
             {shownSub.length === 0 ? (
               <Hint>No matching actions.</Hint>
             ) : (
@@ -965,6 +970,7 @@ function SwitcherDialog({
                   "max-h-none",
                   mobile ? "shrink-0 overflow-visible" : "flex-1",
                 )}
+                onMouseDown={keepInputFocus}
               >
                 {suggestions.length > 0 && (
                   <CommandGroup heading="Suggestions">
@@ -1159,7 +1165,7 @@ function SwitcherDialog({
   return mobile ? (
     <MenuSheetContent
       title="Find"
-      detents={["large"]}
+      fullHeight
       isOpen={open}
       onOpenChange={changeOpen}
       onAfterClose={afterPaletteClose}

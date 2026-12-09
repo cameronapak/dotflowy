@@ -1,13 +1,7 @@
 import {
-  Button as GlassButton,
-  Toolbar,
-  ToolbarGroup,
-} from "@onlymoein/liquidglass";
-import {
-  createContext,
   Fragment,
-  useContext,
   type ComponentProps,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 
@@ -23,7 +17,6 @@ import {
 import type { HeaderSlotSpec, PluginContext } from "../plugins/types";
 
 import { useUnseenReleaseCount } from "../data/changelog-cursor";
-import { useOpaqueChrome } from "../hooks/use-opaque-chrome";
 import { HeaderMoreMenu } from "./header-more-menu";
 import {
   MobileBreadcrumb,
@@ -33,16 +26,11 @@ import { openNodeSwitcher } from "./node-switcher-opener";
 import { openQuickAdd } from "./quick-add-opener";
 import { SpotlightIndicator } from "./spotlight-indicator";
 
-/** Opaque fallback unmounts package glass, like the dock (ADR 0076). */
-const Opaque = createContext(false);
-
 function Group({ label, children }: { label: string; children: ReactNode }) {
-  return useContext(Opaque) ? (
+  return (
     <div role="group" aria-label={label} className="glass-header-solid-group">
       {children}
     </div>
-  ) : (
-    <ToolbarGroup aria-label={label}>{children}</ToolbarGroup>
   );
 }
 
@@ -53,30 +41,54 @@ function Btn({
   children,
   ...props
 }: ComponentProps<"button"> & { icon?: ReactNode; variant?: "filled" }) {
-  if (useContext(Opaque))
-    return (
-      <button
-        type="button"
-        {...props}
-        className={`glass-header-solid-button ${className ?? ""}`}
-        data-variant={variant}
-      >
-        {icon}
-        {children}
-      </button>
-    );
   return (
-    <GlassButton {...props} icon={icon} variant={variant} className={className}>
+    <button
+      type="button"
+      {...props}
+      className={`glass-header-solid-button ${className ?? ""}`}
+      data-variant={variant}
+    >
+      {icon}
       {children}
-    </GlassButton>
+    </button>
   );
+}
+
+/** Arrow keys, Home and End move between the toolbar's controls (ARIA toolbar). */
+function nextIndex(key: string, index: number, count: number): number | null {
+  switch (key) {
+    case "ArrowLeft":
+      return (index - 1 + count) % count;
+    case "ArrowRight":
+      return (index + 1) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
+}
+
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented) return;
+  const all = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), a[href]",
+    ),
+  ];
+  const index = all.findIndex((control) => control === event.target);
+  const next = index < 0 ? null : nextIndex(event.key, index, all.length);
+  if (next === null) return;
+  event.preventDefault();
+  all[next]?.focus();
 }
 
 /**
  * Narrow-screen header (ADR 0076): the zoomed page's way back on the leading
  * edge, then Search and More sharing one piece of glass, then Quick add as the
- * one prominent action. Built from the package's Toolbar, ToolbarGroup and
- * Button; the breadcrumb arrives as `leading`.
+ * one prominent action. Solid controls with a soft shadow (issue #581); the
+ * breadcrumb arrives as `leading`.
  */
 export default function MobileGlassHeader({
   leading,
@@ -87,66 +99,63 @@ export default function MobileGlassHeader({
   slots: HeaderSlotSpec[];
   getCtx?: () => PluginContext;
 }) {
-  const opaque = useOpaqueChrome();
   const unseen = useUnseenReleaseCount();
 
   return (
-    <Opaque value={opaque}>
-      {/* A real <header>: spotlight finds the sticky chrome through it. */}
-      <header className="outline-header">
-        <Toolbar
-          edge={opaque ? "none" : "uniform"}
-          aria-label="Outline toolbar"
-          className="mobile-glass-header"
-          data-opaque={opaque ? "" : undefined}
-        >
-          <div className="mobile-glass-header-leading">
-            <MobileBreadcrumb value={renderGlassBreadcrumb}>
-              {leading}
-            </MobileBreadcrumb>
-          </div>
-          <div className="mobile-glass-header-trailing">
-            <SpotlightIndicator />
-            <Group label="Actions">
-              {getCtx &&
-                slots
-                  .filter((slot) => !slot.mobileTab)
-                  .map((slot) => (
-                    <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
-                  ))}
-              <Btn
-                icon={<SearchIcon />}
-                aria-label="Search"
-                onClick={() => openNodeSwitcher()}
-              />
-              <HeaderMoreMenu
-                trigger={
-                  <Btn
-                    icon={
-                      <span className="glass-header-badge-host">
-                        <MoreIcon />
-                        {unseen > 0 && (
-                          <span data-changelog-dot="" aria-hidden="true" />
-                        )}
-                      </span>
-                    }
-                    aria-label={
-                      unseen > 0 ? "More (new releases available)" : "More"
-                    }
-                  />
-                }
-              />
-            </Group>
+    // A real <header>: spotlight finds the sticky chrome through it.
+    <header className="outline-header">
+      <div
+        role="toolbar"
+        aria-label="Outline toolbar"
+        className="mobile-glass-header"
+        onKeyDown={moveFocus}
+      >
+        <div className="mobile-glass-header-leading">
+          <MobileBreadcrumb value={renderGlassBreadcrumb}>
+            {leading}
+          </MobileBreadcrumb>
+        </div>
+        <div className="mobile-glass-header-trailing">
+          <SpotlightIndicator />
+          <Group label="Actions">
+            {getCtx &&
+              slots
+                .filter((slot) => !slot.mobileTab)
+                .map((slot) => (
+                  <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
+                ))}
             <Btn
-              variant="filled"
-              icon={<PlusIcon />}
-              aria-label="Quick add"
-              onClick={openQuickAdd}
+              icon={<SearchIcon />}
+              aria-label="Search"
+              onClick={() => openNodeSwitcher()}
             />
-          </div>
-        </Toolbar>
-      </header>
-    </Opaque>
+            <HeaderMoreMenu
+              trigger={
+                <Btn
+                  icon={
+                    <span className="glass-header-badge-host">
+                      <MoreIcon />
+                      {unseen > 0 && (
+                        <span data-changelog-dot="" aria-hidden="true" />
+                      )}
+                    </span>
+                  }
+                  aria-label={
+                    unseen > 0 ? "More (new releases available)" : "More"
+                  }
+                />
+              }
+            />
+          </Group>
+          <Btn
+            variant="filled"
+            icon={<PlusIcon />}
+            aria-label="Quick add"
+            onClick={openQuickAdd}
+          />
+        </div>
+      </div>
+    </header>
   );
 }
 
