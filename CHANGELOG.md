@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.21.9
+
+### Patch Changes
+
+- 0034ac2: Open CLI setup on Free to find the sign-in and feedback history commands. Outline access still requires Pro or Founding.
+
 ## 3.21.8
 
 ### Patch Changes
