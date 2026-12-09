@@ -852,6 +852,47 @@ test("pasting a bare URL fetches its title and swaps it into the label", async (
     .toBe("[Anthropic](https://anthropic.com) ");
 });
 
+test("re-pasting a link's URL refreshes its stale title without a duplicate", async ({
+  page,
+}) => {
+  const pr = "https://github.com/o/r/pull/1";
+  const requested: string[] = [];
+  await page.route(
+    (url) => url.pathname === "/api/unfurl",
+    (route) => {
+      requested.push(new URL(route.request().url()).search);
+      return route.fulfill({ json: { title: "Renamed PR" } });
+    },
+  );
+  await load(page, [
+    {
+      id: "n",
+      parentId: null,
+      prevSiblingId: null,
+      text: `Review [Old PR title](${pr}) today`,
+    },
+  ]);
+  await focusBullet(page, "n");
+  await text(page, "n").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
+  await pasteInto(text(page, "n"), { plain: pr });
+  await blurActive(page);
+
+  await expect(
+    text(page, "n").getByRole("link", { name: "Renamed PR" }),
+  ).toBeVisible();
+  await expect
+    .poll(() => readSource(page, "n"))
+    .toBe(`Review [Renamed PR](${pr}) today`);
+  // The refresh asks the Worker to skip its shared title cache.
+  expect(requested).toEqual([`?url=${encodeURIComponent(pr)}&refresh=1`]);
+});
+
 const popover = (page: Page) => page.locator("[data-link-edit-popover]");
 
 test("the pencil on a folded link opens the editor; Done rewrites label and url", async ({

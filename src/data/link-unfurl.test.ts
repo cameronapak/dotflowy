@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { applyUnfurlTitle, newUnfurlLinks, unfurlLinks } from "./link-unfurl";
+import {
+  applyUnfurlTitle,
+  newUnfurlLinks,
+  refreshLinks,
+  unfurlLinks,
+} from "./link-unfurl";
 
 describe("new URL unfurling", () => {
   test("finds multiple prose URLs without swallowing sentence punctuation", () => {
@@ -32,6 +37,41 @@ describe("new URL unfurling", () => {
         "[https://old.test/a_(b)](https://old.test/a_%28b%29)",
       ),
     ).toEqual([]);
+  });
+
+  test("re-pasting an already-linked URL refreshes its links, custom labels included", () => {
+    const pr = "https://github.com/o/r/pull/1";
+    const source = `See [Old PR](${pr}) and ${pr} \`${pr}\` ||${pr}|| [Other](${pr}2)`;
+    const links = refreshLinks(source, ` ${pr} `);
+    expect(links.map((link) => link.token)).toEqual([`[Old PR](${pr})`, pr]);
+    expect(
+      links.reduce(
+        (text, link) => applyUnfurlTitle(text, link, "Renamed PR"),
+        source,
+      ),
+    ).toBe(
+      `See [Renamed PR](${pr}) and [Renamed PR](${pr}) \`${pr}\` ||${pr}|| [Other](${pr}2)`,
+    );
+    // A label edited while the title was in flight keeps the edit.
+    expect(applyUnfurlTitle(`[Mine now](${pr})`, links[0]!, "Renamed PR")).toBe(
+      `[Mine now](${pr})`,
+    );
+    expect(refreshLinks(source, "https://github.com/o/r/pull/9")).toEqual([]);
+    expect(refreshLinks(source, `read ${pr}`)).toEqual([]);
+    expect(refreshLinks(source, `\n${pr}\n`)).toEqual([]);
+  });
+
+  test("a re-paste inside code, a spoiler, or a link keeps the ordinary paste", () => {
+    const api = "https://api.test/v1";
+    const source = `Docs [API](${api}) run \`curl x\` ||secret x|| end`;
+    const at = (needle: string) => source.indexOf(needle) + needle.length;
+    const refreshed = (caret: number) =>
+      refreshLinks(source, api, caret).map((link) => link.token);
+    expect(refreshed(at("curl "))).toEqual([]);
+    expect(refreshed(at("secret "))).toEqual([]);
+    expect(refreshed(at("[AP"))).toEqual([]);
+    expect(refreshed(at(`(${api})`))).toEqual([`[API](${api})`]);
+    expect(refreshed(source.length)).toEqual([`[API](${api})`]);
   });
 
   test("late titles preserve edits and never touch code or spoilers", () => {

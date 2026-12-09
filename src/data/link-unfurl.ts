@@ -9,20 +9,23 @@ export interface UnfurlLink {
   end: number;
 }
 
+/** Code, spoilers, and links come first so URLs inside them are never split
+ * out; a bare URL is the last alternative. */
+const TOKEN_PATTERN = `${CODE_RUN_PATTERN}|${SPOILER_PATTERN}|${LINK_PATTERN}|https?:\\/\\/[^\\s<>\\x60|\\[\\]]+`;
+
 /** Only unlabeled HTTP links outside code, spoilers, and existing link labels.
- * The same scan serves browser input and external writes, never keystrokes. */
-export function unfurlLinks(text: string): UnfurlLink[] {
-  const pattern = new RegExp(
-    `${CODE_RUN_PATTERN}|${SPOILER_PATTERN}|${LINK_PATTERN}|https?:\\/\\/[^\\s<>\\x60|\\[\\]]+`,
-    "gi",
-  );
+ * The same scan serves browser input and external writes, never keystrokes.
+ * `labeled` also returns custom-labeled links, for an explicit refresh. */
+export function unfurlLinks(text: string, labeled = false): UnfurlLink[] {
+  const pattern = new RegExp(TOKEN_PATTERN, "gi");
   const links: UnfurlLink[] = [];
   for (const match of text.matchAll(pattern)) {
     let token = match[0];
     let url: string;
     if (token.startsWith("[")) {
       const parts = /^\[([^\]]*)\]\(([^)]*)\)$/.exec(token);
-      if (!parts || encodeUrlForMarkdown(parts[1]!) !== parts[2]) continue;
+      if (!parts || (!labeled && encodeUrlForMarkdown(parts[1]!) !== parts[2]))
+        continue;
       url = parts[2]!;
     } else if (/^https?:\/\//i.test(token)) {
       // Sentence punctuation and unmatched closing parentheses aren't URL data.
@@ -66,8 +69,30 @@ export function newUnfurlLinks(before: string, text: string): UnfurlLink[] {
   );
 }
 
-/** Rescan live source so a late result cannot alter custom labels or content
- * that has since been wrapped in code/spoiler markup. */
+/** Re-pasting a URL the node already links is a refresh request: every link
+ * to it outside code and spoilers, custom labels included, gets the fresh title
+ * instead of a duplicate copy. Empty when the pasted text is not one URL on one
+ * line, or when the caret sits inside code, a spoiler, a link, or a URL, where
+ * the paste keeps its ordinary meaning. */
+export function refreshLinks(
+  source: string,
+  pasted: string,
+  caret?: number,
+): UnfurlLink[] {
+  if (pasted.includes("\n")) return [];
+  const [link] = unfurlLinks(pasted.trim());
+  if (!link || link.token !== pasted.trim()) return [];
+  if (caret !== undefined) {
+    const pattern = new RegExp(TOKEN_PATTERN, "gi");
+    for (const match of source.matchAll(pattern))
+      if (match.index < caret && caret < match.index + match[0].length)
+        return [];
+  }
+  return unfurlLinks(source, true).filter(({ url }) => url === link.url);
+}
+
+/** Rescan live source so a late result only replaces the exact tokens it was
+ * requested for: later label edits and code/spoiler wrapping drop it. */
 export function applyUnfurlTitle(
   text: string,
   link: UnfurlLink,
@@ -75,7 +100,7 @@ export function applyUnfurlTitle(
 ): string {
   const label = sanitizeLinkLabel(title);
   if (!label) return text;
-  const matches = unfurlLinks(text).filter(
+  const matches = unfurlLinks(text, true).filter(
     (candidate) => candidate.token === link.token,
   );
   for (const match of matches.reverse()) {

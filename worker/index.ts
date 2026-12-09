@@ -1395,7 +1395,8 @@ function handleApiRequest(
         env.UNFURL_LIMIT.limit({ key: userId }),
       );
       if (!success) return json({ error: "rate limited" }, 429);
-      return json({ title: yield* unfurlTitleE(target) });
+      const refresh = url.searchParams.get("refresh") === "1";
+      return json({ title: yield* unfurlTitleE(target, refresh) });
     }
 
     const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));

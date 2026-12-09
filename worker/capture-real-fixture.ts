@@ -12,6 +12,7 @@ export type FixtureInput = {
   date?: string;
   text?: string;
   cachedTitle?: string;
+  refresh?: boolean;
   fingerprint?: string;
   limit?: number | null;
   nodeId?: string;

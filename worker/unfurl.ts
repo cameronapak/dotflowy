@@ -219,20 +219,28 @@ const fetchAndExtractE = Effect.fnUntraced(function* (
  * Fetch and return a page's title, or null for any "couldn't get one" reason
  * (disallowed target, non-HTML, unreachable, timed out, no title). Successful
  * non-null results are cached cross-user for 24h; the common "same link pasted
- * again" case then skips the outbound fetch entirely.
+ * again" case then skips the outbound fetch entirely. `refresh` (a re-paste of
+ * an already-linked URL) skips the cache read so a renamed page's new title
+ * replaces the stale one, for this caller and the cache alike. Callers still
+ * own the rate limit; the target guard below still runs on every hop.
  *
  * Effect-shaped: the Worker router `yield*`s this. Timeout interrupts in-flight
  * hop fetches via the runtime AbortSignal (kv-client / links-unfurl parity).
  */
-export const unfurlTitleE = Effect.fnUntraced(function* (url: string) {
+export const unfurlTitleE = Effect.fnUntraced(function* (
+  url: string,
+  refresh = false,
+) {
   if (!isAllowedUnfurlTarget(url)) return null;
   const youtubeVideoUrl = canonicalYouTubeVideoUrl(url);
   const titleIdentity = youtubeVideoUrl ?? url;
 
-  const cached = yield* Effect.tryPromise({
-    try: () => caches.default.match(cacheKey(titleIdentity)),
-    catch: (cause) => cause,
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  const cached = refresh
+    ? undefined
+    : yield* Effect.tryPromise({
+        try: () => caches.default.match(cacheKey(titleIdentity)),
+        catch: (cause) => cause,
+      }).pipe(Effect.orElseSucceed(() => undefined));
   if (cached) {
     const data = yield* Effect.tryPromise({
       // SAFETY: cache entries are written only by this module as JSON.stringify({ title }).

@@ -166,7 +166,14 @@ export function pasteIntoBullet(
   // cliff (ADR 0044).
   const replacement = literal
     ? null
-    : pasteReplacement({ plain, html, selectedText, hasSelection });
+    : pasteReplacement({
+        plain,
+        html,
+        selectedText,
+        hasSelection,
+        source,
+        caret: start,
+      });
   const inserted = replacement ?? plain.replace(/\n/g, " ");
 
   const next = source.slice(0, start) + inserted + source.slice(end);
@@ -180,7 +187,10 @@ export function pasteIntoBullet(
   // can decorate the just-folded link). Plugins self-gate on the inserted text.
   // Literal paste means literal: no unfurl fetch either.
   if (!literal)
-    notifyPaste({ inserted, before: source, text: next, nodeId, el }, getCtx());
+    notifyPaste(
+      { inserted, plain, before: source, text: next, nodeId, el },
+      getCtx(),
+    );
   return next;
 }
 

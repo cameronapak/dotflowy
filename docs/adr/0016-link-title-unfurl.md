@@ -41,8 +41,9 @@ structural paste, unlabeled Add Link, browser Quick-add, external capture, and
 MCP text-authoring tools (also used by the CLI). It handles multiple new URLs
 within prose. Shared scanning skips custom labels, code, spoilers, credentials,
 and old URLs. Literal paste and fenced structural-paste lines never trigger
-lookup. A URL already present in a node is conservatively skipped even when
-pasted again. There is no backfill and no fetch on keystrokes, imports, moves,
+lookup. A URL already present in a node is never unfurled as a side effect of
+another edit; re-pasting it is the explicit refresh described in the December 9
+amendment below. There is no backfill and no fetch on keystrokes, imports, moves,
 mirrors, or generic persistence.
 
 Structural paste and Quick-add wait for persistence before lookup. Browser results
@@ -305,3 +306,38 @@ Descriptors are cached only in memory for an hour to avoid repeat lookups on
 virtual remounts. A failed lookup follows the Link fallback above. An iframe
 load event cannot establish that provider playback is available;
 provider-rendered errors remain visible, and Open source is always available.
+
+## December 9 amendment: re-paste refreshes a stale title
+
+Titles are written into node text once, so a page that renames itself, such as
+a GitHub pull request, leaves a stale label. Cam chose re-pasting the link as
+the refresh gesture, over a menu action or periodic background refresh.
+
+**A re-paste updates the existing link instead of adding a copy.** When a
+single-line, non-literal paste with a collapsed caret is exactly one http(s)
+URL, and the node already links that URL outside code and spoilers, the paste
+inserts nothing. Every such link, `[label](url)` or bare, is looked up again
+and gets the fresh title. Pasting over a selection keeps its existing meaning
+(wrap the selection as the label), and literal paste still never fetches.
+Clipboard text spanning lines is not a re-paste. A caret inside code, a
+spoiler, a link, or a URL keeps the ordinary paste, so a URL pasted into a code
+span lands there and leaves the link elsewhere alone. In a locked node the
+paste inserts nothing and makes no lookup, since the write would be refused;
+an Embed node's URL paste is likewise a no-op. Structural, external, and
+CLI/MCP writes are unchanged.
+
+**Re-pasting overrides a hand-edited label.** Node text keeps no record of
+which labels came from a lookup, and the old cached title expires after a day,
+so a stale automatic title cannot be told apart from a label the user typed.
+Re-pasting is a deliberate request for the page's current title, so it replaces
+whatever label the link has, and undo restores it. A user who wants to keep a
+custom label does not re-paste. The verbatim-token rule still applies while the
+lookup is in flight: a label edited before the title arrives keeps the edit.
+
+**The refresh skips the cache read, nothing else.** The client sends
+`refresh=1`; the Worker skips the Cache API read for that request, fetches
+through the same guarded path, and writes the fresh title back to the shared
+cache so later pastes by anyone see it. The session gate, the per-user quota,
+the target guard, and per-hop redirect revalidation run exactly as for an
+ordinary lookup, so a refresh costs one guarded lookup per quota unit,
+redirect hops included, like any uncached lookup. A failed refresh changes nothing.

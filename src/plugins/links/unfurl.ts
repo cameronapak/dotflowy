@@ -2,7 +2,11 @@ import { Duration, Effect, Schema } from "effect";
 
 import type { PluginContext } from "../types";
 
-import { applyUnfurlTitle, newUnfurlLinks } from "../../data/link-unfurl";
+import {
+  applyUnfurlTitle,
+  newUnfurlLinks,
+  type UnfurlLink,
+} from "../../data/link-unfurl";
 import { getLiveNode } from "../../data/live-nodes";
 
 const pending = new Map<string, Set<{ cancelled: boolean }>>();
@@ -14,12 +18,14 @@ const decodeTitle = Schema.decodeUnknownEffect(
   Schema.Struct({ title: Schema.NullOr(Schema.String) }),
 );
 
-function fetchLinkTitleE(url: string): Effect.Effect<string | null> {
+function fetchLinkTitleE(
+  url: string,
+  refresh: boolean,
+): Effect.Effect<string | null> {
+  const query = `url=${encodeURIComponent(url)}${refresh ? "&refresh=1" : ""}`;
   return Effect.tryPromise({
     try: async (signal) => {
-      const res = await fetch(`/api/unfurl?url=${encodeURIComponent(url)}`, {
-        signal,
-      });
+      const res = await fetch(`/api/unfurl?${query}`, { signal });
       return res.ok ? res.json() : { title: null };
     },
     catch: (cause) => cause,
@@ -41,8 +47,27 @@ export function unfurlNodeLinks(
   ctx: PluginContext,
   el?: HTMLElement,
 ): void {
+  fetchNodeTitles(nodeId, newUnfurlLinks(before, text), false, ctx, el);
+}
+
+/** A re-paste asks for the page's current title, skipping the shared cache. */
+export function refreshNodeLinks(
+  nodeId: string,
+  links: UnfurlLink[],
+  ctx: PluginContext,
+  el?: HTMLElement,
+): void {
+  fetchNodeTitles(nodeId, links, true, ctx, el);
+}
+
+function fetchNodeTitles(
+  nodeId: string,
+  links: UnfurlLink[],
+  refresh: boolean,
+  ctx: PluginContext,
+  el?: HTMLElement,
+): void {
   if (getLiveNode(nodeId)?.kind === "embed") return;
-  const links = newUnfurlLinks(before, text);
   const urls = [...new Set(links.map((link) => link.url))];
   if (!urls.length) return;
   const request = { cancelled: false };
@@ -63,7 +88,7 @@ export function unfurlNodeLinks(
             ),
           );
           for (const anchor of anchors) anchor.classList.add("link-unfurling");
-          const title = yield* fetchLinkTitleE(url).pipe(
+          const title = yield* fetchLinkTitleE(url, refresh).pipe(
             Effect.ensuring(
               Effect.sync(() => {
                 for (const anchor of anchors)

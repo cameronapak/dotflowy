@@ -16,7 +16,7 @@ import {
 import { openUrlInFocusedTab } from "../../components/open-url";
 import { readFormatTarget } from "../../components/selection-format";
 import { getEditorFeatures } from "../../data/editor-features";
-import { unfurlLinks } from "../../data/link-unfurl";
+import { refreshLinks, unfurlLinks } from "../../data/link-unfurl";
 import {
   bareHttpUrl,
   encodeUrlForMarkdown,
@@ -25,6 +25,7 @@ import {
   safeLinkHref,
 } from "../../data/links";
 import { nodeLinkTargetFromUrl } from "../../data/node-links";
+import { isNodeLocked } from "../../data/tree";
 import { getTreeIndex } from "../../data/tree-store";
 import { isRevealed, resolveNodeId } from "../token-kit";
 import { definePlugin, type PluginContext } from "../types";
@@ -40,7 +41,7 @@ import {
   LINK_PARTS,
   revealedLinkEl,
 } from "./render";
-import { unfurlNodeLinks } from "./unfurl";
+import { refreshNodeLinks, unfurlNodeLinks } from "./unfurl";
 
 // Resolve a click on an edit affordance to (nodeId, token, pencil rect) and
 // open the popover. A folded link's sibling pencil reads the full token off
@@ -297,12 +298,14 @@ export default definePlugin({
   // immediately instead of sitting revealed-raw until you click away. Wrapping
   // an existing SELECTION keeps the old end-of-link caret (no stray space).
   input: {
-    onPaste: ({ plain, html, selectedText, hasSelection }) => {
+    onPaste: ({ plain, html, selectedText, hasSelection, source, caret }) => {
       const selUrl = bareHttpUrl(plain);
       const targetId = selUrl
         ? nodeLinkTargetFromUrl(selUrl, window.location.origin, getTreeIndex())
         : null;
       if (targetId) return `[[${targetId}]] `;
+      // Already linked here: afterPaste refreshes that link instead (ADR 0016).
+      if (!hasSelection && refreshLinks(source, plain, caret).length) return "";
       const preferences = getEditorFeatures();
       const choiceUrl =
         !hasSelection && (!preferences.ready || preferences.embeds)
@@ -323,7 +326,13 @@ export default definePlugin({
     // Full source supplies code/spoiler context; the old source prevents backfill.
     afterPaste: (input, ctx) => {
       if (offerNodePasteChoice(input, ctx)) return;
-      const { before, text, nodeId, el } = input;
+      const { before, text, nodeId, el, inserted, plain } = input;
+      if (!inserted && plain && text === before) {
+        // Locked text rejects the write, so don't spend quota on its title.
+        if (!isNodeLocked(getTreeIndex(), nodeId))
+          refreshNodeLinks(nodeId, refreshLinks(text, plain), ctx, el);
+        return;
+      }
       const preferences = getEditorFeatures();
       if (
         !before.trim() &&
