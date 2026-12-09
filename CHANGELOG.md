@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.21.8
+
+### Patch Changes
+
+- 796dea6: Browsing dates in the week strip, month picker, or a date chip no longer creates empty daily notes. A day you only look at stays a blank page until you type in it.
+- 0dcf21b: On phones, the Home and Today dock slides away while you scroll down an outline and comes back when you scroll up or reach either end. It also steps aside for Quick add, sheets, selection actions, and a caret it would cover.
+
 ## 3.21.7
 
 ### Patch Changes
