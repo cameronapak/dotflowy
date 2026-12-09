@@ -13,8 +13,8 @@
 //
 // Identity lives in a side-collection (`daily-index.ts`), never on the `Node`
 // schema or in text. The get-or-create engine (claims, cascade, migration) lives
-// in `get-or-create.ts` so the week-calendar strip can reuse `goToDate` without
-// an import cycle; it composes the low-level `mutations.ts` primitives directly
+// in `get-or-create.ts` so the week-calendar strip can reuse its date
+// navigation (`dateTarget`) without an import cycle; it composes the low-level `mutations.ts` primitives directly
 // -- NOT routed through `NodeCommands`, whose capture/pending-focus semantics are
 // editor-edit concerns a get-or-create that navigates away doesn't want.
 
@@ -62,7 +62,7 @@ import { parseGoToDateTargets } from "../../data/parse-go-to-date";
 import { clearSelection } from "../../data/selection-state";
 import { runStructural } from "../../data/structural";
 import { buildTreeIndex, childrenOf } from "../../data/tree";
-import { getViewIsHidden } from "../../data/view-state";
+import { getViewIsHidden, getViewRootId } from "../../data/view-state";
 import { scrollStreamTo } from "../../data/view-stream";
 import {
   definePlugin,
@@ -82,7 +82,7 @@ import {
   useScaffoldKey,
 } from "./daily-index";
 import { DateLinkChip } from "./date-chip";
-import { dayStreamFor } from "./day-stream";
+import { dayStreamFor, isDayRoute } from "./day-stream";
 import {
   getOrCreateDay,
   getOrCreateDayResult,
@@ -203,6 +203,8 @@ function openToday(
   navigate: ReturnType<typeof useNavigate>,
 ) {
   const ctx = getCtx();
+  // Read before creating: once the day exists, commands target its note.
+  const fromDatePage = isDayRoute(getViewRootId());
   ctx.run(
     Effect.promise(async () => {
       const dayId = await getOrCreateDay(localDateKey(), {
@@ -214,8 +216,10 @@ function openToday(
         (node) => !isHidden(node),
       );
       const last = kids[kids.length - 1];
-      // A section already in the Day stream scrolls in place (ADR 0070).
-      if (scrollStreamTo(localDateKey(), last?.id)) return;
+      // A section already in the Day stream scrolls in place (ADR 0070). A
+      // date page (issue #608) opens the note it just gained instead, so the
+      // seeded line mounts as an ordinary zoom and ?focus=last lands on it.
+      if (!fromDatePage && scrollStreamTo(localDateKey(), last?.id)) return;
       navigate({
         to: "/$nodeId",
         params: { nodeId: dayId },
@@ -360,10 +364,10 @@ export default definePlugin({
     },
   ],
 
-  // Seam B: a date chip travels to that day's note -- the Today-button
-  // semantics (lazy get-or-create + zoom). This click is the ONLY place a
-  // chip touches the daily index; rendering never mints (ADR 0038). Mousedown
-  // blocks the editing caret (the chip lives inside the contentEditable).
+  // Seam B: a date chip travels to that day's note, or to its date while it
+  // has none. Neither rendering nor clicking mints (ADR 0038, issue #608): the
+  // date's page creates the note on its first keystroke. Mousedown blocks the
+  // editing caret (the chip lives inside the contentEditable).
   interactions: [
     {
       selector: "[data-date-link]",
@@ -373,7 +377,7 @@ export default definePlugin({
         if (!key) return;
         e.preventDefault();
         e.stopPropagation();
-        ctx.run(Effect.promise(() => goToDate(key, ctx)));
+        goToDate(key, ctx);
       },
     },
   ],
@@ -388,19 +392,26 @@ export default definePlugin({
         href: "/today",
         icon: <CalendarIcon aria-hidden="true" />,
         onSelect: openToday,
-        isActive: (rootId, sectionKey) =>
-          rootId !== null &&
-          getKeyForNode(rootId)?.length === 10 &&
-          (sectionKey ?? getKeyForNode(rootId)) === localDateKey(),
+        isActive: (rootId, sectionKey) => {
+          const rootKey = isDayRoute(rootId)
+            ? rootId
+            : rootId === null
+              ? null
+              : getKeyForNode(rootId);
+          return (
+            rootKey?.length === 10 && (sectionKey ?? rootKey) === localDateKey()
+          );
+        },
       },
     },
   ],
 
   // Seam F (subheader): the week calendar strip (ADR 0054). Renders ONLY when
-  // the zoom root reverse-maps to a `YYYY-MM-DD` day key; null everywhere else,
-  // so the subheader band collapses on non-day pages. The strip resolves the
-  // route reactively itself -- `getCtx` is used only at event time (the pill's
-  // seed-free `goToDate`).
+  // the zoom root is a day: a node that reverse-maps to a `YYYY-MM-DD` key, or
+  // the date itself before the day has a note (issue #608); null everywhere
+  // else, so the subheader band collapses on non-day pages. The strip resolves
+  // the route reactively itself -- `getCtx` is used only at event time (the
+  // pill's write-free navigation).
   subheaderSlots: [
     {
       id: "daily-week-calendar",

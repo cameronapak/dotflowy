@@ -171,6 +171,26 @@ test("/today seeds an entry line and lands the caret on it (write-intent, ADR 00
   await expect(entry).toHaveText("");
 });
 
+test("Today on today's empty date page creates the note and lands the caret on its entry line", async ({
+  page,
+}) => {
+  await load(page);
+  // Opening a date writes nothing (issue #608): the page is today's date.
+  const today = localDateKey();
+  await clientNavigate(page, `/${today}`);
+  await expect(
+    page.locator(`[data-stream-item="placeholder"][data-section="${today}"]`),
+  ).toBeVisible();
+
+  // Today is still write-intent (ADR 0041): it creates and seeds the note.
+  await todayButton(page).click();
+  await expect(page).toHaveURL(/\?focus=last$/);
+  await page.keyboard.type("Plan the day");
+  await expect(
+    page.locator(".node-text").filter({ hasText: /^Plan the day$/ }),
+  ).toBeFocused();
+});
+
 test("Daily rejects deletion with feedback; ordinary nodes still delete", async ({
   page,
 }) => {
@@ -867,8 +887,9 @@ test("visiting today materializes the full Daily > Year > Month > Week > Day cha
 test("days sort chronologically ascending under their week (sorted insertion, not append)", async ({
   page,
 }) => {
-  // Two days in the same Monday-start week: created LATER-first via date
-  // chips, so a passing order proves sorted INSERTION, not head/tail append.
+  // Two days in the same Monday-start week: created LATER-first by writing on
+  // their date pages, so a passing order proves sorted INSERTION, not head/tail
+  // append. A chip opens the date; the first keystroke creates the day.
   const EARLY = "2030-03-05";
   const LATE = "2030-03-07";
   await seedOutline(page, [
@@ -884,14 +905,20 @@ test("days sort chronologically ascending under their week (sorted insertion, no
   const chip = (key: string) =>
     page.locator(`li[data-node-id="chips"] [data-date-link="${key}"]`);
 
-  // Create the LATER day first...
-  await chip(LATE).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
-  // ...then the EARLIER day.
-  await chip(EARLY).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
+  const writeOn = async (key: string) => {
+    await chip(key).click();
+    await expect(page).toHaveURL(new RegExp(`/${key}$`));
+    await page.locator(`[data-stream-entry="${key}"]`).click();
+    await page.keyboard.type("x");
+    await expect(
+      page.locator(`[data-stream-item="title"][data-section="${key}"]`),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await goHome(page);
+  };
+  // Create the LATER day first, then the EARLIER day.
+  await writeOn(LATE);
+  await writeOn(EARLY);
 
   const earlyLi = page.locator(
     `li[data-node-id]:has([data-daily-date="${EARLY}"])`,

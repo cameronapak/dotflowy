@@ -20,10 +20,12 @@ Amended by [ADR 0070](./0070-day-stream.md): the strip now scrolls the day strea
    nodes, where "which day is selected?" has no answer. Always on for day
    nodes; no preference toggle.
 
-2. **Clicking a day is navigation-intent: seed-free get-or-create.** A pill
-   click routes through the same `goToDate` path as a `[[date]]` chip click
-   (ADR 0038): the day node is minted lazily on first visit, **no seeded entry
-   line, no `?focus=last`**. ADR 0041's boundary is untouched — only the three
+2. **Clicking a day is navigation-intent: write-free.** A pill click opens
+   the day's note when it exists, and otherwise its date page (`/YYYY-MM-DD`,
+   issue [#608](https://github.com/cameronapak/dotflowy/issues/608)), the same
+   target a `[[date]]` chip click opens (ADR 0038). The date page shows the
+   Empty day placeholder; the first keystroke creates the day and its scaffold.
+   **No seeded entry line, no `?focus=last`**. ADR 0041's boundary is untouched — only the three
    write-intent surfaces seed. Browsing ahead to Thursday must not leave a
    stray empty bullet on Thursday.
 
@@ -60,8 +62,8 @@ Amended by [ADR 0070](./0070-day-stream.md): the strip now scrolls the day strea
    pill and the subheader height, as before. The subheader itself **snaps to
    full height on mount** (it only animates open/close changes made after first
    paint), so the per-day-switch editor remount can't make the band re-open.
-   After async creation, the click re-queries the current pills and records only
-   their x delta immediately before navigation commits. The destination latches
+   The click records only the pills' x delta immediately before navigation
+   commits. The destination latches
    that handoff until `animationend`; later renders cannot cut the tween short.
    The handoff is discarded if paging or reduced-motion cancellation removes
    the animation, so returning to the selected week cannot replay stale motion.
@@ -125,9 +127,10 @@ Amended by [ADR 0070](./0070-day-stream.md): the strip now scrolls the day strea
 - External drop targets become a reviewed plugin capability. The first
   consumer is Daily; ordinary outline gaps keep their existing projection and
   indicator, while an active external target takes precedence.
-- The whole get-or-create engine (`getOrCreateDay`/`goToDate` + the scaffold
-  cascade/migration) lives in `get-or-create.ts`. The strip calls
-  `getOrCreateDay` directly, then publishes its measured handoff immediately
-  before plain `ctx.nav.open`; the other date-entry surfaces keep using
-  `goToDate`. `index.tsx` keeps only the `protects` seam and re-exports
+- The whole get-or-create engine (`getOrCreateDay` + the scaffold
+  cascade/migration) lives in `get-or-create.ts`, beside the write-free
+  date navigation (`dateTarget`/`goToDate`). The strip resolves
+  its target with the read-only `dateTarget`, then publishes its measured
+  handoff immediately before plain `ctx.nav.open`; the other date-entry
+  surfaces use `goToDate`. Drops onto a pill still get-or-create the day. `index.tsx` keeps only the `protects` seam and re-exports
   `getOrCreateDay` for `routes/today.tsx`.

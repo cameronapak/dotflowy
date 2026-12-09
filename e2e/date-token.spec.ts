@@ -10,7 +10,7 @@ import {
 
 // Date token (ADR 0038): a `[[YYYY-MM-DD]]` in node.text renders as a
 // badge-language chip (Seam A widget, daily plugin); click travels to that
-// day's note, get-or-creating it lazily (Seam B) -- rendering never mints.
+// day's note, or to its date while it has none (Seam B) -- browsing never mints.
 // Date suggestions fold into the node-links `[[` picker (no second menu).
 
 // Local date keys, computed the localDateKey way (never toISOString) -- the
@@ -62,7 +62,7 @@ async function caretAtEnd(page: Page, id: string) {
   await placeCaret(text(page, id), "end");
 }
 
-test("date chips render without minting, preserve near-misses, then create and reuse a day on click", async ({
+test("date chips render without minting, preserve near-misses, and open a missing day without minting", async ({
   page,
 }) => {
   await load(page);
@@ -91,23 +91,24 @@ test("date chips render without minting, preserve near-misses, then create and r
   ).toHaveCount(0);
   await chipIn(page, "tomorrow-node").click();
 
-  // Zoomed into the created day note (URL left "/"); the title badge is the
-  // daily plugin's own Seam-F slot keyed on the CLICKED date -- proof the
-  // daily-index mapping landed on the chip's key.
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await expect(page).not.toHaveURL(/\/$/);
-  const titleBadge = page.locator(
-    `h2.zoomed-title [data-daily-date="${TOMORROW}"]`,
-  );
-  await expect(titleBadge).toBeVisible();
-  const dayUrl = page.url();
+  // A day with no note opens at its date, still minting nothing (issue #608):
+  // its placeholder stands in until something is written there.
+  await expect(page).toHaveURL(new RegExp(`/${TOMORROW}$`));
+  await expect(
+    page.locator(
+      `[data-stream-item="placeholder"][data-section="${TOMORROW}"]`,
+    ),
+  ).toBeVisible();
 
-  // Back home via the breadcrumb (client nav -- keeps runtime-created nodes),
-  // click again: same day note, no duplicate (get-or-create is idempotent).
+  // Back home via the breadcrumb (client nav -- keeps runtime state): still no
+  // Daily container, and a second click opens the same date.
   await page.locator("nav.breadcrumb button").first().click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.locator("li[data-node-id] > .outline-row", { hasText: "Daily" }),
+  ).toHaveCount(0);
   await chipIn(page, "tomorrow-node").click();
-  await expect(page).toHaveURL(dayUrl);
+  await expect(page).toHaveURL(new RegExp(`/${TOMORROW}$`));
 });
 
 test("the chip renders in the zoomed-title path too", async ({ page }) => {
