@@ -324,6 +324,10 @@ export interface PasteInput {
   selectedText: string;
   /** Whether there is a non-empty selection. */
   hasSelection: boolean;
+  /** The node's full source before the paste, selection included. */
+  source: string;
+  /** Source offset where the paste lands (the selection's start). */
+  caret: number;
 }
 
 /** What an `afterPaste` side effect is told once the sync insert has landed: the
@@ -333,6 +337,8 @@ export interface PasteInput {
  *  link). Async follow-up work writes back through `ctx.mutations`. ADR 0016. */
 export interface AfterPasteInput {
   inserted: string;
+  /** Clipboard text of an inline paste (absent for structural writes). */
+  plain?: string;
   /** Full source before and after insertion, including enclosing code/spoilers. */
   before: string;
   text: string;

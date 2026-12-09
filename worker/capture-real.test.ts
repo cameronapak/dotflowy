@@ -2896,6 +2896,34 @@ test("unfurl rejects X before cache reads and on redirect hops, while ordinary p
   expect(outboundUrls).toEqual(["https://fixture.unfurl.test/ordinary"]);
 });
 
+test("a re-paste refresh skips a stale cached title and replaces it for everyone", async () => {
+  const page = `https://fixture.unfurl.test/pull/${randomUUID()}`;
+  const unfurl = (input: { cachedTitle?: string; refresh?: boolean }) =>
+    fixture<{ title: string | null }>("unfurl", {
+      userId: "unfurl",
+      text: page,
+      ...input,
+    });
+  outboundUrls.length = 0;
+  expect(await unfurl({ cachedTitle: "Old PR title" })).toEqual({
+    title: "Old PR title",
+  });
+  expect(outboundUrls).toEqual([]);
+  expect(await unfurl({ refresh: true })).toEqual({ title: "Ordinary page" });
+  expect(outboundUrls).toEqual([page]);
+  expect(await unfurl({})).toEqual({ title: "Ordinary page" });
+  expect(outboundUrls).toEqual([page]);
+  // A refresh still runs the target guard before touching the network.
+  expect(
+    await fixture<{ title: string | null }>("unfurl", {
+      userId: "unfurl",
+      text: "https://x.com/jack/status/20",
+      refresh: true,
+    }),
+  ).toEqual({ title: null });
+  expect(outboundUrls).toEqual([page]);
+});
+
 test.skipIf(!process.env.LIVE_EMBEDS)(
   "live official oEmbed responses return provider descriptors",
   async () => {

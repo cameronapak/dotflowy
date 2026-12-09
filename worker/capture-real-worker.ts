@@ -68,7 +68,9 @@ export default {
           ),
         );
       return Response.json({
-        title: await Effect.runPromise(unfurlTitleE(input.text!)),
+        title: await Effect.runPromise(
+          unfurlTitleE(input.text!, input.refresh),
+        ),
       });
     }
     const doName = resolveUserId(input.userId, env);
