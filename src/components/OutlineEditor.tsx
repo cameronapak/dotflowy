@@ -2837,9 +2837,9 @@ function useSelectionFormatActions({
     return {
       toggleMarker: (marker: MarkerPair) => {
         const id = contentId();
-        // reselect = true: keep the interior selected so the button stays lit and
-        // a re-press toggles off (the toolbar's whole point).
-        if (id) toggleWrapSelection(id, marker, commands.onTextChange, true);
+        // The interior stays selected, so the button stays lit and a re-press
+        // toggles off (the toolbar's whole point).
+        if (id) toggleWrapSelection(id, marker, commands.onTextChange);
       },
       toggleHighlight: () => {
         const id = contentId();

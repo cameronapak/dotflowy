@@ -224,8 +224,9 @@ export default definePlugin({
     // Wrap is caret/selection-scoped -- excluded from the Cmd+K command center,
     // which has no live caret (ADR 0034). Slash palette + Seam D still run it.
     caretScoped: true,
-    // Toggle, not add-only: re-running on an already-wrapped selection unwraps
-    // it (ADR 0036), so /bold and the toolbar's bold button agree.
+    // The same toggle as the hotkey and the toolbar's bold button (ADR 0036).
+    // Typing `/` replaces any selection, so in practice /bold inserts an empty
+    // pair with the caret inside.
     run: (nodeId: string, ctx: PluginContext) =>
       toggleWrapSelection(nodeId, MARKERS[kind], ctx.mutations.onTextChange),
   })),
@@ -235,7 +236,8 @@ export default definePlugin({
   // underline (matches Bear + Obsidian); Mod+Shift+X is the de-facto
   // strikethrough. All four are browser-native contentEditable commands, so the
   // keymap engine's preventDefault is what stops the browser injecting its own
-  // <b>/<i>/<u> -- our source-level wrap runs instead.
+  // <b>/<i>/<u> -- our source-level wrap runs instead. The wrapped interior
+  // stays selected, so pressing the hotkey again unwraps it.
   keymap: KINDS.map(({ id, hotkey, kind }) => ({
     id,
     hotkey,

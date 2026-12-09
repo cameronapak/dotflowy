@@ -21,7 +21,7 @@
 import { HighlighterIcon } from "@/lib/icons";
 
 import { readSource } from "../../components/inline-code";
-import { wrapSelectionOrInsert } from "../../components/wrap";
+import { toggleHighlightSelection } from "../../components/wrap";
 import {
   HIGHLIGHT_PATTERN,
   parseHighlight,
@@ -36,8 +36,6 @@ import {
 } from "../types";
 import { HIGHLIGHT_FILTER_OPERATORS } from "./filter-operators";
 import { openHighlightColorMenu } from "./highlight-color-menu";
-
-const HIGHLIGHT_MARKER = { pre: "==", post: "==" };
 
 // Literal per-color utilities so the content scan emits every class. Share
 // the fill with inner chips and its matching ink with concealed spoilers.
@@ -189,8 +187,8 @@ export default definePlugin({
     },
   ],
 
-  // Seam C: `/highlight` wraps the selection (or inserts an empty pair) in the
-  // bare `==` fence -- the default blue; recoloring is the right-click menu.
+  // Seam C: `/highlight` inserts an empty bare `==` pair (typing `/` replaces
+  // any selection) -- the default blue; recoloring is the right-click menu.
   commands: [
     {
       id: "highlight",
@@ -203,26 +201,20 @@ export default definePlugin({
       // center, which has no live caret (ADR 0034).
       caretScoped: true,
       run: (nodeId: string, ctx: PluginContext) =>
-        wrapSelectionOrInsert(
-          nodeId,
-          HIGHLIGHT_MARKER,
-          ctx.mutations.onTextChange,
-        ),
+        toggleHighlightSelection(nodeId, ctx.mutations.onTextChange),
     },
   ],
 
   // Seam D: Mod+Shift+H (Notion's highlight binding; free of the reserved-key
-  // denylist and of every browser contentEditable default).
+  // denylist and of every browser contentEditable default). The toolbar's
+  // toggle: it highlights the selection and leaves it selected, so a second
+  // press strips the run, color emoji included (ADR 0035).
   keymap: [
     {
       id: "highlight",
       hotkey: "Mod+Shift+H",
       run: (nodeId: string, ctx: PluginContext) =>
-        wrapSelectionOrInsert(
-          nodeId,
-          HIGHLIGHT_MARKER,
-          ctx.mutations.onTextChange,
-        ),
+        toggleHighlightSelection(nodeId, ctx.mutations.onTextChange),
     },
   ],
 

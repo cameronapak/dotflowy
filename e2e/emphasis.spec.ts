@@ -216,6 +216,38 @@ test("Cmd+B wraps a selection in **bold**", async ({ page }) => {
   await expect(text(page, "n").locator("b")).toHaveCount(0);
 });
 
+test("each marker hotkey pressed twice on a selection toggles it back off", async ({
+  page,
+}) => {
+  // Emphasis plus spoiler (ADR 0043) and highlight (ADR 0035), which share the
+  // toolbar's toggles.
+  // The wrapped run stays revealed under the selection, so its markers show.
+  const hotkeys = [
+    ["ControlOrMeta+b", "**alphabravo**"],
+    ["ControlOrMeta+i", "*alphabravo*"],
+    ["ControlOrMeta+u", "~alphabravo~"],
+    ["ControlOrMeta+Shift+x", "~~alphabravo~~"],
+    ["ControlOrMeta+Shift+s", "||alphabravo||"],
+    ["ControlOrMeta+Shift+h", "==alphabravo=="],
+  ] as const;
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
+  ]);
+  await text(page, "n").click();
+  for (const [hotkey, wrapped] of hotkeys) {
+    // Collapse the previous round's selection first: Ctrl+A over an already
+    // fully selected line climbs the select-all ladder to block selection.
+    await page.keyboard.press("End");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press(hotkey);
+    await expect.poll(() => text(page, "n").textContent()).toBe(wrapped);
+    // The wrapped interior stays selected, so the second press unwraps it
+    // instead of inserting an empty pair at a collapsed caret.
+    await page.keyboard.press(hotkey);
+    await expect.poll(() => text(page, "n").textContent()).toBe("alphabravo");
+  }
+});
+
 test("/bold inserts empty markers with the caret inside", async ({ page }) => {
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: "" },
