@@ -28,9 +28,11 @@ Writing still fades the app's navigation without changing its geometry
 Use existing `--background` and foreground tokens. The cached startup theme and
 live `theme-color` synchronization already follow presets, custom themes and
 Light/Dark/System ([ADR 0082](./0082-color-themes.md)). No theme preference,
-JavaScript geometry controller, plugin seam or Node field is added. The static
-white manifest `theme_color` remains, and `background_color` is dark for the
-Android navigation bar (ADR 0082); a zero-flash cold launch is not guaranteed.
+JavaScript geometry controller, plugin seam or Node field is added. The
+manifest `theme_color` and `background_color` are both dark for the Android
+navigation bar (ADR 0082). The page's `theme-color` tag overrides the manifest
+color in the title bar, so a light theme can still show a dark title bar for a
+moment before the page loads; a zero-flash cold launch is not guaranteed.
 
 The implementation was exercised in installed Chrome 156 on macOS 27.2,
 including native geometry, theme changes, System changes, narrow breadcrumbs,

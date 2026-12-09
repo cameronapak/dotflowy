@@ -149,17 +149,29 @@ reflects both theme and Mode. iOS Safari does not reliably repaint a
 media-scoped tag.
 
 The Android navigation bar in an installed app (WebAPK) is not ours to theme
-live. Since Chrome 155 the strip behind the gesture bar shows the manifest
-`background_color`, which is fixed at install, ignores night mode, and has no
-dark variant Chrome reads ([crbug 575053132](https://issues.chromium.org/issues/575053132)).
-`theme-color` only sets the handle's contrast there. The manifest uses the
-default dark background, `#171717`, so the strip matches Dark; under Light it
-reads as a dark system bar, and themes keep their own page color above it.
+live. Chrome fills the strip behind the gesture bar with a manifest color that
+is fixed at install, ignores night mode, and has no dark variant Chrome reads.
+Which color depends on Chrome's path. When it fits the page above the bar, as
+Cam's Android 17 phone showed in December 2026, it paints the bar with
+`theme_color` and draws dark or light buttons for that color (Chromium
+`0a6ab4f0e2`, crbug 40759522). When it draws the page edge to edge
+(`viewport-fit=cover`, which we set), the bar is transparent and the window
+behind it shows `background_color`
+([crbug 575053132](https://issues.chromium.org/issues/575053132)); the live
+`theme-color` then only sets the buttons' contrast. Both manifest colors are
+the default dark background, `#171717`, so the strip matches Dark on either
+path; under Light it reads as a dark system bar, and themes keep their own page
+color above it. Media-scoped `theme-color` tags would not change the strip.
 Installs pick up a new value only when Chrome updates or reinstalls the WebAPK.
 When Chrome draws standalone pages edge to edge (today only behind its
 `web-app-short-edges-cutout-mode` flag), `viewport-fit=cover` and the body's
 background and safe-area padding already paint the strip in the live theme,
 as on iPhone.
+
+The dark `theme_color` costs little elsewhere. Desktop Chromium and the
+Android status bar prefer the page's `theme-color` tag, which the no-flash
+script sets before first paint, so the manifest value shows at most for a
+moment during a cold launch. iOS does not read it.
 
 ## Checks
 
