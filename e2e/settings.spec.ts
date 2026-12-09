@@ -235,6 +235,27 @@ async function interceptDownloads(page: Page) {
   });
 }
 
+test("Free CLI setup offers feedback history without requiring an upgrade", async ({
+  page,
+}) => {
+  await seedOutline(page, TREE);
+  await mockFreePlan(page);
+  await openSettings(page);
+  await page.getByRole("button", { name: "Set up connections" }).click();
+  await page.getByRole("button", { name: /command line \(CLI\)/i }).click();
+
+  const dialog = page.getByRole("dialog", {
+    name: "Use Dotflowy from your terminal",
+  });
+  await expect(dialog).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  await expect(dialog.locator("code")).toHaveText([
+    "npm install --global dotflowy",
+    `dotflowy login --server ${origin}`,
+    `dotflowy feedback-history --server ${origin}`,
+  ]);
+});
+
 test("CLI setup explains install, login, and a safe read against this deployment", async ({
   page,
   context,
@@ -317,7 +338,10 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
 
   await expect(
     page.getByText("Included with Pro", { exact: true }),
-  ).toHaveCount(4);
+  ).toHaveCount(3);
+  await expect(
+    page.getByText("Feedback on every plan", { exact: true }),
+  ).toHaveCount(1);
   for (const name of ["Connections", "Plugins", "Appearance"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }

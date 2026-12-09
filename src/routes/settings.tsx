@@ -668,11 +668,14 @@ function AccountSection() {
 
 /** `plan` is null until the shared subscription fetch resolves (or if it failed);
  *  the free-tier nudge only shows once we KNOW the account is free. */
-function ConnectionsSection({ plan }: { plan: PlanName | null }) {
+function ConnectionsSection() {
+  const membership = useMembership();
+  const { plan } = membership;
   const [connectOpen, setConnectOpen] = useState(false);
   const [cliOpen, setCliOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const free = plan === "free";
+  const canReadOutline = !!membershipPermissions(membership)?.("agent.use");
   const hash = useLocation({ select: (location) => location.hash });
   const [open, setOpen] = useState<string[]>(() =>
     hash === "authorized-apps" || hash === "capture-keys" ? ["access"] : [],
@@ -757,9 +760,9 @@ function ConnectionsSection({ plan }: { plan: PlanName | null }) {
                 <span className="flex flex-wrap items-center gap-2">
                   Command line (CLI)
                   <Badge variant="secondary">
-                    {plan && !free
+                    {canReadOutline
                       ? "Included with your subscription"
-                      : "Included with Pro"}
+                      : "Feedback on every plan"}
                   </Badge>
                 </span>
               }
@@ -768,17 +771,11 @@ function ConnectionsSection({ plan }: { plan: PlanName | null }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={
-                    free
-                      ? "Unlock command line (CLI)"
-                      : "Set up command line (CLI)"
-                  }
+                  aria-label="Set up command line (CLI)"
                   disabled={plan === null}
-                  onClick={() =>
-                    free ? openMembership("connections") : setCliOpen(true)
-                  }
+                  onClick={() => setCliOpen(true)}
                 >
-                  {free ? "See plans" : "Set up"}
+                  Set up
                 </Button>
               }
             />
@@ -799,9 +796,9 @@ function ConnectionsSection({ plan }: { plan: PlanName | null }) {
             />
             {free && (
               <p className="bg-card px-4 py-3 text-sm text-muted-foreground">
-                App connections and the CLI are included with Pro and Founding.
-                Try asking your AI app to organize meeting notes, find an idea,
-                or add a task to today.
+                Outline access through connected apps and the CLI is included
+                with Pro and Founding. Try asking your AI app to organize
+                meeting notes, find an idea, or add a task to today.
               </p>
             )}
           </AccordionContent>
@@ -839,7 +836,11 @@ function ConnectionsSection({ plan }: { plan: PlanName | null }) {
         </AccordionItem>
       </Accordion>
       <McpConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
-      <CliSetupDialog open={cliOpen} onOpenChange={setCliOpen} />
+      <CliSetupDialog
+        open={cliOpen}
+        onOpenChange={setCliOpen}
+        canReadOutline={canReadOutline}
+      />
     </Section>
   );
 }
@@ -1704,7 +1705,7 @@ function SettingsPage() {
             <PlanBilling {...subscriptions} />
           </Section>
         </div>
-        <ConnectionsSection plan={plan} />
+        <ConnectionsSection />
         <PluginsSection />
         <AppearanceSection />
         <ExperimentsSection plan={plan} />

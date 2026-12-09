@@ -14,9 +14,11 @@ import {
 export function CliSetupDialog({
   open,
   onOpenChange,
+  canReadOutline,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  canReadOutline: boolean;
 }) {
   const origin = hasWindow()
     ? window.location.origin
@@ -50,12 +52,19 @@ export function CliSetupDialog({
       command: `dotflowy login${server}`,
       copyLabel: "Copy login command",
     },
-    {
-      title: "Try a safe read",
-      description: "Read your outline without changing any notes.",
-      command: `dotflowy outline${server}`,
-      copyLabel: "Copy outline command",
-    },
+    canReadOutline
+      ? {
+          title: "Try a safe read",
+          description: "Read your outline without changing any notes.",
+          command: `dotflowy outline${server}`,
+          copyLabel: "Copy outline command",
+        }
+      : {
+          title: "Read your feedback history",
+          description: "Read the feedback you've sent to Dotflowy.",
+          command: `dotflowy feedback-history${server}`,
+          copyLabel: "Copy feedback history command",
+        },
   ];
 
   return (
@@ -121,9 +130,10 @@ export function CliSetupDialog({
           it expires. Browser sign-in with OAuth remains available above.
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          CLI commands use the MCP endpoint and require Pro or Founding. Spoiler
-          text stays redacted, including in CLI exports. For a full backup, use
-          the app’s Data exports.
+          Outline access requires Pro or Founding. You can report bugs and read
+          your feedback history on any plan. Spoiler text stays redacted,
+          including in CLI exports. For a full backup, use the app’s Data
+          exports.
         </p>
         <a
           className="text-sm text-primary underline underline-offset-4"
