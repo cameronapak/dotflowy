@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.21.4
+
+### Patch Changes
+
+- a6924b7: On Android, the installed app's navigation bar is now dark instead of a white strip under the gesture handle. Existing installs pick this up when Chrome next updates the app, or right away after reinstalling it.
+
 ## 3.21.3
 
 ### Patch Changes
