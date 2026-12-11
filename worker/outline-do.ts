@@ -166,7 +166,7 @@ function toSqlValue(key: string, value: FieldChangeValue): SqlVal {
 
 interface Env {
   BACKUPS: R2Bucket;
-  /** Public Sentry DSN (wrangler.jsonc var), read by the Sentry DO wrapper in
+  /** Sentry DSN (Worker secret), read by the Sentry DO wrapper in
    *  worker/index.ts (#227). Unset => error monitoring is dormant. */
   SENTRY_DSN?: string;
 }

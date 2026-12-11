@@ -17,6 +17,7 @@ bun run cf:dev             # build + wrangler dev
 
 # ship it
 wrangler secret put BETTER_AUTH_SECRET   # once: the auth signing secret
+wrangler secret put SENTRY_DSN           # optional: your own Sentry project
 bun run db:migrate:remote  # before the first deploy
 bun run deploy             # build + wrangler deploy
 ```
@@ -85,7 +86,7 @@ The seven required CLI checks must be earned on the generated SHA, not its
 parent. Configure main protection only after the hosted protocol is verified,
 following [ADR 0073](./adr/0073-exact-sha-checked-app-release-candidates.md).
 PR-required protection needs a different release approval flow. Never add a
-bypass or force push. Runtime secrets such as `BETTER_AUTH_SECRET` stay in
+bypass or force push. Runtime secrets such as `BETTER_AUTH_SECRET` and `SENTRY_DSN` stay in
 Cloudflare; deployment authentication is unchanged.
 
 The token template grants account-level Worker access, not access limited to
@@ -125,9 +126,10 @@ operation. Shared request/body/credential scrubbing remains enabled.
 The committed browser DSN initializes only on `https://app.dotflowy.com`.
 Self-hosted and preview builds must set `VITE_SENTRY_DSN` to their own DSN to
 enable browser reporting, or leave it empty to disable it. Worker/DO reporting
-still uses `SENTRY_DSN`; configure that separately for your deployment. This
-browser guard does not stop older deployed builds from sending events and does
-not change Sentry's external inbound filters.
+reads the `SENTRY_DSN` Worker secret, which the repository does not commit, so
+a deployment reports server errors only after its owner runs
+`wrangler secret put SENTRY_DSN`. Neither guard stops builds deployed before it
+from sending events, and neither changes Sentry's external inbound filters.
 
 Sentry documents [90-day idle retention for Debug ID artifacts](https://docs.sentry.io/platforms/javascript/sourcemaps/troubleshooting_js/debug-ids/#retention-policy),
 renewed by event processing, not indefinite retention. An upload log is evidence

@@ -68,10 +68,9 @@
     // widget). Unset = no widget renders; pair it with the secret so the server
     // actually enforces the token.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAD4rYWTMLNQ7oDNU",
-    // Public Sentry DSN (#227) — errors-only monitoring for the Worker + DO.
-    // Public-by-design (it also ships in the client bundle), so a var, not a
-    // secret. Unset in a fork => Sentry stays dormant. See worker/sentry.ts.
-    "SENTRY_DSN": "https://b2613a2ced209c174bc083a22b926b5f@o4506518599434240.ingest.us.sentry.io/4511720305917952",
+    // SENTRY_DSN (#227) is a Worker secret, not a var: `wrangler secret put
+    // SENTRY_DSN`. Committing it here made every fork deployed from this config
+    // report into the official project. Unset => Sentry stays dormant.
     // Welcome email from Cam (ADR 0096). Only accounts created at or after this
     // ISO time get one welcome; existing accounts are never enrolled. Remove the
     // line (unset = off) to stop new welcomes.

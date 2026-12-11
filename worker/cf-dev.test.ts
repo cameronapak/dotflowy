@@ -35,13 +35,16 @@ test("local launchers keep Wrangler on localhost and out of production Sentry", 
       "localhost:8787",
       "--upstream-protocol",
       "http",
-      "--var",
-      "SENTRY_DSN:",
     ]);
     const manifest = await Bun.file("package.json").json();
     expect(manifest.scripts["dev:api"]).toBe(
-      "wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http --var SENTRY_DSN:",
+      "wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protocol http",
     );
+    // The DSN is a production Worker secret. A committed var would also make
+    // every fork deployed from this config report into the official project.
+    const config = Bun.JSON5.parse(await Bun.file("wrangler.jsonc").text());
+    expect(config).toHaveProperty("vars");
+    expect(config).not.toHaveProperty("vars.SENTRY_DSN");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

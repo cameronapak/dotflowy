@@ -9,16 +9,15 @@ import { scrubSentryEvent } from "../src/data/sentry-scrub";
  * Deliberately NO tracing/APM/replay — omitting `tracesSampleRate` keeps this
  * to exception capture only.
  *
- * The DSN is public-by-design (it also ships in the client bundle), so it lives
- * as a `wrangler.jsonc` var, not a secret. When unset — unit tests, a trimmed
- * config — Sentry stays dormant and nothing phones home. Plain `wrangler dev`
- * loads the committed var, so `dev`, `cf:dev`, and `dev:api` pass an empty one
- * and `.dev.vars.example` blanks it for a bare `wrangler dev`.
+ * The DSN is public, but it lives in a Worker secret (`wrangler secret put
+ * SENTRY_DSN`) rather than `wrangler.jsonc`, so forks deployed from the repo's
+ * config never report into the official project. When unset (local dev, unit
+ * tests, a fork) Sentry stays dormant and nothing phones home.
  */
 
 /** The slice of the Worker env this seam needs. */
 export interface SentryEnv {
-  /** Public Sentry DSN (wrangler.jsonc var). Unset => Sentry is a no-op. */
+  /** Sentry DSN (Worker secret). Unset => Sentry is a no-op. */
   SENTRY_DSN?: string;
 }
 

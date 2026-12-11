@@ -130,9 +130,9 @@ export { ShardDO } from "./retained-shard";
 
 interface Env extends AuthEnv {
   RECONNECT_NOTICE_TOKEN?: string;
-  /** Public Sentry DSN (a wrangler.jsonc var, not a secret; it ships in the
-   *  client bundle too). Unset => error monitoring is dormant. See worker/
-   *  sentry.ts (ticket #227, decided in #156). */
+  /** Sentry DSN (a Worker secret, kept out of wrangler.jsonc so forks stay
+   *  silent). Unset => error monitoring is dormant. See worker/sentry.ts
+   *  (ticket #227, decided in #156). */
   SENTRY_DSN?: string;
   DB: D1Database;
   ASSETS: Fetcher;
