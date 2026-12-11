@@ -111,6 +111,7 @@
     "@changesets/cli": "^3.0.3",
     "@cloudflare/workers-types": "^5.20260916.1",
     "@oxlint/plugins": "1.83.0",
+    "@oxreact/cli": "^0.5.2",
     "@playwright/test": "^1.63.0",
     "@rolldown/plugin-babel": "0.2.4",
     "@sentry/vite-plugin": "^5.4.0",
