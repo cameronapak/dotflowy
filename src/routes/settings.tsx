@@ -1390,7 +1390,7 @@ function AppearanceSection() {
                   Try it here. Unlock themes to keep your choice on every
                   device.
                 </p>
-                <ul className="list-inside list-disc rounded-lg bg-background p-3 text-sm">
+                <ul className="theme-preview list-inside list-disc rounded-lg bg-background p-3 text-sm">
                   <li>Room for your next idea</li>
                   <li>A little more space to think</li>
                 </ul>

@@ -5,9 +5,12 @@ status: accepted
 # Color themes and blended accents
 
 Dotflowy offers color themes beside the light/dark Mode: Dotflowy (the
-default), Claude-ish, Catppuccin, Twitter-ish, Modern Minimal, and Leaf. A
-theme recolors the shadcn tokens only. Fonts, radius, and shadows stay
-Dotflowy's.
+default), Mountain Lake, Claude-ish, Catppuccin, Twitter-ish, Modern Minimal,
+and Leaf. Themes recolor the shadcn tokens. Fonts, radius, and shadows stay
+Dotflowy's. Mountain Lake also places the landing page's lake illustration
+behind the outline and in the Settings preview. It stays still while the
+outline scrolls, fades under the reading column, and shows the mountain side
+on phones. Printing, forced colors, and increased contrast omit the artwork.
 Members can also make a Custom theme from one or two colors
 ([ADR 0088](./0088-custom-themes.md)).
 
@@ -102,7 +105,7 @@ and invisible text.
 `bun scripts/gen-themes.ts`, whose output already matches oxfmt; edit the
 generator, not the output. Claude-ish,
 Catppuccin, Twitter-ish, and Modern Minimal come from tweakcn's Apache-2.0
-presets (Catppuccin's palette is MIT). Leaf is original.
+presets (Catppuccin's palette is MIT). Mountain Lake and Leaf are original.
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) carries the licenses and
 what Dotflowy changed. "-ish" names are descriptive, with no logos and no
 claim of affiliation. 21st.dev themes are not used: its terms forbid

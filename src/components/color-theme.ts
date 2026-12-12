@@ -43,6 +43,7 @@ export const COLOR_THEMES: readonly {
   { id: "default", label: "Dotflowy", swatch: ["#f9f9f9", "#171717"] },
   ...(
     [
+      ["mountain-lake", "Mountain Lake"],
       ["claude-ish", "Claude-ish"],
       ["catppuccin", "Catppuccin"],
       ["twitter-ish", "Twitter-ish"],

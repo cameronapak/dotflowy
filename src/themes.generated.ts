@@ -19,6 +19,10 @@ export const THEME_COLORS = {
     background: ["#ffffff", "#171717"],
     primary: "#3b82f6",
   },
+  "mountain-lake": {
+    background: ["#f7fbfd", "#091623"],
+    primary: "#1263a6",
+  },
   leaf: {
     background: ["#f7fbfc", "#090f1a"],
     primary: "#b1ef4a",
