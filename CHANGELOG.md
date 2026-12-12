@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.22.0
+
+### Minor Changes
+
+- 71db46a: Open your live Dotflowy outline, filter tasks, or edit a daily note without leaving ChatGPT on supported devices.
+
 ## 3.21.9
 
 ### Patch Changes
