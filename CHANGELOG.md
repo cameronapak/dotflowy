@@ -1,5 +1,15 @@
 # dotflowy
 
+## 3.23.0
+
+### Minor Changes
+
+- d263f4c: Open Dotflowy from the ChatGPT sidebar or work beside a conversation on supported clients. You can still ask for a branch, search results, or a daily note in the chat.
+
+### Patch Changes
+
+- 2c415bb: The ChatGPT plugin explains when your account lacks agent access without directing you to checkout. Other MCP clients keep their existing setup options.
+
 ## 3.22.3
 
 ### Patch Changes

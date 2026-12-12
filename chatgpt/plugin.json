@@ -5,7 +5,7 @@
   },
   "description": "Search Dotflowy notes, open interactive outlines, and organize tasks and daily notes.",
   "name": "dotflowy",
-  "version": "3.22.3",
+  "version": "3.23.0",
   "keywords": [
     "dotflowy",
     "outline",
@@ -22,7 +22,9 @@
         "shortDescription": "Outline notes and tasks",
         "developerName": "FAITH TOOLS SOFTWARE SOLUTIONS, LLC",
         "category": "Productivity",
-        "capabilities": ["Interactive"],
+        "capabilities": [
+          "Interactive"
+        ],
         "defaultPrompt": [
           "Open my Dotflowy outline.",
           "Show my unfinished tasks.",
@@ -98,7 +100,9 @@
         "commerce_description": "Users access features of an existing Dotflowy account. Dotflowy handles subscriptions on its own website. The plugin does not process payments."
       },
       "publication": {
-        "countries": ["US"],
+        "countries": [
+          "US"
+        ],
         "release_notes": "Open your outline, filter unfinished tasks, summarize projects, and capture tasks in daily notes from ChatGPT."
       }
     }
