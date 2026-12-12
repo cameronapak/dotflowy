@@ -267,22 +267,48 @@ When you add an MCP tool, update the ordered tool-name list in
 
 ## Interactive outlines in ChatGPT
 
-The [plugin source](../chatgpt/plugin.json) uses the same OAuth connection as
-other remote clients. Granting access covers the entire outline, even when you
-open a single branch. The widget doesn't narrow the permissions of the token.
+The [plugin](../chatgpt/plugin.json) uses the same OAuth connection as other
+remote clients. OAuth grants access to your whole outline. Even when you open
+one node, the editor loads a redacted snapshot of your outline in the frame.
+It receives that snapshot through tool result metadata. The model receives
+the text result of the presentation tool.
 
-- Use `preview_outline` to edit a nested draft. Choose the top level, Today,
-  or a parent from search results. **Save outline** calls `add_subtree` once.
-- Use `show_outline` for an existing branch. You can zoom, fold branches,
-  edit plain text, add children, complete tasks, open nodes in Dotflowy, or mirror a node to Today. Pass `nodeId` and `proposedText` to preview one edit. Review the original and suggested text before saving.
-- Use `show_today` with a local date or time zone to read a daily note.
-  **Open tasks** pages through unfinished tasks in groups of 50.
-- **Focus** starts a local 25-minute timer. Fullscreen and picture-in-picture
-  depend on host support. Reopening the widget loads a snapshot. Recheck the
-  outline before repeating a save if the host loses the response.
+| To see                          | Use                                                     |
+| ------------------------------- | ------------------------------------------------------- |
+| A single node                   | `show_outline` with `nodeId` and `presentation: "node"` |
+| A branch                        | `show_outline` with `nodeId`                            |
+| The full editor                 | `show_outline` with `presentation: "editor"`            |
+| Filtered results with ancestors | `show_search` with a DQL query and optional `nodeId`    |
+| A daily note                    | `show_today` with a local date or time zone             |
+| A draft                         | `preview_outline` with nested nodes                     |
 
-For a private test, connect a development Worker through the
-[ChatGPT MCP testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt).
-The packaged server URL points to production. For staging, change the URL in
-a copy of `chatgpt/mcp.json`. Test with a disposable account. Preview a plan,
-save it to Today, then reopen Today and check the task in the editor.
+Select **Open editor** to keep working on the same node or filter.
+For a suggested edit, pass `proposedText` and `nodeId` to `show_outline`.
+Select **Preview suggestion** to see the change in the editor. You can
+restore the original before saving.
+
+### Saving
+
+- Choose **Save changes** to commit up to 500 changed nodes. Confirm any
+  deletions. Other open Dotflowy clients receive the committed changes.
+- If another device changes the outline, the server rejects the stale save.
+  Copy any unsaved work before reopening the view. The frame does not receive
+  live changes from other devices.
+- For a draft, choose a destination and select **Save outline**. An empty
+  daily note opens as a draft. Drafts support new, unlocked, incomplete nodes.
+- **Mirror to Today** writes immediately. Reopen the editor after mirroring.
+- Closing the frame discards unsaved work, local preferences and focus sessions.
+  Fullscreen and picture-in-picture depend on the host. Use the standalone
+  app for account management, lock changes and edits to hidden spoiler text.
+
+### Testing
+
+Run `bun run build:cf` to build the SPA and the editor assets together.
+Run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium` to compare
+the two renderers in Chromium with a simulated host.
+
+For a live test, connect an HTTPS development Worker through the
+[ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt).
+The packaged URL points to production. For staging, change the URL in a copy
+of `chatgpt/mcp.json`. Use a test account. Open a filtered result, expand it,
+save a change, and check the same node in a separate Dotflowy tab.

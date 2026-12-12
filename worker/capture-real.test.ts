@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { EmbedDescriptor } from "../src/data/embed-providers";
 import type { FeedbackSubmission } from "../src/data/feedback";
 import type { Node } from "../src/data/wire-schema";
+import type { EditorPage, SaveRequest, PageRequest } from "../src/mcp/contract";
 import type { OutlineSnapshot } from "./backup";
 import type {
   ApiKeyCreateBody,
@@ -4278,7 +4279,10 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
     method: string,
     params: {
       name?: string;
-      arguments?: Record<string, string | boolean>;
+      arguments?:
+        | Record<string, string | boolean>
+        | typeof PageRequest.Type
+        | typeof SaveRequest.Type;
     } = {},
     path = "/mcp",
   ) => {
@@ -4296,6 +4300,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       body: (await response.json()) as {
         error?: { code: number };
         result?: {
+          _meta?: { page?: typeof EditorPage.Type; seq?: number };
           tools?: { name: string }[];
           isError?: boolean;
           content?: { text: string }[];
@@ -4321,6 +4326,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const discovery = await rpc(reader.key, "tools/list", {}, "/api/mcp");
   expect(discovery.body.result?.tools?.map((tool) => tool.name).sort()).toEqual(
     [
+      "editor_page",
       "export_opml",
       "get_outline",
       "get_pro_trial",
@@ -4328,6 +4334,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       "preview_outline",
       "search_nodes",
       "show_outline",
+      "show_search",
       "show_today",
     ],
   );
@@ -4348,6 +4355,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const original = (await fixture<Inspection>("inspect", { userId })).snapshot
     .nodes;
   for (const name of [
+    "save_editor",
     "add_node",
     "update_node",
     "delete_node",
@@ -4381,6 +4389,37 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(
     (await fixture<Inspection>("inspect", { userId })).snapshot.nodes,
   ).toEqual(original);
+  const editor = (
+    await rpc(reader.key, "tools/call", {
+      name: "editor_page",
+      arguments: { offset: 0 },
+    })
+  ).body.result?._meta?.page;
+  const item = editor?.nodes.find((n) => n.id === nodeId);
+  if (!editor || !item) throw Error("Missing editor snapshot");
+  expect(item.text).toBe("Visible [spoiler]");
+  const change = {
+    name: "save_editor",
+    arguments: {
+      sourceApp: "ChatGPT",
+      seq: editor.seq,
+      ops: [{ op: "update" as const, value: { ...item, completed: true } }],
+    },
+  };
+  expect(
+    (await rpc(reader.key, "tools/call", change)).body.result?.isError,
+  ).toBe(true);
+  expect(
+    (await rpc(writer.key, "tools/call", change)).body.result?._meta?.seq,
+  ).toBeGreaterThan(editor.seq);
+  expect(
+    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.find(
+      (n) => n.id === nodeId,
+    ),
+  ).toMatchObject({ text: "Visible ||hidden-secret||", completed: true });
+  expect(
+    (await rpc(writer.key, "tools/call", change)).body.result?.isError,
+  ).toBe(true);
   const write = await rpc(writer.key, "tools/call", {
     name: "update_node",
     arguments: { nodeId, text: "Allowed", sourceApp: "test" },

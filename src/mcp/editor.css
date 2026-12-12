@@ -1,0 +1,88 @@
+#editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#editor > .outline-shell {
+  flex: 1;
+}
+#editor[data-compact] .outline-chrome,
+#editor[data-compact] .mobile-navigation {
+  display: none;
+}
+.mcp-bar {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.mcp-bar :is(button, select, input) {
+  background: var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.mcp-bar button {
+  cursor: pointer;
+}
+.mcp-bar button:disabled {
+  opacity: 0.5;
+}
+.mcp-bar .primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.mcp-bar [role="status"] {
+  flex: 1;
+  min-width: 7rem;
+}
+
+#editor[data-single][data-compact]
+  :is(.outline-canvas-viewport, [data-outline-add]) {
+  display: none;
+}
+
+.mcp-bar [role="status"]:empty {
+  display: none;
+}
+.mcp-bar .primary {
+  margin-left: auto;
+}
+.mcp-more summary {
+  padding: 0.45rem 0.6rem;
+  cursor: pointer;
+  list-style: none;
+}
+.mcp-more summary::after {
+  content: " ▾";
+}
+.mcp-more > div {
+  position: absolute;
+  top: 3rem;
+  left: 0.6rem;
+  display: grid;
+  z-index: 60;
+  gap: 0.2rem;
+  background: var(--background);
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  box-shadow: 0 5px 20px #0002;
+}
+.mcp-more button {
+  text-align: left;
+}
+@media (max-width: 460px) {
+  .mcp-bar {
+    gap: 0.25rem;
+    font-size: 0.8rem;
+  }
+  .mcp-bar :is(button, summary) {
+    padding: 0.5rem;
+  }
+}

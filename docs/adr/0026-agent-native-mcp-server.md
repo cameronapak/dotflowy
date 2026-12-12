@@ -312,12 +312,27 @@ Persistence, retries and the bounded admin output are specified in
 
 ## Interactive views
 
-The remote server advertises one versioned, static MCP Apps resource.
-Only explicit presentation tools link to it. Ordinary reads stay text-based
-and WebMCP keeps its signed-in tab boundary. The widget receives redacted
-rows through the host and calls existing tools for mutations. It has no
-credentials or direct network access. A preview never writes to the store.
+Explicit presentation tools link to a versioned MCP Apps resource. The
+Worker supplies static script and stylesheet URLs on its own origin.
+WebMCP keeps its signed-in tab boundary. Background searches stay text-based.
 
-The widget uses browser controls and a local countdown to keep it independent
-of the SPA, its collections and the editor's Focus session lifecycle.
-Closing the frame discards unsaved changes and the timer.
+The [widget entry](../../src/mcp/entry.ts) installs the in-memory transport
+also used for the landing demo. Drafts start from a local forest. Existing
+views load `editor_page` in pages of 250 nodes at a single sequence, with
+spoilers redacted and an allowlist of appearance and calendar data. Only
+the frame needs the snapshot, so it travels in result metadata. Each frame
+uses isolated storage and a memory router. The editor owns no OAuth token.
+
+The [embedded shell](../../src/mcp/editor.tsx) mounts the production
+`OutlineEditor` with the same styles, plugins, Find, and Quick Add.
+The route owns the zoom root and query. Expanding the view reveals the
+editor chrome without replacing the editor. The frame keeps focus sessions
+and preference edits local. This avoids a second implementation of row
+layout, content editing, and token folding.
+
+The user explicitly saves a diff. The Worker treats `save_editor` as an
+untrusted write even though the tool advertises app-only visibility.
+It checks permissions, validates locks, protected calendar nodes, graph
+structure and source attribution, and restores hidden text on unchanged
+redacted fields. One sequence-checked batch commits the changes. A stale
+snapshot requires reopening the editor. Draft capture uses `add_subtree`.

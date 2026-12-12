@@ -15,7 +15,7 @@
  * container can't be deleted, blanked, made a task, or completed (ADR 0015).
  */
 
-import { Clock, Data, Effect, Schema } from "effect";
+import { Clock, Data, Effect, Schema, Option } from "effect";
 
 import type { PermissionPath } from "../src/data/permissions";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -53,12 +53,20 @@ import { redactSpoilers } from "../src/data/spoiler";
 import { childrenOf, createId } from "../src/data/tree";
 import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
 import {
+  EditorPage,
+  DisplayPref,
+  TagStyle,
+  PageRequest,
+  SaveRequest,
+} from "../src/mcp/contract";
+import {
   saveFeedback,
   readMyFeedback,
   readFeedbackSubmissions,
   type FeedbackEnv,
   type FeedbackSession,
 } from "./feedback";
+import { planEditorChanges } from "./mcp-editor";
 import {
   type NodeFieldChanges,
   DAILY_CONTAINER_TEXT,
@@ -137,10 +145,15 @@ export class ToolError extends Data.TaggedError("ToolError")<{
 export interface ToolResult {
   _meta?:
     | { draft: readonly SubtreeInput[] }
+    | { page: typeof EditorPage.Type }
+    | { seq: number }
+    | { query: string; root?: string }
     | {
         rows: readonly OutlineLine[];
         truncated: boolean;
         day?: string;
+        presentation?: "node" | "outline" | "editor";
+        nodeId?: string;
         proposedText?: string;
       };
   content: Array<{ type: "text"; text: string }>;
@@ -175,6 +188,7 @@ export type ToolPermission = Extract<
 export interface ToolDef {
   name: string;
   widget?: boolean;
+  appOnly?: boolean;
   /** Human-readable name published as MCP `annotations.title`. */
   title: string;
   description: string;
@@ -1008,6 +1022,12 @@ const SubmitFeedbackInput = Schema.Struct({
 const PreviewInput = Schema.Struct({ nodes: AddSubtreeInput.fields.nodes });
 const ShowInput = Schema.Struct({
   ...GetOutlineInput.fields,
+  presentation: Schema.optionalKey(
+    Schema.Literals(["node", "outline", "editor"]).annotate({
+      description:
+        "Use node for a single node, outline for a branch, or editor to open the full editor directly.",
+    }),
+  ),
   proposedText: optional(
     Schema.String.annotate({
       description:
@@ -1022,9 +1042,14 @@ function displayOutline(
   maxDepth: number,
   day?: string,
   proposedText?: string,
+  presentation: "node" | "outline" | "editor" = "outline",
 ) {
   return Effect.gen(function* () {
     const index = yield* loadIndex(store);
+    if (presentation === "node" && !nodeId)
+      return yield* new ToolError({
+        reason: "Choose a nodeId for the single node view.",
+      });
     if (proposedText !== undefined && !nodeId)
       return yield* new ToolError({
         reason: "A proposed edit requires nodeId.",
@@ -1034,7 +1059,7 @@ function displayOutline(
         ? { lines: [], truncated: false }
         : yield* unwrap(
             flattenSubtree(index, nodeId, {
-              maxDepth,
+              maxDepth: presentation === "node" ? 0 : maxDepth,
               maxNodes: MAX_OUTLINE_NODES,
             }),
           );
@@ -1064,11 +1089,168 @@ function displayOutline(
             (truncated ? "\nOutline truncated. Open a smaller branch." : ""),
         },
       ],
-      _meta: { rows: lines, truncated, day, proposedText },
+      _meta: {
+        rows: lines,
+        truncated,
+        day,
+        proposedText,
+        presentation,
+        nodeId: nodeId ?? undefined,
+      },
     };
   });
 }
+
+const readEditor = (store: OutlineStore) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(store.getNodesWithSeq()),
+    catch: () => new ToolError({ reason: "Unable to load the editor." }),
+  });
+const EditorWrite = Schema.Struct({
+  ...SaveRequest.fields,
+  sourceApp: sourceAppField,
+});
+const ShowSearch = Schema.Struct({
+  query: SearchInput.fields.query,
+  nodeId: SearchInput.fields.nodeId,
+});
 export const tools: ReadonlyArray<ToolDef> = [
+  {
+    name: "show_search",
+    title: "Show filtered outline",
+    widget: true,
+    requires: ["agent.use"],
+    destructive: false,
+    description:
+      "Show interactive DQL results in the real editor. Use for visible search results, open tasks, tags and project reviews. Use search_nodes for background lookups.",
+    input: ShowSearch,
+    handle: (input: typeof ShowSearch.Type, store) =>
+      Effect.gen(function* () {
+        const page = yield* searchPage(yield* loadIndex(store), input).pipe(
+          Effect.mapError((error) => new ToolError({ reason: error.reason })),
+        );
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: page.nodes.map((n) => n.text).join("\n") || "No matches.",
+            },
+          ],
+          _meta: { query: input.query, root: input.nodeId },
+        };
+      }),
+  },
+  {
+    name: "editor_page",
+    title: "Load editor data",
+    appOnly: true,
+    requires: ["agent.use"],
+    destructive: false,
+    description:
+      "Load one redacted page of the editor snapshot for the Dotflowy widget.",
+    input: PageRequest,
+    handle: (input: typeof PageRequest.Type, store) =>
+      Effect.gen(function* () {
+        const { seq, nodes } = yield* readEditor(store);
+        if (input.offset > 0 && seq !== input.seq)
+          return yield* new ToolError({
+            reason: "Outline changed during loading. Reopen the editor.",
+          });
+        nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const end = input.offset + 250;
+        const read = (key: string) =>
+          Effect.tryPromise({
+            try: () => Promise.resolve(store.getKv(key)),
+            catch: () =>
+              new ToolError({ reason: "Could not read display settings." }),
+          });
+        const prefs = input.offset ? [] : yield* read("account-prefs");
+        const tags = input.offset ? [] : yield* read("tag-colors");
+        const days = input.offset ? [] : yield* read(KV_DAILY);
+        const page: typeof EditorPage.Type = {
+          seq,
+          nodes: nodes
+            .slice(input.offset, end)
+            .map((n) => ({ ...n, text: redactSpoilers(n.text) })),
+          next: end < nodes.length ? end : null,
+          prefs: prefs.flatMap((v) =>
+            Option.toArray(Schema.decodeUnknownOption(DisplayPref)(v)),
+          ),
+          tags: tags.flatMap((v) =>
+            Option.toArray(Schema.decodeUnknownOption(TagStyle)(v)),
+          ),
+          days: days.flatMap((v) =>
+            Option.toArray(Schema.decodeUnknownOption(DailyRowSchema)(v)),
+          ),
+        };
+        return {
+          content: [{ type: "text" as const, text: "Loaded editor page." }],
+          _meta: { page },
+        };
+      }),
+  },
+  {
+    name: "save_editor",
+    title: "Save editor changes",
+    appOnly: true,
+    requires: ["agent.use", "outline.write"],
+    destructive: true,
+    openWorld: true,
+    description:
+      "Apply explicitly reviewed editor changes to one unchanged snapshot.",
+    input: EditorWrite,
+    handle: (input: typeof EditorWrite.Type, store, notify) =>
+      Effect.gen(function* () {
+        const { seq, nodes } = yield* readEditor(store);
+        if (input.seq !== seq)
+          return yield* new ToolError({
+            reason:
+              "Outline changed. Reopen before saving. Your edits are still in this view.",
+          });
+        const index = buildTreeIndex(nodes);
+        const scaffold = yield* loadDailyReverseMap(store);
+        const ops = yield* unwrap(
+          planEditorChanges(
+            nodes,
+            input.ops,
+            yield* Clock.currentTimeMillis,
+            originOf(input.sourceApp),
+          ),
+        );
+        for (const op of ops) {
+          if (op.op === "delete")
+            yield* guardScaffoldDelete(scaffold, [op.key]);
+          else if (op.op === "update")
+            yield* guardScaffoldUpdate(index, scaffold, op.value.id, op.value);
+        }
+        const saved = yield* Effect.tryPromise({
+          try: () => Promise.resolve(store.applyBatch(ops, undefined, seq)),
+          catch: () =>
+            new ToolError({
+              reason:
+                "Could not save. Check for newer changes or a locked node.",
+            }),
+        });
+        notify?.(
+          ops.flatMap((op) => {
+            if (
+              op.op === "delete" ||
+              op.value.mirrorOf ||
+              op.value.kind === "embed"
+            )
+              return [];
+            const before = index.byId.get(op.value.id)?.text ?? "";
+            return before === op.value.text
+              ? []
+              : [{ nodeId: op.value.id, before, text: op.value.text }];
+          }),
+        );
+        return {
+          content: [{ type: "text" as const, text: "Saved changes." }],
+          _meta: { seq: saved },
+        };
+      }),
+  },
   {
     name: "preview_outline",
     title: "Preview a draft",
@@ -1105,6 +1287,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         input.maxDepth ?? Infinity,
         undefined,
         input.proposedText ?? undefined,
+        input.presentation,
       ),
   },
   {

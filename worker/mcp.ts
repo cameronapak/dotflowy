@@ -37,7 +37,7 @@ import {
   type ToolResult,
   tools,
 } from "./mcp-tools";
-import { widgetHtml, widgetResource } from "./mcp-widget";
+import { widgetAssets, widgetResource } from "./mcp-widget";
 import { APP_VERSION } from "./version";
 
 // --- Protocol constants -------------------------------------------------------
@@ -171,7 +171,7 @@ export function mcpCorsPreflight(): Response {
 /** One tools/list entry: the tool's name, doc, and registry-derived input
  *  schema (a JSON Schema document, per toJsonSchemaDocument). */
 interface ToolDescriptor {
-  _meta?: { ui: { resourceUri: string } };
+  _meta?: { ui: { resourceUri: string } | { visibility: ["app"] } };
   name: string;
   description: string;
   inputSchema: EffectJsonSchema.JsonSchema;
@@ -198,7 +198,7 @@ type RpcResult =
     }
   | { tools: ToolDescriptor[] }
   | { resources: (typeof widgetResource)[] }
-  | { contents: { uri: string; mimeType: string; text: string }[] }
+  | { contents: (typeof widgetResource & { text: string })[] }
   | { resourceTemplates: never[] }
   | ToolResult
   | Record<string, never>;
@@ -225,6 +225,7 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
   };
   if (tool.widget)
     descriptor._meta = { ui: { resourceUri: widgetResource.uri } };
+  if (tool.appOnly) descriptor._meta = { ui: { visibility: ["app"] } };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;
 };
@@ -361,6 +362,7 @@ function handleToolCall(
 
 function dispatch(
   message: typeof JsonRpcMessageSchema.Type,
+  origin: string,
   store: OutlineStore,
   can: Can,
   afterTextWrite?: AfterTextWrite,
@@ -382,6 +384,7 @@ function dispatch(
         return Effect.succeed(
           rpcError(id, METHOD_NOT_FOUND, "resources unavailable"),
         );
+      const { widgetResource, widgetHtml } = widgetAssets(origin);
       if (message.method === "resources/list")
         return Effect.succeed(rpcResult(id, { resources: [widgetResource] }));
       if (message.method === "resources/templates/list")
@@ -395,8 +398,7 @@ function dispatch(
           ? rpcResult(id, {
               contents: [
                 {
-                  uri: widgetResource.uri,
-                  mimeType: widgetResource.mimeType,
+                  ...widgetResource,
                   text: widgetHtml,
                 },
               ],
@@ -514,6 +516,7 @@ export function handleMcp(
     );
     return yield* dispatch(
       message,
+      new URL(request.url).origin,
       store,
       can,
       afterTextWrite,

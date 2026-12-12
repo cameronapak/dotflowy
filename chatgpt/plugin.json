@@ -9,9 +9,9 @@
       "interface": {
         "category": "Productivity",
         "defaultPrompt": [
-          "Show my interactive daily note",
+          "Show my unfinished tasks in Dotflowy",
           "Preview a nested plan in Dotflowy",
-          "Capture this idea in Dotflowy"
+          "Open the Dotflowy editor"
         ],
         "developerName": "Cameron Pak",
         "displayName": "Dotflowy",
@@ -25,5 +25,5 @@
     }
   },
   "name": "dotflowy",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

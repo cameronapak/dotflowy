@@ -2,4 +2,4 @@
 "dotflowy": minor
 ---
 
-In compatible MCP apps, you can preview and save an outline, edit a branch, complete tasks, and mirror nodes to Today.
+Open the Dotflowy editor in compatible MCP apps. Review a draft, filter your outline, or edit a node without leaving the conversation.

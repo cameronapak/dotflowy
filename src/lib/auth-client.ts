@@ -15,6 +15,10 @@ import { toast } from "sonner";
  * `.billingPortal()` for self-serve — the surface #171's pricing UI consumes.
  */
 const authClient = createAuthClient({
+  // Sandboxed MCP frames have an opaque origin. Their memory transport intercepts every request.
+  baseURL: import.meta.env.DOTFLOWY_MCP
+    ? "https://app.dotflowy.com"
+    : undefined,
   plugins: [stripeClient({ subscription: true })],
   fetchOptions: {
     // Better Auth keeps the `fetch` it sees at creation. Look it up on each
