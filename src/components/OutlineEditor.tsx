@@ -90,6 +90,7 @@ import {
   toggleCompleted,
 } from "../data/mutations";
 import { flattenNodeText } from "../data/node-links";
+import { embedded } from "../data/outline-api";
 import { isQuoteText, QUOTE_MARKER } from "../data/quote";
 import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
@@ -2099,13 +2100,15 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <SelectionActionsMenu ops={selection.ops} getCtx={pluginCtx} />
       <NodeActionsMenu />
       <div className="outline-chrome" ref={headerRef}>
-        <Header getCtx={pluginCtx}>
-          <BreadcrumbTrail
-            trail={trail}
-            rootId={trailRoot || null}
-            onNavigate={navigateZoom}
-          />
-        </Header>
+        {!embedded && (
+          <Header getCtx={pluginCtx}>
+            <BreadcrumbTrail
+              trail={trail}
+              rootId={trailRoot || null}
+              onNavigate={navigateZoom}
+            />
+          </Header>
+        )}
         <Subheader getCtx={pluginCtx} />
         <DailyNavigationProgress />
       </div>
@@ -2387,6 +2390,7 @@ function useBootstrapOutline() {
     // snapshot lands, so async decorations resolve by first paint instead of
     // popping in after it. Client-only and post-auth here by construction.
     for (const preload of pluginPreloads) preload();
+    if (embedded) return;
     bootstrapOutline()
       .then((err) => {
         if (err instanceof Error)

@@ -3,6 +3,7 @@ import { Data, Effect } from "effect";
 import type { ChangeOp } from "./realtime";
 import type { Node } from "./schema";
 
+import { outlineApi } from "./outline-api";
 import { withRequestBudget } from "./request-policy";
 import { getWriteClientId } from "./write-origin";
 
@@ -35,7 +36,7 @@ import { getWriteClientId } from "./write-origin";
  *  - Timeout: `Effect.timeoutOrElse` turns a stall into a typed `NodesTimeoutError`.
  */
 
-const ENDPOINT = "/api/nodes";
+const ENDPOINT = `${outlineApi}/nodes`;
 
 /** A JSON-parsed value of unchecked shape — the domain `res.json()` produces. */
 type JsonValue =

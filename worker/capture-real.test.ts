@@ -11,7 +11,6 @@ import { join } from "node:path";
 import type { EmbedDescriptor } from "../src/data/embed-providers";
 import type { FeedbackSubmission } from "../src/data/feedback";
 import type { Node } from "../src/data/wire-schema";
-import type { EditorPage, SaveRequest, PageRequest } from "../src/mcp/contract";
 import type { OutlineSnapshot } from "./backup";
 import type {
   ApiKeyCreateBody,
@@ -23,6 +22,7 @@ import type { CaptureKeyEntry } from "./capture-keys";
 import type { FixtureInput } from "./capture-real-fixture";
 import type { KvClaimBody, KvUpsertBody } from "./wire";
 
+import { createNode } from "../src/data/tree";
 import { captureDigest } from "./capture-input";
 
 let mf: Miniflare;
@@ -406,6 +406,7 @@ beforeAll(async () => {
     "0022_pro_rewards.sql",
     "0023_better_auth_1_7.sql",
     "0024_stream_capture.sql",
+    "0027_outline_embed.sql",
   ]) {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -4043,11 +4044,108 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(await feedbackCall(first.access_token, "list_feedback")).toMatchObject(
     { error: { code: -32602 } },
   );
+  await db
+    .prepare(
+      "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'active')",
+    )
+    .bind(randomUUID(), users[0])
+    .run();
+  const ticketResult = Schema.Struct({
+    result: Schema.Struct({
+      _meta: Schema.Struct({ ticket: Schema.String }),
+      content: Schema.Array(Schema.Struct({ text: Schema.String })),
+    }),
+  });
+  const show = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(first.access_token, "show_outline"),
+  );
+  expect(JSON.stringify(show.result.content)).not.toContain(
+    show.result._meta.ticket,
+  );
+  const embedOrigin = (await mf.ready).origin;
+  const base = `${embedOrigin}/api/embed/${randomUUID()}`;
+  const redeem = (ticket: string) =>
+    mf.dispatchFetch(`${base}/redeem`, {
+      method: "POST",
+      headers: { origin: embedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ ticket }),
+    });
+  await db.prepare("UPDATE outlineEmbed SET expires = 0").run();
+  expect((await redeem(show.result._meta.ticket)).status).toBe(401);
+  const fresh = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(first.access_token, "refresh_embed"),
+  );
+  const attempts = await Promise.all([
+    redeem(fresh.result._meta.ticket),
+    redeem(fresh.result._meta.ticket),
+  ]);
+  expect(attempts.map((r) => r.status).sort()).toEqual([204, 401]);
+  const cookie = attempts.find((r) => r.ok)!.headers.get("set-cookie")!;
+  expect(cookie).toContain("HttpOnly; Secure; SameSite=None; Partitioned");
+  const headers = { origin: embedOrigin, cookie: cookie.split(";")[0]! };
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    200,
+  );
+  const upgrade = await mf.dispatchFetch(`${base}/sync`, {
+    headers: { ...headers, upgrade: "websocket" },
+  });
+  expect(upgrade.status).toBe(101);
+  const socket = upgrade.webSocket!;
+  socket.accept();
+  const message = () =>
+    new Promise<unknown>((resolve) =>
+      socket.addEventListener(
+        "message",
+        (event) => resolve(JSON.parse(String(event.data))),
+        { once: true },
+      ),
+    );
+  const initial = message();
+  socket.send(JSON.stringify({ type: "hello", since: null, numbered: true }));
+  expect(await initial).toMatchObject({ type: "snapshot" });
+  const changed = message();
+  const edit = await mf.dispatchFetch(`${base}/nodes`, {
+    headers: { ...headers, "content-type": "application/json" },
+    method: "POST",
+    body: JSON.stringify({
+      ops: [
+        {
+          op: "insert",
+          value: createNode({ id: randomUUID(), text: "Live note" }),
+        },
+      ],
+    }),
+  });
+  expect(edit.status).toBe(200);
+  expect(await changed).toMatchObject({
+    type: "change",
+    ops: [{ op: "insert", value: { text: "Live note" } }],
+  });
+  socket.close();
+  expect(
+    (await mf.dispatchFetch(`${origin}/api/nodes`, { headers })).status,
+  ).toBe(401);
+  expect(
+    (await mf.dispatchFetch(`${base}/membership`, { headers })).status,
+  ).toBe(404);
+  await db.prepare("UPDATE outlineEmbed SET writable = 0").run();
+  expect(
+    (
+      await mf.dispatchFetch(`${base}/nodes`, {
+        headers,
+        method: "POST",
+        body: "{}",
+      })
+    ).status,
+  ).toBe(403);
   const refreshed = await tokenRequest({
     grant_type: "refresh_token",
     refresh_token: first.refresh_token,
   });
   expect(refreshed.status).toBe(200);
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    401,
+  );
   // SAFETY: The refreshed pair has the same provider contract as the first pair and is used below.
   const current = (await refreshed.json()) as typeof first;
   expect(
@@ -4279,10 +4377,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
     method: string,
     params: {
       name?: string;
-      arguments?:
-        | Record<string, string | boolean>
-        | typeof PageRequest.Type
-        | typeof SaveRequest.Type;
+      arguments?: Record<string, string | boolean>;
     } = {},
     path = "/mcp",
   ) => {
@@ -4300,7 +4395,6 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       body: (await response.json()) as {
         error?: { code: number };
         result?: {
-          _meta?: { page?: typeof EditorPage.Type; seq?: number };
           tools?: { name: string }[];
           isError?: boolean;
           content?: { text: string }[];
@@ -4326,12 +4420,10 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const discovery = await rpc(reader.key, "tools/list", {}, "/api/mcp");
   expect(discovery.body.result?.tools?.map((tool) => tool.name).sort()).toEqual(
     [
-      "editor_page",
       "export_opml",
       "get_outline",
       "get_pro_trial",
       "list_my_feedback",
-      "preview_outline",
       "search_nodes",
       "show_outline",
       "show_search",
@@ -4355,7 +4447,6 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const original = (await fixture<Inspection>("inspect", { userId })).snapshot
     .nodes;
   for (const name of [
-    "save_editor",
     "add_node",
     "update_node",
     "delete_node",
@@ -4389,37 +4480,6 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(
     (await fixture<Inspection>("inspect", { userId })).snapshot.nodes,
   ).toEqual(original);
-  const editor = (
-    await rpc(reader.key, "tools/call", {
-      name: "editor_page",
-      arguments: { offset: 0 },
-    })
-  ).body.result?._meta?.page;
-  const item = editor?.nodes.find((n) => n.id === nodeId);
-  if (!editor || !item) throw Error("Missing editor snapshot");
-  expect(item.text).toBe("Visible [spoiler]");
-  const change = {
-    name: "save_editor",
-    arguments: {
-      sourceApp: "ChatGPT",
-      seq: editor.seq,
-      ops: [{ op: "update" as const, value: { ...item, completed: true } }],
-    },
-  };
-  expect(
-    (await rpc(reader.key, "tools/call", change)).body.result?.isError,
-  ).toBe(true);
-  expect(
-    (await rpc(writer.key, "tools/call", change)).body.result?._meta?.seq,
-  ).toBeGreaterThan(editor.seq);
-  expect(
-    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.find(
-      (n) => n.id === nodeId,
-    ),
-  ).toMatchObject({ text: "Visible ||hidden-secret||", completed: true });
-  expect(
-    (await rpc(writer.key, "tools/call", change)).body.result?.isError,
-  ).toBe(true);
   const write = await rpc(writer.key, "tools/call", {
     name: "update_node",
     arguments: { nodeId, text: "Allowed", sourceApp: "test" },

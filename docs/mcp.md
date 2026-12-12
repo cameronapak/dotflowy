@@ -5,7 +5,7 @@ The outline is reachable by AI agents over the
 at `https://<your-deployment>/mcp` and it walks the standard OAuth flow (sign
 in with your normal account; the client registers itself).
 
-Agents get read tools (`get_outline`, `search_nodes`, `export_opml`) and write
+Agents get read tools (`get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write
 lands through the same atomic per-user Durable Object path as the editor, so
@@ -184,7 +184,7 @@ revokes the client's refresh family for that user.
 
 ## Tool annotations
 
-`get_pro_trial`, `get_outline`, `search_nodes`, `export_opml`, `list_my_feedback`,
+`get_pro_trial`, `get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
 and admin-only `list_feedback` are read-only. `submit_feedback` writes feedback and advertises
 an open world because it can send receipt and notification emails. `update_node`,
 `delete_node`, and `move_nodes` are destructive because they can replace or
@@ -194,6 +194,12 @@ non-destructive: they add nodes, and import never replaces an existing outline.
 `openWorldHint: true` because text writes can fetch public link titles. All
 remaining tools advertise a closed world. Annotations guide client confirmation UI; the
 server's credentials, permission checks, and mutation guards enforce access.
+
+## Live views in ChatGPT
+
+The [plugin](../chatgpt/plugin.json) uses OAuth. Ask to see a branch (`show_outline` with `nodeId`), filtered results (`show_search` with `query` and optional `nodeId`), or an existing daily note (`show_today` with `date` or `timeZone`). The tools return spoiler-redacted text even when a host cannot open the frame. API keys get text only.
+
+The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket. See [ADR 0101](./adr/0101-embedded-outline.md).
 
 ## Search with DQL
 
@@ -264,51 +270,3 @@ full Workflowy migration belongs in the app UI.
 
 When you add an MCP tool, update the ordered tool-name list in
 `worker/mcp.test.ts`. The test asserts the registry order, not just presence.
-
-## Interactive outlines in ChatGPT
-
-The [plugin](../chatgpt/plugin.json) uses the same OAuth connection as other
-remote clients. OAuth grants access to your whole outline. Even when you open
-one node, the editor loads a redacted snapshot of your outline in the frame.
-It receives that snapshot through tool result metadata. The model receives
-the text result of the presentation tool.
-
-| To see                          | Use                                                     |
-| ------------------------------- | ------------------------------------------------------- |
-| A single node                   | `show_outline` with `nodeId` and `presentation: "node"` |
-| A branch                        | `show_outline` with `nodeId`                            |
-| The full editor                 | `show_outline` with `presentation: "editor"`            |
-| Filtered results with ancestors | `show_search` with a DQL query and optional `nodeId`    |
-| A daily note                    | `show_today` with a local date or time zone             |
-| A draft                         | `preview_outline` with nested nodes                     |
-
-Select **Open editor** to keep working on the same node or filter.
-For a suggested edit, pass `proposedText` and `nodeId` to `show_outline`.
-Select **Preview suggestion** to see the change in the editor. You can
-restore the original before saving.
-
-### Saving
-
-- Choose **Save changes** to commit up to 500 changed nodes. Confirm any
-  deletions. Other open Dotflowy clients receive the committed changes.
-- If another device changes the outline, the server rejects the stale save.
-  Copy any unsaved work before reopening the view. The frame does not receive
-  live changes from other devices.
-- For a draft, choose a destination and select **Save outline**. An empty
-  daily note opens as a draft. Drafts support new, unlocked, incomplete nodes.
-- **Mirror to Today** writes immediately. Reopen the editor after mirroring.
-- Closing the frame discards unsaved work, local preferences and focus sessions.
-  Fullscreen and picture-in-picture depend on the host. Use the standalone
-  app for account management, lock changes and edits to hidden spoiler text.
-
-### Testing
-
-Run `bun run build:cf` to build the SPA and the editor assets together.
-Run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium` to compare
-the two renderers in Chromium with a simulated host.
-
-For a live test, connect an HTTPS development Worker through the
-[ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt).
-The packaged URL points to production. For staging, change the URL in a copy
-of `chatgpt/mcp.json`. Use a test account. Open a filtered result, expand it,
-save a change, and check the same node in a separate Dotflowy tab.

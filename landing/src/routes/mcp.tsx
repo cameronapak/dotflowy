@@ -39,6 +39,9 @@ const READ_TOOLS = [
     "Find nodes by text, tags, and filters such as incomplete tasks.",
   ],
   ["export_opml", "Export your outline or a subtree as an OPML document."],
+  ["show_outline", "Open your outline or a branch in chat."],
+  ["show_search", "Show filtered results in chat."],
+  ["show_today", "Show a daily note without creating one."],
 ];
 
 const WRITE_TOOLS = [
@@ -214,6 +217,11 @@ function McpPage() {
                 </div>
               ))}
             </dl>
+            <p className="mt-4">
+              In ChatGPT, supported views open the live editor. Your edits save
+              immediately. Only the widget uses <code>refresh_embed</code> to
+              reopen a view. Other clients can use the text results.
+            </p>
             <h3 className="mt-8">Write tools</h3>
             <dl className="mt-3 flex flex-col gap-4">
               {WRITE_TOOLS.map(([name, description]) => (

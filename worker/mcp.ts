@@ -32,12 +32,12 @@ import type { Can } from "../src/data/permissions";
 
 import {
   type AfterTextWrite,
-  type McpFeedbackContext,
+  type McpContext,
   type OutlineStore,
   type ToolResult,
   tools,
 } from "./mcp-tools";
-import { widgetAssets, widgetResource } from "./mcp-widget";
+import { widgetAssets, widgetUri } from "./mcp-widget";
 import { APP_VERSION } from "./version";
 
 // --- Protocol constants -------------------------------------------------------
@@ -184,8 +184,9 @@ interface ToolDescriptor {
   };
 }
 
-/** The result payloads this server returns: handshake metadata, the tool
- *  list, tool output, or nothing (ping). */
+type WidgetResource = ReturnType<typeof widgetAssets>["widgetResource"];
+/** The result payloads this server returns: handshake metadata, tools,
+ *  resources, or nothing (ping). */
 type RpcResult =
   | {
       protocolVersion: string;
@@ -197,8 +198,8 @@ type RpcResult =
       instructions: string;
     }
   | { tools: ToolDescriptor[] }
-  | { resources: (typeof widgetResource)[] }
-  | { contents: (typeof widgetResource & { text: string })[] }
+  | { resources: WidgetResource[] }
+  | { contents: (WidgetResource & { text: string })[] }
   | { resourceTemplates: never[] }
   | ToolResult
   | Record<string, never>;
@@ -223,8 +224,7 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
       openWorldHint: tool.openWorld ?? false,
     },
   };
-  if (tool.widget)
-    descriptor._meta = { ui: { resourceUri: widgetResource.uri } };
+  if (tool.widget) descriptor._meta = { ui: { resourceUri: widgetUri } };
   if (tool.appOnly) descriptor._meta = { ui: { visibility: ["app"] } };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;
@@ -289,7 +289,7 @@ function handleToolCall(
   store: OutlineStore,
   afterTextWrite: AfterTextWrite | undefined,
   can: Can,
-  feedback: McpFeedbackContext | undefined,
+  context: McpContext | undefined,
 ): Effect.Effect<Response> {
   const call = decodeOrNull(CallToolParamsSchema, params);
   if (!call) {
@@ -300,6 +300,7 @@ function handleToolCall(
   const tool = tools.find((t) => t.name === call.name);
   if (
     !tool ||
+    (tool.appOnly && !context?.issueTicket) ||
     (tool.requires.includes("admin.readFeedback") && !can("admin.readFeedback"))
   )
     return Effect.succeed(
@@ -330,15 +331,25 @@ function handleToolCall(
   return decodeInput(call.arguments ?? {}).pipe(
     Effect.mapError((issue) => rpcError(id, INVALID_PARAMS, issue.message)),
     Effect.flatMap((input) =>
-      tool.handle(input, store, afterTextWrite, feedback).pipe(
-        Effect.map((result) =>
-          rpcResult(
-            id,
-            Predicate.isString(result)
-              ? { content: [{ type: "text", text: result }] }
-              : result,
-          ),
-        ),
+      tool.handle(input, store, afterTextWrite, context).pipe(
+        Effect.flatMap((result) => {
+          if (Predicate.isString(result))
+            return Effect.succeed(
+              rpcResult(id, { content: [{ type: "text", text: result }] }),
+            );
+          if (!result._meta || !context?.issueTicket)
+            return Effect.succeed(rpcResult(id, result));
+          return Effect.tryPromise(context.issueTicket).pipe(
+            Effect.map((ticket) =>
+              rpcResult(id, { ...result, _meta: { ...result._meta, ticket } }),
+            ),
+            // A ticket outage must not discard a successful text read.
+            Effect.catch(() => {
+              console.warn("Embed ticket unavailable");
+              return Effect.succeed(rpcResult(id, result));
+            }),
+          );
+        }),
         Effect.catchTag("ToolError", (e) =>
           Effect.succeed(
             rpcResult(id, {
@@ -366,7 +377,7 @@ function dispatch(
   store: OutlineStore,
   can: Can,
   afterTextWrite?: AfterTextWrite,
-  feedback?: McpFeedbackContext,
+  context?: McpContext,
   browser = false,
 ): Effect.Effect<Response> {
   // A notification (no id) never gets a JSON-RPC response body, whatever the
@@ -417,6 +428,7 @@ function dispatch(
             .filter(
               ({ tool }) =>
                 (!browser || browserTools.has(tool.name)) &&
+                (!tool.appOnly || !!context?.issueTicket) &&
                 tool.requires.every(
                   (path) => can(path) || (path === "agent.use" && !browser),
                 ),
@@ -442,7 +454,7 @@ function dispatch(
             store,
             afterTextWrite,
             can,
-            feedback,
+            context,
           )
         : Effect.succeed(rpcError(id, UPGRADE_REQUIRED, UPGRADE_MESSAGE));
     default:
@@ -472,7 +484,7 @@ export function handleMcp(
   store: OutlineStore,
   can: Can,
   afterTextWrite?: AfterTextWrite,
-  feedback?: McpFeedbackContext,
+  context?: McpContext,
   browser = false,
 ): Effect.Effect<Response> {
   switch (request.method) {
@@ -520,7 +532,7 @@ export function handleMcp(
       store,
       can,
       afterTextWrite,
-      feedback,
+      context,
       browser,
     );
   }).pipe(

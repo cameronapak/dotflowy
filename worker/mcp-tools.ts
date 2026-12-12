@@ -15,7 +15,7 @@
  * container can't be deleted, blanked, made a task, or completed (ADR 0015).
  */
 
-import { Clock, Data, Effect, Schema, Option } from "effect";
+import { Clock, Data, Effect, Schema } from "effect";
 
 import type { PermissionPath } from "../src/data/permissions";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -53,20 +53,12 @@ import { redactSpoilers } from "../src/data/spoiler";
 import { childrenOf, createId } from "../src/data/tree";
 import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
 import {
-  EditorPage,
-  DisplayPref,
-  TagStyle,
-  PageRequest,
-  SaveRequest,
-} from "../src/mcp/contract";
-import {
   saveFeedback,
   readMyFeedback,
   readFeedbackSubmissions,
   type FeedbackEnv,
   type FeedbackSession,
 } from "./feedback";
-import { planEditorChanges } from "./mcp-editor";
 import {
   type NodeFieldChanges,
   DAILY_CONTAINER_TEXT,
@@ -79,7 +71,6 @@ import {
   formatOutlineLines,
   guardForestSize,
   type SubtreeInput,
-  type OutlineLine,
   planAddNode,
   planAddSubtree,
   planAddSubtreeToDaily,
@@ -143,19 +134,7 @@ export class ToolError extends Data.TaggedError("ToolError")<{
 }
 
 export interface ToolResult {
-  _meta?:
-    | { draft: readonly SubtreeInput[] }
-    | { page: typeof EditorPage.Type }
-    | { seq: number }
-    | { query: string; root?: string }
-    | {
-        rows: readonly OutlineLine[];
-        truncated: boolean;
-        day?: string;
-        presentation?: "node" | "outline" | "editor";
-        nodeId?: string;
-        proposedText?: string;
-      };
+  _meta?: { nodeId?: string | null; query?: string; ticket?: string };
   content: Array<{ type: "text"; text: string }>;
   structuredContent?:
     | SearchPage
@@ -166,7 +145,8 @@ export interface ToolResult {
 }
 
 /** Trusted account context from the authenticated Worker ingress, never tool input. */
-export interface McpFeedbackContext {
+export interface McpContext {
+  issueTicket?: () => Promise<string>;
   env: FeedbackEnv;
   session: FeedbackSession;
   executionCtx: Pick<ExecutionContext, "waitUntil">;
@@ -210,7 +190,7 @@ export interface ToolDef {
     input: any,
     store: OutlineStore,
     afterTextWrite?: AfterTextWrite,
-    feedback?: McpFeedbackContext,
+    context?: McpContext,
   ) => Effect.Effect<string | ToolResult, ToolError>;
 }
 
@@ -1019,283 +999,82 @@ const SubmitFeedbackInput = Schema.Struct({
   message: FeedbackSubmission.fields.message,
 });
 
-const PreviewInput = Schema.Struct({ nodes: AddSubtreeInput.fields.nodes });
-const ShowInput = Schema.Struct({
-  ...GetOutlineInput.fields,
-  presentation: Schema.optionalKey(
-    Schema.Literals(["node", "outline", "editor"]).annotate({
-      description:
-        "Use node for a single node, outline for a branch, or editor to open the full editor directly.",
-    }),
-  ),
-  proposedText: optional(
-    Schema.String.annotate({
-      description:
-        "Optional replacement text for the specified nodeId. Present for review only. Never propose replacing a redacted node.",
-    }),
-  ),
-});
 const TodayInput = Schema.Struct({ date: dateField, timeZone: timeZoneField });
-function displayOutline(
-  store: OutlineStore,
-  nodeId: string | null,
-  maxDepth: number,
-  day?: string,
-  proposedText?: string,
-  presentation: "node" | "outline" | "editor" = "outline",
-) {
-  return Effect.gen(function* () {
-    const index = yield* loadIndex(store);
-    if (presentation === "node" && !nodeId)
-      return yield* new ToolError({
-        reason: "Choose a nodeId for the single node view.",
-      });
-    if (proposedText !== undefined && !nodeId)
-      return yield* new ToolError({
-        reason: "A proposed edit requires nodeId.",
-      });
-    const { lines, truncated } =
-      day && !nodeId
-        ? { lines: [], truncated: false }
-        : yield* unwrap(
-            flattenSubtree(index, nodeId, {
-              maxDepth: presentation === "node" ? 0 : maxDepth,
-              maxNodes: MAX_OUTLINE_NODES,
-            }),
-          );
-    const root = lines[0];
-    if (
-      proposedText !== undefined &&
-      (!root ||
-        root.locked ||
-        root.kind ||
-        root.mirrorOf ||
-        root.text.includes("[spoiler]"))
-    )
-      return yield* new ToolError({
-        reason:
-          "Choose an unlocked, unredacted plain node or task for a proposed edit.",
-      });
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text:
-            (proposedText === undefined
-              ? ""
-              : "Unsaved suggestion: " + proposedText + "\n") +
-            (day ? day + "\n" : "") +
-            (formatOutlineLines(lines) || "No nodes yet.") +
-            (truncated ? "\nOutline truncated. Open a smaller branch." : ""),
-        },
-      ],
-      _meta: {
-        rows: lines,
-        truncated,
-        day,
-        proposedText,
-        presentation,
-        nodeId: nodeId ?? undefined,
-      },
-    };
-  });
-}
-
-const readEditor = (store: OutlineStore) =>
-  Effect.tryPromise({
-    try: () => Promise.resolve(store.getNodesWithSeq()),
-    catch: () => new ToolError({ reason: "Unable to load the editor." }),
-  });
-const EditorWrite = Schema.Struct({
-  ...SaveRequest.fields,
-  sourceApp: sourceAppField,
-});
 const ShowSearch = Schema.Struct({
   query: SearchInput.fields.query,
   nodeId: SearchInput.fields.nodeId,
 });
+
+function outlineText(input: typeof GetOutlineInput.Type, store: OutlineStore) {
+  return Effect.gen(function* () {
+    const index = yield* loadIndex(store);
+    const result = yield* unwrap(
+      flattenSubtree(index, input.nodeId ?? null, {
+        maxDepth: input.maxDepth ?? Number.POSITIVE_INFINITY,
+        maxNodes: MAX_OUTLINE_NODES,
+      }),
+    );
+    if (!result.lines.length) return "The outline is empty.";
+    const body = formatOutlineLines(result.lines);
+    return result.truncated
+      ? `${body}\n\n(truncated at ${MAX_OUTLINE_NODES} nodes — read a subtree via nodeId for more)`
+      : body;
+  });
+}
+
+function view(
+  text: string,
+  nodeId?: string | null,
+  query?: string,
+): ToolResult {
+  return {
+    content: [{ type: "text", text }],
+    _meta: { nodeId: nodeId ?? null, query },
+  };
+}
+
 export const tools: ReadonlyArray<ToolDef> = [
+  {
+    name: "show_outline",
+    title: "Show outline",
+    widget: true,
+    description:
+      "Open the live outline or a branch in chat. maxDepth limits the text only. For background reads use get_outline.",
+    input: GetOutlineInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof GetOutlineInput.Type, store) =>
+      outlineText(input, store).pipe(
+        Effect.map((text) => view(text, input.nodeId)),
+      ),
+  },
   {
     name: "show_search",
     title: "Show filtered outline",
     widget: true,
+    description:
+      "Show DQL results in chat, optionally under nodeId. For background lookups use search_nodes.",
+    input: ShowSearch,
     requires: ["agent.use"],
     destructive: false,
-    description:
-      "Show interactive DQL results in the real editor. Use for visible search results, open tasks, tags and project reviews. Use search_nodes for background lookups.",
-    input: ShowSearch,
     handle: (input: typeof ShowSearch.Type, store) =>
       Effect.gen(function* () {
         const page = yield* searchPage(yield* loadIndex(store), input).pipe(
           Effect.mapError((error) => new ToolError({ reason: error.reason })),
         );
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: page.nodes.map((n) => n.text).join("\n") || "No matches.",
-            },
-          ],
-          _meta: { query: input.query, root: input.nodeId },
-        };
-      }),
-  },
-  {
-    name: "editor_page",
-    title: "Load editor data",
-    appOnly: true,
-    requires: ["agent.use"],
-    destructive: false,
-    description:
-      "Load one redacted page of the editor snapshot for the Dotflowy widget.",
-    input: PageRequest,
-    handle: (input: typeof PageRequest.Type, store) =>
-      Effect.gen(function* () {
-        const { seq, nodes } = yield* readEditor(store);
-        if (input.offset > 0 && seq !== input.seq)
-          return yield* new ToolError({
-            reason: "Outline changed during loading. Reopen the editor.",
-          });
-        nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-        const end = input.offset + 250;
-        const read = (key: string) =>
-          Effect.tryPromise({
-            try: () => Promise.resolve(store.getKv(key)),
-            catch: () =>
-              new ToolError({ reason: "Could not read display settings." }),
-          });
-        const prefs = input.offset ? [] : yield* read("account-prefs");
-        const tags = input.offset ? [] : yield* read("tag-colors");
-        const days = input.offset ? [] : yield* read(KV_DAILY);
-        const page: typeof EditorPage.Type = {
-          seq,
-          nodes: nodes
-            .slice(input.offset, end)
-            .map((n) => ({ ...n, text: redactSpoilers(n.text) })),
-          next: end < nodes.length ? end : null,
-          prefs: prefs.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(DisplayPref)(v)),
-          ),
-          tags: tags.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(TagStyle)(v)),
-          ),
-          days: days.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(DailyRowSchema)(v)),
-          ),
-        };
-        return {
-          content: [{ type: "text" as const, text: "Loaded editor page." }],
-          _meta: { page },
-        };
-      }),
-  },
-  {
-    name: "save_editor",
-    title: "Save editor changes",
-    appOnly: true,
-    requires: ["agent.use", "outline.write"],
-    destructive: true,
-    openWorld: true,
-    description:
-      "Apply explicitly reviewed editor changes to one unchanged snapshot.",
-    input: EditorWrite,
-    handle: (input: typeof EditorWrite.Type, store, notify) =>
-      Effect.gen(function* () {
-        const { seq, nodes } = yield* readEditor(store);
-        if (input.seq !== seq)
-          return yield* new ToolError({
-            reason:
-              "Outline changed. Reopen before saving. Your edits are still in this view.",
-          });
-        const index = buildTreeIndex(nodes);
-        const scaffold = yield* loadDailyReverseMap(store);
-        const ops = yield* unwrap(
-          planEditorChanges(
-            nodes,
-            input.ops,
-            yield* Clock.currentTimeMillis,
-            originOf(input.sourceApp),
-          ),
+        return view(
+          page.nodes.map((n) => n.text).join("\n") || "No matches.",
+          input.nodeId,
+          input.query,
         );
-        for (const op of ops) {
-          if (op.op === "delete")
-            yield* guardScaffoldDelete(scaffold, [op.key]);
-          else if (op.op === "update")
-            yield* guardScaffoldUpdate(index, scaffold, op.value.id, op.value);
-        }
-        const saved = yield* Effect.tryPromise({
-          try: () => Promise.resolve(store.applyBatch(ops, undefined, seq)),
-          catch: () =>
-            new ToolError({
-              reason:
-                "Could not save. Check for newer changes or a locked node.",
-            }),
-        });
-        notify?.(
-          ops.flatMap((op) => {
-            if (
-              op.op === "delete" ||
-              op.value.mirrorOf ||
-              op.value.kind === "embed"
-            )
-              return [];
-            const before = index.byId.get(op.value.id)?.text ?? "";
-            return before === op.value.text
-              ? []
-              : [{ nodeId: op.value.id, before, text: op.value.text }];
-          }),
-        );
-        return {
-          content: [{ type: "text" as const, text: "Saved changes." }],
-          _meta: { seq: saved },
-        };
       }),
-  },
-  {
-    name: "preview_outline",
-    title: "Preview a draft",
-    widget: true,
-    description:
-      "Show a new nested plan for editing and destination selection. Saves nothing. Let the user save in the widget.",
-    input: PreviewInput,
-    requires: ["agent.use"],
-    destructive: false,
-    handle: (input: typeof PreviewInput.Type) =>
-      Effect.succeed({
-        content: [
-          {
-            type: "text" as const,
-            text: "Unsaved outline preview. " + JSON.stringify(input.nodes),
-          },
-        ],
-        _meta: { draft: input.nodes },
-      }),
-  },
-  {
-    name: "show_outline",
-    title: "Show interactive outline",
-    widget: true,
-    description:
-      "Display a browsable outline with task controls. Prefer a specific nodeId. Pass proposedText to preview a single edit without writing. Use get_outline for background reads.",
-    input: ShowInput,
-    requires: ["agent.use"],
-    destructive: false,
-    handle: (input: typeof ShowInput.Type, store) =>
-      displayOutline(
-        store,
-        input.nodeId ?? null,
-        input.maxDepth ?? Infinity,
-        undefined,
-        input.proposedText ?? undefined,
-        input.presentation,
-      ),
   },
   {
     name: "show_today",
     title: "Show daily note",
     widget: true,
     description:
-      "Display the daily note without creating it. Pass the user's IANA timeZone or explicit local date. Defaults to UTC.",
+      "Open an existing daily note without creating it. Pass a local date or IANA timeZone. Defaults to UTC.",
     input: TodayInput,
     requires: ["agent.use"],
     destructive: false,
@@ -1306,14 +1085,21 @@ export const tools: ReadonlyArray<ToolDef> = [
           input.timeZone,
           yield* Clock.currentTimeMillis,
         );
-        const map = yield* loadDailyReverseMap(store);
-        return yield* displayOutline(
-          store,
-          Array.from(map).find(([, key]) => key === day)?.[0] ?? null,
-          Infinity,
-          day,
-        );
+        const days = yield* loadDailyReverseMap(store);
+        const nodeId = Array.from(days).find(([, key]) => key === day)?.[0];
+        if (!nodeId) return `No daily note for ${day}.`;
+        return view(`${day}\n${yield* outlineText({ nodeId }, store)}`, nodeId);
       }),
+  },
+  {
+    name: "refresh_embed",
+    title: "Reconnect Dotflowy",
+    appOnly: true,
+    description: "Renew the sign-in ticket for an existing view.",
+    input: Schema.Struct({}),
+    requires: ["agent.use"],
+    destructive: false,
+    handle: () => Effect.succeed(view("Reconnect Dotflowy.")),
   },
   {
     name: "submit_feedback",
@@ -1452,21 +1238,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     input: GetOutlineInput,
     requires: ["agent.use"],
     destructive: false,
-    handle: (input: typeof GetOutlineInput.Type, store) =>
-      Effect.gen(function* () {
-        const index = yield* loadIndex(store);
-        const result = yield* unwrap(
-          flattenSubtree(index, input.nodeId ?? null, {
-            maxDepth: input.maxDepth ?? Number.POSITIVE_INFINITY,
-            maxNodes: MAX_OUTLINE_NODES,
-          }),
-        );
-        if (!result.lines.length) return "The outline is empty.";
-        const body = formatOutlineLines(result.lines);
-        return result.truncated
-          ? `${body}\n\n(truncated at ${MAX_OUTLINE_NODES} nodes — read a subtree via nodeId for more)`
-          : body;
-      }),
+    handle: outlineText,
   },
   {
     name: "search_nodes",

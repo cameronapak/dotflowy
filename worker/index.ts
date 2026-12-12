@@ -81,6 +81,7 @@ import { handleMcpAuthRequest } from "./mcp-provider";
 import { acknowledgeWelcome, readMembership } from "./membership";
 import { legacyNumberedNode } from "./numbered-compat";
 import { UserOutlineDO as BaseUserOutlineDO } from "./outline-do";
+import { embedSession, issueTicket, redeemTicket } from "./outline-embed";
 import {
   FREE_NODE_LIMIT,
   getPlan,
@@ -837,6 +838,83 @@ function handleApiRequest(
   | ClientUpgradeRequired
 > {
   return Effect.gen(function* () {
+    // Separate ingress: a frame never falls back to a browser account.
+    if (url.pathname.startsWith("/api/embed/")) {
+      const match =
+        /^\/api\/embed\/([a-f0-9-]{36})\/(redeem|status|sync|nodes|kv)$/.exec(
+          url.pathname,
+        );
+      if (!match) return json({ error: "not found" }, 404);
+      const [, frame, action] = match;
+      const origin = request.headers.get("origin");
+      if (
+        origin !== url.origin &&
+        (origin || request.method !== "GET" || action === "sync")
+      )
+        return json({ error: "invalid origin" }, 403);
+      if (action === "redeem") {
+        if (request.method !== "POST")
+          return json({ error: "expected POST" }, 405);
+        const { ticket } = yield* decodeBody(
+          request,
+          Schema.Struct({ ticket: Schema.String.check(Schema.isUUID()) }),
+        );
+        return yield* Effect.promise(() =>
+          redeemTicket(env.DB, ticket, frame!),
+        );
+      }
+      const session = yield* Effect.promise(() =>
+        embedSession(env.DB, request, frame!),
+      );
+      if (!session) return json({ error: "expired" }, 401);
+      const scope = session.writable ? "write" : "read";
+      const can = permissionsFor(
+        yield* Effect.promise(() => getPrincipal(session.userId, env, scope)),
+      );
+      if (
+        !can("agent.use") ||
+        (request.method !== "GET" && !can("outline.write"))
+      )
+        return json({ error: "forbidden" }, 403);
+      const expires = Math.min(session.expires, Date.parse(session.expiresAt));
+      if (action === "status")
+        return json({ expires, writable: can("outline.write") }, 200, {
+          "cache-control": "no-store",
+        });
+      const id = resolveUserId(session.userId, env);
+      const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(id));
+      if (id === OWNER_DO_ID && request.method === "GET")
+        yield* ensureSeededE(stub, env);
+      if (action === "sync") {
+        if (request.headers.get("upgrade") !== "websocket")
+          return yield* new UpgradeRequired();
+        // Bound revocation lag without querying D1 on every broadcast. An
+        // active frame resumes through the normal authenticated reconnect.
+        const lease = Math.min(expires, Date.now() + 60_000);
+        const upgrade = new Request(
+          `${url.origin}/embed-sync?expires=${lease}`,
+          { headers: { Upgrade: "websocket" } },
+        );
+        return yield* Effect.promise(() => stub.fetch(upgrade));
+      }
+      if (action === "nodes")
+        return yield* handleNodes(
+          request,
+          stub,
+          env,
+          session.userId,
+          scopePermissionsFor(scope),
+        );
+      const collection = url.searchParams.get("collection");
+      if (
+        !collection ||
+        !KV_COLLECTIONS.has(collection) ||
+        collection === "changelog" ||
+        (request.method !== "GET" && collection === "account-prefs")
+      )
+        return json({ error: "unavailable collection" }, 403);
+      return yield* handleKv(request, stub, collection, env, session.userId);
+    }
     // executionCtx lets auth ride transactional-email sends on waitUntil
     // (worker/auth.ts sendResetPassword) instead of blocking the response.
     const auth = createAuth(env, url.origin, executionCtx);
@@ -1153,7 +1231,16 @@ function handleApiRequest(
         classicStub,
         mcpCan,
         agentTextWrites(classicStub, outlineId, env, executionCtx),
-        { env, session: mcpUser ? { user: mcpUser } : null, executionCtx },
+        {
+          env,
+          session: mcpUser ? { user: mcpUser } : null,
+          executionCtx,
+          ...(!apiKey &&
+            authorization && {
+              issueTicket: () =>
+                issueTicket(env.DB, authorization, mcpCan("outline.write")),
+            }),
+        },
       );
     }
 
@@ -1592,7 +1679,7 @@ const handler = {
     // The static shell + assets are PUBLIC so the login screen can load. Serve
     // them without instantiating auth — only the data API (and the token-gated
     // `/mcp`, handled in the pipeline below) is gated.
-    // Framing is limited to the landing page's live demo (frame-policy.ts).
+    // Only the landing demo and the embedded outline allow framing.
     // The manifest's share_target action posts here (ADR 0085). It never
     // saves; it hands the shared fields to the /share page in its fragment.
     if (url.pathname === "/share" && request.method === "POST") {
@@ -1600,7 +1687,10 @@ const handler = {
     }
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
-      const response = withFramePolicy(await env.ASSETS.fetch(request));
+      const response = withFramePolicy(
+        await env.ASSETS.fetch(request),
+        url.pathname,
+      );
       // Reserve this naming pattern for Vite output; never hand-place files
       // with matching names under public/assets, where their bytes could change.
       const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(

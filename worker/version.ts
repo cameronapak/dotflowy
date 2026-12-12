@@ -11,6 +11,6 @@
  * so a tab can compare itself to the `serverVersion` on the sync handshake.
  */
 
-import pkg from "../package.json";
+import pkg from "../package.json" with { type: "json" };
 
 export const APP_VERSION: string = pkg.version;

@@ -8,9 +8,11 @@
     "com.openai": {
       "interface": {
         "category": "Productivity",
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/icon.svg",
         "defaultPrompt": [
           "Show my unfinished tasks in Dotflowy",
-          "Preview a nested plan in Dotflowy",
+          "Show today's note in Dotflowy",
           "Open the Dotflowy editor"
         ],
         "developerName": "Cameron Pak",
@@ -24,6 +26,5 @@
       }
     }
   },
-  "name": "dotflowy",
-  "version": "0.3.0"
+  "name": "dotflowy"
 }

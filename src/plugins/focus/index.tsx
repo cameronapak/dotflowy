@@ -6,6 +6,7 @@ import {
   peekEditorFeatures,
   subscribeEditorFeatures,
 } from "../../data/editor-features";
+import { embedded } from "../../data/outline-api";
 import { getSession as getAccount } from "../../lib/auth-client";
 import { featureToggleAction } from "../feature-actions";
 import { definePlugin, type GlobalActionSpec } from "../types";
@@ -45,6 +46,7 @@ async function endForOff() {
   if (getSession()) updateSession(() => null);
 }
 subscribeEditorFeatures(() => {
+  if (embedded) return;
   const prefs = peekEditorFeatures();
   if (!prefs.ready || prefs.focusSessions) {
     endingForOff = false;

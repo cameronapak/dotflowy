@@ -1150,7 +1150,8 @@ export class UserOutlineDO extends DurableObject<Env> {
       for (const ws of sockets) {
         // A socket can race a close; the runtime will fire webSocketClose for it.
         try {
-          ws.send(ws.deserializeAttachment() === true ? data : legacyData);
+          if (!this.expired(ws))
+            ws.send(ws.deserializeAttachment() === true ? data : legacyData);
         } catch {
           // already gone
         }
@@ -1172,8 +1173,21 @@ export class UserOutlineDO extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    this.ctx.acceptWebSocket(server);
+    const url = new URL(request.url);
+    const tags =
+      url.pathname === "/embed-sync"
+        ? [url.searchParams.get("expires") ?? "0"]
+        : [];
+    this.ctx.acceptWebSocket(server, tags);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Hibernation retains tags. Never send another snapshot or change after expiry.
+  private expired(ws: WebSocket) {
+    const [until] = this.ctx.getTags(ws);
+    if (until === undefined || Number(until) > Date.now()) return false;
+    ws.close(4001, "Session expired");
+    return true;
   }
 
   /** The only inbound message is the `hello` handshake; reply with the snapshot
@@ -1183,7 +1197,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     raw: string | ArrayBuffer,
   ): Promise<void> {
     const hello = this.parseHello(raw);
-    if (!hello) return;
+    if (!hello || this.expired(ws)) return;
     ws.serializeAttachment(hello.numbered === true);
     const frame = this.initialFrame(hello.since);
     ws.send(

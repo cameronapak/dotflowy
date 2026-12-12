@@ -48,6 +48,8 @@ outline data. Better Auth **replaced** the old three-tier `authorize()` (Cloudfl
 localhost + HTTP Basic Auth, in `git log`): Access can't do public self-serve signup, which a
 multi-tenant product needs.
 
+The [embedded outline](./0101-embedded-outline.md) uses its own ticket gate and API namespace. It never renders the login screen or accepts the browser session as a substitute for a ticket.
+
 **Owner-continuity bridge.** The pre-auth outline lives in the constant `'default'` DO (seeded from
 legacy D1). Setting the `OWNER_USER_ID` secret to the owner's `user.id` maps that one account back
 to `'default'`, carrying their existing data over with **zero copy** — everyone else routes to their
