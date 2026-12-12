@@ -31,7 +31,7 @@ does not promise no automatic charge when a usable payment method exists.
 JSON and `consent: true`. Connecting MCP, opening a link, loading Settings, or
 creating a Checkout does not start the trial. The authenticated, read-only MCP
 `get_pro_trial` tool only returns the Settings link and disclosure; it is
-exempt from the Free plan gate and never touches the outline. Feedback has its
+exempt from the Free plan gate and never touches the outline. The ChatGPT plugin route excludes it from discovery and calls so the editor serves existing entitlements without prompting a purchase. Feedback has its
 own kind-based entitlement, described below.
 
 Eligibility is once per account: no previous trial, active paid/comp entitlement,

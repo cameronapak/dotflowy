@@ -3,7 +3,7 @@
   "mcpServers": {
     "dotflowy": {
       "type": "streamable-http",
-      "url": "https://app.dotflowy.com/mcp",
+      "url": "https://app.dotflowy.com/api/mcp/chatgpt",
       "extensions": {
         "com.openai": {
           "auth": {

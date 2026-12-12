@@ -3661,7 +3661,7 @@ test("stale OAuth clients get fixed remove-and-add guidance without changing oth
 test("OAuth discovery, explicit account-bound consent, refresh rotation and isolated revocation", async () => {
   const db = await mf.getD1Database("DB");
   const origin = "http://localhost";
-  for (const path of ["/mcp", "/api/mcp"]) {
+  for (const path of ["/mcp", "/api/mcp", "/api/mcp/chatgpt"]) {
     for (const authorization of [
       undefined,
       "Bearer invalid-oauth-token",
@@ -3675,7 +3675,9 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       expect(await denied.json()).toEqual({
         error: "unauthorized",
         error_description:
-          "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
+          path === "/api/mcp/chatgpt"
+            ? "Reconnect Dotflowy in ChatGPT."
+            : "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
       });
       expect(denied.headers.get("content-type")).toBe("application/json");
       expect(denied.headers.get("access-control-allow-origin")).toBe("*");
@@ -3851,7 +3853,9 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       code_verifier: codeVerifier,
       resource: `${origin}/mcp`,
     });
-  const pending = await authorize();
+  const chatQuery = new URLSearchParams(query);
+  chatQuery.set("resource", `${origin}/api/mcp/chatgpt`);
+  const pending = await authorize(cookies[0], chatQuery);
   const withoutPkce = new URLSearchParams(query);
   withoutPkce.delete("code_challenge");
   withoutPkce.delete("code_challenge_method");
@@ -3965,8 +3969,23 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     });
   expect((await mcp(first.access_token)).status).toBe(200);
   expect((await mcp(first.access_token, "/api/mcp")).status).toBe(200);
-  const feedbackCall = async (token: string, name: string, args = {}) => {
-    const response = await mf.dispatchFetch(`${origin}/mcp`, {
+  const chatPath = "/api/mcp/chatgpt";
+  const chatTools = await (await mcp(first.access_token, chatPath)).json();
+  expect(chatTools).toMatchObject({
+    result: {
+      tools: expect.arrayContaining([
+        expect.objectContaining({ name: "show_outline" }),
+      ]),
+    },
+  });
+  expect(JSON.stringify(chatTools)).not.toContain("get_pro_trial");
+  const feedbackCall = async (
+    token: string,
+    name: string,
+    args = {},
+    path = "/mcp",
+  ) => {
+    const response = await mf.dispatchFetch(`${origin}${path}`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
@@ -3981,6 +4000,17 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     });
     return response.json();
   };
+  expect(
+    await feedbackCall(first.access_token, "get_pro_trial", {}, chatPath),
+  ).toMatchObject({ error: { code: -32602 } });
+  expect(
+    await feedbackCall(first.access_token, "get_outline", {}, chatPath),
+  ).toMatchObject({
+    error: {
+      code: -32001,
+      message: "This Dotflowy account does not include agent access.",
+    },
+  });
   const oauthReport = {
     id: randomUUID(),
     kind: "bug",
@@ -4057,7 +4087,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     }),
   });
   const show = Schema.decodeUnknownSync(ticketResult)(
-    await feedbackCall(first.access_token, "show_outline"),
+    await feedbackCall(first.access_token, "show_outline", {}, chatPath),
   );
   expect(JSON.stringify(show.result.content)).not.toContain(
     show.result._meta.ticket,
