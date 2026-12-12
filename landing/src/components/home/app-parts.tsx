@@ -72,7 +72,8 @@ export function ExampleTask({
       className={cn(
         "example-row",
         checked && "opacity-40 focus-within:opacity-100",
-        onChange && "rounded hover:bg-foreground/5",
+        onChange &&
+          "rounded focus-within:bg-foreground/5 hover:bg-foreground/5",
         selected && "bg-primary/10",
       )}
       data-mirror={mirror && (mirror.source ? "source" : "instance")}
@@ -130,7 +131,7 @@ export function ExampleTask({
             }
           }}
           className={cn(
-            "field-sizing-content min-w-0 flex-1 resize-none rounded bg-transparent py-[3px] focus-visible:outline-ring",
+            "field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-[3px] outline-none",
             checked && "line-through focus:no-underline",
           )}
         />

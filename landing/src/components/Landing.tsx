@@ -19,7 +19,8 @@ import { HeroGraphic } from "@/components/home/HeroGraphic";
 import { LiveDemo } from "@/components/home/LiveDemo";
 import { Logo } from "@/components/Logo";
 import {
-  APP_URL,
+  MCP_URL,
+  MCP_PROMPT,
   Footer,
   GITHUB_URL,
   LinkButton,
@@ -27,8 +28,6 @@ import {
 } from "@/components/SiteChrome";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
-
-const mcpUrl = `${APP_URL}/mcp`;
 
 export const FAQ: Faq[] = [
   {
@@ -263,7 +262,7 @@ export function Landing() {
               </li>
               <li>
                 Create a connector named Dotflowy, choose OAuth, and paste this
-                server URL:<CopyText label="MCP URL">{mcpUrl}</CopyText>
+                server URL:<CopyText label="MCP URL">{MCP_URL}</CopyText>
               </li>
               <li>
                 Sign in to Dotflowy and approve access. In a new chat, select
@@ -286,7 +285,7 @@ export function Landing() {
               into its chat:
             </Lede>
             <div className="mx-auto max-w-xl text-[15px] leading-relaxed">
-              <CopyText label="agent setup prompt">{`Add Dotflowy as a remote MCP server at ${mcpUrl} using Streamable HTTP and OAuth. Let me sign in and approve access in my browser. Then confirm you can list Dotflowy’s tools without changing my outline.`}</CopyText>
+              <CopyText label="agent setup prompt">{MCP_PROMPT}</CopyText>
             </div>
             <Lede>
               Prefer the terminal?{" "}

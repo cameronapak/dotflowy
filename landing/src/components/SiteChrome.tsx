@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 
 // Single source of truth for the outbound links. Handle is `cameronapak`.
 export const APP_URL = "https://app.dotflowy.com";
+export const MCP_URL = `${APP_URL}/mcp`;
+export const MCP_PROMPT = `Add Dotflowy as a remote MCP server at ${MCP_URL} using Streamable HTTP and OAuth. Let me sign in and approve access in my browser. Then confirm you can list Dotflowy’s tools without changing my outline.`;
 export const GITHUB_URL = "https://github.com/cameronapak/dotflowy";
 const GITHUB_API = "https://api.github.com/repos/cameronapak/dotflowy";
 const X_URL = "https://x.com/cameronpak";
