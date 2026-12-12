@@ -35,7 +35,7 @@ export default defineConfig({
         enabled: true,
         crawlLinks: true,
         // The crawler writes responses as text, corrupting linked downloads.
-        filter: ({ path }) => !/\.(png|svg)$/.test(path),
+        filter: ({ path }) => !/\.(png|svg|webp)$/.test(path),
       },
       pages: [
         { path: "/", prerender: { enabled: true } },

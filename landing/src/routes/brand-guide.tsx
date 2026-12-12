@@ -177,6 +177,52 @@ function BrandGuide() {
             </p>
           </div>
         </section>
+        <section id="illustrations" className="scroll-mt-6">
+          <h2>Illustrations</h2>
+          <p>
+            Download the artwork without a logo or text. The mountain lake
+            leaves room for a headline, and the smaller drawings work well
+            beside a tip or between sections.
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(
+              [
+                ["lake", "Mountain lake", 2172, 724],
+                ["canoe", "Yellow canoe", 1600, 533],
+                ["gear-0", "Camp mug", 290, 300],
+                ["gear-1", "Backpack", 291, 300],
+                ["gear-2", "Tent", 290, 300],
+                ["trail-kit", "Trail kit", 400, 400],
+              ] as const
+            ).map(([file, name, width, height]) => (
+              <a
+                key={file}
+                href={`/${file}.webp`}
+                download={`${name.toLowerCase().replaceAll(" ", "-")}.webp`}
+                className={`overflow-hidden rounded-2xl border bg-white text-[#171717] ${width > height ? "col-span-2" : ""}`}
+              >
+                <img
+                  src={`/${file}.webp`}
+                  alt=""
+                  width={width}
+                  height={height}
+                  className={
+                    width > height
+                      ? "w-full"
+                      : "aspect-square w-full object-contain p-3"
+                  }
+                />
+                <span className="flex items-center justify-between gap-1 px-3 text-sm font-medium">
+                  {name}
+                  <Download size={16} aria-hidden />
+                </span>
+                <span className="block px-3 pt-1 pb-3 text-xs text-neutral-600">
+                  WebP · {width} × {height}
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
         <section>
           <h2>Social image</h2>
           <p>
