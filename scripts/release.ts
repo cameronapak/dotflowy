@@ -117,11 +117,17 @@ async function version(allowNoRelease = false) {
   }
 
   // The ChatGPT plugin ships with the app, so it carries the app's version.
+  // Replace only the top-level version string: re-serializing the whole file
+  // expands short arrays and fails the format check on the release commit.
   const plugin = join(ROOT, "chatgpt", "plugin.json");
-  writeFileSync(
-    plugin,
-    `${JSON.stringify({ ...JSON.parse(readFileSync(plugin, "utf8")), version: after }, null, 2)}\n`,
+  const pluginSource = readFileSync(plugin, "utf8");
+  const versioned = pluginSource.replace(
+    /^(\s*"version"\s*:\s*)"[^"]*"/m,
+    (_, key: string) => `${key}${JSON.stringify(after)}`,
   );
+  if (JSON.parse(versioned).version !== after)
+    die("chatgpt/plugin.json has no top-level version string to update.");
+  writeFileSync(plugin, versioned);
 
   const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
   manifest.releases.push({ version: after, date: today() });
