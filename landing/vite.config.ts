@@ -36,6 +36,7 @@ export default defineConfig({
         { path: "/", prerender: { enabled: true } },
         { path: "/changelog", prerender: { enabled: true } },
         { path: "/ai-access", prerender: { enabled: true } },
+        { path: "/cli", prerender: { enabled: true } },
         { path: "/mcp", prerender: { enabled: true } },
         { path: "/try", prerender: { enabled: true } },
       ],

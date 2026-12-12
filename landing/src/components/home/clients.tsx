@@ -1,5 +1,9 @@
-/* The MCP clients Dotflowy has been connected to and seen working. Only list a
- * client someone has actually tested: the row is a claim. Marks come from
+import {
+  BRAND_MARKS,
+  type BrandMark,
+} from "../../../../src/plugins/provenance/brand-marks";
+
+/* MCP clients and source apps that Dotflowy recognizes. Marks come from
  * Simple Icons (CC0-1.0), Lobe Icons (MIT), or the maker's own site. A
  * wordmark stands in for the name. */
 
@@ -18,6 +22,7 @@ const AMP_WORDMARK =
 
 type Client =
   | { name: string; icon: string }
+  | { name: string; mark: BrandMark }
   | { name: string; image: { light: string; dark: string } }
   | { name: string; wordmark: { path: string; viewBox: string } };
 
@@ -26,6 +31,8 @@ const CLIENTS: Client[] = [
   { name: "ChatGPT", icon: OPENAI },
   { name: "Claude", icon: CLAUDE },
   { name: "Cursor", icon: CURSOR },
+  { name: "Devin", mark: BRAND_MARKS.devin },
+  { name: "Grok Bot", mark: BRAND_MARKS.grok },
   // Official logos from https://kody.codes/brand-guide, used without alteration.
   {
     name: "Kody",
@@ -34,6 +41,7 @@ const CLIENTS: Client[] = [
       dark: "/kody-logo-white.svg",
     },
   },
+  { name: "Muse", mark: BRAND_MARKS.muse },
 ];
 
 export function ChatGPTMark() {
@@ -47,8 +55,8 @@ export function ChatGPTMark() {
 export function ClientRow() {
   return (
     <ul
-      aria-label="Tested with"
-      className="my-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 sm:gap-x-10"
+      aria-label="MCP clients and source apps"
+      className="mx-auto my-7 grid max-w-xs grid-cols-2 justify-items-center gap-y-3 sm:max-w-2xl sm:grid-cols-4"
     >
       {CLIENTS.map((c) => (
         <li
@@ -84,11 +92,15 @@ export function ClientRow() {
           ) : (
             <>
               <svg
-                viewBox="0 0 24 24"
+                viewBox={"mark" in c ? c.mark.viewBox : "0 0 24 24"}
                 aria-hidden
                 className="size-5 fill-current"
               >
-                <path d={c.icon} />
+                {"mark" in c ? (
+                  c.mark.paths.map((path) => <path key={path.d} {...path} />)
+                ) : (
+                  <path d={c.icon} />
+                )}
               </svg>
               {c.name}
             </>

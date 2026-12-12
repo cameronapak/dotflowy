@@ -1,7 +1,8 @@
-import { CircleCheck, CloudRain, Pause } from "lucide-react";
+import { CloudRain, Pause } from "lucide-react";
 
 import {
   AppPage,
+  ExampleTask,
   NodeSwitcher,
   Row,
   TagChip,
@@ -28,19 +29,11 @@ const features = [
     example: (
       <div className="rounded-xl border bg-background p-3">
         <p className="mb-2 px-2 text-sm text-muted-foreground">2 selected</p>
-        {["Sleeping bags", "Headlamps"].map((item) => (
-          <div
-            key={item}
-            className="bg-brand-blue/10 flex items-center gap-2 px-2 py-1"
-          >
-            <CircleCheck className="text-brand-blue size-4" />
-            {item}
-          </div>
-        ))}
-        <div className="flex items-center gap-2 px-2 py-1">
-          <span className="size-4 rounded-full border border-muted-foreground" />
-          Camp stove
+        <div className="overflow-hidden rounded-md">
+          <ExampleTask selected>Sleeping bags</ExampleTask>
+          <ExampleTask selected>Headlamps</ExampleTask>
         </div>
+        <ExampleTask selected={false}>Camp stove</ExampleTask>
       </div>
     ),
   },

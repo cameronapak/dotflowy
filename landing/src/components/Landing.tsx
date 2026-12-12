@@ -1,7 +1,8 @@
 import { ArrowRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { AppPage, ExampleTask, Row } from "@/components/home/app-parts";
+import { CopyText } from "@/components/CopyText";
+import { AppPage, ExampleTask } from "@/components/home/app-parts";
 import {
   FaqList,
   H2,
@@ -17,9 +18,17 @@ import { FeatureRows } from "@/components/home/features";
 import { HeroGraphic } from "@/components/home/HeroGraphic";
 import { LiveDemo } from "@/components/home/LiveDemo";
 import { Logo } from "@/components/Logo";
-import { Footer, GITHUB_URL, LinkButton, Nav } from "@/components/SiteChrome";
+import {
+  APP_URL,
+  Footer,
+  GITHUB_URL,
+  LinkButton,
+  Nav,
+} from "@/components/SiteChrome";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
+
+const mcpUrl = `${APP_URL}/mcp`;
 
 export const FAQ: Faq[] = [
   {
@@ -35,8 +44,8 @@ export const FAQ: Faq[] = [
     a: "Yes. Export as OPML or Markdown on every plan, even after you reach the free limit.",
   },
   {
-    q: "How do I open Dotflowy in ChatGPT?",
-    a: "Connect Dotflowy with OAuth on Pro or Founding. On supported ChatGPT clients, ask to see a list, search results, or today’s note right in the chat. With the plugin installed, you can also open your outline from the sidebar or beside a conversation. API keys return text only.",
+    q: "Where does the live ChatGPT editor work?",
+    a: "We’ve tested the editor in ChatGPT for Mac. In Safari on iPhone, the card timed out after sign-in. If the editor won’t load, ask for your tasks as text or open Dotflowy directly. API keys return text only.",
   },
   {
     q: "What can AI agents see?",
@@ -141,6 +150,7 @@ const gear = [
 
 function ChatGPTExample() {
   const [packed, setPacked] = useState<string[]>([gear[0]]);
+  const [names, setNames] = useState<Record<string, string>>({});
   return (
     <figure className="bg-brand-blue/5 mx-auto mt-10 max-w-3xl rounded-3xl p-3 text-left sm:p-8">
       <div className="flex items-center gap-2 px-2 pt-2 font-semibold sm:pt-0">
@@ -164,7 +174,7 @@ function ChatGPTExample() {
         <AppPage
           crumbs={["Trips", "Lake weekend"]}
           title="Packing list"
-          className="bg-background text-[15px] sm:text-lg [&_label]:-my-2 [&_label]:min-h-10"
+          className="bg-background text-[17px]"
         >
           <img
             src="/trail-kit.webp"
@@ -174,28 +184,30 @@ function ChatGPTExample() {
             height={160}
             className="pointer-events-none absolute right-4 bottom-6 hidden w-[23%] min-[380px]:block sm:right-12 sm:bottom-10"
           />
-          {gear.map((item) => (
-            <div key={item} className="py-1.5">
-              <Row>
-                <ExampleTask
-                  checked={packed.includes(item)}
-                  onChange={(done) =>
-                    setPacked((current) =>
-                      done
-                        ? [...current, item]
-                        : current.filter((value) => value !== item),
-                    )
-                  }
-                >
-                  {item}
-                </ExampleTask>
-              </Row>
-            </div>
-          ))}
+          <div className="min-[380px]:pr-[26%]">
+            {gear.map((item) => (
+              <ExampleTask
+                key={item}
+                onEdit={(text) =>
+                  setNames((current) => ({ ...current, [item]: text }))
+                }
+                checked={packed.includes(item)}
+                onChange={(done) =>
+                  setPacked((current) =>
+                    done
+                      ? [...current, item]
+                      : current.filter((value) => value !== item),
+                  )
+                }
+              >
+                {names[item] ?? item}
+              </ExampleTask>
+            ))}
+          </div>
         </AppPage>
       </div>
       <figcaption className="mt-4 px-2 text-center text-sm text-muted-foreground">
-        Try checking off an item. This example stays on this page.
+        Rename an item or check it off. Changes stay on this page.
       </figcaption>
     </figure>
   );
@@ -222,7 +234,7 @@ export function Landing() {
 
         <Section id="chatgpt" className="max-w-5xl text-center">
           <p className="text-brand-blue mb-4 text-sm font-medium">
-            MCP Apps · Pro and Founding
+            MCP Apps · Pro, Founding, or an active Pro trial
           </p>
           <H2>
             Your live outline{" "}
@@ -234,10 +246,31 @@ export function Landing() {
             at the trailhead.
           </Lede>
           <ChatGPTExample />
-          <Lede>
-            On supported ChatGPT clients, you can also open Dotflowy full screen
-            from the sidebar or work beside a chat.
-          </Lede>
+          <div className="mx-auto mt-9 max-w-xl text-left">
+            <h3 className="text-xl font-semibold tracking-tight">
+              Connect ChatGPT once
+            </h3>
+            <p className="mt-2 leading-relaxed text-muted-foreground">
+              Dotflowy works in ChatGPT for Mac, but it isn’t an approved
+              ChatGPT plugin yet. Add it in Settings first. A chat message can’t
+              install it.
+            </p>
+            <ol className="marker:text-brand-blue mt-4 list-decimal space-y-3 pl-5 leading-relaxed">
+              <li>
+                In ChatGPT on the web, open{" "}
+                <strong>Settings → Apps &amp; Connectors</strong> and turn on
+                Developer mode. Availability depends on your plan and workspace.
+              </li>
+              <li>
+                Create a connector named Dotflowy, choose OAuth, and paste this
+                server URL:<CopyText label="MCP URL">{mcpUrl}</CopyText>
+              </li>
+              <li>
+                Sign in to Dotflowy and approve access. In a new chat, select
+                Dotflowy and ask: “Show me my unfinished tasks.”
+              </li>
+            </ol>
+          </div>
           <div className="mt-16 border-t pt-14">
             <h3 className="text-2xl font-semibold tracking-tight">
               Bring your own agent.
@@ -249,7 +282,20 @@ export function Landing() {
             <ClientRow />
             <Lede>
               Connect Claude Code, VS Code, Grok Bot, or another compatible MCP
-              client. Prefer the terminal? Use the Dotflowy CLI.
+              client. If your agent can install MCP servers, paste this prompt
+              into its chat:
+            </Lede>
+            <div className="mx-auto max-w-xl text-[15px] leading-relaxed">
+              <CopyText label="agent setup prompt">{`Add Dotflowy as a remote MCP server at ${mcpUrl} using Streamable HTTP and OAuth. Let me sign in and approve access in my browser. Then confirm you can list Dotflowy’s tools without changing my outline.`}</CopyText>
+            </div>
+            <Lede>
+              Prefer the terminal?{" "}
+              <a
+                className="text-foreground underline underline-offset-4"
+                href="/cli"
+              >
+                Try the Dotflowy CLI.
+              </a>
             </Lede>
             <LinkButton
               href="/mcp"

@@ -1,5 +1,11 @@
-import { CalendarDays, ListTree } from "lucide-react";
-import { useState } from "react";
+import {
+  CalendarDays,
+  ChevronRight,
+  CopyPlus,
+  ListTree,
+  X,
+} from "lucide-react";
+import { useRef, useState } from "react";
 
 import {
   AppPage,
@@ -8,17 +14,36 @@ import {
   TagChip,
 } from "@/components/home/app-parts";
 
+const places = [
+  {
+    name: "Trip plan",
+    icon: ListTree,
+    path: "Trips › Lake weekend",
+    kind: "Source",
+  },
+  {
+    name: "Today",
+    icon: CalendarDays,
+    path: "Daily › Friday, June 12",
+    kind: "Mirror",
+  },
+];
+
 export function HeroGraphic() {
-  const [view, setView] = useState("Trip plan");
-  const today = view === "Today";
+  const [today, setToday] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const example = useRef<HTMLDivElement>(null);
   const [booked, setBooked] = useState(false);
+  const [task, setTask] = useState("Reserve a campsite");
   const booking = (
-    <Row accent>
-      <ExampleTask checked={booked} onChange={setBooked}>
-        Reserve a campsite
-      </ExampleTask>
-      <TagChip color="orange">today</TagChip>
-    </Row>
+    <ExampleTask
+      checked={booked}
+      onChange={setBooked}
+      onEdit={setTask}
+      mirror={{ source: !today, open: () => dialog.current?.showModal() }}
+    >
+      {task}
+    </ExampleTask>
   );
   return (
     <div className="relative mx-auto max-w-[1600px] px-4 pt-[25vw] md:pt-12">
@@ -30,22 +55,19 @@ export function HeroGraphic() {
         fetchPriority="high"
         className="pointer-events-none absolute inset-x-0 top-0 w-full mix-blend-multiply md:top-auto md:bottom-[27%] dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
       />
-      <div className="relative mx-auto max-w-xl lg:max-w-2xl">
+      <div ref={example} className="relative mx-auto max-w-xl lg:max-w-2xl">
         <div className="rounded-3xl bg-card p-1.5 shadow-[0_2px_6px_#17345612,0_18px_55px_-14px_#17345638] ring-1 ring-border">
           <div
             role="group"
             aria-label="Example outline views"
             className="flex justify-center gap-1 py-1.5"
           >
-            {[
-              { name: "Trip plan", icon: ListTree },
-              { name: "Today", icon: CalendarDays },
-            ].map(({ name, icon: Icon }) => (
+            {places.map(({ name, icon: Icon, kind }) => (
               <button
                 key={name}
                 type="button"
-                aria-pressed={view === name}
-                onClick={() => setView(name)}
+                aria-pressed={today === (kind === "Mirror")}
+                onClick={() => setToday(kind === "Mirror")}
                 className="flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-foreground aria-pressed:text-background"
               >
                 <Icon className="size-4" aria-hidden />
@@ -86,9 +108,64 @@ export function HeroGraphic() {
           className="mt-5 text-center text-sm text-muted-foreground"
         >
           {booked
-            ? `Checked off in ${today ? "Trip plan" : "Today"} too. That’s a mirror.`
-            : "Check off the campsite, then switch views. It’s the same task in both."}
+            ? `Checked off in both places. Tap the 2 to jump to ${today ? "the source" : "its mirror"}.`
+            : "One task, two places. Edit the text or check the box, then tap the 2 to see the change."}
         </p>
+        <dialog
+          ref={dialog}
+          aria-labelledby="places-title"
+          className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-popover p-2 text-foreground shadow-xl backdrop:bg-black/40"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) dialog.current?.close();
+          }}
+        >
+          <div className="px-2 pt-1 pb-2">
+            <div className="flex items-center justify-between">
+              <h3
+                id="places-title"
+                className="flex items-center gap-1.5 font-semibold"
+              >
+                <CopyPlus size={16} aria-hidden />
+                Appears in 2 places
+              </h3>
+              <button
+                type="button"
+                aria-label="Close"
+                className="rounded-md p-2 hover:bg-muted"
+                onClick={() => dialog.current?.close()}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="truncate text-sm text-muted-foreground">
+              {task.trim() || "Untitled task"}
+            </p>
+          </div>
+          {places.map(({ kind, path }) => (
+            <button
+              key={kind}
+              type="button"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-3 text-left text-sm hover:bg-accent focus-visible:bg-accent"
+              onClick={() => {
+                dialog.current?.close();
+                setToday(kind === "Mirror");
+                requestAnimationFrame(() =>
+                  example.current
+                    ?.querySelector<HTMLInputElement>("input")
+                    ?.focus(),
+                );
+              }}
+            >
+              <span
+                className={`w-16 shrink-0 rounded-full border py-0.5 text-center text-xs font-medium ${kind === "Mirror" ? "bg-secondary" : ""}`}
+              >
+                {kind}
+              </span>
+              {path}
+              <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+            </button>
+          ))}
+        </dialog>
       </div>
     </div>
   );
