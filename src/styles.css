@@ -922,10 +922,6 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
     padding-bottom: 100px;
   }
 
-  body:has(.outline-header) [data-quick-add-fab] {
-    display: none;
-  }
-
   .outline-header [data-slot="button"] {
     min-width: 44px;
     min-height: 44px;

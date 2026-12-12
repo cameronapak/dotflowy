@@ -1,6 +1,6 @@
 // Quick-add: a distraction-free capture surface (ADR 0049). Core chrome mounted
 // once in `__root.tsx`, opened by the bare "q" hotkey (Todoist parity -- fired
-// only when you're not typing) / a Cmd+K action / the mobile FAB. It captures a
+// only when you're not typing) / a Cmd+K action / the phone header button. It captures a
 // REAL node in one gesture and never shows you Today unless you choose to look:
 //
 //  - The node is BORN on the first keystroke in the current destination, edited
@@ -1370,69 +1370,9 @@ function QuickAddOverlay({
   );
 }
 
-// --- The mobile FAB --------------------------------------------------------
-
-/** Whether ANY contentEditable currently holds focus -- the "is editing" probe
- *  for the FAB (its complement of the mobile actions bar's focus gate, ADR 0030,
- *  but DOM-based so the __root-mounted FAB needs no focus registry). focusout
- *  fires before the next focusin when hopping spans, so re-check next frame. */
-function useContentEditableFocused(): boolean {
-  const [editing, setEditing] = useState(false);
-  useEffect(() => {
-    const update = () => {
-      // SAFETY: document.activeElement is an Element or null, elements here are HTMLElements
-      const el = document.activeElement as HTMLElement | null;
-      setEditing(!!el?.isContentEditable);
-    };
-    const onFocusOut = () => requestAnimationFrame(update);
-    update();
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", onFocusOut);
-    return () => {
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", onFocusOut);
-    };
-  }, []);
-  return editing;
-}
-
-/**
- * The mobile capture button (ADR 0049 / build order phase 6). There's no hotkey
- * on mobile, and the mobile actions bar only appears WHILE editing, so the FAB
- * is its complement -- shown when NOT editing -- giving thumb-reach capture. Same
- * three-signal discipline as the mobile bar (ADR 0030): presence = coarse
- * pointer, visibility = not-editing (and overlay-closed), position = a fixed
- * bottom-right anchor with the safe-area inset. A frosted circle in the app's
- * grayscale grammar, kept unobtrusive.
- */
-function QuickAddFab({ onOpen }: { onOpen: () => void }) {
-  const coarse = useCoarsePointer();
-  const editing = useContentEditableFocused();
-  if (!coarse || editing) return null;
-  return (
-    <button
-      type="button"
-      aria-label="Quick add"
-      data-quick-add-fab
-      onClick={onOpen}
-      className={cn(
-        "fixed right-4 bottom-4 z-40 flex size-14 items-center justify-center rounded-full",
-        "border border-border/60 bg-background/70 text-foreground shadow-lg backdrop-blur-xl",
-        "ring-1 ring-black/5 transition-transform duration-100 ease-out active:scale-[0.94] dark:ring-white/10",
-      )}
-      style={{
-        marginBottom: "env(safe-area-inset-bottom)",
-        marginRight: "env(safe-area-inset-right)",
-      }}
-    >
-      <PlusIcon className="size-6" />
-    </button>
-  );
-}
-
 /**
  * The quick-add shell (ADR 0049): registers the opener + the global bare-"q"
- * hotkey, mounts the mobile FAB (coarse pointer), and mounts the overlay when
+ * hotkey, and mounts the overlay when
  * open. Client-only (the overlay reads the live tree via TanStack DB, which
  * hard-fails the `/` prerender -- ADR 0004), so it renders nothing until
  * mounted, mirroring MoveDialog/NodeSwitcher.
@@ -1505,7 +1445,6 @@ export function QuickAdd() {
   if (!mounted) return null;
   return (
     <>
-      {!open && <QuickAddFab onOpen={requestOpen} />}
       {open && (
         <QuickAddOverlay editorRef={editorRef} onClose={() => setOpen(false)} />
       )}

@@ -22,7 +22,7 @@ The pain: to add one thing to Today you open the app, click Today, and the day's
 
 ## Architecture: core surface, Today-default via a new plugin seam
 
-Quick-add is **core chrome**, mounted in `__root.tsx` like the Cmd+K command center — a general capture surface (own hotkey, own overlay, a mobile FAB, a Cmd+K action) is a category error inside the daily plugin, and the plugin seams don't cleanly host a global overlay + hotkey + FAB.
+Quick-add is **core chrome**, mounted in `__root.tsx` like the Cmd+K command center — a general capture surface (own hotkey, own overlay, a phone header button, a Cmd+K action) is a category error inside the daily plugin, and the plugin seams don't cleanly host a global overlay + hotkey.
 
 But "default to Today" is a **daily-plugin concept**, and the clean-core rule (ADR 0001) forbids core importing a plugin. So the default destination is resolved through a **new seam — a "default capture destination" provider** the daily plugin fills ("the capture default is today's note; get-or-create it seed-free"). The provider is a **lazy** shape — `{ label, resolve() }` — so core can show the chip's label without creating anything and only invoke `resolve()` at born time (see decision 8). Core never imports `daily`; if the seam has no provider, quick-add falls back to the **top level** (`resolve` yields `null`). This seam goes in `src/plugins/types.ts` + `registry.ts` alongside the others. Rejected a direct `goToDate` import from core (the exact core→plugin coupling ADR 0001 forbids — a precedent that erodes the boundary) and shipping quick-add inside the daily plugin.
 
@@ -31,7 +31,7 @@ The overlay is rendered in the shared shadcn `Dialog` frame (the same one the Cm
 ## Reach
 
 - **Desktop:** the bare **`q`** hotkey (Todoist parity) + a Cmd+K action. `q` fires only when you're not typing (no modifier, focus not in a contentEditable/input, no dialog open), so it can't misfire mid-edit. It **superseded `Opt+Cmd+N`** (Workflowy parity): that chord is swallowed by browsers and macOS — including the in-app browser — so it never reliably fired, while single-key capture is the established web-app idiom (Todoist/Linear/Gmail) and needs no chord the browser can claim. **No new desktop header button** — Cmd+K already has one and quick-add is a Cmd+K action, so the header stays exactly as it is.
-- **Mobile:** below 768px, a trailing Quick-add button in the outline header replaces the floating capture button ([ADR 0076](./0076-mobile-navigation-dock.md)). The FAB remains on wider touch screens and pages without that header, shown when not editing. Full rapid-fire parity, keyboard-anchored like the mobile actions bar (ADR 0030).
+- **Mobile:** below 768px, a trailing Quick-add button in the outline header replaces the floating capture button ([ADR 0076](./0076-mobile-navigation-dock.md)). There is no floating capture button anywhere: Cameron removed it in December 2026 because it appeared on pages without the outline header and on wider touch screens, where it read as stray chrome. Those surfaces reach capture through the header, Cmd+K, or `q`. Full rapid-fire parity, keyboard-anchored like the mobile actions bar (ADR 0030).
 
 ## Opening focus on touch
 
@@ -48,8 +48,7 @@ The initial preference gate from [ADR 0064](./0064-account-wide-editor-feature-p
 remains: if the first account read is still pending, wait before opening rather
 than guessing a destination. That delayed first open cannot promise to raise the
 iOS keyboard; subsequent taps use the synchronous path. Browser regression tests
-observe focus before the opening click finishes and cover both the mobile header
-and wider-touch FAB. Emulated WebKit cannot prove a physical iPhone keyboard opens.
+observe focus before the opening click finishes on the mobile header button. Emulated WebKit cannot prove a physical iPhone keyboard opens.
 
 ## Non-goals (v1) and deferred
 

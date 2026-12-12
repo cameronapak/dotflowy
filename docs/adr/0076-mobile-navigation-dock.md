@@ -57,8 +57,7 @@ focus-last, and in-stream scrolling; `/today` remains its normal link destinatio
 for modified clicks and opening a new tab. Search opens the command center, not the
 view filter. Quick-add opens the existing capture overlay; it does not navigate
 to its destination. Capture's write timing and destination rules are unchanged.
-The floating Quick-add button remains on wider touch screens and pages without
-the outline header, but not beside the narrow-screen header's Quick-add control.
+There is no floating Quick-add button ([ADR 0049](./0049-quick-add-capture-surface.md)).
 
 `HeaderSlotSpec.mobileTab` optionally projects a header destination into the dock.
 The plugin supplies its label, icon, existing href, active-state predicate, and
