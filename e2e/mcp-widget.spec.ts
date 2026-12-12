@@ -80,9 +80,16 @@ test("a view renews its ticket when reopened and before its session ends, keepin
   await page.evaluate((html) => {
     const widget = document.createElement("iframe");
     widget.style.cssText = "width:640px;height:480px;border:0";
+    let renewals = 0;
     window.addEventListener("message", ({ data }) => {
       type HostMessage =
-        | { id: number; result: { _meta?: { ticket: string } } }
+        | {
+            id: number;
+            result: {
+              _meta?: { ticket: string };
+              mcp_tool_result?: { _meta: { ticket: string } };
+            };
+          }
         | {
             method: string;
             params: { _meta: { nodeId: string; ticket: string } };
@@ -90,13 +97,20 @@ test("a view renews its ticket when reopened and before its session ends, keepin
       const send = (body: HostMessage) =>
         widget.contentWindow!.postMessage({ jsonrpc: "2.0", ...body }, "*");
       if (data.method === "ui/initialize") send({ id: data.id, result: {} });
-      if (data.method === "ui/notifications/initialized")
+      // postMessage preserves an undefined id. A notification must omit it.
+      if (data.method === "ui/notifications/initialized" && !("id" in data))
         send({
           method: "ui/notifications/tool-result",
           params: { _meta: { nodeId: "a", ticket: "old" } },
         });
       if (data.method === "tools/call" && data.params.name === "refresh_embed")
-        send({ id: data.id, result: { _meta: { ticket: "new" } } });
+        send({
+          id: data.id,
+          result:
+            renewals++ === 0
+              ? { mcp_tool_result: { _meta: { ticket: "new" } } }
+              : { _meta: { ticket: "new" } },
+        });
     });
     widget.srcdoc = html;
     document.body.append(widget);
@@ -108,13 +122,6 @@ test("a view renews its ticket when reopened and before its session ends, keepin
   // session nears its end and renews again without remounting the editor.
   await expect.poll(() => tickets).toEqual(["old", "new", "new"]);
   await expect(row).toHaveText("Draft the release notes");
-  // The header navigates the outline, but account pages stay in the app.
-  await app.getByRole("button", { name: /^More/ }).click();
-  await expect(
-    app.getByRole("menuitem", { name: "Collapse all" }),
-  ).toBeVisible();
-  await expect(app.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
   const save = page.waitForRequest("**/api/embed/*/nodes");
   await page.route("**/api/embed/*/nodes", (r) =>
     r.fulfill({ json: { ok: true, seq: 2 } }),
@@ -124,5 +131,11 @@ test("a view renews its ticket when reopened and before its session ends, keepin
   await page.keyboard.insertText(" today");
   await row.blur();
   expect((await save).postData()).toContain("Draft the release notes today");
+  // The header navigates the outline, but account pages stay in the app.
+  await app.getByRole("button", { name: /^More/ }).click();
+  await expect(
+    app.getByRole("menuitem", { name: "Collapse all" }),
+  ).toBeVisible();
+  await expect(app.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
   expect(accountRequests).toEqual([]);
 });
