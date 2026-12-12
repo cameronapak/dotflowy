@@ -171,6 +171,13 @@ export function mcpCorsPreflight(): Response {
 /** One tools/list entry: the tool's name, doc, and registry-derived input
  *  schema (a JSON Schema document, per toJsonSchemaDocument). */
 interface ToolDescriptor {
+  title?: string;
+  icons?: {
+    src: string;
+    mimeType: string;
+    sizes: string[];
+    theme: "light" | "dark";
+  }[];
   _meta?: {
     ui: { resourceUri: string } | { visibility: ["app"] };
     "openai/ui"?: { entrypoints: { type: "global" | "thread" }[] };
@@ -229,6 +236,13 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
   };
   if (tool.widget) descriptor._meta = { ui: { resourceUri: widgetUri } };
   if (tool.name === "show_outline" && descriptor._meta) {
+    descriptor.title = "Dotflowy";
+    descriptor.icons = (["light", "dark"] as const).map((theme) => ({
+      src: `https://app.dotflowy.com/dotflowy-flat-${theme}.svg`,
+      mimeType: "image/svg+xml",
+      sizes: ["512x512"],
+      theme,
+    }));
     descriptor._meta["openai/ui"] = {
       entrypoints: [{ type: "global" }, { type: "thread" }],
     };

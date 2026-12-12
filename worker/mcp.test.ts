@@ -471,6 +471,15 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
+  expect(tool("show_outline").title).toBe("Dotflowy");
+  expect(tool("show_outline").icons).toEqual(
+    ["light", "dark"].map((theme) => ({
+      src: `https://app.dotflowy.com/dotflowy-flat-${theme}.svg`,
+      mimeType: "image/svg+xml",
+      sizes: ["512x512"],
+      theme,
+    })),
+  );
   expect(tool("show_outline")._meta["openai/ui"]).toEqual({
     entrypoints: [{ type: "global" }, { type: "thread" }],
   });
