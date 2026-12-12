@@ -44,7 +44,7 @@ const TOOL_GROUPS = {
     ],
     [
       "search_nodes",
-      "Find nodes by text, tags, or task status. Use word:tent for a whole word, case:Ava to match capitalization, or /tent|tarp/ for a pattern.",
+      "Find nodes by text, tags, or task status. Use site:recreation.gov to find links to that domain and its subdomains, word:tent for a whole word, case:Ava to match capitalization, or /tent|tarp/ for a pattern.",
     ],
   ],
   "Open a live view in chat": [
