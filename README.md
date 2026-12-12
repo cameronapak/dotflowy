@@ -46,7 +46,7 @@ Try anything. Reloading the demo resets your changes.
   <a href="https://dotflowy.com/try">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/images/outline-dark.png" />
-      <img src="./docs/images/outline-light.png" alt="The real Dotflowy editor running the demo outline, with nested notes, tasks, and colored tags." width="960" />
+      <img src="./docs/images/outline-light.png" alt="Dotflowy zoomed into Lake weekend, with a Saturday hike, a packing checklist, and Sunday plans nested under the trip." width="940" />
     </picture>
   </a>
 </p>
