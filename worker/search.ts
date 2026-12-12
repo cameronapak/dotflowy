@@ -15,7 +15,7 @@ export const SearchInput = Schema.Struct({
   ),
   query: Schema.String.annotate({
     description:
-      "DQL: spaces mean AND, uppercase OR joins adjacent terms, - negates, and quotes preserve phrases, word:x matches a whole word, case:X matches exact case, and /pattern/ is a case-insensitive regular expression (unsafe or invalid patterns match literal text). Example: is:todo -is:complete #dotflowy. Unknown operators match literal text.",
+      "DQL: spaces mean AND, uppercase OR joins adjacent terms, - negates, and quotes preserve phrases, word:x matches a whole word, case:X matches exact case, and /pattern/ is a case-insensitive regular expression (unsafe or invalid patterns match literal text), and site:github.com matches link domains, which plain words also match. Example: is:todo -is:complete #dotflowy. Unknown operators match literal text.",
   }),
   nodeId: Schema.optionalKey(
     Schema.String.annotate({

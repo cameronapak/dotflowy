@@ -236,6 +236,11 @@ one that could backtrack badly (backreferences, more than two `*`/`+`/`{n,}`
 repeats, or a repeated group that holds a quantifier or `|`), matches as literal
 text instead of failing.
 
+Plain words also match a link's domain: `github` finds `[Deploy notes](https://github.com/…)`
+even though the visible text never says github. `site:github.com` matches that
+domain and its subdomains, `site:github` matches any host with that label, and
+`-site:` excludes. URL paths are not searched ([ADR 0103](./adr/0103-search-link-domains.md)).
+
 Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete`,
 `is:mirror`, `is:agent`, `has:link`, `highlight:`, and `highlight:COLOR`.
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.

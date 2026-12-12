@@ -5,6 +5,11 @@ three text terms beside quotes: `word:` (whole word), `case:` (exact case), and
 `/pattern/` (a guarded regular expression). Decision 3's "no fuzzy matching" is
 unchanged; the filter stays literal.
 
+**Link domain amendment ([ADR 0103](./0103-search-link-domains.md)).** A bare
+term also matches the domain of a link, bare URL, or embed, not only what you
+see, and `site:` matches a domain exactly. This narrows decision 3's "what you
+see is what matches" for links only; paths and query strings stay unsearchable.
+
 **One search box amendment ([ADR 0089](./0089-one-search-box.md)).** Decision
 6's resident input, its Escape ladder, and the header toggle are gone. Cmd+F
 opens Find on this node; Show in outline or Shift+Enter writes `?q=`, and a

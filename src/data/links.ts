@@ -41,6 +41,23 @@ export function stripLinks(text: string): string {
   return text.replace(LINK_RE(), (_full, label: string) => label);
 }
 
+/** The lowercase hosts of every http(s) URL in `text`, without a leading
+ *  `www.`: link targets, bare URLs, and embeds alike. Search matches plain
+ *  words and `site:` against these, since a folded link hides its URL
+ *  (ADR 0103). */
+export function linkHosts(text: string): string[] {
+  if (!text.includes("://")) return [];
+  const hosts: string[] = [];
+  for (const [url] of text.matchAll(/https?:\/\/[^\s)\]]+/gi)) {
+    try {
+      hosts.push(new URL(url).hostname.toLowerCase().replace(/^www\./, ""));
+    } catch {
+      // Not a parseable URL, so it has no host to match.
+    }
+  }
+  return hosts;
+}
+
 /** Return the markdown link whose source token contains or touches `offset`.
  *  The offset is in SOURCE space, matching contentEditable caret helpers. */
 export function linkAtOffset(
