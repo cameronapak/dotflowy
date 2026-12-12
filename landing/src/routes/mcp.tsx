@@ -36,54 +36,84 @@ export const Route = createFileRoute("/mcp")({
   component: McpPage,
 });
 
-const READ_TOOLS = [
-  [
-    "get_pro_trial",
-    "Get the browser setup link and eligibility guidance for a Pro trial. Available to authenticated Free accounts; never starts a trial or authorizes payment.",
+const TOOL_GROUPS = {
+  "Find notes and tasks": [
+    [
+      "get_outline",
+      "Read your outline, or one node and its subtree, with node IDs.",
+    ],
+    [
+      "search_nodes",
+      "Find nodes by text, tags, or task status. Use word:tent for a whole word, case:Ava to match capitalization, or /tent|tarp/ for a pattern.",
+    ],
   ],
-  [
-    "get_outline",
-    "Read your outline, or one node and its subtree, with node IDs.",
+  "Open a live view in chat": [
+    ["show_outline", "Open your outline or a branch in chat."],
+    ["show_search", "Show filtered results in chat."],
+    ["show_today", "Show a daily note without creating one."],
+    [
+      "refresh_embed",
+      "The embedded app uses this to reconnect an existing view. Your agent can’t call it directly.",
+    ],
   ],
-  [
-    "search_nodes",
-    "Find nodes by text, tags, or task status. Use word:tent for a whole word, case:Ava to match capitalization, or /tent|tarp/ for a pattern.",
+  "Capture a thought or build a list": [
+    [
+      "add_node",
+      "Add a bullet, paragraph, or numbered item at the top level or under another item.",
+    ],
+    [
+      "add_subtree",
+      "Create a whole nested list in one operation, including in a daily note.",
+    ],
+    [
+      "add_to_today",
+      "Add an item to a daily note, creating the note if needed.",
+    ],
   ],
-  ["export_opml", "Export your outline or a subtree as an OPML document."],
-  ["show_outline", "Open your outline or a branch in chat."],
-  ["show_search", "Show filtered results in chat."],
-  ["show_today", "Show a daily note without creating one."],
-];
-
-const WRITE_TOOLS = [
-  ["add_node", "Create a node under a parent or at the top level."],
-  ["add_subtree", "Create a nested outline in one atomic operation."],
-  [
-    "update_node",
-    "Change text, task status, completion, or collapse state. Editing a mirror changes its shared content everywhere.",
+  "Edit, bookmark, and organize": [
+    [
+      "update_node",
+      "Change text, item type, or task status everywhere an item appears. Bookmarking or collapsing a mirror affects only that instance.",
+    ],
+    [
+      "delete_node",
+      "Delete a node and its entire subtree. The agent cannot undo this operation.",
+    ],
+    [
+      "move_nodes",
+      "Move nodes with their subtrees, preserving their IDs and content.",
+    ],
   ],
-  [
-    "delete_node",
-    "Delete a node and its entire subtree. The agent cannot undo this operation.",
+  "Mirror an item in two places": [
+    [
+      "mirror_node",
+      "Place a mirror of an existing node under another parent or at the top level. A mirror shares content with its source, rather than making a copy.",
+    ],
+    ["mirror_to_today", "Place a mirror of an existing node in a daily note."],
   ],
-  [
-    "move_nodes",
-    "Move nodes with their subtrees, preserving their IDs and content.",
+  "Import and export outlines": [
+    ["export_opml", "Export your outline or a subtree as an OPML document."],
+    [
+      "import_opml",
+      "Import an OPML document as new nodes. Supports a dry run that previews the import without writing.",
+    ],
   ],
-  [
-    "add_to_today",
-    "Add a node to a daily note, creating the daily note if needed.",
+  "Feedback and account help": [
+    [
+      "list_my_feedback",
+      "Look up your own submissions from the app, CLI, or MCP on any plan. You’ll see the original messages, not staff comments or status.",
+    ],
+    [
+      "submit_feedback",
+      "Send a bug report on any plan, or an idea or question on Pro or Founding. Review the message before sending. Your notes and chat history aren’t attached automatically.",
+    ],
+    [
+      "get_pro_trial",
+      "Get a setup link without starting a trial or authorizing payment. Available on the general MCP server, including on Free. The packaged ChatGPT app omits this tool.",
+    ],
+    ["list_feedback", "Dotflowy admins only. Read the feedback inbox."],
   ],
-  [
-    "mirror_node",
-    "Place a mirror of an existing node under another parent or at the top level. A mirror shares content with its source, rather than making a copy.",
-  ],
-  ["mirror_to_today", "Place a mirror of an existing node in a daily note."],
-  [
-    "import_opml",
-    "Import an OPML document as new nodes. Supports a dry run that previews the import without writing.",
-  ],
-];
+};
 
 function GuideDetails({
   title,
@@ -122,8 +152,8 @@ function McpPage() {
               Your outline in your AI apps.
             </h1>
             <p className="mx-auto mt-5 max-w-lg text-lg text-balance text-muted-foreground">
-              Ask what’s left to pack for the lake weekend. Find your list, add
-              a reminder, and see it in Dotflowy on your phone.
+              Turn a conversation into a packing list. Put one task in Today and
+              check it off in both places.
             </p>
             <div className="relative mt-6">
               <img
@@ -151,14 +181,16 @@ function McpPage() {
             </p>
             <CopyText label="MCP URL">{MCP_URL}</CopyText>
             <GuideDetails title="Can I try it on Free?">
-              On Free, you can sign in and use <code>get_pro_trial</code> for
-              setup instructions, but you can’t access your outline yet. If
-              eligible, choose <strong>Start 14-day Pro trial</strong> in
-              Settings, then complete browser Stripe Checkout. No card is
-              required. Without a payment method the trial cancels after 14
-              days; a saved or added payment method can enable the disclosed
-              $5/month renewal unless canceled. Connecting MCP does not start a
-              trial or authorize payment. Eligibility is checked in Settings.
+              On Free, you can report a bug and look up your own feedback. To
+              check your connection, ask “Show me my last three Dotflowy
+              feedback submissions.” You’ll need a trial or paid plan for the
+              outline examples below. If eligible, choose{" "}
+              <strong>Start 14-day Pro trial</strong> in Settings, then complete
+              browser Stripe Checkout. No card is required. Without a payment
+              method the trial cancels after 14 days; a saved or added payment
+              method can enable the disclosed $5/month renewal unless canceled.
+              Connecting MCP does not start a trial or authorize payment.
+              Eligibility is checked in Settings.
             </GuideDetails>
           </section>
           <section>
@@ -255,30 +287,45 @@ function McpPage() {
             </div>
           </section>
           <section>
-            <h2>3. Find your unfinished tasks</h2>
+            <h2>3. See what’s already on your list</h2>
             <p>
-              Try a search first. Even an empty list confirms the connection if
-              the search ran successfully.
+              Start with a search that won’t change your outline. In ChatGPT for
+              Mac, you can work with the results right in the conversation.
             </p>
             <CopyText label="search prompt">
-              Search Dotflowy for unfinished tasks tagged #lake. Show me the
-              results without changing anything.
+              Show me my unfinished Dotflowy tasks tagged #lake. Open the
+              results in chat if you can. Don’t change anything.
             </CopyText>
           </section>
           <section>
-            <h2>4. Add a reminder to Today</h2>
+            <h2>4. Build a packing list</h2>
             <p>
-              This creates a real task. Change the reminder and time zone to
-              suit your trip, then approve the request in your app.
+              No matches? Start a list with two tasks. This prompt writes to
+              your real outline. If you already have a list, skip ahead and use
+              one of your own tasks.
             </p>
-            <CopyText label="reminder prompt">
-              Add “Pack headlamps #lake” as a task in Today in Dotflowy. Use
-              America/Chicago as my time zone.
+            <CopyText label="packing list prompt">
+              In Dotflowy, create a top-level bullet called “Lake weekend” with
+              a “Packing list” underneath. Add two tasks to that list: “Pack
+              headlamps #lake” and “Pack sleeping bags #lake”. Bookmark the
+              packing list.
+            </CopyText>
+          </section>
+          <section>
+            <h2>5. Bring one task into Today</h2>
+            <p>
+              A mirror lets you act on a task today without moving it out of the
+              trip plan. Change the time zone below to yours.
+            </p>
+            <CopyText label="mirror prompt">
+              Mirror “Pack headlamps #lake” from my Lake weekend packing list
+              into Today in Dotflowy. Use America/Chicago. If you can’t find
+              exactly one match, ask me which task to use.
             </CopyText>
             <p className="mt-4">
-              Open Today in <a href={APP_URL}>Dotflowy</a> or run the search
-              again. Check off the headlamps and they’ll disappear from the
-              unfinished list. Prefer the terminal?{" "}
+              Open Today in <a href={APP_URL}>Dotflowy</a> and check off the
+              headlamps. Open your bookmarked packing list and you’ll see the
+              same checkmark there. Prefer the terminal?{" "}
               <a href="/cli">Try the CLI guide</a>.
             </p>
           </section>
@@ -294,44 +341,34 @@ function McpPage() {
           <section id="tools" aria-labelledby="tools-heading">
             <h2 id="tools-heading">Available tools</h2>
             <p className="mt-4">
-              A node is one item in your outline. A subtree includes that node
-              and all its descendants. Connected apps discover the current tool
-              inputs through MCP. Changes appear in your connected Dotflowy
-              editor.
+              A node is one item in your outline. A subtree includes that item
+              and everything nested under it. The tools your app can use depend
+              on your plan, permissions, and connection. Live views require a
+              compatible client and OAuth. Other clients get text results.
             </p>
-            <GuideDetails title="Read tools">
-              <dl className="flex flex-col gap-4">
-                {READ_TOOLS.map(([name, description]) => (
-                  <div key={name}>
-                    <dt>
-                      <code>{name}</code>
-                    </dt>
-                    <dd className="mt-1 text-muted-foreground">
-                      {description}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="mt-4">
-                In ChatGPT, supported views open the live editor. Your edits
-                save immediately. Only the widget uses{" "}
-                <code>refresh_embed</code> to reopen a view. Other clients can
-                use the text results.
-              </p>
-            </GuideDetails>
-            <GuideDetails title="Write tools">
-              <dl className="mt-3 flex flex-col gap-4">
-                {WRITE_TOOLS.map(([name, description]) => (
-                  <div key={name}>
-                    <dt>
-                      <code>{name}</code>
-                    </dt>
-                    <dd className="mt-1 text-muted-foreground">
-                      {description}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+            {Object.entries(TOOL_GROUPS).map(([title, tools]) => (
+              <GuideDetails key={title} title={title}>
+                <dl className="flex flex-col gap-4">
+                  {tools.map(([name, description]) => (
+                    <div key={name}>
+                      <dt>
+                        <code>{name}</code>
+                      </dt>
+                      <dd className="mt-1 text-muted-foreground">
+                        {description}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </GuideDetails>
+            ))}
+            <GuideDetails title="What if my agent works in the browser?">
+              With experimental WebMCP support, a browser agent can use your
+              signed-in Dotflowy tab. Try “Show only unfinished tasks in the
+              branch I’m looking at.” It can also zoom, toggle Spotlight, and
+              help with a Focus session. The open branch gives context, not a
+              limit on access. Browser tools can draft feedback for you to send,
+              but they can’t submit it, delete branches, or import OPML.
             </GuideDetails>
             <GuideDetails title="Usage limits">
               <ul className="mt-3 flex list-disc flex-col gap-3 pl-5">
@@ -403,8 +440,8 @@ function McpPage() {
               <p className="mt-4">
                 Adding or updating text through add_node, add_subtree,
                 update_node, or add_to_today can fetch public URLs to fill in
-                link titles. Those tools advertise open-world access. Other
-                tools stay within your outline. A read-only API key cannot
+                link titles. Feedback goes to Dotflowy’s private inbox, so
+                review what you share before sending. A read-only API key cannot
                 invoke any write tool.
               </p>
             </GuideDetails>
