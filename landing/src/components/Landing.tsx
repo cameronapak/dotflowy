@@ -279,13 +279,32 @@ export function Landing() {
               tasks to Today. Dotflowy shows which app created each bullet.
             </Lede>
             <ClientRow />
-            <Lede>
-              Connect Claude Code, VS Code, Grok Bot, or another compatible MCP
-              client. If your agent can install MCP servers, paste this prompt
-              into its chat:
-            </Lede>
-            <div className="mx-auto max-w-xl text-[15px] leading-relaxed">
-              <CopyText label="agent setup prompt">{MCP_PROMPT}</CopyText>
+            <div className="mx-auto my-10 grid max-w-xl gap-8 text-left leading-relaxed md:max-w-none md:grid-cols-2 md:gap-12">
+              <div>
+                <h4 className="text-xl font-semibold tracking-tight">
+                  In your browser with WebMCP
+                </h4>
+                <p className="mt-2 text-muted-foreground">
+                  If your browser and agent support experimental WebMCP, sign in
+                  to Dotflowy and open your packing list. No API key or separate
+                  server setup needed. Ask your agent:
+                </p>
+                <CopyText label="WebMCP prompt">
+                  Filter the list in my open Dotflowy tab to show only
+                  unfinished tasks. Leave the tasks themselves unchanged.
+                </CopyText>
+              </div>
+              <div>
+                <h4 className="text-xl font-semibold tracking-tight">
+                  In your AI app with MCP
+                </h4>
+                <p className="mt-2 text-muted-foreground">
+                  Connect Claude Code, VS Code, Grok Bot, or another compatible
+                  app, even when Dotflowy is closed. If your agent can install
+                  MCP servers, paste this into chat:
+                </p>
+                <CopyText label="agent setup prompt">{MCP_PROMPT}</CopyText>
+              </div>
             </div>
             <Lede>
               Prefer the terminal?{" "}
