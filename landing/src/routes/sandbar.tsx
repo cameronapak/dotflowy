@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowUpRight, AudioLines, Play } from "lucide-react";
+import { ArrowUpRight, Play } from "lucide-react";
 
 import { AppPage, Row } from "@/components/home/app-parts";
 import { APP_URL, Footer, LinkButton, Nav } from "@/components/SiteChrome";
+
+import sandbarMark from "../../../public/integrations/sandbar.svg?url";
 
 const title = "Sandbar Stream and Dotflowy: voice notes in Today";
 const description =
@@ -32,9 +34,19 @@ function StreamGuide() {
       <Nav />
       <main className="mx-auto max-w-3xl px-5 pt-10 pb-20 sm:px-8 sm:pt-16 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_section]:mt-10 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground [&_strong]:font-medium [&_strong]:text-foreground">
         <header className="text-center">
-          <p className="text-brand-blue flex items-center justify-center gap-2 text-sm font-medium">
-            <AudioLines size={18} aria-hidden />
-            Sandbar Stream + Dotflowy
+          <p className="flex items-center justify-center gap-2 text-sm font-medium">
+            <span
+              aria-hidden
+              className="h-4 w-[35px] bg-current"
+              style={{
+                mask: `url("${sandbarMark}") center / contain no-repeat`,
+              }}
+            />
+            Sandbar Stream for Dotflowy
+          </p>
+          <p className="mt-2 text-xs text-balance text-muted-foreground">
+            Independent integration by Dotflowy. Not affiliated with, sponsored
+            by, or endorsed by Sandbar.
           </p>
           <h1 className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
             Speak a thought. Find it in Today.
@@ -43,47 +55,66 @@ function StreamGuide() {
             Out for a walk, you remember who has a spare tent for the lake
             weekend. Save a note with your Stream Ring and keep walking.
           </p>
-          <div className="relative mt-7 flex min-h-44 items-center justify-center pt-14 sm:aspect-[3/1] sm:pt-0">
+          <div className="mt-7">
+            {/* Stream Ring product photo from sandbar.com (1_FULL copy.jpg). */}
             <img
-              src="/lake.webp"
-              width={2172}
-              height={724}
-              alt=""
-              className="absolute inset-x-0 top-0 w-full mix-blend-multiply dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
+              src="/stream-ring.webp"
+              width={1220}
+              height={640}
+              alt="Sandbar’s silver Stream Ring with a black inner band"
+              className="aspect-[2/1] w-full rounded-3xl object-cover sm:aspect-[5/2]"
             />
-            <div className="relative mx-auto w-full max-w-sm rounded-2xl bg-card p-1.5 text-left text-sm shadow-lg ring-1 shadow-black/10 ring-border sm:w-3/5">
+            <div className="relative mx-auto -mt-6 w-[94%] max-w-sm rounded-2xl bg-card p-1.5 text-left text-sm shadow-lg ring-1 shadow-black/10 ring-border sm:-mt-10">
               <AppPage crumbs={["Daily", "Today"]} className="bg-card">
                 <Row>Ask Ava about borrowing a tent.</Row>
               </AppPage>
             </div>
           </div>
         </header>
-        <figure className="mt-6 rounded-2xl border bg-card p-5 sm:p-6">
+        <figure className="mt-10 rounded-2xl border bg-card p-5 sm:p-6">
+          <figcaption>
+            <a href={post} className="flex items-center gap-3">
+              <img
+                src="/mina-fahmi.webp"
+                alt=""
+                width={44}
+                height={44}
+                className="size-11 rounded-full"
+              />
+              <span>
+                <span className="block font-semibold">Mina Fahmi</span>
+                <span className="block text-sm text-muted-foreground">
+                  @minafahmi<span className="hidden sm:inline"> · </span>
+                  <span className="block sm:inline">Sandbar co-founder</span>
+                </span>
+              </span>
+              <ArrowUpRight className="ml-auto size-4 shrink-0" aria-hidden />
+              <span className="sr-only">View Mina’s post on X</span>
+            </a>
+          </figcaption>
           <blockquote
             cite={post}
-            className="text-xl font-medium tracking-tight"
+            className="mt-4 text-xl font-medium tracking-tight text-balance"
           >
             “Stream (with your own apps!)”
           </blockquote>
-          <figcaption className="mt-1 text-sm text-muted-foreground">
-            <a href={post} className="underline underline-offset-4">
-              Mina Fahmi, Sandbar co-founder{" "}
-              <ArrowUpRight className="inline size-3.5" aria-hidden />
-            </a>{" "}
-            on X, sharing Cameron Pak’s Dotflowy demo
-          </figcaption>
           <a
             href="https://x.com/CameronPak/status/2126847405194961380"
-            className="mt-5 flex items-center gap-3 border-t pt-4 font-medium"
+            className="mt-4 flex items-center gap-3 rounded-xl border bg-background p-3"
           >
             <img
               src="/cameron-pak.png"
               alt=""
               width={36}
               height={36}
-              className="rounded-full"
+              className="size-9 rounded-full"
             />
-            Watch Cameron’s video on X{" "}
+            <span>
+              <span className="block text-sm font-semibold">Cameron Pak</span>
+              <span className="block text-sm text-balance text-muted-foreground">
+                Watch the demo on X
+              </span>
+            </span>
             <Play
               className="text-brand-blue ml-auto size-5 shrink-0 fill-current"
               aria-hidden
@@ -179,10 +210,6 @@ function StreamGuide() {
             turn off <strong>Send interactions</strong> in Stream. Turning off
             the experiment alone won’t stop delivery. Your saved notes stay in
             Dotflowy.
-          </p>
-          <p className="mt-6 text-sm">
-            Dotflowy built this independent integration. Sandbar does not
-            sponsor or endorse it.
           </p>
         </section>
       </main>
