@@ -1,4 +1,4 @@
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 
 import type { WeekStart } from "../data/date-links";
 import type { ChangeOp, ServerMessage } from "../data/realtime";
@@ -23,7 +23,7 @@ import {
 import { createId } from "../data/tree";
 import { planWeekStartMigration } from "../data/week-start-migration";
 import { hasWindow } from "../env";
-import { demoSeed, type DemoSeed } from "./outline";
+import { demoSeed } from "./outline";
 
 /**
  * The demo backend: an in-memory stand-in for the Worker and the per-user
@@ -158,19 +158,8 @@ function isolateStorage(): void {
 
 export function installDemoBackend(): void {
   isolateStorage();
-  installMemoryBackend(demoSeed());
-}
-
-export function installMemoryBackend(seed: DemoSeed, isolated = false): void {
-  if (isolated) {
-    for (const key of ["localStorage", "sessionStorage"])
-      Object.defineProperty(window, key, {
-        value: new MemoryStorage(null),
-        configurable: true,
-      });
-  }
   const store = new Map<string, Node>();
-
+  const seed = demoSeed();
   for (const n of seed.nodes) store.set(n.id, n);
   const kv = new Map<string, Map<string, unknown>>();
   for (const [collection, rows] of Object.entries(seed.kv))
@@ -361,17 +350,8 @@ export function installMemoryBackend(seed: DemoSeed, isolated = false): void {
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<Response> => {
-    const request = new Request(
-      isolated && Predicate.isString(input) && input.startsWith("/")
-        ? new URL(input, "https://app.dotflowy.com")
-        : input,
-      init,
-    );
+    const request = new Request(input, init);
     const url = new URL(request.url);
-    if (isolated)
-      return url.pathname.startsWith("/api/")
-        ? handle(request, url)
-        : json({}, 404);
     if (
       url.origin !== window.location.origin ||
       !url.pathname.startsWith("/api")
@@ -396,10 +376,7 @@ export function installMemoryBackend(seed: DemoSeed, isolated = false): void {
     constructor(url: string | URL) {
       super();
       this.url = String(url);
-      if (
-        !(isolated && this.url.endsWith("/api/sync")) &&
-        new URL(this.url).pathname !== "/api/sync"
-      )
+      if (new URL(this.url).pathname !== "/api/sync")
         throw new Error(`Demo mode has no socket at ${this.url}`);
       sockets.add(this);
       setTimeout(() => {

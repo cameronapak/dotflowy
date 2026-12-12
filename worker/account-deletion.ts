@@ -191,6 +191,7 @@ export function deleteResidualUserRows(
       .bind(userId),
     db.prepare("DELETE FROM oauthClient WHERE userId = ?").bind(userId),
     db.prepare("DELETE FROM mcpGrant WHERE userId = ?").bind(userId),
+    db.prepare("DELETE FROM mcp_embed WHERE userId = ?").bind(userId),
     db
       .prepare(
         "DELETE FROM verification WHERE json_valid(value) AND json_extract(value, '$.userId') = ?",

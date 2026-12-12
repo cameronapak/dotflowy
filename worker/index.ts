@@ -41,6 +41,7 @@ import { CustomThemeId } from "../src/data/custom-theme";
 import {
   permissionsFor,
   scopePermissionsFor,
+  type CallerScope,
   type ScopeCan,
 } from "../src/data/permissions";
 import {
@@ -65,6 +66,14 @@ import {
   handleShareLaunch,
 } from "./capture";
 import { authenticateCaptureKey } from "./capture-keys";
+import {
+  EMBED_ROUTES,
+  exchangeEmbedTicket,
+  embedAccount,
+  issueEmbedTicket,
+  readEmbedSession,
+  type EmbedGrant,
+} from "./embed-session";
 import { lookupEmbedE } from "./embeds";
 import { handleFeedbackRequest, handleFeedbackInboxRequest } from "./feedback";
 import { withFramePolicy } from "./frame-policy";
@@ -1148,12 +1157,33 @@ function handleApiRequest(
             .run()
             .catch(() => console.warn("API key last-used update failed")),
         );
+      // The show tools hand the framed view a ticket bound to this credential:
+      // its scope, and the OAuth grant or API key that must stay live.
+      const clientId =
+        !apiKey && token && "clientId" in token ? token.clientId : null;
+      const grant: EmbedGrant | null = apiKey
+        ? {
+            keyId: apiKey.id,
+            keyHash: apiKey.hash,
+            scope: apiKey.permission === "read" ? "read" : "write",
+          }
+        : clientId
+          ? {
+              clientId,
+              scope: "write",
+            }
+          : null;
+      const ticketUserId = token.userId;
       return yield* handleMcp(
         request,
         classicStub,
         mcpCan,
         agentTextWrites(classicStub, outlineId, env, executionCtx),
         { env, session: mcpUser ? { user: mcpUser } : null, executionCtx },
+        false,
+        grant
+          ? () => issueEmbedTicket(env.DB, ticketUserId, grant, Date.now())
+          : undefined,
       );
     }
 
@@ -1169,6 +1199,45 @@ function handleApiRequest(
         env,
         executionCtx,
         url.pathname.slice("/api/integrations/sandbar-stream/".length),
+      );
+    }
+
+    // The framed ChatGPT view (ADR 0101). A ticket from a show tool becomes a
+    // partitioned cookie; that cookie reaches the outline routes and nothing
+    // else. Any other route ignores it and asks for the browser session.
+    if (url.pathname === "/api/embed/session") {
+      return yield* Effect.promise(() =>
+        exchangeEmbedTicket(request, env.DB, Date.now()),
+      );
+    }
+    const frameAccount = embedAccount(request, url);
+    if (EMBED_ROUTES.has(url.pathname) && frameAccount) {
+      // Every frame under chatgpt.com shares this cookie's partition,
+      // including other apps' widgets. CORS guards reads over fetch, but not
+      // a WebSocket or a text/plain POST, so only our own page may write or sync.
+      if (
+        (request.method !== "GET" ||
+          request.headers.get("Upgrade") === "websocket") &&
+        request.headers.get("origin") !== url.origin
+      )
+        return json({ error: "invalid origin" }, 403);
+      const embed = yield* Effect.promise(() =>
+        readEmbedSession(env.DB, request, Date.now()),
+      );
+      if (!embed) return json({ error: "unauthorized" }, 401);
+      // Another app's frame can replace the cookie in the shared partition.
+      // The frame names the account it signed into, so a swap cannot route
+      // its edits or reads to someone else's outline.
+      if (embed.userId !== frameAccount)
+        return json({ error: "account_changed" }, 409, {
+          "x-dotflowy-embed": "account",
+        });
+      return yield* handleOutlineRequest(
+        request,
+        url,
+        env,
+        embed.userId,
+        embed.scope,
       );
     }
 
@@ -1378,6 +1447,48 @@ function handleApiRequest(
       );
     }
 
+    if (EMBED_ROUTES.has(url.pathname))
+      return yield* handleOutlineRequest(
+        request,
+        url,
+        env,
+        session.user.id,
+        "session",
+      );
+
+    return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
+  });
+}
+
+/**
+ * The outline routes, shared by the browser session and the framed ChatGPT
+ * session (ADR 0101). `billingUserId` is the raw Better Auth id; the DO routes
+ * on its resolved id. A read-only embed session may read and sync, never write.
+ */
+function handleOutlineRequest(
+  request: Request,
+  url: URL,
+  env: Env,
+  billingUserId: string,
+  scope: CallerScope,
+): Effect.Effect<
+  Response,
+  | UnknownCollection
+  | UpgradeRequired
+  | RouteNotFound
+  | BadRequest
+  | NodeLimitExceeded
+  | NodeLocked
+  | StaleOutlineWrite
+  | ClientUpgradeRequired
+> {
+  return Effect.gen(function* () {
+    const userId = resolveUserId(billingUserId, env);
+    if (
+      request.method !== "GET" &&
+      !scopePermissionsFor(scope)("outline.write")
+    )
+      return json({ error: "read_only" }, 403);
     // Link title unfurl (ADR 0016): fetch a pasted URL's <title> server-side so
     // a bare-url link can upgrade its label. DO-independent, so it runs before
     // the per-user stub is resolved. The ONLY 400 is a missing / non-http(s)
@@ -1444,19 +1555,19 @@ function handleApiRequest(
     if (url.pathname === "/api/nodes") {
       yield* maybeSeed;
       // `stub` routes on the resolved `userId` (owner → 'default'); the plan
-      // lookup takes the raw billing id (`session.user.id`) — see handleNodes.
+      // lookup takes the raw billing id — see handleNodes.
       return yield* handleNodes(
         request,
         stub,
         env,
-        session.user.id,
-        scopePermissionsFor("session"),
+        billingUserId,
+        scopePermissionsFor(scope),
       );
     }
 
     if (url.pathname === "/api/daily/week-start") {
       yield* maybeSeed;
-      return yield* handleWeekStart(request, stub, env, session.user.id);
+      return yield* handleWeekStart(request, stub, env, billingUserId);
     }
 
     if (url.pathname === "/api/kv") {
@@ -1465,7 +1576,7 @@ function handleApiRequest(
         return yield* Effect.fail(new UnknownCollection({ collection }));
       }
       yield* maybeSeed;
-      return yield* handleKv(request, stub, collection, env, session.user.id);
+      return yield* handleKv(request, stub, collection, env, billingUserId);
     }
 
     return yield* Effect.fail(new RouteNotFound({ path: url.pathname }));
@@ -1600,7 +1711,10 @@ const handler = {
     }
 
     if (url.pathname !== "/mcp" && !url.pathname.startsWith("/api/")) {
-      const response = withFramePolicy(await env.ASSETS.fetch(request));
+      const response = withFramePolicy(
+        await env.ASSETS.fetch(request),
+        url.pathname,
+      );
       // Reserve this naming pattern for Vite output; never hand-place files
       // with matching names under public/assets, where their bytes could change.
       const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.exec(

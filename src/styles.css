@@ -580,6 +580,13 @@ body:has(.outline-shell) {
   }
 }
 
+/* ADR 0101: an inline ChatGPT card is short. It shows the outline alone;
+ * fullscreen brings back the header without account menus. */
+:root[data-embed="inline"] .outline-chrome,
+:root[data-embed="inline"] .mobile-navigation {
+  display: none;
+}
+
 .outline-scroll {
   flex: 1;
   min-height: 0;

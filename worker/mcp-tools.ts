@@ -15,7 +15,7 @@
  * container can't be deleted, blanked, made a task, or completed (ADR 0015).
  */
 
-import { Clock, Data, Effect, Schema, Option } from "effect";
+import { Clock, Data, Effect, Schema } from "effect";
 
 import type { PermissionPath } from "../src/data/permissions";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -53,20 +53,12 @@ import { redactSpoilers } from "../src/data/spoiler";
 import { childrenOf, createId } from "../src/data/tree";
 import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
 import {
-  EditorPage,
-  DisplayPref,
-  TagStyle,
-  PageRequest,
-  SaveRequest,
-} from "../src/mcp/contract";
-import {
   saveFeedback,
   readMyFeedback,
   readFeedbackSubmissions,
   type FeedbackEnv,
   type FeedbackSession,
 } from "./feedback";
-import { planEditorChanges } from "./mcp-editor";
 import {
   type NodeFieldChanges,
   DAILY_CONTAINER_TEXT,
@@ -79,7 +71,6 @@ import {
   formatOutlineLines,
   guardForestSize,
   type SubtreeInput,
-  type OutlineLine,
   planAddNode,
   planAddSubtree,
   planAddSubtreeToDaily,
@@ -143,19 +134,11 @@ export class ToolError extends Data.TaggedError("ToolError")<{
 }
 
 export interface ToolResult {
-  _meta?:
-    | { draft: readonly SubtreeInput[] }
-    | { page: typeof EditorPage.Type }
-    | { seq: number }
-    | { query: string; root?: string }
-    | {
-        rows: readonly OutlineLine[];
-        truncated: boolean;
-        day?: string;
-        presentation?: "node" | "outline" | "editor";
-        nodeId?: string;
-        proposedText?: string;
-      };
+  /** The framed view's address and single-use ticket (ADR 0101). Hosts keep
+   *  `_meta` from the model. */
+  _meta?: {
+    embed: { path?: string; ticket: string; fullscreen?: boolean };
+  };
   content: Array<{ type: "text"; text: string }>;
   structuredContent?:
     | SearchPage
@@ -171,6 +154,13 @@ export interface McpFeedbackContext {
   session: FeedbackSession;
   executionCtx: Pick<ExecutionContext, "waitUntil">;
 }
+
+/** Mints a single-use ticket for the framed view, bound to the caller's
+ *  credential (worker/embed-session.ts). */
+export type IssueEmbedTicket = () => Promise<{
+  ticket: string;
+  expiresAt: number;
+} | null>;
 
 export type AfterTextWrite = (
   writes: Array<{
@@ -211,6 +201,7 @@ export interface ToolDef {
     store: OutlineStore,
     afterTextWrite?: AfterTextWrite,
     feedback?: McpFeedbackContext,
+    issueTicket?: IssueEmbedTicket,
   ) => Effect.Effect<string | ToolResult, ToolError>;
 }
 
@@ -1019,102 +1010,110 @@ const SubmitFeedbackInput = Schema.Struct({
   message: FeedbackSubmission.fields.message,
 });
 
-const PreviewInput = Schema.Struct({ nodes: AddSubtreeInput.fields.nodes });
 const ShowInput = Schema.Struct({
   ...GetOutlineInput.fields,
-  presentation: Schema.optionalKey(
-    Schema.Literals(["node", "outline", "editor"]).annotate({
+  fullscreen: optional(
+    Schema.Boolean.annotate({
       description:
-        "Use node for a single node, outline for a branch, or editor to open the full editor directly.",
-    }),
-  ),
-  proposedText: optional(
-    Schema.String.annotate({
-      description:
-        "Optional replacement text for the specified nodeId. Present for review only. Never propose replacing a redacted node.",
+        "Ask the host to open the view fullscreen, for editing rather than glancing.",
     }),
   ),
 });
 const TodayInput = Schema.Struct({ date: dateField, timeZone: timeZoneField });
-function displayOutline(
-  store: OutlineStore,
-  nodeId: string | null,
-  maxDepth: number,
-  day?: string,
-  proposedText?: string,
-  presentation: "node" | "outline" | "editor" = "outline",
-) {
-  return Effect.gen(function* () {
-    const index = yield* loadIndex(store);
-    if (presentation === "node" && !nodeId)
-      return yield* new ToolError({
-        reason: "Choose a nodeId for the single node view.",
-      });
-    if (proposedText !== undefined && !nodeId)
-      return yield* new ToolError({
-        reason: "A proposed edit requires nodeId.",
-      });
-    const { lines, truncated } =
-      day && !nodeId
-        ? { lines: [], truncated: false }
-        : yield* unwrap(
-            flattenSubtree(index, nodeId, {
-              maxDepth: presentation === "node" ? 0 : maxDepth,
-              maxNodes: MAX_OUTLINE_NODES,
-            }),
-          );
-    const root = lines[0];
-    if (
-      proposedText !== undefined &&
-      (!root ||
-        root.locked ||
-        root.kind ||
-        root.mirrorOf ||
-        root.text.includes("[spoiler]"))
-    )
-      return yield* new ToolError({
-        reason:
-          "Choose an unlocked, unredacted plain node or task for a proposed edit.",
-      });
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text:
-            (proposedText === undefined
-              ? ""
-              : "Unsaved suggestion: " + proposedText + "\n") +
-            (day ? day + "\n" : "") +
-            (formatOutlineLines(lines) || "No nodes yet.") +
-            (truncated ? "\nOutline truncated. Open a smaller branch." : ""),
-        },
-      ],
-      _meta: {
-        rows: lines,
-        truncated,
-        day,
-        proposedText,
-        presentation,
-        nodeId: nodeId ?? undefined,
-      },
-    };
-  });
-}
-
-const readEditor = (store: OutlineStore) =>
-  Effect.tryPromise({
-    try: () => Promise.resolve(store.getNodesWithSeq()),
-    catch: () => new ToolError({ reason: "Unable to load the editor." }),
-  });
-const EditorWrite = Schema.Struct({
-  ...SaveRequest.fields,
-  sourceApp: sourceAppField,
-});
 const ShowSearch = Schema.Struct({
   query: SearchInput.fields.query,
   nodeId: SearchInput.fields.nodeId,
 });
+
+/** The framed app's address for a view (ADR 0101). The node id and query are
+ *  the user's own; the ticket travels beside the path, never in it. */
+const embedPath = (nodeId: string | null, query?: string) =>
+  "/embed" +
+  (nodeId ? "/" + encodeURIComponent(nodeId) : "") +
+  (query ? "?q=" + encodeURIComponent(query) : "");
+
+/** A show tool's result: the text answer for the model and for hosts without
+ *  UI, plus a single-use ticket for the framed app in `_meta`, which hosts keep
+ *  from the model. Without a ticket issuer (browser WebMCP, tests) the text
+ *  stands alone. */
+const showResult = (
+  text: string,
+  path: string,
+  issueTicket: IssueEmbedTicket | undefined,
+  fullscreen = false,
+): Effect.Effect<ToolResult, ToolError> =>
+  Effect.gen(function* () {
+    const content = [{ type: "text" as const, text }];
+    if (!issueTicket) return { content };
+    const { ticket } = yield* issueEmbed(issueTicket);
+    return { content, _meta: { embed: { path, ticket, fullscreen } } };
+  });
+
+const issueEmbed = (issueTicket: IssueEmbedTicket) =>
+  Effect.tryPromise({
+    try: issueTicket,
+    catch: (error) =>
+      new ToolError({
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+  }).pipe(
+    Effect.flatMap((issued) =>
+      issued
+        ? Effect.succeed(issued)
+        : Effect.fail(
+            new ToolError({
+              reason:
+                "This Dotflowy connection was disconnected. Reconnect it in your AI app.",
+            }),
+          ),
+    ),
+  );
+
+function showBranch(
+  store: OutlineStore,
+  nodeId: string | null,
+  maxDepth: number,
+) {
+  return Effect.gen(function* () {
+    const { lines, truncated } = yield* unwrap(
+      flattenSubtree(yield* loadIndex(store), nodeId, {
+        maxDepth,
+        maxNodes: MAX_OUTLINE_NODES,
+      }),
+    );
+    return (
+      (formatOutlineLines(lines) || "No nodes yet.") +
+      (truncated ? "\nOutline truncated. Open a smaller branch." : "")
+    );
+  });
+}
+
 export const tools: ReadonlyArray<ToolDef> = [
+  {
+    name: "show_outline",
+    title: "Show Dotflowy",
+    widget: true,
+    description:
+      "Show a node or branch in the user's Dotflowy app, live and editable in place. Prefer a specific nodeId. Omit it to open the whole outline. Use get_outline for background reads. The text result lists the same branch for hosts without views.",
+    input: ShowInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof ShowInput.Type, store, _a, _f, issueTicket) =>
+      Effect.gen(function* () {
+        const nodeId = input.nodeId ?? null;
+        const text = yield* showBranch(
+          store,
+          nodeId,
+          input.maxDepth ?? Infinity,
+        );
+        return yield* showResult(
+          text,
+          embedPath(nodeId),
+          issueTicket,
+          input.fullscreen ?? false,
+        );
+      }),
+  },
   {
     name: "show_search",
     title: "Show filtered outline",
@@ -1122,184 +1121,30 @@ export const tools: ReadonlyArray<ToolDef> = [
     requires: ["agent.use"],
     destructive: false,
     description:
-      "Show interactive DQL results in the real editor. Use for visible search results, open tasks, tags and project reviews. Use search_nodes for background lookups.",
+      "Show DQL results in the user's Dotflowy app, filtered in place with their ancestors. Use for visible search results, open tasks, tags and project reviews. Use search_nodes for background lookups.",
     input: ShowSearch,
-    handle: (input: typeof ShowSearch.Type, store) =>
+    handle: (input: typeof ShowSearch.Type, store, _a, _f, issueTicket) =>
       Effect.gen(function* () {
         const page = yield* searchPage(yield* loadIndex(store), input).pipe(
           Effect.mapError((error) => new ToolError({ reason: error.reason })),
         );
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: page.nodes.map((n) => n.text).join("\n") || "No matches.",
-            },
-          ],
-          _meta: { query: input.query, root: input.nodeId },
-        };
-      }),
-  },
-  {
-    name: "editor_page",
-    title: "Load editor data",
-    appOnly: true,
-    requires: ["agent.use"],
-    destructive: false,
-    description:
-      "Load one redacted page of the editor snapshot for the Dotflowy widget.",
-    input: PageRequest,
-    handle: (input: typeof PageRequest.Type, store) =>
-      Effect.gen(function* () {
-        const { seq, nodes } = yield* readEditor(store);
-        if (input.offset > 0 && seq !== input.seq)
-          return yield* new ToolError({
-            reason: "Outline changed during loading. Reopen the editor.",
-          });
-        nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-        const end = input.offset + 250;
-        const read = (key: string) =>
-          Effect.tryPromise({
-            try: () => Promise.resolve(store.getKv(key)),
-            catch: () =>
-              new ToolError({ reason: "Could not read display settings." }),
-          });
-        const prefs = input.offset ? [] : yield* read("account-prefs");
-        const tags = input.offset ? [] : yield* read("tag-colors");
-        const days = input.offset ? [] : yield* read(KV_DAILY);
-        const page: typeof EditorPage.Type = {
-          seq,
-          nodes: nodes
-            .slice(input.offset, end)
-            .map((n) => ({ ...n, text: redactSpoilers(n.text) })),
-          next: end < nodes.length ? end : null,
-          prefs: prefs.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(DisplayPref)(v)),
-          ),
-          tags: tags.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(TagStyle)(v)),
-          ),
-          days: days.flatMap((v) =>
-            Option.toArray(Schema.decodeUnknownOption(DailyRowSchema)(v)),
-          ),
-        };
-        return {
-          content: [{ type: "text" as const, text: "Loaded editor page." }],
-          _meta: { page },
-        };
-      }),
-  },
-  {
-    name: "save_editor",
-    title: "Save editor changes",
-    appOnly: true,
-    requires: ["agent.use", "outline.write"],
-    destructive: true,
-    openWorld: true,
-    description:
-      "Apply explicitly reviewed editor changes to one unchanged snapshot.",
-    input: EditorWrite,
-    handle: (input: typeof EditorWrite.Type, store, notify) =>
-      Effect.gen(function* () {
-        const { seq, nodes } = yield* readEditor(store);
-        if (input.seq !== seq)
-          return yield* new ToolError({
-            reason:
-              "Outline changed. Reopen before saving. Your edits are still in this view.",
-          });
-        const index = buildTreeIndex(nodes);
-        const scaffold = yield* loadDailyReverseMap(store);
-        const ops = yield* unwrap(
-          planEditorChanges(
-            nodes,
-            input.ops,
-            yield* Clock.currentTimeMillis,
-            originOf(input.sourceApp),
-          ),
+        return yield* showResult(
+          page.nodes.map((n) => n.text).join("\n") || "No matches.",
+          embedPath(input.nodeId ?? null, input.query),
+          issueTicket,
         );
-        for (const op of ops) {
-          if (op.op === "delete")
-            yield* guardScaffoldDelete(scaffold, [op.key]);
-          else if (op.op === "update")
-            yield* guardScaffoldUpdate(index, scaffold, op.value.id, op.value);
-        }
-        const saved = yield* Effect.tryPromise({
-          try: () => Promise.resolve(store.applyBatch(ops, undefined, seq)),
-          catch: () =>
-            new ToolError({
-              reason:
-                "Could not save. Check for newer changes or a locked node.",
-            }),
-        });
-        notify?.(
-          ops.flatMap((op) => {
-            if (
-              op.op === "delete" ||
-              op.value.mirrorOf ||
-              op.value.kind === "embed"
-            )
-              return [];
-            const before = index.byId.get(op.value.id)?.text ?? "";
-            return before === op.value.text
-              ? []
-              : [{ nodeId: op.value.id, before, text: op.value.text }];
-          }),
-        );
-        return {
-          content: [{ type: "text" as const, text: "Saved changes." }],
-          _meta: { seq: saved },
-        };
       }),
-  },
-  {
-    name: "preview_outline",
-    title: "Preview a draft",
-    widget: true,
-    description:
-      "Show a new nested plan for editing and destination selection. Saves nothing. Let the user save in the widget.",
-    input: PreviewInput,
-    requires: ["agent.use"],
-    destructive: false,
-    handle: (input: typeof PreviewInput.Type) =>
-      Effect.succeed({
-        content: [
-          {
-            type: "text" as const,
-            text: "Unsaved outline preview. " + JSON.stringify(input.nodes),
-          },
-        ],
-        _meta: { draft: input.nodes },
-      }),
-  },
-  {
-    name: "show_outline",
-    title: "Show interactive outline",
-    widget: true,
-    description:
-      "Display a browsable outline with task controls. Prefer a specific nodeId. Pass proposedText to preview a single edit without writing. Use get_outline for background reads.",
-    input: ShowInput,
-    requires: ["agent.use"],
-    destructive: false,
-    handle: (input: typeof ShowInput.Type, store) =>
-      displayOutline(
-        store,
-        input.nodeId ?? null,
-        input.maxDepth ?? Infinity,
-        undefined,
-        input.proposedText ?? undefined,
-        input.presentation,
-      ),
   },
   {
     name: "show_today",
     title: "Show daily note",
     widget: true,
     description:
-      "Display the daily note without creating it. Pass the user's IANA timeZone or explicit local date. Defaults to UTC.",
+      "Show the daily note in the user's Dotflowy app without creating it. Pass the user's IANA timeZone or explicit local date. Defaults to UTC.",
     input: TodayInput,
     requires: ["agent.use"],
     destructive: false,
-    handle: (input: typeof TodayInput.Type, store) =>
+    handle: (input: typeof TodayInput.Type, store, _a, _f, issueTicket) =>
       Effect.gen(function* () {
         const day = yield* resolveDateKey(
           input.date,
@@ -1307,13 +1152,34 @@ export const tools: ReadonlyArray<ToolDef> = [
           yield* Clock.currentTimeMillis,
         );
         const map = yield* loadDailyReverseMap(store);
-        return yield* displayOutline(
-          store,
-          Array.from(map).find(([, key]) => key === day)?.[0] ?? null,
-          Infinity,
-          day,
-        );
+        const nodeId =
+          Array.from(map).find(([, key]) => key === day)?.[0] ?? null;
+        const text = nodeId
+          ? day + "\n" + (yield* showBranch(store, nodeId, Infinity))
+          : `${day}\nNo daily note yet. Use add_to_today to start it.`;
+        return yield* showResult(text, embedPath(nodeId), issueTicket);
       }),
+  },
+  {
+    name: "embed_ticket",
+    title: "Sign in the Dotflowy view",
+    appOnly: true,
+    requires: ["agent.use"],
+    destructive: false,
+    description:
+      "For the Dotflowy view only: a fresh single-use sign-in ticket when the one in the original result has expired. Returns nothing useful to a model.",
+    input: Schema.Record(Schema.String, Schema.Unknown),
+    handle: (_input, _store, _a, _f, issueTicket) =>
+      issueTicket
+        ? issueEmbed(issueTicket).pipe(
+            Effect.map(({ ticket }) => ({
+              content: [{ type: "text" as const, text: "Ticket issued." }],
+              _meta: { embed: { ticket } },
+            })),
+          )
+        : Effect.fail(
+            new ToolError({ reason: "This connection has no Dotflowy view." }),
+          ),
   },
   {
     name: "submit_feedback",

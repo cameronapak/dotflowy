@@ -2,4 +2,4 @@
 "dotflowy": minor
 ---
 
-Open the Dotflowy editor in compatible MCP apps. Review a draft, filter your outline, or edit a node without leaving the conversation.
+See your live Dotflowy outline inside ChatGPT. Ask to show a project, a search, or today's note, and edit it right in the conversation.

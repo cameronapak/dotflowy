@@ -36,6 +36,7 @@ import { useTree } from "../data/useTree";
 import { getViewRootId } from "../data/view-state";
 import { useIsMobile } from "../hooks/use-mobile";
 import { signOutAndReload, useSession } from "../lib/auth-client";
+import { isEmbedBoot } from "../lib/embed";
 import { usePluginChrome } from "../plugins/registry";
 import { openChangelog } from "./changelog-opener";
 import { openMembership } from "./membership-opener";
@@ -324,6 +325,8 @@ function AppMenuItems() {
 /** Account, help, and the unread-release signal live on the avatar (ADR 0072). */
 export function HeaderAppMenu() {
   const unseen = useUnseenReleaseCount();
+  // The ChatGPT frame's session cannot reach account pages (ADR 0101).
+  if (isEmbedBoot()) return null;
 
   return (
     <DropdownMenu title="Account and help">
@@ -373,14 +376,18 @@ export function HeaderMoreMenu({
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="end" className="min-w-52">
         <ViewMenuItems />
-        <DropdownMenuSeparator />
-        <div
-          role="presentation"
-          className="px-1.5 py-1 text-xs font-medium text-muted-foreground"
-        >
-          Account and help
-        </div>
-        <AppMenuItems />
+        {!isEmbedBoot() && (
+          <>
+            <DropdownMenuSeparator />
+            <div
+              role="presentation"
+              className="px-1.5 py-1 text-xs font-medium text-muted-foreground"
+            >
+              Account and help
+            </div>
+            <AppMenuItems />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

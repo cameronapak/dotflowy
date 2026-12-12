@@ -11,7 +11,6 @@ import { join } from "node:path";
 import type { EmbedDescriptor } from "../src/data/embed-providers";
 import type { FeedbackSubmission } from "../src/data/feedback";
 import type { Node } from "../src/data/wire-schema";
-import type { EditorPage, SaveRequest, PageRequest } from "../src/mcp/contract";
 import type { OutlineSnapshot } from "./backup";
 import type {
   ApiKeyCreateBody,
@@ -406,6 +405,7 @@ beforeAll(async () => {
     "0022_pro_rewards.sql",
     "0023_better_auth_1_7.sql",
     "0024_stream_capture.sql",
+    "0027_mcp_embed.sql",
   ]) {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -3719,7 +3719,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     registration_endpoint: `${origin}/api/auth/mcp/register`,
   });
   const cookies: [string, string] = ["", ""];
-  const users = [];
+  const users: string[] = [];
   for (let i = 0; i < 2; i++) {
     const userId = randomUUID();
     const password = "oauth-fixture-password";
@@ -4121,7 +4121,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   } finally {
     await db.exec("DROP TRIGGER revoke_during_rotation");
   }
-  await issue();
+  const live = await issue();
   const inFlight = await authorize();
   const workerOrigin = (await mf.ready).origin;
   const revoke = (cookie: string, requestOrigin = workerOrigin) =>
@@ -4141,8 +4141,36 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(await list.json()).toEqual({
     connections: [{ clientId: client.client_id, name: "Local OAuth reviewer" }],
   });
+  // An OAuth show tool's ticket opens an outline session bound to this grant
+  // (ADR 0101); disconnecting the app ends it.
+  await db
+    .prepare(
+      "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'active')",
+    )
+    .bind(randomUUID(), users[0])
+    .run();
+  // SAFETY: the MCP handler's tool-result envelope; the exchange below checks the ticket.
+  const shown = (await feedbackCall(live.access_token, "show_outline", {})) as {
+    result: { _meta: { embed: { ticket: string } } };
+  };
+  const ticket = shown.result._meta.embed.ticket;
+  const exchanged = await mf.dispatchFetch(`${origin}/api/embed/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: workerOrigin },
+    body: JSON.stringify({ ticket }),
+  });
+  expect(await exchanged.json()).toEqual({ userId: users[0], scope: "write" });
+  const embedNodes = () =>
+    mf.dispatchFetch(`${origin}/api/nodes`, {
+      headers: {
+        cookie: exchanged.headers.get("set-cookie")!.split(";")[0]!,
+        "x-dotflowy-account": users[0]!,
+      },
+    });
+  expect((await embedNodes()).status).toBe(200);
   const revoked = await revoke(cookies[0]);
   expect(revoked.status, await revoked.text()).toBe(200);
+  expect((await embedNodes()).status).toBe(401);
   expect(
     (
       await mf.dispatchFetch(`${origin}/api/mcp-connections`, {
@@ -4279,10 +4307,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
     method: string,
     params: {
       name?: string;
-      arguments?:
-        | Record<string, string | boolean>
-        | typeof PageRequest.Type
-        | typeof SaveRequest.Type;
+      arguments?: Record<string, string | boolean>;
     } = {},
     path = "/mcp",
   ) => {
@@ -4300,7 +4325,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       body: (await response.json()) as {
         error?: { code: number };
         result?: {
-          _meta?: { page?: typeof EditorPage.Type; seq?: number };
+          _meta?: { embed?: { path?: string; ticket: string } };
           tools?: { name: string }[];
           isError?: boolean;
           content?: { text: string }[];
@@ -4326,12 +4351,11 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const discovery = await rpc(reader.key, "tools/list", {}, "/api/mcp");
   expect(discovery.body.result?.tools?.map((tool) => tool.name).sort()).toEqual(
     [
-      "editor_page",
+      "embed_ticket",
       "export_opml",
       "get_outline",
       "get_pro_trial",
       "list_my_feedback",
-      "preview_outline",
       "search_nodes",
       "show_outline",
       "show_search",
@@ -4355,7 +4379,6 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   const original = (await fixture<Inspection>("inspect", { userId })).snapshot
     .nodes;
   for (const name of [
-    "save_editor",
     "add_node",
     "update_node",
     "delete_node",
@@ -4389,37 +4412,6 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(
     (await fixture<Inspection>("inspect", { userId })).snapshot.nodes,
   ).toEqual(original);
-  const editor = (
-    await rpc(reader.key, "tools/call", {
-      name: "editor_page",
-      arguments: { offset: 0 },
-    })
-  ).body.result?._meta?.page;
-  const item = editor?.nodes.find((n) => n.id === nodeId);
-  if (!editor || !item) throw Error("Missing editor snapshot");
-  expect(item.text).toBe("Visible [spoiler]");
-  const change = {
-    name: "save_editor",
-    arguments: {
-      sourceApp: "ChatGPT",
-      seq: editor.seq,
-      ops: [{ op: "update" as const, value: { ...item, completed: true } }],
-    },
-  };
-  expect(
-    (await rpc(reader.key, "tools/call", change)).body.result?.isError,
-  ).toBe(true);
-  expect(
-    (await rpc(writer.key, "tools/call", change)).body.result?._meta?.seq,
-  ).toBeGreaterThan(editor.seq);
-  expect(
-    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.find(
-      (n) => n.id === nodeId,
-    ),
-  ).toMatchObject({ text: "Visible ||hidden-secret||", completed: true });
-  expect(
-    (await rpc(writer.key, "tools/call", change)).body.result?.isError,
-  ).toBe(true);
   const write = await rpc(writer.key, "tools/call", {
     name: "update_node",
     arguments: { nodeId, text: "Allowed", sourceApp: "test" },
@@ -4468,14 +4460,162 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   ).toBe(200);
   for (const path of ["/api/nodes", "/api/keys", "/api/capture-keys"])
     expect((await api(path, writer.key)).response.status, path).toBe(401);
+  // The framed ChatGPT view (ADR 0101): a show tool's ticket becomes an
+  // outline-only partitioned session with the key's scope.
+  const ticketFor = async (key: string) => {
+    const shown = await rpc(key, "tools/call", {
+      name: "show_outline",
+      arguments: { nodeId },
+    });
+    expect(shown.body.result?.content?.[0]?.text).toContain("Allowed");
+    expect(shown.body.result?._meta?.embed?.path).toBe(`/embed/${nodeId}`);
+    return shown.body.result!._meta!.embed!.ticket;
+  };
+  const workerOrigin = (await mf.ready).origin;
+  const exchange = (ticket: string, origin = workerOrigin) =>
+    mf.dispatchFetch("http://localhost/api/embed/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ ticket }),
+    });
+  const embedFetch = (
+    cookie: string,
+    path: string,
+    init: { method?: string; body?: string; account?: string } = {},
+  ) =>
+    mf.dispatchFetch(`http://localhost${path}`, {
+      method: init.method,
+      body: init.body,
+      headers: {
+        cookie,
+        "content-type": "application/json",
+        "x-dotflowy-account": init.account ?? userId,
+        ...(init.method && { origin: workerOrigin }),
+      },
+    });
+  const patch = (cookie: string) =>
+    embedFetch(cookie, "/api/nodes", {
+      method: "PATCH",
+      body: JSON.stringify({
+        updates: [{ id: nodeId, changes: { completed: true } }],
+      }),
+    });
+  const spent = await ticketFor(reader.key);
+  expect((await exchange(spent, "https://evil.example")).status).toBe(403);
+  const readSession = await exchange(spent);
+  expect(readSession.status).toBe(200);
+  const setCookie = readSession.headers.get("set-cookie") ?? "";
+  for (const attribute of [
+    "__Host-dotflowy-embed=",
+    "HttpOnly",
+    "Secure",
+    "SameSite=None",
+    "Partitioned",
+    "Path=/",
+  ])
+    expect(setCookie).toContain(attribute);
+  expect(await readSession.json()).toEqual({ userId, scope: "read" });
+  expect((await exchange(spent)).status).toBe(401);
+  const readCookie = setCookie.split(";")[0]!;
+  const nodes = await embedFetch(readCookie, "/api/nodes");
+  expect(nodes.status).toBe(200);
+  expect(await nodes.text()).toContain("Allowed");
+  expect((await patch(readCookie)).status).toBe(403);
+  for (const path of [
+    "/api/keys",
+    "/api/membership",
+    "/api/membership/billing",
+    "/api/mcp-connections",
+    "/api/account-capabilities",
+  ])
+    expect((await embedFetch(readCookie, path)).status, path).toBe(401);
+  // Better Auth sees no session, so account deletion and billing endpoints
+  // under /api/auth/* refuse it too.
+  expect(
+    await (await embedFetch(readCookie, "/api/auth/get-session")).json(),
+  ).toBeNull();
+  const writeSession = await exchange(await ticketFor(writer.key));
+  expect(await writeSession.json()).toEqual({ userId, scope: "write" });
+  const writeCookie = writeSession.headers.get("set-cookie")!.split(";")[0]!;
+  expect((await patch(writeCookie)).status).toBe(200);
+  // Another frame in the same partition cannot write or open the sync socket.
+  for (const headers of [
+    {
+      cookie: writeCookie,
+      "x-dotflowy-account": userId,
+      origin: "https://other-app.web-sandbox.oaiusercontent.com",
+    },
+    { cookie: writeCookie, "x-dotflowy-account": userId },
+  ])
+    expect(
+      (
+        await mf.dispatchFetch("http://localhost/api/nodes", {
+          method: "PATCH",
+          headers: { ...headers, "content-type": "text/plain" },
+          body: JSON.stringify({
+            updates: [{ id: nodeId, changes: { completed: false } }],
+          }),
+        })
+      ).status,
+    ).toBe(403);
+  expect(
+    (
+      await mf.dispatchFetch(`http://localhost/api/sync?account=${userId}`, {
+        headers: {
+          cookie: writeCookie,
+          upgrade: "websocket",
+          origin: "https://other-app.web-sandbox.oaiusercontent.com",
+        },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.find(
+      (n) => n.id === nodeId,
+    )?.completed,
+  ).toBe(true);
+  // A cookie another frame swapped into the shared partition is refused
+  // unless it belongs to the account this frame signed into.
+  const swapped = await embedFetch(writeCookie, "/api/nodes", {
+    account: "another-account",
+  });
+  expect(swapped.status).toBe(409);
+  expect(swapped.headers.get("x-dotflowy-embed")).toBe("account");
+  // A request that names no frame account is the browser's, not the frame's.
+  expect(
+    (
+      await mf.dispatchFetch("http://localhost/api/nodes", {
+        headers: { cookie: writeCookie },
+      })
+    ).status,
+  ).toBe(401);
+  // Rotating a key ends sessions minted from its old secret.
+  const rotated = await fixture<Key>("key", { userId, permission: "read" });
+  const rotatedCookie = (await exchange(await ticketFor(rotated.key))).headers
+    .get("set-cookie")!
+    .split(";")[0]!;
+  expect((await embedFetch(rotatedCookie, "/api/nodes")).status).toBe(200);
+  await db
+    .prepare("UPDATE capture_key SET hash = ? WHERE id = ?")
+    .bind("rotated", rotated.entry.id)
+    .run();
+  expect((await embedFetch(rotatedCookie, "/api/nodes")).status).toBe(401);
+  const stale = await ticketFor(writer.key);
+  await db
+    .prepare("UPDATE mcp_embed SET expiresAt = ? WHERE kind = 'ticket'")
+    .bind(Date.now() - 1)
+    .run();
+  expect((await exchange(stale)).status).toBe(401);
   await fixture("manage", {
     userId,
     manageMethod: "DELETE",
     manageBody: { id: reader.entry.id },
   });
   expect((await rpc(reader.key, "tools/list")).status).toBe(401);
+  expect((await embedFetch(readCookie, "/api/nodes")).status).toBe(401);
   await fixture("password", { userId, password: "changed" });
   expect((await rpc(writer.key, "initialize")).status).toBe(401);
+  expect((await embedFetch(writeCookie, "/api/nodes")).status).toBe(401);
   const expired = await fixture<Key>("key", {
     userId,
     permission: "write",

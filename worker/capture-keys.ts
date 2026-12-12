@@ -87,6 +87,7 @@ export async function authenticateCaptureKey(
     authorization ?? "",
   );
   if (!match) return null;
+  const hash = await captureDigest(match[1]!);
   const row = await db
     .prepare(
       `SELECT k.id, k.userId, k.credentialVersion, k.expiresAt, k.permission, k.captureSource, k.captureTimeZone, a.password
@@ -94,7 +95,7 @@ export async function authenticateCaptureKey(
      JOIN account a ON a.userId = u.id AND a.providerId = 'credential'
      WHERE k.hash = ?`,
     )
-    .bind(await captureDigest(match[1]!))
+    .bind(hash)
     .first<{
       id: string;
       userId: string;
@@ -114,6 +115,7 @@ export async function authenticateCaptureKey(
     return null;
   return {
     id: row.id,
+    hash,
     userId: row.userId,
     permission: row.permission,
     captureSource: row.captureSource,

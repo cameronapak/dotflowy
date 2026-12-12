@@ -39,6 +39,15 @@ const READ_TOOLS = [
     "Find nodes by text, tags, and filters such as incomplete tasks.",
   ],
   ["export_opml", "Export your outline or a subtree as an OPML document."],
+  [
+    "show_outline",
+    "Show a node or branch as your live Dotflowy outline in apps that display views, such as ChatGPT. Edits you make there save like in the app.",
+  ],
+  [
+    "show_search",
+    "Show search results, such as unfinished tasks, as a live filtered outline.",
+  ],
+  ["show_today", "Show a daily note as a live outline without creating it."],
 ];
 
 const WRITE_TOOLS = [

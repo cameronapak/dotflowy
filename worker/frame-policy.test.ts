@@ -17,3 +17,16 @@ test("only the app and the landing page may frame the app's pages", () => {
   expect(res.headers.get("ETag")).toBe('"abc"');
   expect(res.headers.get("Content-Type")).toBe("text/html");
 });
+
+test("ChatGPT may frame /embed, but not login or consent pages", () => {
+  const policy = (path: string) =>
+    withFramePolicy(new Response(""), path).headers.get(
+      "Content-Security-Policy",
+    );
+  for (const path of ["/embed", "/embed/abc", "/embed/today"])
+    expect(policy(path)).toBe(
+      "frame-ancestors 'self' https://chatgpt.com https://*.web-sandbox.oaiusercontent.com",
+    );
+  for (const path of ["/", "/mcp-consent", "/embedded", "/abc", "/settings"])
+    expect(policy(path)).toBe("frame-ancestors 'self' https://dotflowy.com");
+});

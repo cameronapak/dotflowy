@@ -116,6 +116,13 @@ async function version(allowNoRelease = false) {
     writeFileSync(join(releaseDir, name), source);
   }
 
+  // The ChatGPT plugin ships with the app, so it carries the app's version.
+  const plugin = join(ROOT, "chatgpt", "plugin.json");
+  writeFileSync(
+    plugin,
+    `${JSON.stringify({ ...JSON.parse(readFileSync(plugin, "utf8")), version: after }, null, 2)}\n`,
+  );
+
   const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
   manifest.releases.push({ version: after, date: today() });
   writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);

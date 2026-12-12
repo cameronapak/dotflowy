@@ -475,24 +475,17 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
-  for (const name of [
-    "preview_outline",
-    "show_outline",
-    "show_today",
-    "show_search",
-  ])
+  for (const name of ["show_outline", "show_today", "show_search"])
     expect(tool(name)._meta.ui.resourceUri).toBe(
-      "ui://dotflowy/outline-v2.html",
+      "ui://dotflowy/outline-v3.html",
     );
   expect(tool("get_outline")._meta).toBeUndefined();
-  expect(tool("editor_page")._meta.ui.visibility).toEqual(["app"]);
+  expect(tool("embed_ticket")._meta.ui.visibility).toEqual(["app"]);
   const expectedHints = {
-    editor_page: [true, false],
-    save_editor: [false, true],
-    show_search: [true, false],
     show_outline: [true, false],
+    show_search: [true, false],
     show_today: [true, false],
-    preview_outline: [true, false],
+    embed_ticket: [true, false],
     submit_feedback: [false, false],
     list_my_feedback: [true, false],
     get_pro_trial: [true, false],
@@ -520,7 +513,6 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     expect(tool(name).annotations.openWorldHint).toBe(
       [
         "submit_feedback",
-        "save_editor",
         "add_node",
         "add_subtree",
         "update_node",
@@ -811,7 +803,6 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   // SAFETY: parsed from the tools/list response our own handler serializes; fields checked by the expects below.
   const list = (await (await rpc(store, "tools/list")).json()) as any;
   const creating = [
-    "save_editor",
     "add_node",
     "add_subtree",
     "add_to_today",
@@ -1649,121 +1640,95 @@ test("a store fault surfaces as a tool error with the real message", async () =>
   expect(toolText(json)).toContain("too many terms in compound SELECT");
 });
 
-test("MCP Apps expose a static resource and redacted views without writes", async () => {
+test("show tools frame the app with a single-use ticket and write nothing", async () => {
   const { store, nodes, kv } = makeStore([
-    createNode({ id: "a", text: "Read ||private||" }),
+    createNode({ id: "a", text: "Read ||private||", isTask: true }),
   ]);
-  // SAFETY: Our RPC handler serializes the list. The read below exercises the advertised URI.
-  const list = (await (await rpc(store, "resources/list")).json()) as {
-    result: { resources: { uri: string }[] };
-  };
-  const uri = list.result.resources[0]!.uri;
-  expect(
-    await callTool(store, "show_outline", {
-      nodeId: "a",
-      proposedText: "Changed",
-    }),
-  ).toMatchObject({ result: { isError: true } });
-  const branch = makeStore(fixture());
-  expect(
-    await callTool(branch.store, "show_outline", {
-      nodeId: "a",
-      proposedText: "Changed",
-    }),
-  ).toMatchObject({ result: { _meta: { proposedText: "Changed" } } });
-  expect(branch.nodes.get("a")?.text).toBe("alpha");
-  // SAFETY: The assertions below check the static text returned by our handler.
-  const html = (await (await rpc(store, "resources/read", { uri })).json()) as {
-    result: { contents: { text: string }[] };
-  };
-  expect(html.result.contents[0]?.text).toContain("/mcp-editor/v2.js");
-  expect(JSON.stringify(html)).not.toContain("private");
-  expect(await callTool(store, "show_outline", { nodeId: "a" })).toMatchObject({
-    result: { _meta: { rows: [{ id: "a", text: "Read [spoiler]" }] } },
+  let issued = 0;
+  const issueTicket = () =>
+    Promise.resolve({ ticket: `ticket-${++issued}`, expiresAt: 0 });
+  const send = async (method: string, params?: RpcParams) =>
+    // SAFETY: parsed from the JSON-RPC body our own handleMcp serializes; fields checked below.
+    (await (
+      await Effect.runPromise(
+        handleMcp(
+          new Request("http://test/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          }),
+          store,
+          permissionsFor({
+            plan: "unlimited",
+            admin: false,
+            scope: "write",
+            legacyLeaf: false,
+          }),
+          undefined,
+          undefined,
+          false,
+          issueTicket,
+        ),
+      )
+    ).json()) as any;
+
+  const listed = await send("resources/list");
+  const resource = listed.result.resources[0];
+  expect(resource._meta.ui).toEqual({
+    domain: "http://test",
+    prefersBorder: true,
+    csp: {
+      frameDomains: ["http://test"],
+      connectDomains: [],
+      resourceDomains: [],
+    },
   });
+  const html = (await send("resources/read", { uri: resource.uri })).result
+    .contents[0].text;
+  expect(html).toContain('"http://test"');
+  expect(html).toContain('availableDisplayModes: ["inline", "fullscreen"]');
+  expect(html).not.toContain("pip");
+  expect(html).not.toContain("0.3.0");
+
+  const shown = (
+    await send("tools/call", {
+      name: "show_outline",
+      arguments: { nodeId: "a" },
+    })
+  ).result;
+  expect(shown._meta).toEqual({
+    embed: { path: "/embed/a", ticket: "ticket-1", fullscreen: false },
+  });
+  expect(shown.content[0].text).toContain("[spoiler]");
+  expect(JSON.stringify(shown)).not.toContain("private");
   expect(
-    await callTool(store, "show_today", { date: "2026-12-11" }),
-  ).toMatchObject({ result: { _meta: { rows: [] } } });
-  const draft = [{ text: "Draft", children: [{ text: "Test", isTask: true }] }];
+    (
+      await send("tools/call", {
+        name: "show_search",
+        arguments: { query: "is:todo #a&b", nodeId: "a" },
+      })
+    ).result._meta.embed.path,
+  ).toBe("/embed/a?q=is%3Atodo%20%23a%26b");
+  const today = (
+    await send("tools/call", {
+      name: "show_today",
+      arguments: { date: "2026-12-11" },
+    })
+  ).result;
+  expect(today._meta.embed.path).toBe("/embed");
+  expect(today.content[0].text).toContain("No daily note yet");
   expect(
-    await callTool(store, "preview_outline", { nodes: draft }),
-  ).toMatchObject({ result: { _meta: { draft } } });
+    (await send("tools/call", { name: "embed_ticket", arguments: {} })).result
+      ._meta,
+  ).toEqual({ embed: { ticket: "ticket-4" } });
   expect(nodes.size).toBe(1);
   expect(kv.size).toBe(0);
-  await callTool(store, "add_subtree", { date: "2026-12-11", nodes: draft });
-  expect(
-    JSON.stringify(await callTool(store, "show_today", { date: "2026-12-11" })),
-  ).toContain("Draft");
-});
 
-test("embedded changes commit once and preserve hidden content, lock policy, order and sequence", async () => {
-  const a = createNode({ id: "a", text: "A ||secret||", isTask: true });
-  const b = createNode({ id: "b", prevSiblingId: "a", text: "B" });
-  const locked = createNode({
-    id: "c",
-    parentId: "b",
-    text: "Locked",
-    locked: true,
-  });
-  const { store, batches, nodes } = makeStore([a, b, locked]);
-  const page = await callTool(store, "editor_page", { offset: 0 });
-  expect(JSON.stringify(page)).not.toContain("secret");
-  expect(page).toMatchObject({
-    result: { _meta: { page: { seq: 0, next: null } } },
-  });
-  const one = await callTool(store, "show_outline", {
-    nodeId: "b",
-    presentation: "node",
-  });
-  expect(toolText(one)).not.toContain("Locked");
-  expect(one).toMatchObject({
-    result: { _meta: { nodeId: "b", presentation: "node" } },
-  });
-  const filtered = await callTool(store, "show_search", { query: "is:todo" });
-  expect(filtered).toMatchObject({ result: { _meta: { query: "is:todo" } } });
-  const redacted = { ...a, text: "A [spoiler]" };
-  for (const value of [
-    { ...locked, locked: false },
-    { ...locked, text: "changed" },
-    { ...a, text: "lost" },
-    { ...b, prevSiblingId: null },
-    { ...b, parentId: "c", prevSiblingId: null },
-  ]) {
-    expect(
-      (
-        await callTool(store, "save_editor", {
-          seq: 0,
-          ops: [{ op: "update", value }],
-        })
-      ).result?.isError,
-    ).toBe(true);
-  }
-  expect(batches).toHaveLength(0);
-  const added = createNode({
-    id: crypto.randomUUID(),
-    prevSiblingId: "a",
-    text: "New",
-    origin: "Spoof",
-  });
-  const args = {
-    sourceApp: "ChatGPT",
-    seq: 0,
-    ops: [
-      {
-        op: "update",
-        value: { ...redacted, completed: true, prevSiblingId: "b" },
-      },
-      { op: "update", value: { ...b, prevSiblingId: null } },
-      { op: "insert", value: added },
-    ],
-  };
-  expect(await callTool(store, "save_editor", args)).toMatchObject({
-    result: { _meta: { seq: 1 } },
-  });
-  expect(nodes.get("a")).toMatchObject({ text: a.text, completed: true });
-  expect(nodes.get(added.id)?.origin).toBe("ChatGPT");
-  expect((await callTool(store, "save_editor", args)).result?.isError).toBe(
+  // Hosts without a framed view, such as browser WebMCP, get the text only.
+  const plain = await callTool(store, "show_outline", { nodeId: "a" });
+  expect(plain.result).not.toHaveProperty("_meta");
+  expect(toolText(plain)).toContain("[spoiler]");
+  expect((await callTool(store, "embed_ticket", {})).result?.isError).toBe(
     true,
   );
-  expect(batches).toHaveLength(1);
 });

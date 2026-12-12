@@ -34,6 +34,7 @@ import {
   type AfterTextWrite,
   type McpFeedbackContext,
   type OutlineStore,
+  type IssueEmbedTicket,
   type ToolResult,
   tools,
 } from "./mcp-tools";
@@ -77,6 +78,8 @@ const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
+/** MCP's resource-not-found code (resources/read on an unknown URI). */
+const RESOURCE_NOT_FOUND = -32002;
 const INTERNAL_ERROR = -32603;
 // Server-defined range (-32000..-32099): the caller's plan doesn't include agent
 // access (#170). A JSON-RPC error, not a tool `isError`, so a free connection
@@ -290,6 +293,7 @@ function handleToolCall(
   afterTextWrite: AfterTextWrite | undefined,
   can: Can,
   feedback: McpFeedbackContext | undefined,
+  issueTicket: IssueEmbedTicket | undefined,
 ): Effect.Effect<Response> {
   const call = decodeOrNull(CallToolParamsSchema, params);
   if (!call) {
@@ -330,7 +334,7 @@ function handleToolCall(
   return decodeInput(call.arguments ?? {}).pipe(
     Effect.mapError((issue) => rpcError(id, INVALID_PARAMS, issue.message)),
     Effect.flatMap((input) =>
-      tool.handle(input, store, afterTextWrite, feedback).pipe(
+      tool.handle(input, store, afterTextWrite, feedback, issueTicket).pipe(
         Effect.map((result) =>
           rpcResult(
             id,
@@ -368,6 +372,7 @@ function dispatch(
   afterTextWrite?: AfterTextWrite,
   feedback?: McpFeedbackContext,
   browser = false,
+  issueTicket?: IssueEmbedTicket,
 ): Effect.Effect<Response> {
   // A notification (no id) never gets a JSON-RPC response body, whatever the
   // method — `notifications/initialized` and friends land here.
@@ -403,7 +408,7 @@ function dispatch(
                 },
               ],
             })
-          : rpcError(id, -32002, "Unknown resource"),
+          : rpcError(id, RESOURCE_NOT_FOUND, "Unknown resource"),
       );
     }
     case "ping":
@@ -443,6 +448,7 @@ function dispatch(
             afterTextWrite,
             can,
             feedback,
+            issueTicket,
           )
         : Effect.succeed(rpcError(id, UPGRADE_REQUIRED, UPGRADE_MESSAGE));
     default:
@@ -474,6 +480,7 @@ export function handleMcp(
   afterTextWrite?: AfterTextWrite,
   feedback?: McpFeedbackContext,
   browser = false,
+  issueTicket?: IssueEmbedTicket,
 ): Effect.Effect<Response> {
   switch (request.method) {
     case "OPTIONS":
@@ -522,6 +529,7 @@ export function handleMcp(
       afterTextWrite,
       feedback,
       browser,
+      issueTicket,
     );
   }).pipe(
     // The typed error channel only ever carries already-built error Responses.

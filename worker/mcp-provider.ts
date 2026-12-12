@@ -5,7 +5,7 @@ import {
   verifyOAuthQueryParams,
 } from "@better-auth/oauth-provider";
 import { createAuthEndpoint, isAPIError } from "better-auth/api";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import type { Auth } from "./auth";
 
@@ -64,7 +64,12 @@ export function mcpProvider(resource: string) {
               : [payload.aud];
             if (!payload.sub || payload.cnf || !audiences.includes(resource))
               return null;
-            return { userId: payload.sub };
+            return {
+              userId: payload.sub,
+              clientId: Option.getOrNull(
+                Schema.decodeUnknownOption(Schema.String)(payload.client_id),
+              ),
+            };
           } catch (error) {
             if (isAPIError(error) && error.statusCode === 401) return null;
             throw error;

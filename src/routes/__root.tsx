@@ -42,6 +42,12 @@ import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
 import { isBrowser } from "../env";
 import { hardReset, useSession } from "../lib/auth-client";
+import {
+  EMBED_BLOCKED,
+  installEmbed,
+  isEmbedBoot,
+  useEmbedState,
+} from "../lib/embed";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
 import "../styles.css";
 import {
@@ -53,6 +59,9 @@ import {
 } from "../lib/storage-keys";
 import { TagColorStyles } from "../plugins/tags/tag-color-menu";
 import { THEME_COLORS } from "../themes.generated";
+
+// Before the first render: the ChatGPT frame signs in with its parent's ticket.
+if (isEmbedBoot()) installEmbed();
 
 const WebMcp = lazy(() =>
   import("../components/webmcp").then(({ WebMcp }) => ({ default: WebMcp })),
@@ -209,16 +218,19 @@ function RootComponent() {
   const isPublicRoute = useLocation({
     select: (l) => PUBLIC_ROUTES.has(l.pathname.replace(/\/+$/, "") || "/"),
   });
+  // The framed page is framable, so it renders no login, consent, or other
+  // public page: everything goes through the embed gate.
+  const Gate = isEmbedBoot() ? EmbedGate : AuthGate;
   return (
     <RootDocument>
       <ThemeProvider>
-        {isPublicRoute ? (
+        {isPublicRoute && !isEmbedBoot() ? (
           // Bare Outlet: a public page leaves only via hardReset, so no
           // editor state can leak across.
           <Outlet />
         ) : (
           <TextSizeProvider>
-            <AuthGate>
+            <Gate>
               <ShowCompletedProvider>
                 <Outlet />
                 {isBrowser() &&
@@ -252,7 +264,7 @@ function RootComponent() {
                     AuthScreen via the same consume helper. */}
                 <OAuthCallbackErrorToast />
               </ShowCompletedProvider>
-            </AuthGate>
+            </Gate>
           </TextSizeProvider>
         )}
         {/* Outside the gate so auth-screen errors can still toast. */}
@@ -276,25 +288,28 @@ function RootComponent() {
  */
 let firstUserId: string | null = null;
 
+function Opening() {
+  return (
+    <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
+      <svg
+        aria-hidden="true"
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      >
+        <circle cx="12" cy="12" r="9" opacity=".2" />
+        <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
 function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   const { data: session, isPending } = useSession();
-  if (isPending)
-    return (
-      <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
-        <svg
-          aria-hidden="true"
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        >
-          <circle cx="12" cy="12" r="9" opacity=".2" />
-          <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
-        </svg>
-      </div>
-    );
+  if (isPending) return <Opening />;
   if (!session) return <AuthScreen />;
   // Identity guard: the per-call-site reloads (signOutAndReload, AuthScreen)
   // only fire in the tab where the auth action happened. If the account is
@@ -321,6 +336,36 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
       </MembershipProvider>
     </>
   );
+}
+
+/**
+ * The ChatGPT frame's gate (ADR 0101): the outline under the session its
+ * ticket opened. Its session reaches only the outline, so account pages,
+ * billing, and feedback stay in the app itself.
+ */
+function EmbedGate({ children }: Readonly<{ children: ReactNode }>) {
+  const embed = useEmbedState();
+  const blocked = useLocation({
+    select: (l) => EMBED_BLOCKED.test(l.pathname),
+  });
+  if (embed.status === "waiting") return <Opening />;
+  if (embed.status === "failed" || blocked)
+    return (
+      <div className="mx-auto max-w-[720px] p-6 text-sm text-muted-foreground">
+        {embed.status === "failed"
+          ? embed.message
+          : "This page needs the full app. "}{" "}
+        <a
+          className="underline"
+          href="https://app.dotflowy.com"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open Dotflowy
+        </a>
+      </div>
+    );
+  return children;
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {

@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly DOTFLOWY_MCP?: boolean;
   readonly DOTFLOWY_CF_DEV: boolean;
 }
 

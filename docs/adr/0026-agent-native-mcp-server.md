@@ -310,29 +310,11 @@ only for admins. No new scopes, grants or permission configuration are introduce
 Persistence, retries and the bounded admin output are specified in
 [ADR 0087](./0087-membership-experience.md#agent-feedback-access).
 
-## Interactive views
+## Live views
 
-Explicit presentation tools link to a versioned MCP Apps resource. The
-Worker supplies static script and stylesheet URLs on its own origin.
-WebMCP keeps its signed-in tab boundary. Background searches stay text-based.
-
-The [widget entry](../../src/mcp/entry.ts) installs the in-memory transport
-also used for the landing demo. Drafts start from a local forest. Existing
-views load `editor_page` in pages of 250 nodes at a single sequence, with
-spoilers redacted and an allowlist of appearance and calendar data. Only
-the frame needs the snapshot, so it travels in result metadata. Each frame
-uses isolated storage and a memory router. The editor owns no OAuth token.
-
-The [embedded shell](../../src/mcp/editor.tsx) mounts the production
-`OutlineEditor` with the same styles, plugins, Find, and Quick Add.
-The route owns the zoom root and query. Expanding the view reveals the
-editor chrome without replacing the editor. The frame keeps focus sessions
-and preference edits local. This avoids a second implementation of row
-layout, content editing, and token folding.
-
-The user explicitly saves a diff. The Worker treats `save_editor` as an
-untrusted write even though the tool advertises app-only visibility.
-It checks permissions, validates locks, protected calendar nodes, graph
-structure and source attribution, and restores hidden text on unchanged
-redacted fields. One sequence-checked batch commits the changes. A stale
-snapshot requires reopening the editor. Draft capture uses `add_subtree`.
+Show tools link to a versioned MCP Apps resource that frames the real app at
+`/embed`. They return text for the model and, in result metadata, a
+single-use ticket that signs the frame into an outline-only session.
+WebMCP keeps its signed-in tab boundary and gets no ticket. Background
+searches stay text-based. See
+[ADR 0101](./0101-chatgpt-embed-session.md).
