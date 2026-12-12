@@ -6,57 +6,67 @@
 </p>
 
 <p align="center">
-  <strong>An outliner that moves as fast as you think.</strong><br/>
-  Dotflowy keeps your notes, tasks, and ideas in one nested outline.<br/>
-  Get everything out of your head, then find it the moment it matters.
+  <strong>Clear your mind. One bullet at a time.</strong><br/>
+  An outliner for notes, tasks, and ideas. Zoom into any bullet to give it a page of its own.
 </p>
 
 <p align="center">
-  <a href="https://app.dotflowy.com"><strong>Start free</strong></a> ·
-  <a href="https://dotflowy.com/try">Try the demo</a> ·
-  <a href="https://dotflowy.com/changelog">What's new</a>
+  <a href="https://dotflowy.com/try"><strong>Try it without an account</strong></a> ·
+  <a href="https://app.dotflowy.com">Start free</a> ·
+  <a href="https://dotflowy.com/changelog">What's new</a> ·
+  <a href="#run-it-locally">Run it locally</a>
 </p>
 
 <p align="center">
-  <a href="https://dotflowy.com/try">
+  <a href="https://dotflowy.com/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/images/hero-dark.png" />
-      <img src="./docs/images/hero-light.png" alt="Dotflowy's homepage graphic: nested pages for Home, Projects, and Apartment move, with tasks, tags, and a command center for jumping between nodes." width="720" />
+      <img src="./docs/images/hero-light.png" alt="Lake weekend outline with a campsite task shared between Trip plan and Today, a Saturday hike, and a packing list." width="840" />
     </picture>
   </a>
 </p>
 
-Use Dotflowy in your browser on desktop or phone. Your outline syncs live
-across devices. No App Store app is required; you can add it to your home screen.
+You need to reserve a campsite today. The task belongs in your trip plan, but
+you want to see it alongside today's errands. **Mirror it into Today.** Check
+it off on your phone and it's done in the trip plan on your laptop, too.
+The two places share one task.
 
-## Highlights
+## Try it in a minute
 
-- **One nested outline.** Nest, collapse, drag, and zoom into any node.
-  Choose bullets, tasks, paragraphs, or embeds.
-- **Capture without losing your place.** Quick-add a thought to today's
-  daily note, then organize it when you're ready. On Android and ChromeOS,
-  share text or a link to the installed app from any app.
-- **Find what matters.** Filter by `#tags`, connect nodes with `[[links]]`
-  and backlinks, or press `Cmd/Ctrl+K` to jump anywhere.
-- **Keep one source in several places.** Mirror a node into another part of
-  your outline. Edit either instance and both update.
-- **Bring your notes, take them with you.** Import OPML from Workflowy.
-  Export as OPML or Markdown, and paste nested text as real nodes.
-- **Work with your AI agent.** Connect an MCP client or use the CLI. Agent
-  changes appear live with attribution; text inside `||spoilers||` reaches
-  agents redacted.
+The [live demo](https://dotflowy.com/try) runs the real editor with a sample outline.
+Try anything. Reloading the demo resets your changes.
+
+1. Click a bullet's dot to zoom in. You'll see just that branch.
+2. Click the end of a line. Press `Enter` for a new bullet, then `Tab` to nest it.
+   Type `/` and choose **To-do** to turn it into a task.
+3. Press `Cmd/Ctrl+K` and search for `is:todo -is:complete` to find unfinished tasks.
+   Press `Shift+Enter` to see the matches in your outline.
 
 <p align="center">
   <a href="https://dotflowy.com/try">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/images/outline-dark.png" />
-      <img src="./docs/images/outline-light.png" alt="The real Dotflowy editor running the demo outline, with nested notes, tasks, and colored tags." width="960" />
+      <img src="./docs/images/outline-light.png" alt="Dotflowy zoomed into Lake weekend, with a Saturday hike, a packing checklist, and Sunday plans nested under the trip." width="940" />
     </picture>
   </a>
 </p>
 
-[Try the live demo](https://dotflowy.com/try), no account needed.
-For editing commands, see the [keyboard shortcuts](./docs/keyboard.md).
+On a phone, swipe a bullet sideways and slide down the selection circles to
+move several items together. On desktop, select whole bullets with `Shift+↑` or `Shift+↓`.
+See the [keyboard shortcuts](./docs/keyboard.md) for more.
+
+## Capture now, organize later
+
+Press `Q` to send a thought to today's daily note without leaving your place.
+Later, drag it into a project, give it a `#tag`, or connect it to another note
+with a `[[link]]`. When it's time to work, start a focus session on one bullet.
+
+Dotflowy runs in your browser and syncs across devices when you sign in.
+You can also capture ideas without opening the editor:
+
+- On iPhone or Mac, set up **Settings → Connections → Apple Shortcut** to share text or a link to Today.
+- On Android or ChromeOS, install Dotflowy from your browser and pick it from the share menu.
+- With a [Sandbar Stream Ring](https://dotflowy.com/sandbar), save a spoken thought and find the text in Today. Requires Stream with Upstream on iPhone and Dotflowy Pro or Founding.
 
 ## Coming from Workflowy?
 
@@ -64,33 +74,61 @@ For editing commands, see the [keyboard shortcuts](./docs/keyboard.md).
 2. In Dotflowy, import the file. Your nesting comes with it.
 3. Keep typing. Enter, Tab, and Shift+Tab work the way you expect.
 
+You can also paste nested text directly into the editor. Export your outline
+as OPML or Markdown on any plan.
+
 ## AI agents and command line
 
-Connect ChatGPT, Claude, Cursor, or another MCP client through OAuth.
-Ask your agent to sort today's notes, plan under a node, or list your open
-tasks. Its changes sync into the editor with attribution. Spoiler text is
-redacted before it reaches agents, not just hidden visually.
+On the hosted app, these outline features require Pro, Founding, or an active Pro trial.
 
-The [MCP guide](./docs/mcp.md) covers connections, tools, and security.
-The [Dotflowy CLI](./cli/README.md) uses the same tools, with browser login
-or expiring API keys and JSON output for scripts. Manage capture-only,
-read-only, and read/write keys in Settings → Connections → API keys. Use Node.js 22.19.0 or newer:
+In ChatGPT for Mac, ask to see your packing list and check off items right
+in the conversation. You're editing the same list you'll open on your phone.
+This takes a one-time [custom connector setup](https://dotflowy.com/mcp).
+
+<p align="center">
+  <a href="https://dotflowy.com/#chatgpt">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/images/packing-dark.webp" />
+      <img src="./docs/images/packing-light.webp" alt="Example ChatGPT conversation showing a Dotflowy packing list with one of four tasks complete." width="500" />
+    </picture>
+  </a>
+</p>
+
+Connect Claude, Cursor, or another compatible app to `https://app.dotflowy.com/mcp`.
+Ask it to turn your trip notes into a checklist or mirror a task into Today.
+Dotflowy marks new bullets with the app that created them. Browser agents
+that support experimental **WebMCP** can work in your signed-in Dotflowy tab
+without a separate connection.
+
+**Before connecting:** OAuth gives the app read and write access to your whole
+outline. For read-only access, use a read-only API key in a compatible client.
+MCP results redact `||spoilers||`, but the live editor in ChatGPT syncs the full
+outline. See [tools and permissions](./docs/mcp.md).
+
+### From the terminal
+
+With Node.js 22.19.0 or newer, install the [Dotflowy CLI](https://dotflowy.com/cli),
+approve sign-in in your browser, and search without changing any notes:
 
 ```sh
 npm install --global dotflowy
 dotflowy login
 dotflowy status
+dotflowy search "is:todo -is:complete"
 ```
 
-For commands that target your deployment, open **Settings → Connections →
+See the [command reference](./cli/README.md) for API keys and JSON output for
+scripts. For commands that target your deployment, open **Settings → Connections →
 Command line (CLI)** in the app.
 
 ## Hosted plans
 
 - **Free:** 10,000 nodes, with the full editor, import, and export. Reaching
   the limit does not prevent you from reading, editing, or exporting.
-- **Pro and Founding:** no node limit, plus AI agents over MCP and
-  the CLI.
+- **Pro:** unlimited bullets, all themes, Sandbar Stream, and access to your
+  outline through MCP and the CLI. You can try Pro for 14 days if eligible.
+- **Founding:** three years of Pro for $99, limited to 50 seats. Renews after
+  three years unless you cancel.
 
 See [current pricing](https://dotflowy.com/) for prices and availability.
 Each outline belongs to one person. Sharing and collaboration are not available yet.

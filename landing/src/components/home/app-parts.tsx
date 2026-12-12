@@ -1,26 +1,15 @@
 import type { ReactNode } from "react";
 
-import {
-  Bookmark,
-  Calendar,
-  Check as CheckIcon,
-  ChevronRight,
-  Command,
-  Ellipsis,
-  House,
-  Search,
-  Sparkle,
-} from "lucide-react";
+import { Check, ChevronRight, CopyPlus, House, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 /* HTML replicas of the app's editor parts, measured against the running app
  * (`bun run cf:dev`) at its default reading size: 17px text on a 1.5 line,
  * a 16px bullet box holding a 7px dot, 24px per indent level, 16px checkbox.
- * Everything is in `em` of the row text so a replica scales as one object.
- * Sources: src/styles.css (.outline-row, .bullet, .bullet-dot, .collapse-toggle,
- * .md-spoiler, [data-faded]), plugins/tags/tag-classes.ts, plugins/provenance,
- * components/ui/tooltip.tsx, src/data/tag-colors.ts. */
+ * The glyphs stay fixed as reading size changes (ADR 0029).
+ * Sources: src/styles.css (.outline-row, .bullet, .bullet-dot),
+ * plugins/tags/tag-classes.ts, src/data/tag-colors.ts. */
 
 export type TagColor =
   | "red"
@@ -63,81 +52,113 @@ export function TagChip({
   );
 }
 
-export function ProvenanceTip({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "relative inline-flex items-center rounded-[0.4em] bg-foreground px-[0.85em] py-[0.4em] text-[0.72em] whitespace-nowrap text-background",
-        className,
-      )}
-    >
-      Created by Claude · 2m ago
-    </span>
-  );
-}
-
-export function AgentMark() {
-  return (
-    <Sparkle
-      className="mt-[0.3em] size-[0.94em] shrink-0 text-muted-foreground"
-      strokeWidth={2}
-      aria-hidden
-    />
-  );
-}
-
-export function Check({
-  done,
-  className,
+export function ExampleTask({
+  children,
+  checked = false,
+  onChange,
+  onEdit,
+  mirror,
+  selected,
 }: {
-  done?: boolean;
-  className?: string;
+  children: string;
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
+  onEdit?: (text: string) => void;
+  mirror?: { source: boolean; open: () => void };
+  selected?: boolean;
 }) {
   return (
-    <span
+    <div
       className={cn(
-        "mt-[0.25em] inline-flex size-[0.94em] shrink-0 items-center justify-center rounded-[0.24em] border",
-        done
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-muted-foreground",
-        className,
+        "example-row",
+        checked && "opacity-40 focus-within:opacity-100",
+        onChange &&
+          "rounded focus-within:bg-foreground/5 hover:bg-foreground/5",
+        selected && "bg-primary/10",
       )}
+      data-mirror={mirror && (mirror.source ? "source" : "instance")}
     >
-      {done && (
-        <CheckIcon className="size-[0.82em]" strokeWidth={2} aria-hidden />
-      )}
-    </span>
-  );
-}
-
-export function Spoiler({ children }: { children: string }) {
-  return (
-    <span className="rounded-[0.25em] bg-muted-foreground text-transparent">
-      {children}
-    </span>
-  );
-}
-
-export function Bullet({
-  collapsed,
-  accent,
-}: {
-  collapsed?: boolean;
-  accent?: boolean;
-}) {
-  return (
-    <span
-      className={cn(
-        "mt-[0.32em] flex size-[0.94em] shrink-0 items-center justify-center rounded-full",
-        collapsed && "bg-foreground/10",
-      )}
-    >
-      <span
-        className={cn(
-          "size-[0.41em] rounded-full",
-          accent ? "bg-brand-blue" : "bg-foreground/70",
+      <Bullet />
+      <span className="relative mt-[8.5px] size-4 shrink-0">
+        {onChange && (
+          <input
+            aria-label={children.trim() || "Untitled task"}
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => onChange(e.target.checked)}
+            className="peer absolute -top-2 -left-1 h-8 w-6 cursor-pointer opacity-0"
+          />
         )}
-      />
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none grid size-4 place-items-center rounded-[4px] border peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
+            checked
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-muted-foreground dark:bg-input/30",
+          )}
+        >
+          {checked && <Check size={14} strokeWidth={1.5} />}
+        </span>
+      </span>
+      {mirror && (
+        <button
+          type="button"
+          title="Appears in 2 places"
+          aria-label="Appears in 2 places"
+          aria-haspopup="dialog"
+          onClick={mirror.open}
+          className="mt-[7.5px] inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-muted/60 px-1.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <CopyPlus size={11} aria-hidden />2
+        </button>
+      )}
+      {onEdit ? (
+        <textarea
+          aria-label={`Edit ${children.trim() || "untitled task"}`}
+          rows={1}
+          value={children}
+          placeholder="Task name"
+          onChange={(event) => onEdit(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+          className={cn(
+            "field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-[3px] outline-none",
+            checked && "line-through focus:no-underline",
+          )}
+        />
+      ) : (
+        <span className="py-[3px]">{children}</span>
+      )}
+      {selected !== undefined && (
+        <span
+          className={cn(
+            "ml-auto grid size-[18px] shrink-0 place-items-center self-center rounded-full border-[1.5px]",
+            selected ? "border-primary" : "border-muted-foreground opacity-50",
+          )}
+        >
+          {selected && <span className="size-2.5 rounded-full bg-primary" />}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Bullet() {
+  return (
+    <span
+      aria-hidden
+      className="mt-[8.5px] grid size-4 shrink-0 place-items-center pointer-coarse:mt-[4.5px] pointer-coarse:size-6"
+    >
+      <span className="size-[7px] rounded-full bg-primary/70 pointer-coarse:size-[9px]" />
     </span>
   );
 }
@@ -145,45 +166,14 @@ export function Bullet({
 export function Row({
   depth = 0,
   children,
-  collapsed,
-  accent,
-  task,
-  agent,
-  className,
 }: {
   depth?: number;
   children: ReactNode;
-  collapsed?: boolean;
-  accent?: boolean;
-  task?: "open" | "done";
-  agent?: boolean;
-  className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "relative flex items-start gap-[0.35em] leading-[1.5]",
-        task === "done" && "opacity-40",
-        className,
-      )}
-      style={{ paddingLeft: `${depth * 1.41}em` }}
-    >
-      {collapsed && (
-        <ChevronRight
-          aria-hidden
-          strokeWidth={2.5}
-          className="absolute mt-[0.4em] size-[0.82em] -translate-x-[1.05em] text-muted-foreground"
-        />
-      )}
-      <Bullet collapsed={collapsed} accent={accent} />
-      {task && <Check done={task === "done"} />}
-      {agent && <AgentMark />}
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center gap-x-[0.3em]",
-          task === "done" && "line-through",
-        )}
-      >
+    <div className="example-row" style={{ marginLeft: depth * 24 }}>
+      <Bullet />
+      <div className="flex min-w-0 flex-wrap items-center gap-x-[0.3em] py-[3px]">
         {children}
       </div>
     </div>
@@ -195,15 +185,12 @@ export function AppPage({
   title,
   children,
   className,
-  toolbar = true,
 }: {
   crumbs: string[];
   title?: ReactNode;
   children: ReactNode;
   className?: string;
-  toolbar?: boolean;
 }) {
-  const icon = "size-[1.05em] shrink-0";
   return (
     <div
       className={cn(
@@ -211,41 +198,30 @@ export function AppPage({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-[1em] border-b border-border px-[1.1em] py-[0.7em] text-[0.82em] text-muted-foreground">
-        <div className="flex min-w-0 items-center gap-[0.45em]">
-          <House
-            className={cn(icon, "text-foreground/70")}
-            strokeWidth={1.75}
-            aria-hidden
-          />
-          {crumbs.map((c) => (
-            <span key={c} className="flex min-w-0 items-center gap-[0.45em]">
-              <ChevronRight
-                className="size-[0.85em] shrink-0"
-                strokeWidth={2}
-                aria-hidden
-              />
-              <span className="truncate">{c}</span>
-            </span>
-          ))}
-        </div>
-        {toolbar && (
-          <div className="flex items-center gap-[0.9em] text-foreground/80">
-            <Calendar className={icon} strokeWidth={1.75} aria-hidden />
-            <Bookmark className={icon} strokeWidth={1.75} aria-hidden />
-            <Search className={icon} strokeWidth={1.75} aria-hidden />
-            <Command className={icon} strokeWidth={1.75} aria-hidden />
-            <Ellipsis className={icon} strokeWidth={1.75} aria-hidden />
-          </div>
-        )}
+      <div className="flex items-center gap-[0.45em] border-b border-border px-[1.1em] py-[0.7em] text-[0.82em] text-muted-foreground">
+        <House
+          className="size-[1.05em] shrink-0 text-foreground/70"
+          strokeWidth={1.75}
+          aria-hidden
+        />
+        {crumbs.map((c) => (
+          <span key={c} className="flex min-w-0 items-center gap-[0.45em]">
+            <ChevronRight
+              className="size-[0.85em] shrink-0"
+              strokeWidth={2}
+              aria-hidden
+            />
+            <span className="truncate">{c}</span>
+          </span>
+        ))}
       </div>
-      <div className="px-[1.3em] pt-[1em] pb-[1.2em]">
+      <div className="px-2 pt-4 pb-5 text-[17px] sm:px-4">
         {title && (
-          <div className="mb-[0.35em] flex flex-wrap items-center gap-[0.4em] text-[1.4em] leading-tight font-semibold">
+          <div className="mb-2 pl-2 text-[1.4em] leading-[1.3] font-semibold">
             {title}
           </div>
         )}
-        <div className="space-y-[0.32em]">{children}</div>
+        {children}
       </div>
     </div>
   );

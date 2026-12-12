@@ -112,6 +112,30 @@
   }
 }
 
+/* Match the editor's row metrics and focus-only mirror rings (ADRs 0029, 0022). */
+.example-row {
+  @apply flex items-start gap-1.5 py-0.5 pr-2 pl-2 text-[17px] leading-[1.5] pointer-coarse:py-1.5 pointer-coarse:pl-1;
+}
+.example-row[data-mirror] {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: outline-color 120ms ease;
+}
+.example-row[data-mirror="source"]:focus-within {
+  outline-color: color-mix(
+    in oklab,
+    oklch(0.62 0.18 255) 75%,
+    var(--foreground)
+  );
+}
+.example-row[data-mirror="instance"]:focus-within {
+  outline-color: color-mix(
+    in oklab,
+    oklch(0.62 0.2 310) 75%,
+    var(--foreground)
+  );
+}
+
 /* The app's tag palette (src/data/tag-colors.ts), for hero concept graphics. */
 :root {
   --tag-red: oklch(0.94 0.045 25);
@@ -152,14 +176,4 @@
   --tag-purple-fg: oklch(0.85 0.12 310);
   --tag-pink: oklch(0.34 0.06 345);
   --tag-pink-fg: oklch(0.85 0.12 345);
-}
-
-@keyframes hero-float {
-  0%,
-  100% {
-    translate: 0 0;
-  }
-  50% {
-    translate: 0 -6px;
-  }
 }

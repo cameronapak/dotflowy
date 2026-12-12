@@ -1,265 +1,172 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  CalendarDays,
+  ChevronRight,
+  CopyPlus,
+  ListTree,
+  X,
+} from "lucide-react";
+import { useRef, useState } from "react";
 
 import {
   AppPage,
-  NodeSwitcher,
+  ExampleTask,
   Row,
-  Spoiler,
   TagChip,
 } from "@/components/home/app-parts";
-import { cn } from "@/lib/utils";
 
-/* The homepage hero graphic, built from replicas of the app's own parts
- * (./app-parts) in HTML, not a screenshot: crisp at any DPR, theme-aware, and
- * real text.
- *
- * Everything inside a Stage is sized in `em`, and the Stage's font-size tracks
- * its own width (container query units), so each composition scales as one
- * object from phone to desktop. */
-
-/** Pointer parallax: writes --mx/--my (-1..1) on the stage. Elements opt in
- * with `depth`. Off for reduced motion and for touch (no hover). */
-function useParallax() {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (
-      matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      !matchMedia("(hover: hover)").matches
-    )
-      return;
-    let raf = 0;
-    const onMove = (e: PointerEvent) => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect();
-        const x = ((e.clientX - r.left) / r.width) * 2 - 1;
-        const y = ((e.clientY - r.top) / r.height) * 2 - 1;
-        el.style.setProperty("--mx", Math.max(-1, Math.min(1, x)).toFixed(3));
-        el.style.setProperty("--my", Math.max(-1, Math.min(1, y)).toFixed(3));
-      });
-    };
-    window.addEventListener("pointermove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      cancelAnimationFrame(raf);
-    };
-  }, []);
-  return ref;
-}
-
-function Stage({
-  children,
-  aspect,
-  scale = 2.1,
-  label,
-}: {
-  children: ReactNode;
-  aspect: string;
-  /** Font-size as a % of stage width. */
-  scale?: number;
-  label: string;
-}) {
-  const ref = useParallax();
-  // The parallax vars start centered; useParallax rewrites them on the node.
-  const style: CSSProperties & Record<"--mx" | "--my", number> = {
-    aspectRatio: aspect,
-    fontSize: `${scale}cqw`,
-    "--mx": 0,
-    "--my": 0,
-  };
-  return (
-    <div className="@container w-full">
-      <div
-        ref={ref}
-        role="img"
-        aria-label={label}
-        style={style}
-        className="relative w-full select-none"
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** A piece placed by % on the stage, lifted by `depth` (parallax + shadow). */
-function Piece({
-  x,
-  y,
-  rotate = 0,
-  depth = 1,
-  float,
-  className,
-  children,
-}: {
-  x: string;
-  y: string;
-  rotate?: number;
-  depth?: number;
-  /** Seconds of idle float delay; omit for still. */
-  float?: number;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      aria-hidden
-      className="absolute"
-      style={{
-        left: x,
-        top: y,
-        transform: `translate(calc(var(--mx) * ${depth * 6}px), calc(var(--my) * ${depth * 6}px))`,
-        transition: "transform 400ms cubic-bezier(0.23, 1, 0.32, 1)",
-      }}
-    >
-      <div
-        className={cn(
-          float !== undefined &&
-            "motion-safe:animate-[hero-float_6s_ease-in-out_infinite]",
-          className,
-        )}
-        style={{
-          rotate: `${rotate}deg`,
-          animationDelay: float !== undefined ? `${float}s` : undefined,
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const lift = (n: 1 | 2 | 3) =>
-  [
-    "",
-    "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_20px_-6px_rgb(0_0_0/0.14)]",
-    "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_18px_36px_-10px_rgb(0_0_0/0.2)]",
-    "shadow-[0_2px_4px_rgb(0_0_0/0.06),0_30px_60px_-16px_rgb(0_0_0/0.28)]",
-  ][n] +
-  " dark:shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_24px_48px_-16px_rgb(0_0_0/0.6)]";
-
-/* ── Parts not in the editor ─────────────────────────────────────────── */
-
-function Keycap({
-  children,
-  wide,
-  className,
-}: {
-  children: ReactNode;
-  wide?: boolean;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-[2.6em] items-center justify-center rounded-[0.5em] border border-border bg-card text-[1em] font-medium text-foreground",
-        "shadow-[inset_0_-0.18em_0_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.08),0_10px_20px_-8px_rgb(0_0_0/0.25)]",
-        "dark:shadow-[inset_0_-0.18em_0_rgb(0_0_0/0.4),0_0_0_1px_rgb(255_255_255/0.06),0_10px_20px_-8px_rgb(0_0_0/0.6)]",
-        wide ? "min-w-[3.6em] px-[0.8em]" : "w-[2.6em]",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-/* ── B. Zoom stack ─────────────────────────────────────────────────────────
- * Nesting as depth: Home → Projects → Apartment move, left to right, each
- * zoom a card further along and closer to you. The breadcrumb is the path you just walked. */
+const places = [
+  {
+    name: "Trip plan",
+    icon: ListTree,
+    path: "Trips › Lake weekend",
+    kind: "Source",
+  },
+  {
+    name: "Today",
+    icon: CalendarDays,
+    path: "Daily › Friday, June 12",
+    kind: "Mirror",
+  },
+];
 
 export function HeroGraphic() {
-  const card = (z: number) =>
-    cn(
-      "w-[30em] rounded-[0.9em] border border-border bg-card",
-      z === 3 ? lift(3) : z === 2 ? lift(2) : lift(1),
-    );
-  return (
-    <Stage
-      aspect="10 / 8.2"
-      scale={2.3}
-      label="Three Dotflowy pages stacked in depth: Home, Projects, and Apartment move, showing zooming into a bullet"
+  const [today, setToday] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const example = useRef<HTMLDivElement>(null);
+  const [booked, setBooked] = useState(false);
+  const [task, setTask] = useState("Reserve a campsite");
+  const booking = (
+    <ExampleTask
+      checked={booked}
+      onChange={setBooked}
+      onEdit={setTask}
+      mirror={{ source: !today, open: () => dialog.current?.showModal() }}
     >
-      <div
-        className="absolute inset-0"
-        style={{ perspective: "120em", perspectiveOrigin: "30% 20%" }}
-      >
-        <div
-          className="absolute inset-0"
-          style={{
-            transform: "rotateX(14deg) rotateY(-16deg) rotateZ(3deg)",
-            transformStyle: "preserve-3d",
+      {task}
+    </ExampleTask>
+  );
+  return (
+    <div className="relative mx-auto max-w-[1600px] px-4 pt-[25vw] md:pt-12">
+      <img
+        src="/lake.webp"
+        width={2172}
+        height={724}
+        alt=""
+        fetchPriority="high"
+        className="pointer-events-none absolute inset-x-0 top-0 w-full mix-blend-multiply md:top-auto md:bottom-[27%] dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
+      />
+      <div ref={example} className="relative mx-auto max-w-xl lg:max-w-2xl">
+        <div className="rounded-3xl bg-card p-1.5 shadow-[0_2px_6px_#17345612,0_18px_55px_-14px_#17345638] ring-1 ring-border">
+          <div
+            role="group"
+            aria-label="Example outline views"
+            className="flex justify-center gap-1 py-1.5"
+          >
+            {places.map(({ name, icon: Icon, kind }) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={today === (kind === "Mirror")}
+                onClick={() => setToday(kind === "Mirror")}
+                className="flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-foreground aria-pressed:text-background"
+              >
+                <Icon className="size-4" aria-hidden />
+                {name}
+              </button>
+            ))}
+          </div>
+          <AppPage
+            crumbs={today ? ["Daily", "June"] : ["Trips", "Lake weekend"]}
+            title={today ? "Friday, June 12" : "Lake weekend"}
+            className="bg-white text-[15px] sm:text-lg dark:bg-background"
+          >
+            {today ? (
+              <>
+                <Row>Team meeting at 10</Row>
+                {booking}
+                <Row>
+                  Lunch with Ava <TagChip color="green">friends</TagChip>
+                </Row>
+                <Row>Notes from the trail guide</Row>
+                <Row depth={1}>Look for herons at dusk</Row>
+              </>
+            ) : (
+              <>
+                {booking}
+                <Row>
+                  Saturday hike <TagChip color="green">outdoors</TagChip>
+                </Row>
+                <Row depth={1}>Meet Ava at the trailhead at 8</Row>
+                <Row depth={1}>Picnic by the waterfall</Row>
+                <Row>Packing list</Row>
+              </>
+            )}
+          </AppPage>
+        </div>
+        <p
+          aria-live="polite"
+          className="mt-5 text-center text-sm text-muted-foreground"
+        >
+          {booked
+            ? `Checked off in both places. Tap the 2 to jump to ${today ? "the source" : "its mirror"}.`
+            : "One task, two places. Edit the text or check the box, then tap the 2 to see the change."}
+        </p>
+        <dialog
+          ref={dialog}
+          aria-labelledby="places-title"
+          className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-popover p-2 text-foreground shadow-xl backdrop:bg-black/40"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) dialog.current?.close();
           }}
         >
-          <Piece x="0%" y="2%" depth={0.6}>
-            <AppPage crumbs={[]} toolbar={false} className={card(1)}>
-              <Row collapsed>Daily</Row>
-              <Row collapsed accent>
-                Projects
-              </Row>
-            </AppPage>
-          </Piece>
-          <Piece x="15%" y="22%" depth={1.4}>
-            <AppPage
-              crumbs={["Projects"]}
-              toolbar={false}
-              title="Projects"
-              className={card(2)}
+          <div className="px-2 pt-1 pb-2">
+            <div className="flex items-center justify-between">
+              <h3
+                id="places-title"
+                className="flex items-center gap-1.5 font-semibold"
+              >
+                <CopyPlus size={16} aria-hidden />
+                Appears in 2 places
+              </h3>
+              <button
+                type="button"
+                aria-label="Close"
+                className="rounded-md p-2 hover:bg-muted"
+                onClick={() => dialog.current?.close()}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="truncate text-sm text-muted-foreground">
+              {task.trim() || "Untitled task"}
+            </p>
+          </div>
+          {places.map(({ kind, path }) => (
+            <button
+              key={kind}
+              type="button"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-3 text-left text-sm hover:bg-accent focus-visible:bg-accent"
+              onClick={() => {
+                dialog.current?.close();
+                setToday(kind === "Mirror");
+                requestAnimationFrame(() =>
+                  example.current
+                    ?.querySelector<HTMLInputElement>("input")
+                    ?.focus(),
+                );
+              }}
             >
-              <Row collapsed accent>
-                Apartment move <TagChip color="green">home</TagChip>
-              </Row>
-              <Row collapsed>
-                Landing page <TagChip color="purple">work</TagChip>
-              </Row>
-              <Row collapsed>Taxes 2026</Row>
-            </AppPage>
-          </Piece>
-          <Piece x="30%" y="45%" depth={2.4}>
-            <AppPage
-              crumbs={["Projects", "Apartment move #home"]}
-              title={
-                <>
-                  Apartment move{" "}
-                  <TagChip color="green" className="text-[0.75em]">
-                    home
-                  </TagChip>
-                </>
-              }
-              className={card(3)}
-            >
-              <Row task="done">Give notice</Row>
-              <Row task="open">
-                Movers: get 3 quotes <TagChip color="red">urgent</TagChip>
-              </Row>
-              <Row agent>Grouped by room</Row>
-              <Row depth={1}>Kitchen: 6 boxes, fragile</Row>
-              <Row depth={1}>
-                Lockbox code <Spoiler>||4417||</Spoiler>
-              </Row>
-            </AppPage>
-          </Piece>
-        </div>
+              <span
+                className={`w-16 shrink-0 rounded-full border py-0.5 text-center text-xs font-medium ${kind === "Mirror" ? "bg-secondary" : ""}`}
+              >
+                {kind}
+              </span>
+              {path}
+              <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+            </button>
+          ))}
+        </dialog>
       </div>
-
-      {/* Floating in front of the stack, not on it. */}
-      <Piece x="76%" y="4%" rotate={4} depth={3.4} float={0.4}>
-        <div className={cn("flex items-center gap-[0.4em] text-[1.1em]")}>
-          <Keycap>⌘</Keycap>
-          <Keycap>K</Keycap>
-        </div>
-      </Piece>
-      <Piece x="-4%" y="62%" rotate={-3} depth={3} float={1.5}>
-        <NodeSwitcher
-          query="apart"
-          match="Apart"
-          rest="ment move #home"
-          path="Projects"
-          className={cn("w-[15em]", lift(3))}
-        />
-      </Piece>
-    </Stage>
+    </div>
   );
 }

@@ -1,5 +1,9 @@
-/* The MCP clients Dotflowy has been connected to and seen working. Only list a
- * client someone has actually tested: the row is a claim. Marks come from
+import {
+  BRAND_MARKS,
+  type BrandMark,
+} from "../../../../src/plugins/provenance/brand-marks";
+
+/* MCP clients and source apps that Dotflowy recognizes. Marks come from
  * Simple Icons (CC0-1.0), Lobe Icons (MIT), or the maker's own site. A
  * wordmark stands in for the name. */
 
@@ -18,6 +22,7 @@ const AMP_WORDMARK =
 
 type Client =
   | { name: string; icon: string }
+  | { name: string; mark: BrandMark }
   | { name: string; image: { light: string; dark: string } }
   | { name: string; wordmark: { path: string; viewBox: string } };
 
@@ -26,8 +31,9 @@ const CLIENTS: Client[] = [
   { name: "ChatGPT", icon: OPENAI },
   { name: "Claude", icon: CLAUDE },
   { name: "Cursor", icon: CURSOR },
+  { name: "Devin", mark: BRAND_MARKS.devin },
+  { name: "Grok Bot", mark: BRAND_MARKS.grok },
   // Official logos from https://kody.codes/brand-guide, used without alteration.
-  // The 20px mark has at least 5px clear space inside the 36px pill.
   {
     name: "Kody",
     image: {
@@ -35,61 +41,72 @@ const CLIENTS: Client[] = [
       dark: "/kody-logo-white.svg",
     },
   },
+  { name: "Muse", mark: BRAND_MARKS.muse },
 ];
 
-export function ClientRow({ className }: { className?: string }) {
+export function ChatGPTMark() {
   return (
-    <div className={className}>
-      <p className="text-sm text-muted-foreground">Tested with</p>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {CLIENTS.map((c) => (
-          <li key={c.name}>
-            <a
-              href="/mcp#setup"
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-border px-3.5 text-sm text-foreground/80 transition-colors hover:text-foreground"
+    <svg viewBox="0 0 24 24" aria-hidden className="size-6 fill-current">
+      <path d={OPENAI} />
+    </svg>
+  );
+}
+
+export function ClientRow() {
+  return (
+    <ul
+      aria-label="MCP clients and source apps"
+      className="mx-auto my-7 grid max-w-xs grid-cols-2 justify-items-center gap-y-3 sm:max-w-2xl sm:grid-cols-4"
+    >
+      {CLIENTS.map((c) => (
+        <li
+          key={c.name}
+          className="flex h-10 items-center gap-2 text-lg font-semibold tracking-tight"
+        >
+          {"wordmark" in c ? (
+            <svg
+              viewBox={c.wordmark.viewBox}
+              role="img"
+              aria-label={c.name}
+              className="h-5 w-auto fill-current"
             >
-              {"wordmark" in c ? (
-                <svg
-                  viewBox={c.wordmark.viewBox}
-                  role="img"
-                  aria-label={c.name}
-                  className="h-3.5 w-auto fill-current"
-                >
-                  <path d={c.wordmark.path} />
-                </svg>
-              ) : "image" in c ? (
-                <>
-                  <img
-                    src={c.image.light}
-                    alt={c.name}
-                    width={364}
-                    height={100}
-                    className="h-5 w-auto dark:hidden"
-                  />
-                  <img
-                    src={c.image.dark}
-                    alt={c.name}
-                    width={364}
-                    height={100}
-                    className="hidden h-5 w-auto dark:block"
-                  />
-                </>
-              ) : (
-                <>
-                  <svg
-                    viewBox="0 0 24 24"
-                    aria-hidden
-                    className="size-4 fill-current"
-                  >
-                    <path d={c.icon} />
-                  </svg>
-                  {c.name}
-                </>
-              )}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+              <path d={c.wordmark.path} />
+            </svg>
+          ) : "image" in c ? (
+            <>
+              <img
+                src={c.image.light}
+                alt={c.name}
+                width={364}
+                height={100}
+                className="h-5 w-auto dark:hidden"
+              />
+              <img
+                src={c.image.dark}
+                alt={c.name}
+                width={364}
+                height={100}
+                className="hidden h-5 w-auto dark:block"
+              />
+            </>
+          ) : (
+            <>
+              <svg
+                viewBox={"mark" in c ? c.mark.viewBox : "0 0 24 24"}
+                aria-hidden
+                className="size-5 fill-current"
+              >
+                {"mark" in c ? (
+                  c.mark.paths.map((path) => <path key={path.d} {...path} />)
+                ) : (
+                  <path d={c.icon} />
+                )}
+              </svg>
+              {c.name}
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -15,7 +15,7 @@ const landingSrc = join(dirname(fileURLToPath(import.meta.url)), "src");
 // to dodge localStorage/collection access during SSR), the landing has no such
 // constraint, so it's fully PRERENDERED to static HTML: the hero copy and <head>
 // meta are baked into index.html for SEO + instant first paint, then it hydrates
-// for the hero graphic's pointer parallax. Output is pure static assets —
+// for the interactive examples. Output is pure static assets —
 // no runtime server — served from Cloudflare on dotflowy.com.
 export default defineConfig({
   server: {
@@ -36,7 +36,9 @@ export default defineConfig({
         { path: "/", prerender: { enabled: true } },
         { path: "/changelog", prerender: { enabled: true } },
         { path: "/ai-access", prerender: { enabled: true } },
+        { path: "/cli", prerender: { enabled: true } },
         { path: "/mcp", prerender: { enabled: true } },
+        { path: "/sandbar", prerender: { enabled: true } },
         { path: "/try", prerender: { enabled: true } },
       ],
     }),

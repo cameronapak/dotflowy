@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 
 // Single source of truth for the outbound links. Handle is `cameronapak`.
 export const APP_URL = "https://app.dotflowy.com";
+export const MCP_URL = `${APP_URL}/mcp`;
+export const MCP_PROMPT = `Add Dotflowy as a remote MCP server at ${MCP_URL} using Streamable HTTP and OAuth. Let me sign in and approve access in my browser. Then confirm you can list Dotflowy’s tools without changing my outline.`;
 export const GITHUB_URL = "https://github.com/cameronapak/dotflowy";
 const GITHUB_API = "https://api.github.com/repos/cameronapak/dotflowy";
 const X_URL = "https://x.com/cameronpak";
@@ -113,118 +115,125 @@ export function Footer() {
   const year = new Date().getFullYear();
   return (
     <footer className="border-t border-border/60">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-6 py-10 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center text-sm">
-          <Logo className="h-4 w-auto" />
-        </div>
-        <nav className="flex flex-wrap items-center gap-5 text-sm text-muted-foreground">
-          <a href={APP_URL} className="transition-colors hover:text-foreground">
-            Open app
-          </a>
-          <a
-            href="/changelog"
-            className="transition-colors hover:text-foreground"
+      <div className="mx-auto max-w-5xl px-6 py-10 text-sm text-muted-foreground [&_a:hover]:text-foreground">
+        <div className="grid gap-8 md:grid-cols-[1fr_1.3fr_auto] md:gap-6">
+          <div>
+            <a href="/" className="inline-block text-foreground">
+              <Logo className="h-5 w-auto" />
+            </a>
+            <a
+              href="mailto:support@dotflowy.com"
+              className="mt-3 block w-fit underline-offset-4 hover:underline"
+            >
+              support@dotflowy.com
+            </a>
+          </div>
+          <nav
+            aria-label="Footer"
+            className="grid grid-cols-2 gap-x-5 [&_a]:flex [&_a]:min-h-10 [&_a]:items-center"
           >
-            What&apos;s new
-          </a>
-          <a href="/mcp" className="transition-colors hover:text-foreground">
-            MCP documentation
-          </a>
+            <div>
+              <h2 className="mb-1 font-semibold text-foreground">Product</h2>
+              <a
+                href={APP_URL}
+                className="transition-colors hover:text-foreground"
+              >
+                Open app
+              </a>
+              <a
+                href="/changelog"
+                className="transition-colors hover:text-foreground"
+              >
+                What&apos;s new
+              </a>
+              <a href="/try">Live demo</a>
+            </div>
+            <div>
+              <h2 className="mb-1 font-semibold text-foreground">Resources</h2>
+              <a
+                href="/mcp"
+                className="transition-colors hover:text-foreground"
+              >
+                MCP guide
+              </a>
+              <a
+                href="/cli"
+                className="transition-colors hover:text-foreground"
+              >
+                CLI guide
+              </a>
+              <a href="/sandbar">Sandbar Stream</a>
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="transition-colors hover:text-foreground"
+              >
+                GitHub
+              </a>
+            </div>
+          </nav>
           <a
-            href={GITHUB_URL}
+            href="https://alternativeto.net/software/dotflowy/about/?utm_source=badge&utm_medium=referral"
             target="_blank"
             rel="noreferrer noopener"
-            className="transition-colors hover:text-foreground"
+            className="inline-flex w-fit flex-col items-center gap-2 self-start rounded-md text-xs hover:underline"
           >
-            GitHub
+            {/* Unmodified official SVGs, self-hosted per https://alternativeto.net/badges/?app=dotflowy. */}
+            <picture className="shrink-0">
+              <source
+                media="(prefers-color-scheme: dark)"
+                srcSet="/alternativeto-compact-dark.svg"
+              />
+              <img
+                src="/alternativeto-compact-light.svg"
+                alt="Dotflowy | AlternativeTo"
+                width={244}
+                height={83}
+                loading="lazy"
+                className="h-auto w-[183px]"
+              />
+            </picture>
+            <span>
+              Review or follow Dotflowy
+              <span className="sr-only"> (opens in a new tab)</span>
+            </span>
           </a>
+        </div>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t pt-6">
           <a
-            href={`${APP_URL}/terms`}
-            className="transition-colors hover:text-foreground"
+            href={X_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="group inline-flex items-center gap-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
-            Terms
-          </a>
-          <a
-            href={`${APP_URL}/privacy`}
-            className="transition-colors hover:text-foreground"
-          >
-            Privacy
-          </a>
-        </nav>
-      </div>
-      <div className="mx-auto w-full max-w-2xl px-6 pb-6">
-        <a
-          href="https://alternativeto.net/software/dotflowy/about/?utm_source=badge&utm_medium=referral"
-          target="_blank"
-          rel="noreferrer noopener"
-          className="inline-flex flex-col items-start gap-3 rounded-md text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground sm:flex-row sm:items-center"
-        >
-          {/* Unmodified official SVGs, self-hosted per https://alternativeto.net/badges/?app=dotflowy. */}
-          <picture className="shrink-0">
-            <source
-              media="(prefers-color-scheme: dark)"
-              srcSet="/alternativeto-compact-dark.svg"
-            />
             <img
-              src="/alternativeto-compact-light.svg"
-              alt="Dotflowy | AlternativeTo"
-              width={244}
-              height={83}
-              loading="lazy"
-              className="h-auto w-[183px]"
+              src="/cameron-pak.png"
+              alt=""
+              width={28}
+              height={28}
+              className="size-7 rounded-full"
             />
-          </picture>
-          <span className="underline underline-offset-4">
-            Review or follow Dotflowy
-            <span className="sr-only"> (opens in a new tab)</span>
-          </span>
-        </a>
-      </div>
-      <div className="mx-auto w-full max-w-2xl px-6 pb-6">
-        <p className="mb-4 text-sm text-muted-foreground">
-          Support:{" "}
-          <a
-            href="mailto:support@dotflowy.com"
-            className="underline underline-offset-2 transition-colors hover:text-foreground"
-          >
-            support@dotflowy.com
+            <span>
+              Made by{" "}
+              <span className="text-foreground/80 underline-offset-4 group-hover:underline">
+                Cameron Pak
+              </span>
+            </span>
           </a>
+          <div className="flex gap-5 py-2">
+            <a href={`${APP_URL}/terms`}>Terms</a>
+            <a href={`${APP_URL}/privacy`}>Privacy</a>
+          </div>
+        </div>
+        <p className="mt-5 text-xs">
+          © {year} Faith Tools Software Solutions, LLC
         </p>
-        <p className="text-xs text-muted-foreground/70">
-          FAITH TOOLS SOFTWARE SOLUTIONS, LLC © {year}
-        </p>
-      </div>
-      {/* Nominative-fair-use disclaimer: naming Workflowy and the MCP clients
-       * is lawful, but state plainly that we're independent and unaffiliated. */}
-      <div className="mx-auto w-full max-w-2xl px-6 pb-6">
-        <p className="text-xs leading-relaxed text-muted-foreground/70">
-          Workflowy, Amp, ChatGPT, Claude, Cursor, Gemini, Grok, Kody, and other
-          product names and logos are trademarks of their respective owners.
+        <p className="mt-2 text-xs leading-relaxed">
+          All product names and logos are trademarks of their respective owners.
           Dotflowy is an independent, open-source project and is not affiliated
           with, sponsored by, or endorsed by them.
         </p>
-      </div>
-      <div className="mx-auto w-full max-w-2xl px-6 pb-10">
-        <a
-          href={X_URL}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="group inline-flex items-center gap-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <img
-            src="/cameron-pak.png"
-            alt="Cameron Pak"
-            width={28}
-            height={28}
-            className="size-7 rounded-full"
-          />
-          <span>
-            Created and maintained by{" "}
-            <span className="text-foreground/80 underline-offset-4 group-hover:underline">
-              Cameron Pak
-            </span>
-          </span>
-        </a>
       </div>
     </footer>
   );

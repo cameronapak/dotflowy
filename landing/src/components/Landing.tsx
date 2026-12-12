@@ -1,34 +1,39 @@
-import { Play } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ProvenanceTip, Spoiler } from "@/components/home/app-parts";
+import { CopyText } from "@/components/CopyText";
+import { AppPage, ExampleTask } from "@/components/home/app-parts";
 import {
-  Dot,
   FaqList,
   H2,
   Lede,
-  OutlineMock,
   PricingCompact,
   Section,
   StartFree,
   recentReleaseCount,
   type Faq,
 } from "@/components/home/blocks";
-import { ClientRow } from "@/components/home/clients";
+import { ChatGPTMark, ClientRow } from "@/components/home/clients";
 import { FeatureRows } from "@/components/home/features";
 import { HeroGraphic } from "@/components/home/HeroGraphic";
 import { LiveDemo } from "@/components/home/LiveDemo";
-import { Footer, GITHUB_URL, LinkButton, Nav } from "@/components/SiteChrome";
+import { Logo } from "@/components/Logo";
+import {
+  MCP_URL,
+  MCP_PROMPT,
+  Footer,
+  GITHUB_URL,
+  LinkButton,
+  Nav,
+} from "@/components/SiteChrome";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
-/* The dotflowy.com homepage. "An outliner that moves as fast as you think."
- * Audience: the evaluator, someone who already keeps an outline (often in
- * Workflowy), is wary of lock-in, and is curious about AI. Every line states a
- * checkable fact; no adjectives the product has to live up to. Everything is
- * in the prerendered HTML at full opacity: no scroll-reveal gating. */
-
 export const FAQ: Faq[] = [
+  {
+    q: "How do I move from Workflowy?",
+    a: "Export your outline as OPML and import the file in Dotflowy. Your nesting comes with it. Enter, Tab, and Shift+Tab work the way you expect.",
+  },
   {
     q: "What counts as a bullet?",
     a: "Every line in your outline: bullets, tasks, and paragraphs. Free includes 10,000.",
@@ -38,8 +43,12 @@ export const FAQ: Faq[] = [
     a: "Yes. Export as OPML or Markdown on every plan, even after you reach the free limit.",
   },
   {
+    q: "Where does the live ChatGPT editor work?",
+    a: "We’ve tested the editor in ChatGPT for Mac. In Safari on iPhone, the card timed out after sign-in. If the editor won’t load, ask for your tasks as text or open Dotflowy directly. API keys return text only.",
+  },
+  {
     q: "What can AI agents see?",
-    a: "Only your outline, and only after you approve the connection. Text in a spoiler reaches them redacted. Their edits are labeled as theirs. AI agents need Pro or Founding.",
+    a: "You approve each connection. The editor inside ChatGPT syncs your full outline, but the model receives tool results with spoiler text redacted. Spoilers aren’t access controls. Dotflowy labels bullets created by agents, and you can revoke access in Settings.",
   },
   {
     q: "Is Dotflowy open source?",
@@ -62,8 +71,7 @@ function Hero() {
   const demoRef = useRef<HTMLDivElement>(null);
   const tryRef = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
-  const showDemo = () =>
-    demoRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const showDemo = () => demoRef.current?.scrollIntoView({ block: "center" });
   useEffect(() => {
     if (demo) {
       opened.current = true;
@@ -74,50 +82,55 @@ function Hero() {
     }
   }, [demo]);
   return (
-    <section className="overflow-hidden pt-6 pb-20 sm:pt-8">
-      <div className="mx-auto grid w-full max-w-5xl gap-12 px-6 lg:grid-cols-[minmax(0,26rem)_1fr] lg:items-center">
-        <div>
-          <h1 className="text-5xl leading-[1.02] font-semibold tracking-tight text-balance sm:text-6xl">
-            An outliner that moves as fast as you think.
-          </h1>
-          <p className="mt-6 text-lg leading-relaxed text-pretty text-muted-foreground">
-            Dotflowy keeps your notes, tasks, and ideas in one nested outline.
-            Get everything out of your head, then find it the moment it matters.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-3">
-            <StartFree />
-            <button
-              ref={tryRef}
-              type="button"
-              onClick={() => (demo ? showDemo() : setDemo(true))}
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "hidden h-11 px-5 text-[15px] md:inline-flex",
-              )}
-            >
-              <Play aria-hidden />
-              Try the live demo
-            </button>
-            {/* Framed inline, an outliner traps a phone's scroll; the demo
+    <section className="overflow-hidden pt-8 pb-16 sm:pt-14 sm:pb-24">
+      <div className="relative z-10 px-4 text-center">
+        <a
+          href="#chatgpt"
+          className="hover:border-brand-blue inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-sm font-medium"
+        >
+          <span className="bg-brand-blue size-2 rounded-full" />
+          Now inside ChatGPT <ArrowRight aria-hidden className="size-4" />
+        </a>
+        <h1 className="mt-6 text-[clamp(2rem,10.4vw,5rem)] leading-[1.04] font-semibold tracking-[-0.06em]">
+          Clear your mind.
+          <br />
+          <span className="text-brand-blue">One bullet at a time.</span>
+        </h1>
+        <p className="mx-auto mt-5 max-w-lg text-base leading-relaxed text-balance text-muted-foreground sm:text-xl">
+          Dotflowy keeps your notes, tasks, and ideas in one outline. Zoom into
+          any bullet to give it a page of its own.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <StartFree />
+          <button
+            ref={tryRef}
+            type="button"
+            onClick={() => (demo ? showDemo() : setDemo(true))}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "lg" }),
+              "hidden h-11 px-5 text-[15px] md:inline-flex",
+            )}
+          >
+            <Play aria-hidden />
+            Try the live demo
+          </button>
+          {/* Framed inline, an outliner traps a phone's scroll; the demo
                 gets the whole screen instead. */}
-            <LinkButton
-              href="/try"
-              variant="outline"
-              size="lg"
-              className="h-11 px-5 text-[15px] md:hidden"
-            >
-              <Play aria-hidden />
-              Try the live demo
-            </LinkButton>
-          </div>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Generous free plan. No credit card required.
-          </p>
+          <LinkButton
+            href="/try"
+            variant="outline"
+            size="lg"
+            className="h-11 px-5 text-[15px] md:hidden"
+          >
+            <Play aria-hidden />
+            Try the live demo
+          </LinkButton>
         </div>
-        <div>
-          <HeroGraphic />
-        </div>
+        <p className="mt-3 text-sm text-muted-foreground">
+          10,000 bullets free. No credit card required.
+        </p>
       </div>
+      <HeroGraphic />
       {demo && (
         <div ref={demoRef} className="mx-auto mt-16 w-full max-w-5xl px-6">
           <LiveDemo onClose={() => setDemo(false)} />
@@ -127,11 +140,77 @@ function Hero() {
   );
 }
 
-const STEPS = [
-  "In Workflowy, export your outline as OPML.",
-  "In Dotflowy, import the file. Your nesting comes with it.",
-  "Keep typing. Enter, Tab, and Shift+Tab work the way you expect.",
-];
+const gear = [
+  "Tent and stakes",
+  "Sleeping bags",
+  "Headlamps",
+  "Trail map",
+] as const;
+
+function ChatGPTExample() {
+  const [packed, setPacked] = useState<string[]>([gear[0]]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  return (
+    <figure className="bg-brand-blue/5 mx-auto mt-10 max-w-3xl rounded-3xl p-3 text-left sm:p-8">
+      <div className="flex items-center gap-2 px-2 pt-2 font-semibold sm:pt-0">
+        <ChatGPTMark /> ChatGPT
+        <span className="ml-auto text-xs font-normal text-muted-foreground">
+          Interactive example
+        </span>
+      </div>
+      <p className="bg-brand-blue/10 mt-6 ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm px-4 py-3 text-[15px]">
+        Show me my packing list for the lake weekend.
+      </p>
+      <div className="relative mt-6 rounded-2xl border bg-card p-2 shadow-lg shadow-black/5">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <Logo className="h-4 w-auto" />
+          <span aria-live="polite" className="text-brand-blue text-sm">
+            {packed.length === gear.length
+              ? "All packed!"
+              : `${packed.length} of ${gear.length} packed`}
+          </span>
+        </div>
+        <AppPage
+          crumbs={["Trips", "Lake weekend"]}
+          title="Packing list"
+          className="bg-background text-[17px]"
+        >
+          <img
+            src="/trail-kit.webp"
+            loading="lazy"
+            alt=""
+            width={160}
+            height={160}
+            className="pointer-events-none absolute right-4 bottom-6 hidden w-[23%] min-[380px]:block sm:right-12 sm:bottom-10"
+          />
+          <div className="min-[380px]:pr-[26%]">
+            {gear.map((item) => (
+              <ExampleTask
+                key={item}
+                onEdit={(text) =>
+                  setNames((current) => ({ ...current, [item]: text }))
+                }
+                checked={packed.includes(item)}
+                onChange={(done) =>
+                  setPacked((current) =>
+                    done
+                      ? [...current, item]
+                      : current.filter((value) => value !== item),
+                  )
+                }
+              >
+                {names[item] ?? item}
+              </ExampleTask>
+            ))}
+          </div>
+        </AppPage>
+      </div>
+      <figcaption className="mt-4 px-2 text-center text-sm text-muted-foreground">
+        Rename an item or check it off. Changes stay on this page.
+      </figcaption>
+    </figure>
+  );
+}
 
 export function Landing() {
   const shipped = recentReleaseCount();
@@ -148,139 +227,160 @@ export function Landing() {
         <Hero />
 
         <Section className="max-w-5xl">
-          <H2>Everything is a bullet.</H2>
+          <H2>From a passing thought to a plan.</H2>
           <FeatureRows />
         </Section>
 
-        <Section>
-          <H2>Coming from Workflowy?</H2>
-          <ol className="mt-10 grid gap-6">
-            {STEPS.map((step, i) => (
-              <li key={step} className="flex items-start gap-4">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-sm font-medium tabular-nums">
-                  {i + 1}
-                </span>
-                <p className="pt-0.5 text-[15px] text-muted-foreground">
-                  {step}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </Section>
-
-        <Section>
-          <p className="text-brand-blue mb-3 text-sm font-medium">
-            AI agents · Pro and Founding
+        <Section id="chatgpt" className="max-w-5xl text-center">
+          <p className="text-brand-blue mb-4 text-sm font-medium">
+            MCP Apps · Pro, Founding, or an active Pro trial
           </p>
-          <H2>Let your AI agent tidy your outline.</H2>
+          <H2>
+            Your live outline{" "}
+            <span className="text-brand-blue">inside ChatGPT.</span>
+          </H2>
           <Lede>
-            Connect ChatGPT, Claude, Cursor, or any MCP client and approve it
-            once. Ask it to sort today&apos;s notes, plan under a bullet, or
-            list your open tasks. Its edits appear live, labeled with its name.
+            Ask for your packing list and check things off right in the
+            conversation. You’re editing the same list you’ll open on your phone
+            at the trailhead.
           </Lede>
-          <ClientRow className="mt-8" />
-          <OutlineMock
-            className="mt-10"
-            crumbs={["Projects", "Apartment move #home"]}
-            rows={[
-              { text: "Movers: get 3 quotes", task: "open" },
-              { text: "Grouped by room", agent: true },
-              { text: "Kitchen: 6 boxes, fragile", depth: 1 },
-              { text: "Office: desk breaks down first", depth: 1 },
-              {
-                text: (
-                  <>
-                    Lockbox code <Spoiler>||4417||</Spoiler>
-                  </>
-                ),
-              },
-            ]}
-            footer={
-              <div className="mt-[0.9em] flex flex-wrap items-center gap-[0.6em] border-t border-border pt-[0.8em] text-[0.8em] text-muted-foreground">
-                <ProvenanceTip className="text-[1em]" />
-                <span>What your agent reads: “Lockbox code [spoiler]”</span>
+          <ChatGPTExample />
+          <div className="mx-auto mt-9 max-w-xl text-left">
+            <h3 className="text-xl font-semibold tracking-tight">
+              Connect ChatGPT once
+            </h3>
+            <p className="mt-2 leading-relaxed text-muted-foreground">
+              Dotflowy works in ChatGPT for Mac, but it isn’t an approved
+              ChatGPT plugin yet. Add it in Settings first. A chat message can’t
+              install it.
+            </p>
+            <ol className="marker:text-brand-blue mt-4 list-decimal space-y-3 pl-5 leading-relaxed">
+              <li>
+                In ChatGPT on the web, open{" "}
+                <strong>Settings → Apps &amp; Connectors</strong> and turn on
+                Developer mode. Availability depends on your plan and workspace.
+              </li>
+              <li>
+                Create a connector named Dotflowy, choose OAuth, and paste this
+                server URL:<CopyText label="MCP URL">{MCP_URL}</CopyText>
+              </li>
+              <li>
+                Sign in to Dotflowy and approve access. In a new chat, select
+                Dotflowy and ask: “Show me my unfinished tasks.”
+              </li>
+            </ol>
+          </div>
+          <div className="mt-16 border-t pt-14">
+            <h3 className="text-2xl font-semibold tracking-tight">
+              Bring your own agent.
+            </h3>
+            <Lede>
+              Ask an agent to group your trip notes by day or move unfinished
+              tasks to Today. Dotflowy shows which app created each bullet.
+            </Lede>
+            <ClientRow />
+            <div className="mx-auto my-10 grid max-w-xl gap-8 text-left leading-relaxed md:max-w-none md:grid-cols-2 md:gap-12">
+              <div>
+                <h4 className="text-xl font-semibold tracking-tight">
+                  In your browser with WebMCP
+                </h4>
+                <p className="mt-2 text-muted-foreground">
+                  If your browser and agent support experimental WebMCP, sign in
+                  to Dotflowy and open your packing list. No API key or separate
+                  server setup needed. Ask your agent:
+                </p>
+                <CopyText label="WebMCP prompt">
+                  Filter the list in my open Dotflowy tab to show only
+                  unfinished tasks. Leave the tasks themselves unchanged.
+                </CopyText>
               </div>
-            }
-          />
-          <ul className="mt-8 grid gap-3 text-[15px] text-muted-foreground">
-            <li className="flex items-start gap-2.5">
-              <Dot className="mt-2" />
-              Text in a spoiler reaches agents redacted. You can still search
-              it. Spoilers are not access control.
-            </li>
-            <li className="flex items-start gap-2.5">
-              <Dot className="mt-2" />
-              Prefer the terminal? The same tools come as the dotflowy CLI on
-              npm.
-            </li>
-            <li className="flex items-start gap-2.5">
-              <Dot className="mt-2" />
-              <span>
-                Setup, tools, and security:{" "}
-                <a
-                  href="/mcp"
-                  className="text-foreground underline underline-offset-2"
-                >
-                  read the MCP guide
-                </a>
-                .
-              </span>
-            </li>
-          </ul>
+              <div>
+                <h4 className="text-xl font-semibold tracking-tight">
+                  In your AI app with MCP
+                </h4>
+                <p className="mt-2 text-muted-foreground">
+                  Connect Claude Code, VS Code, Grok Bot, or another compatible
+                  app, even when Dotflowy is closed. If your agent can install
+                  MCP servers, paste this into chat:
+                </p>
+                <CopyText label="agent setup prompt">{MCP_PROMPT}</CopyText>
+              </div>
+            </div>
+            <Lede>
+              Prefer the terminal?{" "}
+              <a
+                className="text-foreground underline underline-offset-4"
+                href="/cli"
+              >
+                Try the Dotflowy CLI.
+              </a>
+            </Lede>
+            <LinkButton
+              href="/mcp"
+              variant="outline"
+              className="mt-6 h-11 px-5"
+            >
+              Read the MCP guide <ArrowRight aria-hidden />
+            </LinkButton>
+          </div>
         </Section>
 
-        <Section>
-          <H2>Dotflowy is open source.</H2>
-          <div className="mt-8 flex items-start gap-4">
+        <Section className="grid max-w-5xl gap-8 md:grid-cols-2 md:items-center">
+          <div>
             <img
               src="/cameron-pak.png"
               alt="Cameron Pak"
               width={48}
               height={48}
-              className="size-12 rounded-full"
+              className="mb-5 size-12 rounded-full"
             />
-            <p className="text-[15px] leading-relaxed text-pretty text-muted-foreground">
-              Built in the open by Cameron Pak and contributors. {shipped}{" "}
-              releases in the last 30 days:{" "}
-              <a
-                href="/changelog"
-                className="text-foreground underline underline-offset-2"
-              >
-                read the changelog
-              </a>{" "}
-              or the{" "}
-              <a
-                href={GITHUB_URL}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="text-foreground underline underline-offset-2"
-              >
-                code on GitHub
-              </a>
-              .
+            <H2>Built in the open.</H2>
+            <p className="mt-4 leading-relaxed text-pretty text-muted-foreground">
+              Cameron Pak and contributors build Dotflowy in public. Read the
+              source, suggest a change, or run your own copy on Cloudflare.
             </p>
+          </div>
+          <div className="flex flex-col gap-5 border-l pl-6 md:pl-12">
+            <a
+              href="/changelog"
+              className="flex items-center justify-between gap-3 font-medium hover:underline"
+            >
+              {shipped} releases in the last 30 days{" "}
+              <ArrowRight aria-hidden className="size-5 shrink-0" />
+            </a>
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="flex items-center justify-between gap-3 font-medium hover:underline"
+            >
+              Explore the code on GitHub{" "}
+              <ArrowRight aria-hidden className="size-5 shrink-0" />
+            </a>
           </div>
         </Section>
 
-        <Section>
+        <Section className="max-w-5xl text-center">
           <H2>Pricing</H2>
-          <Lede>Every plan has the full editor, import, and export.</Lede>
+          <Lede>
+            Every plan includes the full editor, OPML import from Workflowy, and
+            export to OPML or Markdown. Try Pro for 14 days without a credit
+            card.
+          </Lede>
           <PricingCompact className="mt-10" />
           <div className="mt-8">
             <StartFree />
           </div>
         </Section>
 
-        <Section>
+        <Section className="grid max-w-5xl gap-8 md:grid-cols-[1fr_2fr]">
           <H2>Questions</H2>
-          <div className="mt-10">
-            <FaqList items={FAQ} />
-          </div>
+          <FaqList items={FAQ} />
         </Section>
 
-        <Section>
+        <Section className="max-w-5xl pb-8 text-center sm:pb-8">
           <H2>Start with one bullet.</H2>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <StartFree />
             <LinkButton
               href="/try"
@@ -293,8 +393,16 @@ export function Landing() {
             </LinkButton>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
-            Generous free plan. No credit card required.
+            10,000 bullets free. No credit card required.
           </p>
+          <img
+            src="/canoe.webp"
+            alt=""
+            loading="lazy"
+            width="1600"
+            height="533"
+            className="mt-8 w-full mix-blend-multiply dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
+          />
         </Section>
       </main>
       <Footer />
