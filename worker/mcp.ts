@@ -482,6 +482,8 @@ function dispatch(
           rpcError(id, INVALID_PARAMS, "tool is not available in the browser"),
         );
       const tool = called && tools.find((t) => t.name === called.name);
+      if (chatgpt && !tool)
+        return Effect.succeed(rpcError(id, INVALID_PARAMS, "Unknown tool"));
       // A signed-in user can see the account screen without entering the
       // outline handler. No outline data, original arguments or ticket leave here.
       if (

@@ -4005,6 +4005,9 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   ).toMatchObject({ error: { code: -32602 } });
   const chatCall = (name: string, args = {}) =>
     feedbackCall(first.access_token, name, args, chatPath);
+  expect(await chatCall("unknown_outline_view")).toMatchObject({
+    error: { code: -32602, message: "Unknown tool" },
+  });
   const unavailable = { outlineAccess: "unavailable" };
   for (const [name, args] of [
     ["show_outline", {}],
