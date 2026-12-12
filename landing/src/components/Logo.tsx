@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
  * Fills use currentColor so it follows the theme (inverts in dark mode);
  * the badge keeps the mark's 7% halo via fill-opacity. Size with a height
  * class — the viewBox preserves the 632:128 ratio. Same artwork as
- * `landing/og.svg` (the og-image source); keep them in sync. */
+ * `public/logo-light.svg` (used by `bun run gen:og`); keep them in sync. */
 export function Logo({ className }: { className?: string }) {
   return (
     <svg

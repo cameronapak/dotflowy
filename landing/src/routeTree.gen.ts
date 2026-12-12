@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiAccessRouteImport } from './routes/ai-access'
+import { Route as BrandGuideRouteImport } from './routes/brand-guide'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CliRouteImport } from './routes/cli'
 import { Route as McpRouteImport } from './routes/mcp'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const AiAccessRoute = AiAccessRouteImport.update({
   id: '/ai-access',
   path: '/ai-access',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BrandGuideRoute = BrandGuideRouteImport.update({
+  id: '/brand-guide',
+  path: '/brand-guide',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChangelogRoute = ChangelogRouteImport.update({
@@ -56,6 +62,7 @@ const TryRoute = TryRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-access': typeof AiAccessRoute
+  '/brand-guide': typeof BrandGuideRoute
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai-access': typeof AiAccessRoute
+  '/brand-guide': typeof BrandGuideRoute
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-access': typeof AiAccessRoute
+  '/brand-guide': typeof BrandGuideRoute
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
@@ -84,13 +93,29 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/sandbar' | '/try'
+    | '/'
+    | '/ai-access'
+    | '/brand-guide'
+    | '/changelog'
+    | '/cli'
+    | '/mcp'
+    | '/sandbar'
+    | '/try'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/sandbar' | '/try'
+  to:
+    | '/'
+    | '/ai-access'
+    | '/brand-guide'
+    | '/changelog'
+    | '/cli'
+    | '/mcp'
+    | '/sandbar'
+    | '/try'
   id:
     | '__root__'
     | '/'
     | '/ai-access'
+    | '/brand-guide'
     | '/changelog'
     | '/cli'
     | '/mcp'
@@ -101,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiAccessRoute: typeof AiAccessRoute
+  BrandGuideRoute: typeof BrandGuideRoute
   ChangelogRoute: typeof ChangelogRoute
   CliRoute: typeof CliRoute
   McpRoute: typeof McpRoute
@@ -122,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/ai-access'
       fullPath: '/ai-access'
       preLoaderRoute: typeof AiAccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/brand-guide': {
+      id: '/brand-guide'
+      path: '/brand-guide'
+      fullPath: '/brand-guide'
+      preLoaderRoute: typeof BrandGuideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/changelog': {
@@ -165,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiAccessRoute: AiAccessRoute,
+  BrandGuideRoute: BrandGuideRoute,
   ChangelogRoute: ChangelogRoute,
   CliRoute: CliRoute,
   McpRoute: McpRoute,

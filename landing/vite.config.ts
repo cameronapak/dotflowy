@@ -31,10 +31,16 @@ export default defineConfig({
       packageVersion: rootPkg.version,
     }),
     tanstackStart({
-      prerender: { enabled: true, crawlLinks: true },
+      prerender: {
+        enabled: true,
+        crawlLinks: true,
+        // The crawler writes responses as text, corrupting linked downloads.
+        filter: ({ path }) => !/\.(png|svg)$/.test(path),
+      },
       pages: [
         { path: "/", prerender: { enabled: true } },
         { path: "/changelog", prerender: { enabled: true } },
+        { path: "/brand-guide", prerender: { enabled: true } },
         { path: "/ai-access", prerender: { enabled: true } },
         { path: "/cli", prerender: { enabled: true } },
         { path: "/mcp", prerender: { enabled: true } },

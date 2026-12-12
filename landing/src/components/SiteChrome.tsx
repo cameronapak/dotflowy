@@ -147,6 +147,7 @@ export function Footer() {
                 What&apos;s new
               </a>
               <a href="/try">Live demo</a>
+              <a href="/brand-guide">Brand guide</a>
             </div>
             <div>
               <h2 className="mb-1 font-semibold text-foreground">Resources</h2>
