@@ -35,6 +35,7 @@
         "termsOfServiceURL": "https://app.dotflowy.com/terms",
         "logo": "./assets/logo.png",
         "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png",
         "brandColor": "#171717"
       },
       "review": {
