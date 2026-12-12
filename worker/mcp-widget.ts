@@ -1,7 +1,7 @@
 import { APP_VERSION } from "./version";
 
 // Hosts cache the template by URI, so bump it when its metadata or HTML changes.
-export const widgetUri = "ui://dotflowy/outline-v6.html";
+export const widgetUri = "ui://dotflowy/outline-v7.html";
 
 export function widgetAssets(app: string) {
   const widgetResource = {
@@ -41,7 +41,10 @@ const timeout = setTimeout(() => fallback(
   : !loaded ? 'Dotflowy did not load inside this view.'
   : 'Dotflowy did not finish signing in.'), 20000);
 function send(method, params, id) {
-  parent.postMessage({jsonrpc:'2.0', method, params, id}, host && host !== 'null' ? host : '*');
+  // Unlike JSON serialization, postMessage preserves an undefined id.
+  const message = {jsonrpc:'2.0', method, params};
+  if (id !== undefined) message.id = id;
+  parent.postMessage(message, host && host !== 'null' ? host : '*');
 }
 function fallback(text) {
   clearTimeout(timeout);
@@ -107,7 +110,7 @@ addEventListener('message', event => {
     if (!frame && host && !window.openai)
       fallback(msg.params?.content?.[0]?.text || 'This result has no Dotflowy sign-in ticket.');
   } else if (host && refreshed && msg.id === 2 && !msg.method) {
-    ticket = msg.result?._meta?.ticket;
+    ticket = viewIn(msg.result)?.ticket;
     deliver(msg.error?.message || msg.result?.content?.[0]?.text);
   }
 });

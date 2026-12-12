@@ -28,7 +28,7 @@ Each request rechecks the grant: the epoch the ticket recorded must still be cur
 
 Every request also rechecks the plan (`agent.use`) and, for writes, `outline.write`. An open read socket gets a lease of at most one minute. The Durable Object closes it before sending anything after the lease, and the client reconnects through the Worker. This bounds revocation lag without putting D1 on the per-keystroke broadcast path.
 
-The frame asks its widget for a fresh ticket a minute before the session ends, and never in the session's first half. `/status` reports time left, not a timestamp, so a device clock cannot skew renewal. The widget calls the app-only `refresh_embed` tool, which mints a ticket with the same checks as the show tools, and the redeem replaces the frame's cookie without remounting the editor. A reopened conversation replays a spent ticket and renews the same way. Each signed-in session may renew once. If renewal fails, the widget shows the text result. Tool visibility is not authorization: `refresh_embed` is hidden from, and refused for, callers without OAuth.
+The frame asks its widget for a fresh ticket a minute before the session ends, and never in the session's first half. `/status` reports time left, not a timestamp, so a device clock cannot skew renewal. The widget reads both initial and renewed tickets from direct or wrapped MCP results. The widget calls the app-only `refresh_embed` tool, which mints a ticket with the same checks as the show tools, and the redeem replaces the frame's cookie without remounting the editor. A reopened conversation replays a spent ticket and renews the same way. Each signed-in session may renew once. If renewal fails, the widget shows the text result. Tool visibility is not authorization: `refresh_embed` is hidden from, and refused for, callers without OAuth.
 
 ## What the session reaches
 
@@ -40,7 +40,7 @@ The client stays on outline views. The gate renders no login, consent or public 
 
 Only `/embed` and `/embed/<node>` allow `https://chatgpt.com https://*.web-sandbox.oaiusercontent.com`. Every other page, including login and OAuth consent, keeps `'self' https://dotflowy.com`, so ChatGPT cannot frame them and the landing demo still reloads inside its frame after zooming.
 
-The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. It repeats the frame domain and app domain under ChatGPT's compatibility keys, `openai/widgetCSP.frame_domains` and `openai/widgetDomain`, because ChatGPT blocks a nested frame unless its allowlist names the frame's origin. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v6`) because hosts cache it.
+The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. It repeats the frame domain and app domain under ChatGPT's compatibility keys, `openai/widgetCSP.frame_domains` and `openai/widgetDomain`, because ChatGPT blocks a nested frame unless its allowlist names the frame's origin. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v7`) because hosts cache it.
 
 ## Considered
 
