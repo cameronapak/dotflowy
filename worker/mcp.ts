@@ -171,7 +171,10 @@ export function mcpCorsPreflight(): Response {
 /** One tools/list entry: the tool's name, doc, and registry-derived input
  *  schema (a JSON Schema document, per toJsonSchemaDocument). */
 interface ToolDescriptor {
-  _meta?: { ui: { resourceUri: string } | { visibility: ["app"] } };
+  _meta?: {
+    ui: { resourceUri: string } | { visibility: ["app"] };
+    "openai/ui"?: { entrypoints: { type: "global" | "thread" }[] };
+  };
   name: string;
   description: string;
   inputSchema: EffectJsonSchema.JsonSchema;
@@ -225,6 +228,11 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
     },
   };
   if (tool.widget) descriptor._meta = { ui: { resourceUri: widgetUri } };
+  if (tool.name === "show_outline" && descriptor._meta) {
+    descriptor._meta["openai/ui"] = {
+      entrypoints: [{ type: "global" }, { type: "thread" }],
+    };
+  }
   if (tool.appOnly) descriptor._meta = { ui: { visibility: ["app"] } };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;

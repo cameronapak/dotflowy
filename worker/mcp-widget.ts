@@ -1,7 +1,7 @@
 import { APP_VERSION } from "./version";
 
 // Hosts cache the template by URI, so bump it when its metadata or HTML changes.
-export const widgetUri = "ui://dotflowy/outline-v7.html";
+export const widgetUri = "ui://dotflowy/outline-v8.html";
 
 export function widgetAssets(app: string) {
   const widgetResource = {
@@ -13,6 +13,10 @@ export function widgetAssets(app: string) {
         domain: app,
         prefersBorder: true,
         csp: { frameDomains: [app], resourceDomains: [], connectDomains: [] },
+      },
+      "openai/ui": {
+        availableDisplayModes: ["inline", "fullscreen"],
+        preferredDisplayMode: "inline",
       },
       // ChatGPT's compatibility keys for the same settings. Without an
       // allowed frame domain, the widget sandbox blocks the app frame before
@@ -30,7 +34,7 @@ export function widgetAssets(app: string) {
 <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}body{font:14px system-ui;color-scheme:light dark}p{padding:16px;white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
 <body><p role="status">Opening Dotflowy…</p><script>
 const app = ${JSON.stringify(app)};
-let host, frame, ticket, loaded = false, refreshed = false;
+let host, frame, ticket, fullscreen = false, loaded = false, refreshed = false;
 // Each fallback names the step that failed, so a report from one device says
 // where the view stopped: the host handshake, the tool result, the frame load,
 // or sign-in.
@@ -49,7 +53,7 @@ function send(method, params, id) {
 function fallback(text) {
   clearTimeout(timeout);
   const p = document.createElement('p');
-  p.textContent = (text ? text + ' ' : '') + 'Use the text result in this conversation.';
+  p.textContent = (text ? text + ' ' : '') + (fullscreen ? 'Reopen Dotflowy to try again.' : 'Use the text result in this conversation.');
   document.body.replaceChildren(p);
 }
 function deliver(reason) {
@@ -99,7 +103,8 @@ addEventListener('message', event => {
   if (!host && msg.id === 1 && msg.result) {
     host = event.origin;
     send('ui/notifications/initialized', {});
-    send('ui/notifications/size-changed', {height:480});
+    fullscreen = msg.result.hostContext?.displayMode === 'fullscreen';
+    if (!fullscreen) send('ui/notifications/size-changed', {height:480});
     fromOpenAI();
   } else if (msg.method === 'ui/notifications/tool-result') {
     // Accepted before the handshake reply too: a host may send the result

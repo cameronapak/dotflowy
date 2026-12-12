@@ -471,6 +471,18 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
+  expect(tool("show_outline")._meta["openai/ui"]).toEqual({
+    entrypoints: [{ type: "global" }, { type: "thread" }],
+  });
+  expect(tool("show_search")._meta["openai/ui"]).toBeUndefined();
+  expect(tool("show_today")._meta["openai/ui"]).toBeUndefined();
+  const launch = await rpc(store, "tools/call", {
+    name: "show_outline",
+    arguments: {},
+  });
+  expect(await launch.json()).toMatchObject({
+    result: { content: [{ type: "text" }] },
+  });
   const uri = tool("show_outline")._meta.ui.resourceUri;
   expect(
     await (await rpc(store, "resources/read", { uri })).json(),
@@ -484,6 +496,10 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
               domain: "http://test",
               prefersBorder: true,
               csp: { frameDomains: ["http://test"] },
+            },
+            "openai/ui": {
+              availableDisplayModes: ["inline", "fullscreen"],
+              preferredDisplayMode: "inline",
             },
             // ChatGPT blocks the app frame unless one of these allows it.
             "openai/widgetCSP": { frame_domains: ["http://test"] },
