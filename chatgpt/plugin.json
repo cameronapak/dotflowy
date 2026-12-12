@@ -22,9 +22,7 @@
         "shortDescription": "Outline notes and tasks",
         "developerName": "FAITH TOOLS SOFTWARE SOLUTIONS, LLC",
         "category": "Productivity",
-        "capabilities": [
-          "Interactive"
-        ],
+        "capabilities": ["Interactive"],
         "defaultPrompt": [
           "Help me plan my day using my unfinished tasks.",
           "Turn this conversation into a project outline.",
@@ -36,8 +34,8 @@
         "privacyPolicyURL": "https://app.dotflowy.com/privacy",
         "termsOfServiceURL": "https://app.dotflowy.com/terms",
         "logo": "./assets/logo.png",
-        "composerIcon": "./assets/icon.png",
-        "composerIconDark": "./assets/icon-dark.png",
+        "composerIcon": "./assets/logo.png",
+        "composerIconDark": "./assets/logo.png",
         "brandColor": "#171717"
       },
       "review": {
@@ -100,9 +98,7 @@
         "commerce_description": "Users access features of an existing Dotflowy account. Dotflowy handles subscriptions on its own website. The plugin does not process payments."
       },
       "publication": {
-        "countries": [
-          "US"
-        ],
+        "countries": ["US"],
         "release_notes": "Open Dotflowy from the sidebar or beside a chat. Accounts without AI access now see account help and can continue on the web."
       }
     }
