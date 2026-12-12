@@ -1,5 +1,15 @@
 # dotflowy
 
+## 0.5.0
+
+### Minor Changes
+
+- ad06292: Add `update --bookmarked` and `update --no-bookmarked` for MCP bookmark support. Repeated pin requests preserve bookmark order, including on mirror instances.
+
+### Patch Changes
+
+- c3ba82d: Document the new search options: `word:` for whole words, `case:` for exact case, and `/pattern/` for regular expressions. `dotflowy search` gets them through the server's search.
+
 ## 0.4.0
 
 ### Minor Changes
