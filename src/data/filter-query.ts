@@ -14,6 +14,7 @@ import type { Node, TreeIndex } from "./tree";
 
 import { localDateKey } from "./date-links";
 import { flattenInline } from "./inline-text";
+import { linkHosts } from "./links";
 import { parseTags } from "./tags";
 import { childrenOf, trueSourceOf } from "./tree";
 import { rowKeyFor } from "./visible-order";
@@ -113,7 +114,7 @@ export function buildFilterOperatorMap(
 // the space-separated AND. Negation rides on the term.
 
 /** A free-text or quoted-phrase term: case-insensitive substring over
- *  `flattenInline(node.text)`. */
+ *  `flattenInline(node.text)` or over a link's domain (ADR 0103). */
 export interface TextTerm {
   type: "text";
   value: string;
@@ -128,6 +129,15 @@ export interface PatternTerm {
   type: "pattern";
   source: string;
   regex: RegExp;
+  negated: boolean;
+}
+
+/** A `site:` term: a link, bare URL, or embed whose host is `domain` or one of
+ *  its subdomains. A domain without a dot, such as `github`, matches any host
+ *  with that label (github.com, github.io). */
+export interface SiteTerm {
+  type: "site";
+  domain: string;
   negated: boolean;
 }
 
@@ -151,7 +161,7 @@ export interface OperatorTerm {
   negated: boolean;
 }
 
-export type Term = TextTerm | PatternTerm | TagTerm | OperatorTerm;
+export type Term = TextTerm | PatternTerm | SiteTerm | TagTerm | OperatorTerm;
 
 /** A group of OR-ed terms (one or more). */
 export interface QueryGroup {
@@ -325,6 +335,16 @@ function classify(token: string): Item {
   if (m) {
     const key = m[1]!.toLowerCase();
     const rawVal = m[2]!;
+    if (key === "site") {
+      // Accept a pasted URL or path: keep only the host, minus `www.`.
+      const domain = unquote(rawVal)
+        .toLowerCase()
+        .replace(/^[a-z]+:\/\//, "")
+        .replace(/[/?#].*$/, "")
+        .replace(/^www\./, "");
+      if (!domain) return { kind: "skip" };
+      return { kind: "term", term: { type: "site", domain, negated } };
+    }
     // `word:` and `case:` are core text options, not registered operators:
     // they keep the value's case and accept a quoted phrase.
     if (key === "word" || key === "case") {
@@ -410,10 +430,19 @@ function termMatches(
 ): boolean {
   let hit: boolean;
   switch (term.type) {
-    case "text":
-      hit = flattenInline(node.text, today)
-        .toLowerCase()
-        .includes(term.value.toLowerCase());
+    case "text": {
+      const value = term.value.toLowerCase();
+      hit =
+        flattenInline(node.text, today).toLowerCase().includes(value) ||
+        linkHosts(node.text).some((host) => host.includes(value));
+      break;
+    }
+    case "site":
+      hit = linkHosts(node.text).some((host) =>
+        term.domain.includes(".")
+          ? host === term.domain || host.endsWith(`.${term.domain}`)
+          : host.split(".").includes(term.domain),
+      );
       break;
     case "pattern":
       hit = term.regex.test(flattenInline(node.text, today));
