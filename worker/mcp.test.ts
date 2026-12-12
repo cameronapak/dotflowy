@@ -475,7 +475,15 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
+  for (const name of ["preview_outline", "show_outline", "show_today"])
+    expect(tool(name)._meta.ui.resourceUri).toBe(
+      "ui://dotflowy/outline-v1.html",
+    );
+  expect(tool("get_outline")._meta).toBeUndefined();
   const expectedHints = {
+    show_outline: [true, false],
+    show_today: [true, false],
+    preview_outline: [true, false],
     submit_feedback: [false, false],
     list_my_feedback: [true, false],
     get_pro_trial: [true, false],
@@ -607,7 +615,7 @@ test("protocol faults map to their JSON-RPC codes and GET is declined", async ()
   const { store } = makeStore();
   // SAFETY: parsed from the error body our own handler serializes; field checked by the expect below.
   expect(
-    ((await (await rpc(store, "resources/list")).json()) as any).error.code,
+    ((await (await rpc(store, "unknown/method")).json()) as any).error.code,
   ).toBe(-32601);
   expect((await callTool(store, "not_a_tool", {})).error?.code).toBe(-32602);
   expect((await callTool(store, "add_node", { text: 42 })).error?.code).toBe(
@@ -1628,4 +1636,51 @@ test("a store fault surfaces as a tool error with the real message", async () =>
   const json = await callTool(broken, "get_outline", {});
   expect(json.result?.isError).toBe(true);
   expect(toolText(json)).toContain("too many terms in compound SELECT");
+});
+
+test("MCP Apps expose a static resource and redacted views without writes", async () => {
+  const { store, nodes, kv } = makeStore([
+    createNode({ id: "a", text: "Read ||private||" }),
+  ]);
+  // SAFETY: Our RPC handler serializes the list. The read below exercises the advertised URI.
+  const list = (await (await rpc(store, "resources/list")).json()) as {
+    result: { resources: { uri: string }[] };
+  };
+  const uri = list.result.resources[0]!.uri;
+  expect(
+    await callTool(store, "show_outline", {
+      nodeId: "a",
+      proposedText: "Changed",
+    }),
+  ).toMatchObject({ result: { isError: true } });
+  const branch = makeStore(fixture());
+  expect(
+    await callTool(branch.store, "show_outline", {
+      nodeId: "a",
+      proposedText: "Changed",
+    }),
+  ).toMatchObject({ result: { _meta: { proposedText: "Changed" } } });
+  expect(branch.nodes.get("a")?.text).toBe("alpha");
+  // SAFETY: The assertions below check the static text returned by our handler.
+  const html = (await (await rpc(store, "resources/read", { uri })).json()) as {
+    result: { contents: { text: string }[] };
+  };
+  expect(html.result.contents[0]?.text).toContain("ui/initialize");
+  expect(JSON.stringify(html)).not.toContain("private");
+  expect(await callTool(store, "show_outline", { nodeId: "a" })).toMatchObject({
+    result: { _meta: { rows: [{ id: "a", text: "Read [spoiler]" }] } },
+  });
+  expect(
+    await callTool(store, "show_today", { date: "2026-12-11" }),
+  ).toMatchObject({ result: { _meta: { rows: [] } } });
+  const draft = [{ text: "Draft", children: [{ text: "Test", isTask: true }] }];
+  expect(
+    await callTool(store, "preview_outline", { nodes: draft }),
+  ).toMatchObject({ result: { _meta: { draft } } });
+  expect(nodes.size).toBe(1);
+  expect(kv.size).toBe(0);
+  await callTool(store, "add_subtree", { date: "2026-12-11", nodes: draft });
+  expect(
+    JSON.stringify(await callTool(store, "show_today", { date: "2026-12-11" })),
+  ).toContain("Draft");
 });

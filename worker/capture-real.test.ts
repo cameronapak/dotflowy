@@ -4325,7 +4325,10 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       "get_outline",
       "get_pro_trial",
       "list_my_feedback",
+      "preview_outline",
       "search_nodes",
+      "show_outline",
+      "show_today",
     ],
   );
   const captured = await api("/api/capture", captureKey, {

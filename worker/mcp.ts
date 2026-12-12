@@ -10,7 +10,7 @@
  * declined with 405. Outline state stays in the per-user DO; feedback stays in D1.
  * See docs/adr/0026-agent-native-mcp-server.md.
  *
- * The protocol surface is small on purpose: initialize / ping / tools. Tool
+ * The protocol surface is small on purpose: initialize / ping / tools / resources. Tool
  * input schemas are DERIVED from the registry's Effect Schemas
  * (`Schema.toJsonSchemaDocument`), so the contract `tools/list` publishes and
  * the validator `tools/call` enforces are the same value (ADR 0014's rule).
@@ -37,6 +37,7 @@ import {
   type ToolResult,
   tools,
 } from "./mcp-tools";
+import { widgetHtml, widgetResource } from "./mcp-widget";
 import { APP_VERSION } from "./version";
 
 // --- Protocol constants -------------------------------------------------------
@@ -170,6 +171,7 @@ export function mcpCorsPreflight(): Response {
 /** One tools/list entry: the tool's name, doc, and registry-derived input
  *  schema (a JSON Schema document, per toJsonSchemaDocument). */
 interface ToolDescriptor {
+  _meta?: { ui: { resourceUri: string } };
   name: string;
   description: string;
   inputSchema: EffectJsonSchema.JsonSchema;
@@ -187,11 +189,17 @@ interface ToolDescriptor {
 type RpcResult =
   | {
       protocolVersion: string;
-      capabilities: { tools: { listChanged: boolean } };
+      capabilities: {
+        tools: { listChanged: boolean };
+        resources?: Record<string, never>;
+      };
       serverInfo: typeof SERVER_INFO;
       instructions: string;
     }
   | { tools: ToolDescriptor[] }
+  | { resources: (typeof widgetResource)[] }
+  | { contents: { uri: string; mimeType: string; text: string }[] }
+  | { resourceTemplates: never[] }
   | ToolResult
   | Record<string, never>;
 
@@ -215,6 +223,8 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
       openWorldHint: tool.openWorld ?? false,
     },
   };
+  if (tool.widget)
+    descriptor._meta = { ui: { resourceUri: widgetResource.uri } };
   if (tool.output) descriptor.outputSchema = publishedSchema(tool.output);
   return descriptor;
 };
@@ -250,7 +260,11 @@ const decodeOrNull = <
   return result._tag === "Some" ? result.value : null;
 };
 
-function handleInitialize(id: JsonRpcId, params: RpcJson): Response {
+function handleInitialize(
+  id: JsonRpcId,
+  params: RpcJson,
+  browser: boolean,
+): Response {
   const parsed = decodeOrNull(InitializeParamsSchema, params ?? {});
   const requested = parsed?.protocolVersion;
   const protocolVersion =
@@ -259,7 +273,10 @@ function handleInitialize(id: JsonRpcId, params: RpcJson): Response {
       : LATEST_PROTOCOL_VERSION;
   return rpcResult(id, {
     protocolVersion,
-    capabilities: { tools: { listChanged: false } },
+    capabilities: {
+      tools: { listChanged: false },
+      ...(!browser && { resources: {} }),
+    },
     serverInfo: SERVER_INFO,
     instructions: SERVER_INSTRUCTIONS,
   });
@@ -357,7 +374,36 @@ function dispatch(
 
   switch (message.method) {
     case "initialize":
-      return Effect.succeed(handleInitialize(id, message.params));
+      return Effect.succeed(handleInitialize(id, message.params, browser));
+    case "resources/list":
+    case "resources/templates/list":
+    case "resources/read": {
+      if (browser)
+        return Effect.succeed(
+          rpcError(id, METHOD_NOT_FOUND, "resources unavailable"),
+        );
+      if (message.method === "resources/list")
+        return Effect.succeed(rpcResult(id, { resources: [widgetResource] }));
+      if (message.method === "resources/templates/list")
+        return Effect.succeed(rpcResult(id, { resourceTemplates: [] }));
+      const params = decodeOrNull(
+        Schema.Struct({ uri: Schema.String }),
+        message.params,
+      );
+      return Effect.succeed(
+        params?.uri === widgetResource.uri
+          ? rpcResult(id, {
+              contents: [
+                {
+                  uri: widgetResource.uri,
+                  mimeType: widgetResource.mimeType,
+                  text: widgetHtml,
+                },
+              ],
+            })
+          : rpcError(id, -32002, "Unknown resource"),
+      );
+    }
     case "ping":
       return Effect.succeed(rpcResult(id, {}));
     case "tools/list":

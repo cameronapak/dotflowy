@@ -309,3 +309,15 @@ are exempt from the blanket paid outline gate. New connection disclosures mentio
 only for admins. No new scopes, grants or permission configuration are introduced.
 Persistence, retries and the bounded admin output are specified in
 [ADR 0087](./0087-membership-experience.md#agent-feedback-access).
+
+## Interactive views
+
+The remote server advertises one versioned, static MCP Apps resource.
+Only explicit presentation tools link to it. Ordinary reads stay text-based
+and WebMCP keeps its signed-in tab boundary. The widget receives redacted
+rows through the host and calls existing tools for mutations. It has no
+credentials or direct network access. A preview never writes to the store.
+
+The widget uses browser controls and a local countdown to keep it independent
+of the SPA, its collections and the editor's Focus session lifecycle.
+Closing the frame discards unsaved changes and the timer.

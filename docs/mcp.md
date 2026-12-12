@@ -264,3 +264,25 @@ full Workflowy migration belongs in the app UI.
 
 When you add an MCP tool, update the ordered tool-name list in
 `worker/mcp.test.ts`. The test asserts the registry order, not just presence.
+
+## Interactive outlines in ChatGPT
+
+The [plugin source](../chatgpt/plugin.json) uses the same OAuth connection as
+other remote clients. Granting access covers the entire outline, even when you
+open a single branch. The widget doesn't narrow the permissions of the token.
+
+- Use `preview_outline` to edit a nested draft. Choose the top level, Today,
+  or a parent from search results. **Save outline** calls `add_subtree` once.
+- Use `show_outline` for an existing branch. You can zoom, fold branches,
+  edit plain text, add children, complete tasks, open nodes in Dotflowy, or mirror a node to Today. Pass `nodeId` and `proposedText` to preview one edit. Review the original and suggested text before saving.
+- Use `show_today` with a local date or time zone to read a daily note.
+  **Open tasks** pages through unfinished tasks in groups of 50.
+- **Focus** starts a local 25-minute timer. Fullscreen and picture-in-picture
+  depend on host support. Reopening the widget loads a snapshot. Recheck the
+  outline before repeating a save if the host loses the response.
+
+For a private test, connect a development Worker through the
+[ChatGPT MCP testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt).
+The packaged server URL points to production. For staging, change the URL in
+a copy of `chatgpt/mcp.json`. Test with a disposable account. Preview a plan,
+save it to Today, then reopen Today and check the task in the editor.

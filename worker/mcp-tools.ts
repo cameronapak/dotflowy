@@ -71,6 +71,7 @@ import {
   formatOutlineLines,
   guardForestSize,
   type SubtreeInput,
+  type OutlineLine,
   planAddNode,
   planAddSubtree,
   planAddSubtreeToDaily,
@@ -134,6 +135,14 @@ export class ToolError extends Data.TaggedError("ToolError")<{
 }
 
 export interface ToolResult {
+  _meta?:
+    | { draft: readonly SubtreeInput[] }
+    | {
+        rows: readonly OutlineLine[];
+        truncated: boolean;
+        day?: string;
+        proposedText?: string;
+      };
   content: Array<{ type: "text"; text: string }>;
   structuredContent?:
     | SearchPage
@@ -165,6 +174,7 @@ export type ToolPermission = Extract<
 
 export interface ToolDef {
   name: string;
+  widget?: boolean;
   /** Human-readable name published as MCP `annotations.title`. */
   title: string;
   description: string;
@@ -995,7 +1005,133 @@ const SubmitFeedbackInput = Schema.Struct({
   message: FeedbackSubmission.fields.message,
 });
 
+const PreviewInput = Schema.Struct({ nodes: AddSubtreeInput.fields.nodes });
+const ShowInput = Schema.Struct({
+  ...GetOutlineInput.fields,
+  proposedText: optional(
+    Schema.String.annotate({
+      description:
+        "Optional replacement text for the specified nodeId. Present for review only. Never propose replacing a redacted node.",
+    }),
+  ),
+});
+const TodayInput = Schema.Struct({ date: dateField, timeZone: timeZoneField });
+function displayOutline(
+  store: OutlineStore,
+  nodeId: string | null,
+  maxDepth: number,
+  day?: string,
+  proposedText?: string,
+) {
+  return Effect.gen(function* () {
+    const index = yield* loadIndex(store);
+    if (proposedText !== undefined && !nodeId)
+      return yield* new ToolError({
+        reason: "A proposed edit requires nodeId.",
+      });
+    const { lines, truncated } =
+      day && !nodeId
+        ? { lines: [], truncated: false }
+        : yield* unwrap(
+            flattenSubtree(index, nodeId, {
+              maxDepth,
+              maxNodes: MAX_OUTLINE_NODES,
+            }),
+          );
+    const root = lines[0];
+    if (
+      proposedText !== undefined &&
+      (!root ||
+        root.locked ||
+        root.kind ||
+        root.mirrorOf ||
+        root.text.includes("[spoiler]"))
+    )
+      return yield* new ToolError({
+        reason:
+          "Choose an unlocked, unredacted plain node or task for a proposed edit.",
+      });
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text:
+            (proposedText === undefined
+              ? ""
+              : "Unsaved suggestion: " + proposedText + "\n") +
+            (day ? day + "\n" : "") +
+            (formatOutlineLines(lines) || "No nodes yet.") +
+            (truncated ? "\nOutline truncated. Open a smaller branch." : ""),
+        },
+      ],
+      _meta: { rows: lines, truncated, day, proposedText },
+    };
+  });
+}
 export const tools: ReadonlyArray<ToolDef> = [
+  {
+    name: "preview_outline",
+    title: "Preview a draft",
+    widget: true,
+    description:
+      "Show a new nested plan for editing and destination selection. Saves nothing. Let the user save in the widget.",
+    input: PreviewInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof PreviewInput.Type) =>
+      Effect.succeed({
+        content: [
+          {
+            type: "text" as const,
+            text: "Unsaved outline preview. " + JSON.stringify(input.nodes),
+          },
+        ],
+        _meta: { draft: input.nodes },
+      }),
+  },
+  {
+    name: "show_outline",
+    title: "Show interactive outline",
+    widget: true,
+    description:
+      "Display a browsable outline with task controls. Prefer a specific nodeId. Pass proposedText to preview a single edit without writing. Use get_outline for background reads.",
+    input: ShowInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof ShowInput.Type, store) =>
+      displayOutline(
+        store,
+        input.nodeId ?? null,
+        input.maxDepth ?? Infinity,
+        undefined,
+        input.proposedText ?? undefined,
+      ),
+  },
+  {
+    name: "show_today",
+    title: "Show daily note",
+    widget: true,
+    description:
+      "Display the daily note without creating it. Pass the user's IANA timeZone or explicit local date. Defaults to UTC.",
+    input: TodayInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof TodayInput.Type, store) =>
+      Effect.gen(function* () {
+        const day = yield* resolveDateKey(
+          input.date,
+          input.timeZone,
+          yield* Clock.currentTimeMillis,
+        );
+        const map = yield* loadDailyReverseMap(store);
+        return yield* displayOutline(
+          store,
+          Array.from(map).find(([, key]) => key === day)?.[0] ?? null,
+          Infinity,
+          day,
+        );
+      }),
+  },
   {
     name: "submit_feedback",
     title: "Send Dotflowy feedback",
