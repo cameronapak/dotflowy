@@ -1,5 +1,13 @@
 # dotflowy
 
+## 3.22.3
+
+### Patch Changes
+
+- b058178: Reopened Dotflowy views can sign in again when ChatGPT wraps the renewed ticket in an MCP result.
+
+  Dotflowy omits the request ID from startup notifications so hosts can recognize when the view is ready.
+
 ## 3.22.2
 
 ### Patch Changes
