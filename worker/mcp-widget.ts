@@ -1,7 +1,7 @@
 import { APP_VERSION } from "./version";
 
 // Hosts cache the template by URI, so bump it when its metadata or HTML changes.
-export const widgetUri = "ui://dotflowy/outline-v4.html";
+export const widgetUri = "ui://dotflowy/outline-v6.html";
 
 export function widgetAssets(app: string) {
   const widgetResource = {
@@ -36,7 +36,8 @@ let host, frame, ticket, loaded = false, refreshed = false;
 // or sign-in.
 const timeout = setTimeout(() => fallback(
   !host ? 'ChatGPT did not start this view.'
-  : !frame ? 'This view received no Dotflowy result.'
+  : !frame ? 'This view received no Dotflowy result (result _meta: ' + seen
+    + '; window.openai: ' + (window.openai ? keys(window.openai.toolResponseMetadata) : 'absent') + ').'
   : !loaded ? 'Dotflowy did not load inside this view.'
   : 'Dotflowy did not finish signing in.'), 20000);
 function send(method, params, id) {
@@ -54,6 +55,29 @@ function deliver(reason) {
   frame.contentWindow.postMessage({type:'dotflowy-ticket', ticket}, app);
   ticket = undefined;
 }
+function open(view) {
+  if (frame || !view?.ticket) return;
+  const url = new URL('/embed/' + encodeURIComponent(view.nodeId ?? ''), app);
+  if (!url.pathname.startsWith('/embed/')) return fallback('This result has an invalid view.');
+  if (view.query) url.searchParams.set('q', view.query);
+  ticket = view.ticket;
+  frame = document.createElement('iframe');
+  frame.title = 'Dotflowy outline';
+  frame.src = url.href;
+  document.body.replaceChildren(frame);
+}
+// ChatGPT web replaces the notification's _meta with its own keys and does
+// not resend the result after a remount. window.openai.toolResponseMetadata
+// keeps the whole MCP result, wrapped in mcp_tool_result or call_tool_result.
+function viewIn(m) {
+  return [m?._meta, m?.mcp_tool_result?._meta, m?.call_tool_result?._meta,
+    m?.call_tool_result?.mcp_tool_result?._meta, m].find(v => v?.ticket);
+}
+// Key names only, never values: the fallback names what the host delivered.
+const keys = o => o && typeof o === 'object' ? Object.keys(o).join(',') || 'empty' : typeof o;
+let seen = 'none';
+const fromOpenAI = () => open(viewIn(window.openai?.toolResponseMetadata));
+addEventListener('openai:set_globals', fromOpenAI);
 addEventListener('message', event => {
   const msg = event.data;
   if (frame && event.source === frame.contentWindow && event.origin === app) {
@@ -73,23 +97,21 @@ addEventListener('message', event => {
     host = event.origin;
     send('ui/notifications/initialized', {});
     send('ui/notifications/size-changed', {height:480});
-  } else if (host && msg.method === 'ui/notifications/tool-result' && !frame) {
-    const view = msg.params?._meta;
-    if (!view?.ticket)
-      return fallback(msg.params?.content?.[0]?.text || 'This result has no Dotflowy sign-in ticket.');
-    ticket = view.ticket;
-    const url = new URL('/embed/' + encodeURIComponent(view.nodeId ?? ''), app);
-    if (!url.pathname.startsWith('/embed/')) return fallback('This result has an invalid view.');
-    if (view.query) url.searchParams.set('q', view.query);
-    frame = document.createElement('iframe');
-    frame.title = 'Dotflowy outline';
-    frame.src = url.href;
-    document.body.replaceChildren(frame);
+    fromOpenAI();
+  } else if (msg.method === 'ui/notifications/tool-result') {
+    // Accepted before the handshake reply too: a host may send the result
+    // first, and dropping it leaves the view empty.
+    seen = keys(msg.params?._meta);
+    open(viewIn(msg.params) ?? viewIn(window.openai?.toolResponseMetadata));
+    // In ChatGPT the ticket may still arrive through openai:set_globals.
+    if (!frame && host && !window.openai)
+      fallback(msg.params?.content?.[0]?.text || 'This result has no Dotflowy sign-in ticket.');
   } else if (host && refreshed && msg.id === 2 && !msg.method) {
     ticket = msg.result?._meta?.ticket;
     deliver(msg.error?.message || msg.result?.content?.[0]?.text);
   }
 });
+fromOpenAI();
 send('ui/initialize', {appInfo:{name:'Dotflowy',version:${JSON.stringify(APP_VERSION)}},
   appCapabilities:{availableDisplayModes:['inline','fullscreen']}, protocolVersion:'2026-01-26'}, 1);
 </script></body></html>`;
