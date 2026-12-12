@@ -485,6 +485,8 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
               prefersBorder: true,
               csp: { frameDomains: ["http://test"] },
             },
+            // ChatGPT blocks the app frame unless one of these allows it.
+            "openai/widgetCSP": { frame_domains: ["http://test"] },
           },
         },
       ],

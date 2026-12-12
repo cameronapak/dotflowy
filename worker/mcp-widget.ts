@@ -1,6 +1,7 @@
 import { APP_VERSION } from "./version";
 
-export const widgetUri = "ui://dotflowy/outline-v3.html";
+// Hosts cache the template by URI, so bump it when its metadata or HTML changes.
+export const widgetUri = "ui://dotflowy/outline-v4.html";
 
 export function widgetAssets(app: string) {
   const widgetResource = {
@@ -12,6 +13,15 @@ export function widgetAssets(app: string) {
         domain: app,
         prefersBorder: true,
         csp: { frameDomains: [app], resourceDomains: [], connectDomains: [] },
+      },
+      // ChatGPT's compatibility keys for the same settings. Without an
+      // allowed frame domain, the widget sandbox blocks the app frame before
+      // it makes any request.
+      "openai/widgetDomain": app,
+      "openai/widgetCSP": {
+        frame_domains: [app],
+        resource_domains: [],
+        connect_domains: [],
       },
     },
   };
