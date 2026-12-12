@@ -44,6 +44,10 @@ function git(dir: string, ...args: string[]) {
   return result.out;
 }
 
+/** A formatted plugin manifest with a short array, as oxfmt writes it. */
+const pluginSource = (version: string) =>
+  `{\n  "name": "dotflowy",\n  "version": "${version}",\n  "countries": ["US"]\n}\n`;
+
 function fixture(fragments: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "dotflowy-release-"));
   fixtures.push(dir);
@@ -71,10 +75,7 @@ function fixture(fragments: Record<string, string> = {}) {
     join(dir, "package.json"),
     JSON.stringify({ name: "dotflowy", version: "1.2.3", private: true }),
   );
-  writeFileSync(
-    join(dir, "chatgpt/plugin.json"),
-    JSON.stringify({ name: "dotflowy", version: "1.2.3" }),
-  );
+  writeFileSync(join(dir, "chatgpt/plugin.json"), pluginSource("1.2.3"));
   writeFileSync(
     join(dir, "CHANGELOG.md"),
     "# dotflowy\n\n## 1.2.3\n\nInitial release.\n",
@@ -337,9 +338,10 @@ test("mixed news archives every fragment, uses the highest bump, and retries wit
   expect(
     JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version,
   ).toBe("1.3.0");
-  expect(
-    JSON.parse(readFileSync(join(dir, "chatgpt/plugin.json"), "utf8")),
-  ).toEqual({ name: "dotflowy", version: "1.3.0" });
+  // Only the version changes, so the formatter's compact arrays survive.
+  expect(readFileSync(join(dir, "chatgpt/plugin.json"), "utf8")).toBe(
+    pluginSource("1.3.0"),
+  );
   for (const [name, source] of Object.entries(fragments)) {
     expect(readFileSync(join(dir, "changelog/1.3.0", name), "utf8")).toBe(
       source,
