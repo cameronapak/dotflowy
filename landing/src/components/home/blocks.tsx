@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { AppPage, Row } from "@/components/home/app-parts";
 import { APP_URL, LinkButton } from "@/components/SiteChrome";
 import { releases } from "@/lib/changelog-data";
 import { cn } from "@/lib/utils";
@@ -12,58 +11,6 @@ export function recentReleaseCount(days = 30) {
   if (!newest) return 0;
   const cutoff = new Date(newest).getTime() - days * 86_400_000;
   return releases.filter((r) => new Date(r.date).getTime() >= cutoff).length;
-}
-
-export function Dot({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "size-1.5 shrink-0 rounded-full bg-foreground/70",
-        className,
-      )}
-    />
-  );
-}
-
-export type MockRow = {
-  text: ReactNode;
-  depth?: number;
-  task?: "open" | "done";
-  /** Created by an agent: the provenance sparkle. */
-  agent?: boolean;
-};
-
-/** An HTML stand-in for the editor, built from the measured app parts. */
-export function OutlineMock({
-  title,
-  crumbs,
-  rows,
-  className,
-  footer,
-}: {
-  title?: ReactNode;
-  crumbs?: string[];
-  rows: MockRow[];
-  className?: string;
-  footer?: ReactNode;
-}) {
-  return (
-    <div className={cn("text-[17px]", className)}>
-      <AppPage
-        crumbs={crumbs ?? []}
-        title={title}
-        className="bg-card shadow-[0_16px_40px_-16px_rgb(0_0_0/0.14)] dark:shadow-none"
-      >
-        {rows.map((r, i) => (
-          <Row key={i} depth={r.depth} task={r.task} agent={r.agent}>
-            {r.text}
-          </Row>
-        ))}
-        {footer}
-      </AppPage>
-    </div>
-  );
 }
 
 export type Faq = { q: string; a: string };
@@ -134,57 +81,66 @@ export function PricingCompact({ className }: { className?: string }) {
   const plans = [
     {
       name: "Free",
+      image: "/gear-0.webp",
       price: "$0",
       per: "",
       line: "10,000 bullets. At the limit nothing locks: you can still read, edit, and export.",
     },
     {
       name: "Pro",
+      image: "/gear-1.webp",
       price: "$5",
       per: "/mo or $48/yr",
-      line: "No bullet limit. Every theme, AI apps over MCP, the CLI, and private ideas and questions to Cam. Your subscription funds Dotflowy's development.",
+      line: "Unlimited bullets, every theme, ChatGPT, MCP agents, and the CLI. Send ideas and questions directly to Cam.",
       accent: true,
     },
     {
       name: "Founding",
+      image: "/gear-2.webp",
       price: "$99",
       per: "for 3 years",
       line: "Pro for 3 years, paid once, to back Dotflowy early. 50 seats. Renews after 3 years unless you cancel.",
     },
   ];
   return (
-    <div
-      className={cn(
-        "divide-y divide-border rounded-xl border border-border bg-card",
-        className,
-      )}
-    >
+    <div className={cn("grid gap-4 text-left md:grid-cols-3", className)}>
       {plans.map((p) => (
         <div
           key={p.name}
-          className="grid gap-1 p-5 sm:grid-cols-[9rem_1fr] sm:gap-6"
+          className={cn(
+            "rounded-2xl border p-6",
+            p.accent ? "border-brand-blue/40 bg-brand-blue/5" : "bg-card",
+          )}
         >
-          <div>
-            <p
+          <div className="flex items-center justify-between md:flex-col-reverse md:items-start md:gap-5">
+            <h3
               className={cn(
-                "text-sm font-medium",
-                p.accent ? "text-brand-blue" : "text-muted-foreground",
+                "text-xl font-semibold tracking-tight",
+                p.accent && "text-brand-blue",
               )}
             >
               {p.name}
-            </p>
-            <p className="mt-0.5">
-              <span className="text-2xl font-semibold tracking-tight tabular-nums">
-                {p.price}
-              </span>
-              {p.per && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {p.per}
-                </span>
-              )}
-            </p>
+            </h3>
+            <img
+              loading="lazy"
+              alt=""
+              width="112"
+              height="112"
+              src={p.image}
+              className="size-20 object-contain mix-blend-multiply md:mx-auto md:size-28 dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
+            />
           </div>
-          <p className="text-[15px] leading-relaxed text-pretty text-muted-foreground sm:pt-1">
+          <p className="mt-0.5">
+            <span className="text-3xl font-semibold tracking-tight tabular-nums">
+              {p.price}
+            </span>
+            {p.per && (
+              <span className="ml-1 text-sm text-muted-foreground">
+                {p.per}
+              </span>
+            )}
+          </p>
+          <p className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">
             {p.line}
           </p>
         </div>
@@ -234,7 +190,7 @@ export function H2({ children }: { children: ReactNode }) {
 
 export function Lede({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-pretty text-muted-foreground">
+    <p className="mx-auto mt-4 max-w-xl leading-relaxed text-balance text-muted-foreground">
       {children}
     </p>
   );

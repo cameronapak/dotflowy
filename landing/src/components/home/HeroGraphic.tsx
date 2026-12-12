@@ -1,7 +1,12 @@
 import { CalendarDays, ListTree } from "lucide-react";
 import { useState } from "react";
 
-import { AppPage, Row, TagChip } from "@/components/home/app-parts";
+import {
+  AppPage,
+  ExampleTask,
+  Row,
+  TagChip,
+} from "@/components/home/app-parts";
 
 export function HeroGraphic() {
   const [view, setView] = useState("Trip plan");
@@ -9,17 +14,9 @@ export function HeroGraphic() {
   const [booked, setBooked] = useState(false);
   const booking = (
     <Row accent>
-      <label className="-my-1 flex min-h-8 cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
-          checked={booked}
-          onChange={(e) => setBooked(e.target.checked)}
-          className="accent-brand-blue size-4"
-        />
-        <span className={booked ? "line-through opacity-60" : undefined}>
-          Reserve a campsite
-        </span>
-      </label>
+      <ExampleTask checked={booked} onChange={setBooked}>
+        Reserve a campsite
+      </ExampleTask>
       <TagChip color="orange">today</TagChip>
     </Row>
   );

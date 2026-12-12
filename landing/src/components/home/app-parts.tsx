@@ -1,12 +1,6 @@
 import type { ReactNode } from "react";
 
-import {
-  Check as CheckIcon,
-  ChevronRight,
-  House,
-  Search,
-  Sparkle,
-} from "lucide-react";
+import { ChevronRight, House, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -14,9 +8,8 @@ import { cn } from "@/lib/utils";
  * (`bun run cf:dev`) at its default reading size: 17px text on a 1.5 line,
  * a 16px bullet box holding a 7px dot, 24px per indent level, 16px checkbox.
  * Everything is in `em` of the row text so a replica scales as one object.
- * Sources: src/styles.css (.outline-row, .bullet, .bullet-dot, .collapse-toggle,
- * .md-spoiler, [data-faded]), plugins/tags/tag-classes.ts, plugins/provenance,
- * components/ui/tooltip.tsx, src/data/tag-colors.ts. */
+ * Sources: src/styles.css (.outline-row, .bullet, .bullet-dot),
+ * plugins/tags/tag-classes.ts, src/data/tag-colors.ts. */
 
 export type TagColor =
   | "red"
@@ -59,58 +52,27 @@ export function TagChip({
   );
 }
 
-export function ProvenanceTip({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "relative inline-flex items-center rounded-[0.4em] bg-foreground px-[0.85em] py-[0.4em] text-[0.72em] whitespace-nowrap text-background",
-        className,
-      )}
-    >
-      Created by ChatGPT · 2m ago
-    </span>
-  );
-}
-
-export function AgentMark() {
-  return (
-    <Sparkle
-      className="mt-[0.3em] size-[0.94em] shrink-0 text-muted-foreground"
-      strokeWidth={2}
-      aria-hidden
-    />
-  );
-}
-
-export function Check({
-  done,
-  className,
+export function ExampleTask({
+  children,
+  checked,
+  onChange,
 }: {
-  done?: boolean;
-  className?: string;
+  children: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
 }) {
   return (
-    <span
-      className={cn(
-        "mt-[0.25em] inline-flex size-[0.94em] shrink-0 items-center justify-center rounded-[0.24em] border",
-        done
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-muted-foreground",
-        className,
-      )}
-    >
-      {done && (
-        <CheckIcon className="size-[0.82em]" strokeWidth={2} aria-hidden />
-      )}
-    </span>
-  );
-}
-
-export function Spoiler({ children }: { children: string }) {
-  return (
-    <span className="rounded-[0.25em] bg-muted-foreground text-transparent">
-      {children}
-    </span>
+    <label className="-my-1 flex min-h-8 cursor-pointer items-center gap-2">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="accent-brand-blue size-4"
+      />
+      <span className={checked ? "line-through opacity-60" : undefined}>
+        {children}
+      </span>
+    </label>
   );
 }
 
@@ -131,35 +93,18 @@ export function Row({
   depth = 0,
   children,
   accent,
-  task,
-  agent,
-  className,
 }: {
   depth?: number;
   children: ReactNode;
   accent?: boolean;
-  task?: "open" | "done";
-  agent?: boolean;
-  className?: string;
 }) {
   return (
     <div
-      className={cn(
-        "relative flex items-start gap-[0.35em] leading-[1.5]",
-        task === "done" && "opacity-40",
-        className,
-      )}
+      className="flex items-start gap-[0.35em] leading-[1.5]"
       style={{ paddingLeft: `${depth * 1.41}em` }}
     >
       <Bullet accent={accent} />
-      {task && <Check done={task === "done"} />}
-      {agent && <AgentMark />}
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center gap-x-[0.3em]",
-          task === "done" && "line-through",
-        )}
-      >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-[0.3em]">
         {children}
       </div>
     </div>

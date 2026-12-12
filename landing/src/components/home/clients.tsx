@@ -27,7 +27,6 @@ const CLIENTS: Client[] = [
   { name: "Claude", icon: CLAUDE },
   { name: "Cursor", icon: CURSOR },
   // Official logos from https://kody.codes/brand-guide, used without alteration.
-  // The 20px mark has at least 5px clear space inside the 36px pill.
   {
     name: "Kody",
     image: {
@@ -37,59 +36,65 @@ const CLIENTS: Client[] = [
   },
 ];
 
-export function ClientRow({ className }: { className?: string }) {
+export function ChatGPTMark() {
   return (
-    <div className={className}>
-      <p className="text-sm text-muted-foreground">Tested with</p>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {CLIENTS.map((c) => (
-          <li key={c.name}>
-            <a
-              href="/mcp#setup"
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-border px-3.5 text-sm text-foreground/80 transition-colors hover:text-foreground"
+    <svg viewBox="0 0 24 24" aria-hidden className="size-6 fill-current">
+      <path d={OPENAI} />
+    </svg>
+  );
+}
+
+export function ClientRow() {
+  return (
+    <ul
+      aria-label="Tested with"
+      className="my-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 sm:gap-x-10"
+    >
+      {CLIENTS.map((c) => (
+        <li
+          key={c.name}
+          className="flex h-10 items-center gap-2 text-lg font-semibold tracking-tight"
+        >
+          {"wordmark" in c ? (
+            <svg
+              viewBox={c.wordmark.viewBox}
+              role="img"
+              aria-label={c.name}
+              className="h-5 w-auto fill-current"
             >
-              {"wordmark" in c ? (
-                <svg
-                  viewBox={c.wordmark.viewBox}
-                  role="img"
-                  aria-label={c.name}
-                  className="h-3.5 w-auto fill-current"
-                >
-                  <path d={c.wordmark.path} />
-                </svg>
-              ) : "image" in c ? (
-                <>
-                  <img
-                    src={c.image.light}
-                    alt={c.name}
-                    width={364}
-                    height={100}
-                    className="h-5 w-auto dark:hidden"
-                  />
-                  <img
-                    src={c.image.dark}
-                    alt={c.name}
-                    width={364}
-                    height={100}
-                    className="hidden h-5 w-auto dark:block"
-                  />
-                </>
-              ) : (
-                <>
-                  <svg
-                    viewBox="0 0 24 24"
-                    aria-hidden
-                    className="size-4 fill-current"
-                  >
-                    <path d={c.icon} />
-                  </svg>
-                  {c.name}
-                </>
-              )}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+              <path d={c.wordmark.path} />
+            </svg>
+          ) : "image" in c ? (
+            <>
+              <img
+                src={c.image.light}
+                alt={c.name}
+                width={364}
+                height={100}
+                className="h-5 w-auto dark:hidden"
+              />
+              <img
+                src={c.image.dark}
+                alt={c.name}
+                width={364}
+                height={100}
+                className="hidden h-5 w-auto dark:block"
+              />
+            </>
+          ) : (
+            <>
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden
+                className="size-5 fill-current"
+              >
+                <path d={c.icon} />
+              </svg>
+              {c.name}
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
