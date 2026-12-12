@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.26.0
+
+### Minor Changes
+
+- f7080cb: Choose **Mountain Lake** in Settings → Appearance → Theme for a blue ink palette and a mountain sketch behind your outline in light and dark modes. Preview it for free or save it with Pro or Founding.
+
 ## 3.25.0
 
 ### Minor Changes
