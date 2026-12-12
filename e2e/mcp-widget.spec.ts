@@ -139,3 +139,57 @@ test("a view renews its ticket when reopened and before its session ends, keepin
   await expect(app.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
   expect(accountRequests).toEqual([]);
 });
+
+test("the root view leaves fullscreen sizing to ChatGPT and sizes inline cards", async ({
+  page,
+}) => {
+  const { widgetHtml } = widgetAssets("https://app.dotflowy.test");
+  await page.route("https://app.dotflowy.test/embed/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<body>Outline</body>" }),
+  );
+  for (const mode of ["fullscreen", "inline"]) {
+    await page.goto("about:blank");
+    await page.evaluate(
+      ({ html, mode }) => {
+        const widget = document.createElement("iframe");
+        widget.height = "720";
+        window.addEventListener("message", ({ data, source }) => {
+          if (source !== widget.contentWindow) return;
+          if (data.method === "ui/initialize") {
+            widget.contentWindow?.postMessage(
+              {
+                jsonrpc: "2.0",
+                id: data.id,
+                result: { hostContext: { displayMode: mode } },
+              },
+              "*",
+            );
+          }
+          if (data.method === "ui/notifications/size-changed")
+            widget.height = String(data.params.height);
+          if (data.method === "ui/notifications/initialized")
+            widget.contentWindow?.postMessage(
+              {
+                jsonrpc: "2.0",
+                method: "ui/notifications/tool-result",
+                params: { _meta: { ticket: "fixture" } },
+              },
+              "*",
+            );
+        });
+        widget.srcdoc = html;
+        document.body.append(widget);
+      },
+      { html: widgetHtml, mode },
+    );
+    const editor = page.frameLocator("iframe").locator("iframe");
+    await expect(editor).toHaveAttribute(
+      "src",
+      "https://app.dotflowy.test/embed/",
+    );
+    await expect(editor).toHaveCSS(
+      "height",
+      mode === "fullscreen" ? "720px" : "480px",
+    );
+  }
+});

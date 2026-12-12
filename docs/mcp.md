@@ -197,6 +197,8 @@ server's credentials, permission checks, and mutation guards enforce access.
 
 ## Live views in ChatGPT
 
+On ChatGPT clients that support [plugin extensions](https://developers.openai.com/plugins/build/extensions), open Dotflowy from the sidebar for a fullscreen editor or from a conversation panel to work beside the chat. Both start at the top of your outline. After a server update, refresh the connection’s tool list before testing both launch points and the inline card.
+
 The [plugin](../chatgpt/plugin.json) uses OAuth. Ask to see a branch (`show_outline` with `nodeId`), filtered results (`show_search` with `query` and optional `nodeId`), or an existing daily note (`show_today` with `date` or `timeZone`). The tools return spoiler-redacted text even when a host cannot open the frame. API keys get text only.
 
 The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket. See [ADR 0101](./adr/0101-embedded-outline.md).
