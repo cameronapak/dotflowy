@@ -193,6 +193,10 @@ function BrandGuide() {
                 ["gear-1", "Backpack", 291, 300],
                 ["gear-2", "Tent", 290, 300],
                 ["trail-kit", "Trail kit", 400, 400],
+                ["field-notebook", "Field notebook", 580, 580],
+                ["compass", "Compass", 580, 580],
+                ["focus-timer", "Focus timer", 580, 580],
+                ["lantern", "Lantern", 580, 580],
               ] as const
             ).map(([file, name, width, height]) => (
               <a
