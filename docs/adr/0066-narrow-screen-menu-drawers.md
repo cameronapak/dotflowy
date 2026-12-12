@@ -29,8 +29,9 @@ area. Find opens at that full height because its results grow while typing.
 There are no medium and large detents: the accepted cost against the
 Liquidglass Sheet is that a long menu, such as More, opens at full height
 instead of half height. The handle swipes the sheet closed; content scrolls
-inside it. Base UI's `VirtualKeyboardProvider` keeps the focused field and the
-sheet above a docked keyboard, replacing the Bun patch on the old package.
+inside it. The sheet rests on the visible viewport from `useKeyboardViewport`,
+so a docked keyboard that shrinks or pans it keeps the whole sheet and the
+focused field in view, replacing the Bun patch on the old package.
 Each sheet has a visually hidden title for its accessible name. There is no
 app-made title bar or X button.
 

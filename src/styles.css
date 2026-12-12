@@ -588,11 +588,21 @@ body:has(.outline-shell) {
     0 6px 20px rgb(0 0 0 / 0.5);
 }
 
-/* Increased contrast and forced colors keep a visible edge, not a shadow. */
+/* Increased contrast and forced colors keep a visible edge, not a shadow.
+   Forced colors drop box-shadow entirely, so they get a real outline. */
 @media (prefers-contrast: more), (forced-colors: active) {
   :root,
   .dark {
     --chrome-shadow: 0 0 0 1px var(--foreground);
+  }
+}
+
+@media (forced-colors: active) {
+  .mobile-navigation-solid,
+  .glass-header-solid-group,
+  .mobile-actions-solid,
+  .menu-sheet {
+    outline: 1px solid CanvasText;
   }
 }
 
@@ -2587,8 +2597,9 @@ h2.zoomed-title .row-body > .title-number {
     transition: none !important;
   }
 
-  /* Shared overlays must snap on entry AND exit, including caller overrides.
-     React Aria's mobile sheets keep their own reduced-motion handling. */
+  /* Shared overlays must snap on entry AND exit, including caller overrides. */
+  [data-slot="drawer-overlay"],
+  [data-slot="drawer-popup"],
   [data-slot="dialog-overlay"],
   [data-slot="dialog-content"],
   [data-slot="dropdown-menu-content"],

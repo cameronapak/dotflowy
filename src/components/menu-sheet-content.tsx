@@ -44,7 +44,15 @@ export default function MenuSheetContent({
   const input = useRef<"pointer" | "keyboard" | null>(null);
   // Read the opener as the sheet starts opening, before focus moves into it.
   const [wasOpen, setWasOpen] = useState(open);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  // Lazy content can first mount already open: read the trigger then too.
+  const [keyboardOpen, setKeyboardOpen] = useState(() => {
+    const opener = document.activeElement;
+    return (
+      open &&
+      opener instanceof HTMLElement &&
+      opener.hasAttribute("data-sheet-keyboard-open")
+    );
+  });
   if (open !== wasOpen) {
     setWasOpen(open);
     const opener = document.activeElement;

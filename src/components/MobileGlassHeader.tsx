@@ -108,7 +108,8 @@ export default function MobileGlassHeader({
         role="toolbar"
         aria-label="Outline toolbar"
         className="mobile-glass-header"
-        onKeyDown={moveFocus}
+        // Capture: React Aria's sheet triggers stop key propagation.
+        onKeyDownCapture={moveFocus}
       >
         <div className="mobile-glass-header-leading">
           <MobileBreadcrumb value={renderGlassBreadcrumb}>

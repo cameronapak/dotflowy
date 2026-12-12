@@ -47,8 +47,9 @@ Search and More in their group; the Spotlight indicator stays outside it.
 ## Existing behavior and plugin ownership
 
 Find + filter ([ADR 0083](./0083-find-and-filter.md)) keeps Search opening the
-shared Find palette. Below 768px it uses the native sheet's large detent so the
-input, query chips, and results remain usable above a docked keyboard. Search
+shared Find palette. Below 768px its sheet opens at full height (`fullHeight`) and
+follows the visible viewport, so the input, query chips, and results remain
+usable above a docked keyboard. Search
 this view, which opens Find on the current node ([ADR 0089](./0089-one-search-box.md)),
 remains first in More; no toolbar icon is added.
 
