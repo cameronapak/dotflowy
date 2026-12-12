@@ -25,6 +25,7 @@ const TREE: SeedNode[] = [
 
 const THEMES = [
   "default",
+  "mountain-lake",
   "claude-ish",
   "catppuccin",
   "twitter-ish",

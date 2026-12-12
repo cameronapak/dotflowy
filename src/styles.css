@@ -544,6 +544,60 @@ body:has(.outline-shell) {
   overflow: hidden;
 }
 
+/* Keep the landscape behind the scrolling rows, outside the editable DOM. */
+.theme-mountain-lake :is(.outline-shell, .theme-preview) {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--background);
+}
+
+.theme-mountain-lake :is(.outline-shell, .theme-preview)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: url("../landing/public/lake.webp") left bottom / 100% auto
+    no-repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.48;
+  mask-image: linear-gradient(
+    to right,
+    black,
+    #0003 calc(50% - 320px),
+    #0003 calc(50% + 320px),
+    black
+  );
+}
+
+.theme-mountain-lake.dark :is(.outline-shell, .theme-preview)::before {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+}
+
+@media (width < 900px) {
+  .theme-mountain-lake .outline-shell::before {
+    background-size: min(210%, 900px) auto;
+    background-position: left bottom 64px;
+    mask-image: none;
+    opacity: 0.28;
+  }
+}
+
+.theme-mountain-lake .theme-preview::before {
+  background-position: left center;
+  background-size: auto 100%;
+  transform: scaleX(-1);
+  mask-image: linear-gradient(to right, black, transparent 45%);
+}
+
+@media print, (forced-colors: active), (prefers-contrast: more) {
+  .theme-mountain-lake :is(.outline-shell, .theme-preview)::before {
+    display: none;
+  }
+}
+
 .outline-chrome {
   flex: none;
   z-index: 10;

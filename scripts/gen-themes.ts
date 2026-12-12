@@ -51,9 +51,42 @@ const TWEAKCN = {
   "modern-minimal": "modern-minimal",
 } as const;
 
-// Original Dotflowy palettes. Authored here, not derived from any third-party
-// theme: Leaf (cool white, slate ink, a fresh lime accent).
+// Original Dotflowy palettes.
 const ORIGINAL = {
+  "mountain-lake": {
+    light: {
+      background: "oklch(0.985 0.005 235)",
+      foreground: "oklch(0.235 0.045 250)",
+      card: "oklch(0.997 0.001 235)",
+      popover: "oklch(0.997 0.001 235)",
+      primary: "oklch(0.49 0.13 250)",
+      "primary-foreground": "oklch(1 0 0)",
+      secondary: "oklch(0.94 0.02 240)",
+      muted: "oklch(0.95 0.016 240)",
+      "muted-foreground": "oklch(0.45 0.04 250)",
+      accent: "oklch(0.93 0.03 245)",
+      destructive: "oklch(0.56 0.21 25)",
+      border: "oklch(0.89 0.022 240)",
+      input: "oklch(0.86 0.024 240)",
+      ring: "oklch(0.58 0.13 250)",
+    },
+    dark: {
+      background: "oklch(0.195 0.032 250)",
+      foreground: "oklch(0.96 0.012 235)",
+      card: "oklch(0.24 0.036 250)",
+      popover: "oklch(0.25 0.036 250)",
+      primary: "oklch(0.78 0.11 240)",
+      "primary-foreground": "oklch(0.18 0.04 250)",
+      secondary: "oklch(0.29 0.04 250)",
+      muted: "oklch(0.28 0.036 250)",
+      "muted-foreground": "oklch(0.76 0.03 235)",
+      accent: "oklch(0.32 0.055 250)",
+      destructive: "oklch(0.68 0.19 25)",
+      border: "oklch(0.84 0.05 235 / 15%)",
+      input: "oklch(0.84 0.05 235 / 20%)",
+      ring: "oklch(0.72 0.13 250)",
+    },
+  },
   leaf: {
     light: {
       background: "oklch(0.985 0.004 230)",
@@ -204,7 +237,7 @@ const css = [
  * secondary, muted-foreground, and primary lightness from them in styles.css.
  * Theme names are descriptive; not affiliated with Anthropic, X, or Catppuccin.
  *
- * leaf: an original Dotflowy palette. */`,
+ * mountain-lake and leaf: original Dotflowy palettes. */`,
   ...Object.entries(themes).flatMap(([name, t]) => [
     block(`:root.theme-${name}`, t.light),
     block(`:root.theme-${name}.dark`, t.dark),
