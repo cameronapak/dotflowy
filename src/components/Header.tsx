@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useContext, type ReactNode } from "react";
 
 import type { PluginContext } from "../plugins/types";
 
@@ -6,6 +6,7 @@ import { embedded } from "../data/outline-api";
 import { useIsMobile } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { HeaderAppMenu, HeaderViewMenu } from "./header-more-menu";
+import { InlineEmbed } from "./inline-embed";
 import { FindButton } from "./node-switcher";
 import { SpotlightIndicator } from "./spotlight-indicator";
 
@@ -35,6 +36,7 @@ export function Header({
   getCtx?: () => PluginContext;
 }) {
   const mobile = useIsMobile();
+  const inline = useContext(InlineEmbed);
   const { headerSlots } = usePluginChrome();
   return (
     <>
@@ -49,7 +51,9 @@ export function Header({
             slots={headerSlots}
             getCtx={getCtx}
           />
-          {getCtx && <MobileNavigation slots={headerSlots} getCtx={getCtx} />}
+          {getCtx && !inline && (
+            <MobileNavigation slots={headerSlots} getCtx={getCtx} />
+          )}
         </Suspense>
       ) : (
         <header className="outline-header outline-header-desktop border-b bg-background">

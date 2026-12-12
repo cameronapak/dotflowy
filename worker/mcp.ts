@@ -213,6 +213,11 @@ type RpcResult =
   | { contents: (WidgetResource & { text: string })[] }
   | { resourceTemplates: never[] }
   | ToolResult
+  | {
+      content: [{ type: "text"; text: string }];
+      structuredContent: { outlineAccess: "unavailable" };
+      _meta: { outlineAccess: "unavailable" };
+    }
   | Record<string, never>;
 
 function publishedSchema(schema: Schema.Top): EffectJsonSchema.JsonSchema {
@@ -477,6 +482,32 @@ function dispatch(
           rpcError(id, INVALID_PARAMS, "tool is not available in the browser"),
         );
       const tool = called && tools.find((t) => t.name === called.name);
+      if (chatgpt && !tool)
+        return Effect.succeed(rpcError(id, INVALID_PARAMS, "Unknown tool"));
+      // A signed-in user can see the account screen without entering the
+      // outline handler. No outline data, original arguments or ticket leave here.
+      if (
+        chatgpt &&
+        tool?.requires.includes("agent.use") &&
+        !can("agent.use")
+      ) {
+        const content = [
+          {
+            type: "text",
+            text: "You're connected to Dotflowy. This account doesn't include AI access, so ChatGPT can't open or edit your outline. You can still use Dotflowy on the web.",
+          },
+        ] satisfies [{ type: "text"; text: string }];
+        if (
+          tool.widget ||
+          (tool.name === "refresh_embed" && context?.issueTicket)
+        ) {
+          const state = { outlineAccess: "unavailable" } as const;
+          return Effect.succeed(
+            rpcResult(id, { content, structuredContent: state, _meta: state }),
+          );
+        }
+        return Effect.succeed(rpcResult(id, { content, isError: true }));
+      }
       return can("agent.use") || (tool && !tool.requires.includes("agent.use"))
         ? handleToolCall(
             id,
@@ -486,15 +517,7 @@ function dispatch(
             can,
             context,
           )
-        : Effect.succeed(
-            rpcError(
-              id,
-              UPGRADE_REQUIRED,
-              chatgpt
-                ? "This Dotflowy account does not include agent access."
-                : UPGRADE_MESSAGE,
-            ),
-          );
+        : Effect.succeed(rpcError(id, UPGRADE_REQUIRED, UPGRADE_MESSAGE));
     default:
       return Effect.succeed(
         rpcError(id, METHOD_NOT_FOUND, `method not found: ${message.method}`),

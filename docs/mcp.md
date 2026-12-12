@@ -203,6 +203,8 @@ On ChatGPT clients that support [plugin extensions](https://developers.openai.co
 
 The [plugin](../chatgpt/plugin.json) uses OAuth. Ask to see a branch (`show_outline` with `nodeId`), filtered results (`show_search` with `query` and optional `nodeId`), or an existing daily note (`show_today` with `date` or `timeZone`). The tools return spoiler-redacted text even when a host cannot open the frame. API keys get text only.
 
+If the connected account lacks AI access, the ChatGPT views display [account help](https://dotflowy.com/ai-access/) without loading an editor or issuing a ticket. Other outline operations return a tool error. Reconnect through ChatGPT to change accounts.
+
 The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket. See [ADR 0101](./adr/0101-embedded-outline.md).
 
 To test the frame, run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium`; it simulates the ChatGPT host on another site. For a live test, deploy a preview Worker and connect it through the [ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt) with a copy of `chatgpt/mcp.json` that points at it. ChatGPT must load `/embed` from that preview, so a tunnel to `localhost` is not enough. Use a test account: show a branch, complete a task in the card, and check the same node in a separate Dotflowy tab. Check the ChatGPT iOS and Android apps as well as the web, since the frame depends on partitioned cookies.

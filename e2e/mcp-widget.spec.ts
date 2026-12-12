@@ -122,6 +122,31 @@ test("a view renews its ticket when reopened and before its session ends, keepin
   // session nears its end and renews again without remounting the editor.
   await expect.poll(() => tickets).toEqual(["old", "new", "new"]);
   await expect(row).toHaveText("Draft the release notes");
+  // The same live frame can expand and collapse without signing in again.
+  const resizeView = (displayMode: "inline" | "fullscreen") =>
+    page.evaluate((mode) => {
+      const widget = document.querySelector("iframe")!;
+      widget.style.width = "375px";
+      widget.contentWindow!.postMessage(
+        {
+          jsonrpc: "2.0",
+          method: "ui/notifications/host-context-changed",
+          params: { displayMode: mode },
+        },
+        "*",
+      );
+    }, displayMode);
+  const dock = app.locator(".mobile-navigation");
+  await resizeView("inline");
+  await expect(
+    app.getByRole("button", { name: "Search", exact: true }),
+  ).toBeVisible();
+  await expect(dock).toHaveCount(0);
+  await resizeView("fullscreen");
+  await expect(dock).toBeVisible();
+  await resizeView("inline");
+  await expect(dock).toHaveCount(0);
+  expect(tickets).toHaveLength(3);
   const save = page.waitForRequest("**/api/embed/*/nodes");
   await page.route("**/api/embed/*/nodes", (r) =>
     r.fulfill({ json: { ok: true, seq: 2 } }),
@@ -193,3 +218,129 @@ test("the root view leaves fullscreen sizing to ChatGPT and sizes inline cards",
     );
   }
 });
+
+test("account help works on mobile and desktop without opening an editor", async ({
+  page,
+}) => {
+  const { widgetHtml } = widgetAssets("https://app.dotflowy.test");
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  for (const width of [320, 1024]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
+    await page.goto("about:blank");
+    await page.evaluate(
+      ({ html, width }) => {
+        document.body.style.margin = "0";
+        const widget = document.createElement("iframe");
+        widget.style.cssText = "display:block;width:100%;height:100vh;border:0";
+        window.addEventListener("message", ({ source, data }) => {
+          if (source !== widget.contentWindow) return;
+          const send = (msg: WidgetHostMessage) =>
+            widget.contentWindow?.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+          if (data.method === "ui/initialize")
+            send({
+              id: data.id,
+              result: {
+                hostContext: {
+                  displayMode: width === 320 ? "inline" : "fullscreen",
+                },
+              },
+            });
+          if (data.method === "ui/notifications/initialized")
+            send({
+              method: "ui/notifications/tool-result",
+              params:
+                width === 320
+                  ? { structuredContent: { outlineAccess: "unavailable" } }
+                  : { _meta: { outlineAccess: "unavailable" } },
+            });
+          if (data.method === "ui/open-link") document.title = data.params.url;
+        });
+        widget.srcdoc = html;
+        document.body.append(widget);
+      },
+      { html: widgetHtml, width },
+    );
+    const card = page.frameLocator("iframe");
+    await expect(card.getByRole("heading")).toHaveText(
+      "You’re connected to Dotflowy",
+    );
+    await expect(card.locator("iframe")).toHaveCount(0);
+    await expect(card.locator("body")).not.toContainText(
+      /checkout|upgrade|trial|ticket/i,
+    );
+    await card.getByRole("link", { name: "Learn about AI access" }).click();
+    await expect(page).toHaveTitle("https://dotflowy.com/ai-access/");
+    await card.getByRole("link", { name: "Open Dotflowy" }).click();
+    await expect(page).toHaveTitle("https://app.dotflowy.test/");
+    await card.getByText("Use another account").click();
+    await expect(card.getByText(/Check the email/)).toBeVisible();
+    expect(
+      await card.locator("body").evaluate((el) => el.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  expect(
+    requests.filter((url) => url.startsWith("https://app.dotflowy.test/")),
+  ).toEqual([]);
+});
+
+test("a failed renewal can be retried and missing access closes the editor", async ({
+  page,
+}) => {
+  const { widgetHtml } = widgetAssets("https://app.dotflowy.test");
+  await page.route("https://app.dotflowy.test/embed/a", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<script>
+ addEventListener("message", e=>{
+ if(e.data.type==='dotflowy-ticket') parent.postMessage('dotflowy-expired','*');
+ });
+ parent.postMessage('dotflowy-ready','*');
+ </script>`,
+    }),
+  );
+  await page.evaluate((html) => {
+    const widget = document.createElement("iframe");
+    let attempts = 0;
+    addEventListener("message", ({ data, source }) => {
+      if (source !== widget.contentWindow) return;
+      const send = (msg: WidgetHostMessage) =>
+        widget.contentWindow?.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+      if (data.method === "ui/initialize") send({ id: data.id, result: {} });
+      if (data.method === "ui/notifications/initialized")
+        send({
+          method: "ui/notifications/tool-result",
+          params: { _meta: { nodeId: "a", ticket: "expired" } },
+        });
+      if (
+        data.method === "tools/call" &&
+        data.params.name === "refresh_embed"
+      ) {
+        if (++attempts === 1)
+          send({ id: data.id, error: { message: "Internal error" } });
+        else
+          send({
+            id: data.id,
+            result: {
+              mcp_tool_result: { _meta: { outlineAccess: "unavailable" } },
+            },
+          });
+      }
+    });
+    widget.srcdoc = html;
+    document.body.append(widget);
+  }, widgetHtml);
+  const card = page.frameLocator("iframe");
+  await card.getByRole("button", { name: "Try again" }).click();
+  await expect(card.getByRole("heading")).toHaveText(
+    "You’re connected to Dotflowy",
+  );
+  await expect(card.locator("iframe")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Try again" })).toHaveCount(0);
+});
+
+type WidgetHostMessage =
+  | { id: number | string; result: unknown }
+  | { id: number | string; error: { message: string } }
+  | { method: "ui/notifications/tool-result"; params: unknown };

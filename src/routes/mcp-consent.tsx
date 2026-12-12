@@ -128,12 +128,13 @@ function McpConsent() {
               <p className="text-muted-foreground">
                 OAuth connections have read and write access, not per-folder
                 permissions. For read-only access, use an API key if your app
-                supports it. Outline access requires Pro or Founding. Connecting
-                does not start a trial or authorize payment.
+                supports it. Your account needs AI access to open or edit your
+                outline through this connection. Connecting does not change your
+                plan.
               </p>
               <p className="text-muted-foreground">
                 Revoke access in Settings → Connections → Authorized apps.
-                Removing an app in Claude alone may not revoke its tokens.
+                Disconnecting in the other app alone may not revoke its tokens.
               </p>
               <p>
                 <a

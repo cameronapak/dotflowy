@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { outlineApi } from "../data/outline-api";
+import { InlineEmbed } from "./inline-embed";
 
 const isTicket = Schema.is(
   Schema.Struct({
@@ -21,6 +22,7 @@ export function EmbedGate({
   children: ReactNode;
   opening: ReactNode;
 }) {
+  const [inline, setInline] = useState(true);
   const route = useMatches({ select: (matches) => matches.at(-1)?.routeId });
   const [state, setState] = useState<
     "opening" | "ready" | "failed" | "readonly" | "expired"
@@ -31,7 +33,15 @@ export function EmbedGate({
     let renew: number | undefined;
     let timer = window.setTimeout(() => setState("failed"), 15000);
     async function receive(event: MessageEvent<unknown>) {
-      if (busy || event.source !== parent || !isTicket(event.data)) return;
+      if (event.source !== parent) return;
+      if (
+        event.data === "dotflowy-inline" ||
+        event.data === "dotflowy-fullscreen"
+      ) {
+        setInline(event.data === "dotflowy-inline");
+        return;
+      }
+      if (busy || !isTicket(event.data)) return;
       busy = true;
       try {
         const response = await fetch(`${outlineApi}/redeem`, {
@@ -80,17 +90,24 @@ export function EmbedGate({
     (state === "ready" || state === "readonly") &&
     (route === "/embed/{-$nodeId}" || route === "/" || route === "/$nodeId")
   ) {
-    return state === "ready" ? (
-      children
-    ) : (
-      <>
-        <p role="status" className="px-6 pt-3 text-sm text-muted-foreground">
-          Read only
-        </p>
-        <div className="h-full" inert>
-          {children}
-        </div>
-      </>
+    return (
+      <InlineEmbed value={inline}>
+        {state === "ready" ? (
+          children
+        ) : (
+          <>
+            <p
+              role="status"
+              className="px-6 pt-3 text-sm text-muted-foreground"
+            >
+              Read only
+            </p>
+            <div className="h-full" inert>
+              {children}
+            </div>
+          </>
+        )}
+      </InlineEmbed>
     );
   }
   if (state === "opening") return opening;

@@ -10,6 +10,8 @@ ChatGPT's show tools display the real app, not a second editor. The widget is on
 
 Only `show_outline` advertises ChatGPT's global and thread entrypoints. Both launch with `{}`, so they reuse the root view and its normal ticket flow without a prompt. The host controls fullscreen sizing. A model invocation still prefers an inline card. Search and daily views stay prompt-driven.
 
+On the ChatGPT endpoint, a signed-in account without AI access gets a static account screen for the three views and editor renewal. The Worker returns a fixed state before running any outline handler or issuing a ticket. It repeats the marker in structured content and widget metadata for hosts that keep only one. Background operations report a tool error. Switching accounts requires a fresh OAuth connection. An iframe cannot replace the user's grant.
+
 ## The session belongs to one frame
 
 A ticket is a random UUID stored in D1 (`outlineEmbed`) only as a SHA-256 digest. It lives 60 seconds and records the OAuth grant that minted it: user, client and grant epoch. The widget passes it to the app origin by `postMessage`, never in a URL.
@@ -42,7 +44,7 @@ The client stays on outline views. The gate renders no login, consent or public 
 
 Only `/embed` and `/embed/<node>` allow `https://chatgpt.com https://*.web-sandbox.oaiusercontent.com`. Every other page, including login and OAuth consent, keeps `'self' https://dotflowy.com`, so ChatGPT cannot frame them and the landing demo still reloads inside its frame after zooming.
 
-The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. It repeats the frame domain and app domain under ChatGPT's compatibility keys, `openai/widgetCSP.frame_domains` and `openai/widgetDomain`, because ChatGPT blocks a nested frame unless its allowlist names the frame's origin. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v8`) because hosts cache it.
+The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. It repeats the frame domain and app domain under ChatGPT's compatibility keys, `openai/widgetCSP.frame_domains` and `openai/widgetDomain`, because ChatGPT blocks a nested frame unless its allowlist names the frame's origin. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v9`) because hosts cache it.
 
 ## Considered
 

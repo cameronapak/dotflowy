@@ -4,6 +4,8 @@ status: accepted
 
 # Mobile navigation dock
 
+The [embedded editor](./0101-embedded-outline.md) omits the dock and its bottom padding in an inline card. Expanding to fullscreen restores normal navigation without replacing the editor or its session. The keyboard editing toolbar is independent.
+
 Below 768px, the outline puts **Home** and **Today** in a centered bottom dock.
 Both keep visible labels. The top of the page is a glass toolbar in the iOS
 shape: the way back on the leading edge, then **Search** and **More** sharing
