@@ -52,6 +52,7 @@ function fixture(fragments: Record<string, string> = {}) {
     "src/data",
     ".changeset",
     "changelog/1.2.3",
+    "chatgpt",
     ".test-bin",
   ]) {
     mkdirSync(join(dir, path), { recursive: true });
@@ -69,6 +70,10 @@ function fixture(fragments: Record<string, string> = {}) {
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({ name: "dotflowy", version: "1.2.3", private: true }),
+  );
+  writeFileSync(
+    join(dir, "chatgpt/plugin.json"),
+    JSON.stringify({ name: "dotflowy", version: "1.2.3" }),
   );
   writeFileSync(
     join(dir, "CHANGELOG.md"),
@@ -332,6 +337,9 @@ test("mixed news archives every fragment, uses the highest bump, and retries wit
   expect(
     JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version,
   ).toBe("1.3.0");
+  expect(
+    JSON.parse(readFileSync(join(dir, "chatgpt/plugin.json"), "utf8")),
+  ).toEqual({ name: "dotflowy", version: "1.3.0" });
   for (const [name, source] of Object.entries(fragments)) {
     expect(readFileSync(join(dir, "changelog/1.3.0", name), "utf8")).toBe(
       source,

@@ -5,7 +5,7 @@ The outline is reachable by AI agents over the
 at `https://<your-deployment>/mcp` and it walks the standard OAuth flow (sign
 in with your normal account; the client registers itself).
 
-Agents get read tools (`get_outline`, `search_nodes`, `export_opml`) and write
+Agents get read tools (`get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write
 lands through the same atomic per-user Durable Object path as the editor, so
@@ -184,7 +184,7 @@ revokes the client's refresh family for that user.
 
 ## Tool annotations
 
-`get_pro_trial`, `get_outline`, `search_nodes`, `export_opml`, `list_my_feedback`,
+`get_pro_trial`, `get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
 and admin-only `list_feedback` are read-only. `submit_feedback` writes feedback and advertises
 an open world because it can send receipt and notification emails. `update_node`,
 `delete_node`, and `move_nodes` are destructive because they can replace or
@@ -194,6 +194,14 @@ non-destructive: they add nodes, and import never replaces an existing outline.
 `openWorldHint: true` because text writes can fetch public link titles. All
 remaining tools advertise a closed world. Annotations guide client confirmation UI; the
 server's credentials, permission checks, and mutation guards enforce access.
+
+## Live views in ChatGPT
+
+The [plugin](../chatgpt/plugin.json) uses OAuth. Ask to see a branch (`show_outline` with `nodeId`), filtered results (`show_search` with `query` and optional `nodeId`), or an existing daily note (`show_today` with `date` or `timeZone`). The tools return spoiler-redacted text even when a host cannot open the frame. API keys get text only.
+
+The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket. See [ADR 0101](./adr/0101-embedded-outline.md).
+
+To test the frame, run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium`; it simulates the ChatGPT host on another site. For a live test, deploy a preview Worker and connect it through the [ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt) with a copy of `chatgpt/mcp.json` that points at it. ChatGPT must load `/embed` from that preview, so a tunnel to `localhost` is not enough. Use a test account: show a branch, complete a task in the card, and check the same node in a separate Dotflowy tab. Check the ChatGPT iOS and Android apps as well as the web, since the frame depends on partitioned cookies.
 
 ## Search with DQL
 

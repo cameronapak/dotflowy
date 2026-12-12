@@ -90,6 +90,7 @@ import {
   toggleCompleted,
 } from "../data/mutations";
 import { flattenNodeText } from "../data/node-links";
+import { embedded } from "../data/outline-api";
 import { isQuoteText, QUOTE_MARKER } from "../data/quote";
 import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
@@ -2387,6 +2388,7 @@ function useBootstrapOutline() {
     // snapshot lands, so async decorations resolve by first paint instead of
     // popping in after it. Client-only and post-auth here by construction.
     for (const preload of pluginPreloads) preload();
+    if (embedded) return;
     bootstrapOutline()
       .then((err) => {
         if (err instanceof Error)

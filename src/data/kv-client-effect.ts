@@ -1,5 +1,6 @@
 import { Data, Effect } from "effect";
 
+import { outlineApi } from "./outline-api";
 import { withRequestBudget } from "./request-policy";
 
 /**
@@ -25,7 +26,7 @@ import { withRequestBudget } from "./request-policy";
  *    `runPromise` never rejects and the caller sees only plain success.
  */
 
-const ENDPOINT = "/api/kv";
+const ENDPOINT = `${outlineApi}/kv`;
 
 /** A JSON-parsed value of unchecked shape — the domain `res.json()` produces. */
 type JsonValue =

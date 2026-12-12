@@ -18,6 +18,7 @@ import { Socket } from "effect/socket";
 import type { SyncDiagnostic } from "./sync-diagnostics";
 import type { ServerMessage } from "./wire-schema";
 
+import { outlineApi } from "./outline-api";
 import { logSyncDiagnostic } from "./sync-diagnostics";
 import { ServerMessageSchema } from "./wire-schema";
 
@@ -92,7 +93,7 @@ class HelloTimeoutError extends Data.TaggedError("HelloTimeoutError")<{}> {}
 
 function syncUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/api/sync`;
+  return `${proto}//${window.location.host}${outlineApi}/sync`;
 }
 
 /** Decode inbound `ServerMessage`s (schema-derived exit, no throw). */

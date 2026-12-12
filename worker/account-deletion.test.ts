@@ -122,6 +122,7 @@ describe("deleteResidualUserRows", () => {
       "oauthClientResource",
       "oauthClient",
       "mcpGrant",
+      "outlineEmbed",
       "verification",
     ])
       expect(bySql(table)!.args).toEqual(["user-abc"]);

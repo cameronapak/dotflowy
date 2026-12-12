@@ -31,6 +31,7 @@ import {
   copyOutlineAsMarkdown,
   setViewCollapsed,
 } from "../data/outline-actions";
+import { embedded } from "../data/outline-api";
 import { PLAN_LABELS } from "../data/plans";
 import { useTree } from "../data/useTree";
 import { getViewRootId } from "../data/view-state";
@@ -373,14 +374,19 @@ export function HeaderMoreMenu({
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="end" className="min-w-52">
         <ViewMenuItems />
-        <DropdownMenuSeparator />
-        <div
-          role="presentation"
-          className="px-1.5 py-1 text-xs font-medium text-muted-foreground"
-        >
-          Account and help
-        </div>
-        <AppMenuItems />
+        {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
+        {!embedded && (
+          <>
+            <DropdownMenuSeparator />
+            <div
+              role="presentation"
+              className="px-1.5 py-1 text-xs font-medium text-muted-foreground"
+            >
+              Account and help
+            </div>
+            <AppMenuItems />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

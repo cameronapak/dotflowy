@@ -8,6 +8,7 @@ import {
   type UnfurlLink,
 } from "../../data/link-unfurl";
 import { getLiveNode } from "../../data/live-nodes";
+import { outlineApi } from "../../data/outline-api";
 
 const pending = new Map<string, Set<{ cancelled: boolean }>>();
 export function cancelNodeUnfurl(nodeId: string): void {
@@ -25,7 +26,7 @@ function fetchLinkTitleE(
   const query = `url=${encodeURIComponent(url)}${refresh ? "&refresh=1" : ""}`;
   return Effect.tryPromise({
     try: async (signal) => {
-      const res = await fetch(`/api/unfurl?${query}`, { signal });
+      const res = await fetch(`${outlineApi}/unfurl?${query}`, { signal });
       return res.ok ? res.json() : { title: null };
     },
     catch: (cause) => cause,

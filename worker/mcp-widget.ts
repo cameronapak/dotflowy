@@ -1,0 +1,78 @@
+import { APP_VERSION } from "./version";
+
+export const widgetUri = "ui://dotflowy/outline-v3.html";
+
+export function widgetAssets(app: string) {
+  const widgetResource = {
+    uri: widgetUri,
+    name: "Dotflowy editor",
+    mimeType: "text/html;profile=mcp-app",
+    _meta: {
+      ui: {
+        domain: app,
+        prefersBorder: true,
+        csp: { frameDomains: [app], resourceDomains: [], connectDomains: [] },
+      },
+    },
+  };
+  // The host owns the display-mode controls. The frame fills whatever size it grants.
+  const widgetHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}body{font:14px system-ui;color-scheme:light dark}p{padding:16px;white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
+<body><p role="status">Opening Dotflowy…</p><script>
+const app = ${JSON.stringify(app)};
+let host, frame, ticket, refreshed = false;
+const timeout = setTimeout(() => fallback(), 20000);
+function send(method, params, id) {
+  parent.postMessage({jsonrpc:'2.0', method, params, id}, host && host !== 'null' ? host : '*');
+}
+function fallback(text) {
+  clearTimeout(timeout);
+  const p = document.createElement('p');
+  p.textContent = text || 'Use the text result in this conversation.';
+  document.body.replaceChildren(p);
+}
+function deliver() {
+  clearTimeout(timeout);
+  if (!ticket) return fallback();
+  frame.contentWindow.postMessage({type:'dotflowy-ticket', ticket}, app);
+  ticket = undefined;
+}
+addEventListener('message', event => {
+  const msg = event.data;
+  if (frame && event.source === frame.contentWindow && event.origin === app) {
+    if (msg === 'dotflowy-ready' && ticket) deliver();
+    // Each signed-in session may renew once, so a 30-minute session keeps going.
+    if (msg === 'dotflowy-signed-in') refreshed = false;
+    if (msg === 'dotflowy-expired') {
+      if (refreshed) return fallback();
+      refreshed = true;
+      send('tools/call', {name:'refresh_embed', arguments:{}}, 2);
+    }
+    return;
+  }
+  if (event.source !== parent || msg?.jsonrpc !== '2.0' || (host && host !== event.origin)) return;
+  if (!host && msg.id === 1 && msg.result) {
+    host = event.origin;
+    send('ui/notifications/initialized', {});
+    send('ui/notifications/size-changed', {height:480});
+  } else if (host && msg.method === 'ui/notifications/tool-result' && !frame) {
+    const view = msg.params?._meta;
+    if (!view?.ticket) return fallback(msg.params?.content?.[0]?.text);
+    ticket = view.ticket;
+    const url = new URL('/embed/' + encodeURIComponent(view.nodeId ?? ''), app);
+    if (!url.pathname.startsWith('/embed/')) return fallback();
+    if (view.query) url.searchParams.set('q', view.query);
+    frame = document.createElement('iframe');
+    frame.title = 'Dotflowy outline';
+    frame.src = url.href;
+    document.body.replaceChildren(frame);
+  } else if (host && refreshed && msg.id === 2 && !msg.method) {
+    ticket = msg.result?._meta?.ticket;
+    deliver();
+  }
+});
+send('ui/initialize', {appInfo:{name:'Dotflowy',version:${JSON.stringify(APP_VERSION)}},
+  appCapabilities:{availableDisplayModes:['inline','fullscreen']}, protocolVersion:'2026-01-26'}, 1);
+</script></body></html>`;
+  return { widgetHtml, widgetResource };
+}

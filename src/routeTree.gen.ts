@@ -25,6 +25,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminFeedbackRouteImport } from './routes/admin.feedback'
 import { Route as AdminProCodesRouteImport } from './routes/admin.pro-codes'
 import { Route as AdminRestoreRouteImport } from './routes/admin.restore'
+import { Route as EmbedChar123NodeIdChar125RouteImport } from './routes/embed.{-$nodeId}'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +107,12 @@ const AdminRestoreRoute = AdminRestoreRouteImport.update({
   path: '/restore',
   getParentRoute: () => AdminRoute,
 } as any)
+const EmbedChar123NodeIdChar125Route =
+  EmbedChar123NodeIdChar125RouteImport.update({
+    id: '/embed/{-$nodeId}',
+    path: '/embed/{-$nodeId}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByFullPath {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
+  '/embed/{-$nodeId}': typeof EmbedChar123NodeIdChar125Route
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRoutesByTo {
@@ -140,6 +148,7 @@ export interface FileRoutesByTo {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
+  '/embed/{-$nodeId}': typeof EmbedChar123NodeIdChar125Route
   '/admin': typeof AdminIndexRoute
 }
 export interface FileRoutesById {
@@ -159,6 +168,7 @@ export interface FileRoutesById {
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/pro-codes': typeof AdminProCodesRoute
   '/admin/restore': typeof AdminRestoreRoute
+  '/embed/{-$nodeId}': typeof EmbedChar123NodeIdChar125Route
   '/admin/': typeof AdminIndexRoute
 }
 export interface FileRouteTypes {
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
+    | '/embed/{-$nodeId}'
     | '/admin/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
+    | '/embed/{-$nodeId}'
     | '/admin'
   id:
     | '__root__'
@@ -214,6 +226,7 @@ export interface FileRouteTypes {
     | '/admin/feedback'
     | '/admin/pro-codes'
     | '/admin/restore'
+    | '/embed/{-$nodeId}'
     | '/admin/'
   fileRoutesById: FileRoutesById
 }
@@ -230,6 +243,7 @@ export interface RootRouteChildren {
   ShareRoute: typeof ShareRoute
   TermsRoute: typeof TermsRoute
   TodayRoute: typeof TodayRoute
+  EmbedChar123NodeIdChar125Route: typeof EmbedChar123NodeIdChar125Route
 }
 
 declare module '@tanstack/react-router' {
@@ -346,6 +360,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRestoreRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/embed/{-$nodeId}': {
+      id: '/embed/{-$nodeId}'
+      path: '/embed/{-$nodeId}'
+      fullPath: '/embed/{-$nodeId}'
+      preLoaderRoute: typeof EmbedChar123NodeIdChar125RouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -378,6 +399,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShareRoute: ShareRoute,
   TermsRoute: TermsRoute,
   TodayRoute: TodayRoute,
+  EmbedChar123NodeIdChar125Route: EmbedChar123NodeIdChar125Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

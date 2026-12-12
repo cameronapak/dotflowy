@@ -29,6 +29,7 @@ import {
 } from "../../data/embed-providers";
 import { embedUrl } from "../../data/embed-url";
 import { bareHttpUrl, encodeUrlForMarkdown } from "../../data/links";
+import { outlineApi } from "../../data/outline-api";
 import { queryClient } from "../../data/query-client";
 import { featureToggleAction } from "../feature-actions";
 import {
@@ -282,7 +283,7 @@ function ProviderFrame({
             Effect.tryPromise({
               try: async (abortSignal) => {
                 const response = await fetch(
-                  `/api/embeds?url=${encodeURIComponent(url)}`,
+                  `${outlineApi}/embeds?url=${encodeURIComponent(url)}`,
                   { signal: abortSignal },
                 );
                 return response.ok ? response.json() : { embed: null };

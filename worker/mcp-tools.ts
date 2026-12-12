@@ -134,6 +134,7 @@ export class ToolError extends Data.TaggedError("ToolError")<{
 }
 
 export interface ToolResult {
+  _meta?: { nodeId?: string | null; query?: string; ticket?: string };
   content: Array<{ type: "text"; text: string }>;
   structuredContent?:
     | SearchPage
@@ -144,7 +145,8 @@ export interface ToolResult {
 }
 
 /** Trusted account context from the authenticated Worker ingress, never tool input. */
-export interface McpFeedbackContext {
+export interface McpContext {
+  issueTicket?: () => Promise<string>;
   env: FeedbackEnv;
   session: FeedbackSession;
   executionCtx: Pick<ExecutionContext, "waitUntil">;
@@ -165,6 +167,8 @@ export type ToolPermission = Extract<
 
 export interface ToolDef {
   name: string;
+  widget?: boolean;
+  appOnly?: boolean;
   /** Human-readable name published as MCP `annotations.title`. */
   title: string;
   description: string;
@@ -186,7 +190,7 @@ export interface ToolDef {
     input: any,
     store: OutlineStore,
     afterTextWrite?: AfterTextWrite,
-    feedback?: McpFeedbackContext,
+    context?: McpContext,
   ) => Effect.Effect<string | ToolResult, ToolError>;
 }
 
@@ -995,7 +999,108 @@ const SubmitFeedbackInput = Schema.Struct({
   message: FeedbackSubmission.fields.message,
 });
 
+const TodayInput = Schema.Struct({ date: dateField, timeZone: timeZoneField });
+const ShowSearch = Schema.Struct({
+  query: SearchInput.fields.query,
+  nodeId: SearchInput.fields.nodeId,
+});
+
+function outlineText(input: typeof GetOutlineInput.Type, store: OutlineStore) {
+  return Effect.gen(function* () {
+    const index = yield* loadIndex(store);
+    const result = yield* unwrap(
+      flattenSubtree(index, input.nodeId ?? null, {
+        maxDepth: input.maxDepth ?? Number.POSITIVE_INFINITY,
+        maxNodes: MAX_OUTLINE_NODES,
+      }),
+    );
+    if (!result.lines.length) return "The outline is empty.";
+    const body = formatOutlineLines(result.lines);
+    return result.truncated
+      ? `${body}\n\n(truncated at ${MAX_OUTLINE_NODES} nodes — read a subtree via nodeId for more)`
+      : body;
+  });
+}
+
+function view(
+  text: string,
+  nodeId?: string | null,
+  query?: string,
+): ToolResult {
+  return {
+    content: [{ type: "text", text }],
+    _meta: { nodeId: nodeId ?? null, query },
+  };
+}
+
 export const tools: ReadonlyArray<ToolDef> = [
+  {
+    name: "show_outline",
+    title: "Show outline",
+    widget: true,
+    description:
+      "Open the live outline or a branch in chat. maxDepth limits the text only. For background reads use get_outline.",
+    input: GetOutlineInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof GetOutlineInput.Type, store) =>
+      outlineText(input, store).pipe(
+        Effect.map((text) => view(text, input.nodeId)),
+      ),
+  },
+  {
+    name: "show_search",
+    title: "Show filtered outline",
+    widget: true,
+    description:
+      "Show DQL results in chat, optionally under nodeId. For background lookups use search_nodes.",
+    input: ShowSearch,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof ShowSearch.Type, store) =>
+      Effect.gen(function* () {
+        const page = yield* searchPage(yield* loadIndex(store), input).pipe(
+          Effect.mapError((error) => new ToolError({ reason: error.reason })),
+        );
+        return view(
+          page.nodes.map((n) => n.text).join("\n") || "No matches.",
+          input.nodeId,
+          input.query,
+        );
+      }),
+  },
+  {
+    name: "show_today",
+    title: "Show daily note",
+    widget: true,
+    description:
+      "Open an existing daily note without creating it. Pass a local date or IANA timeZone. Defaults to UTC.",
+    input: TodayInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (input: typeof TodayInput.Type, store) =>
+      Effect.gen(function* () {
+        const day = yield* resolveDateKey(
+          input.date,
+          input.timeZone,
+          yield* Clock.currentTimeMillis,
+        );
+        const days = yield* loadDailyReverseMap(store);
+        const nodeId = Array.from(days).find(([, key]) => key === day)?.[0];
+        if (!nodeId) return `No daily note for ${day}.`;
+        return view(`${day}\n${yield* outlineText({ nodeId }, store)}`, nodeId);
+      }),
+  },
+  {
+    name: "refresh_embed",
+    title: "Reconnect Dotflowy",
+    appOnly: true,
+    description: "Renew the sign-in ticket for an existing view.",
+    input: Schema.Struct({}),
+    requires: ["agent.use"],
+    destructive: false,
+    handle: () => Effect.succeed(view("Reconnect Dotflowy.")),
+  },
   {
     name: "submit_feedback",
     title: "Send Dotflowy feedback",
@@ -1133,21 +1238,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     input: GetOutlineInput,
     requires: ["agent.use"],
     destructive: false,
-    handle: (input: typeof GetOutlineInput.Type, store) =>
-      Effect.gen(function* () {
-        const index = yield* loadIndex(store);
-        const result = yield* unwrap(
-          flattenSubtree(index, input.nodeId ?? null, {
-            maxDepth: input.maxDepth ?? Number.POSITIVE_INFINITY,
-            maxNodes: MAX_OUTLINE_NODES,
-          }),
-        );
-        if (!result.lines.length) return "The outline is empty.";
-        const body = formatOutlineLines(result.lines);
-        return result.truncated
-          ? `${body}\n\n(truncated at ${MAX_OUTLINE_NODES} nodes — read a subtree via nodeId for more)`
-          : body;
-      }),
+    handle: outlineText,
   },
   {
     name: "search_nodes",

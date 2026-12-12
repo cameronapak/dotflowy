@@ -8,6 +8,7 @@
 import type { EditorFeature } from "../data/editor-features";
 import type { PluginDef } from "./types";
 
+import { embedded } from "../data/outline-api";
 import code from "./code";
 import daily from "./daily";
 import embeds from "./embeds";
@@ -43,7 +44,8 @@ export const plugins: PluginDef[] = [
   quote,
   daily,
   scribble,
-  focus,
+  // Focus requires a full browser account and can open a PiP window.
+  ...(embedded ? [] : [focus]),
 ];
 
 // Only these reviewed plugins have optional editor conveniences (ADR 0064).

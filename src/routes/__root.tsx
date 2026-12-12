@@ -20,6 +20,7 @@ import { AuthScreen } from "../components/auth-screen";
 import { ChangelogDialog } from "../components/changelog-dialog";
 import { ColorThemeSync } from "../components/color-theme";
 import { DeleteConfirmDialog } from "../components/delete-confirm-dialog";
+import { EmbedGate } from "../components/embed-gate";
 import { FeedbackDialog } from "../components/feedback-dialog";
 import { HistoryRestoreDialog } from "../components/history-restore";
 import { MembershipDialog } from "../components/membership-dialog";
@@ -40,6 +41,7 @@ import { Toaster } from "../components/ui/sonner";
 import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
+import { embedded } from "../data/outline-api";
 import { isBrowser } from "../env";
 import { hardReset, useSession } from "../lib/auth-client";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
@@ -212,7 +214,20 @@ function RootComponent() {
   return (
     <RootDocument>
       <ThemeProvider>
-        {isPublicRoute ? (
+        {embedded ? (
+          <EmbedGate opening={<Opening />}>
+            <TextSizeProvider>
+              <ShowCompletedProvider>
+                <Outlet />
+                <MoveDialog />
+                <DeleteConfirmDialog />
+                <MirrorPlaces />
+                <TagColorStyles />
+                <PluginEditorAppearance />
+              </ShowCompletedProvider>
+            </TextSizeProvider>
+          </EmbedGate>
+        ) : isPublicRoute ? (
           // Bare Outlet: a public page leaves only via hardReset, so no
           // editor state can leak across.
           <Outlet />
@@ -276,25 +291,28 @@ function RootComponent() {
  */
 let firstUserId: string | null = null;
 
+function Opening() {
+  return (
+    <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
+      <svg
+        aria-hidden="true"
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      >
+        <circle cx="12" cy="12" r="9" opacity=".2" />
+        <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
 function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   const { data: session, isPending } = useSession();
-  if (isPending)
-    return (
-      <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
-        <svg
-          aria-hidden="true"
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        >
-          <circle cx="12" cy="12" r="9" opacity=".2" />
-          <path d="M12 3a9 9 0 0 1 9 9" strokeLinecap="round" />
-        </svg>
-      </div>
-    );
+  if (isPending) return <Opening />;
   if (!session) return <AuthScreen />;
   // Identity guard: the per-call-site reloads (signOutAndReload, AuthScreen)
   // only fire in the tab where the auth action happened. If the account is

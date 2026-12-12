@@ -22,6 +22,7 @@ import type { CaptureKeyEntry } from "./capture-keys";
 import type { FixtureInput } from "./capture-real-fixture";
 import type { KvClaimBody, KvUpsertBody } from "./wire";
 
+import { createNode } from "../src/data/tree";
 import { captureDigest } from "./capture-input";
 
 let mf: Miniflare;
@@ -405,6 +406,7 @@ beforeAll(async () => {
     "0022_pro_rewards.sql",
     "0023_better_auth_1_7.sql",
     "0024_stream_capture.sql",
+    "0027_outline_embed.sql",
   ]) {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
@@ -4042,11 +4044,139 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(await feedbackCall(first.access_token, "list_feedback")).toMatchObject(
     { error: { code: -32602 } },
   );
+  await db
+    .prepare(
+      "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'active')",
+    )
+    .bind(randomUUID(), users[0])
+    .run();
+  const ticketResult = Schema.Struct({
+    result: Schema.Struct({
+      _meta: Schema.Struct({ ticket: Schema.String }),
+      content: Schema.Array(Schema.Struct({ text: Schema.String })),
+    }),
+  });
+  const show = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(first.access_token, "show_outline"),
+  );
+  expect(JSON.stringify(show.result.content)).not.toContain(
+    show.result._meta.ticket,
+  );
+  const embedOrigin = (await mf.ready).origin;
+  const base = `${embedOrigin}/api/embed/${randomUUID()}`;
+  const redeem = (ticket: string) =>
+    mf.dispatchFetch(`${base}/redeem`, {
+      method: "POST",
+      headers: { origin: embedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ ticket }),
+    });
+  await db.prepare("UPDATE outlineEmbed SET expires = 0").run();
+  expect((await redeem(show.result._meta.ticket)).status).toBe(401);
+  const fresh = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(first.access_token, "refresh_embed"),
+  );
+  const attempts = await Promise.all([
+    redeem(fresh.result._meta.ticket),
+    redeem(fresh.result._meta.ticket),
+  ]);
+  expect(attempts.map((r) => r.status).sort()).toEqual([204, 401]);
+  const cookie = attempts.find((r) => r.ok)!.headers.get("set-cookie")!;
+  expect(cookie).toContain("HttpOnly; Secure; SameSite=None; Partitioned");
+  const headers = { origin: embedOrigin, cookie: cookie.split(";")[0]! };
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    200,
+  );
+  const upgrade = await mf.dispatchFetch(`${base}/sync`, {
+    headers: { ...headers, upgrade: "websocket" },
+  });
+  expect(upgrade.status).toBe(101);
+  const socket = upgrade.webSocket!;
+  socket.accept();
+  const message = () =>
+    new Promise<unknown>((resolve) =>
+      socket.addEventListener(
+        "message",
+        (event) => resolve(JSON.parse(String(event.data))),
+        { once: true },
+      ),
+    );
+  const initial = message();
+  socket.send(JSON.stringify({ type: "hello", since: null, numbered: true }));
+  expect(await initial).toMatchObject({ type: "snapshot" });
+  const changed = message();
+  const edit = await mf.dispatchFetch(`${base}/nodes`, {
+    headers: { ...headers, "content-type": "application/json" },
+    method: "POST",
+    body: JSON.stringify({
+      ops: [
+        {
+          op: "insert",
+          value: createNode({ id: randomUUID(), text: "Live note" }),
+        },
+      ],
+    }),
+  });
+  expect(edit.status).toBe(200);
+  expect(await changed).toMatchObject({
+    type: "change",
+    ops: [{ op: "insert", value: { text: "Live note" } }],
+  });
+  socket.close();
+  expect(
+    (await mf.dispatchFetch(`${origin}/api/nodes`, { headers })).status,
+  ).toBe(401);
+  // Every app's frame in ChatGPT shares one cookie partition. The session is
+  // bound to its frame, so another frame's path cannot use it.
+  expect(
+    (
+      await mf.dispatchFetch(`${embedOrigin}/api/embed/${randomUUID()}/nodes`, {
+        headers,
+      })
+    ).status,
+  ).toBe(401);
+  expect(
+    (await mf.dispatchFetch(`${base}/membership`, { headers })).status,
+  ).toBe(404);
+  // Link titles, embeds and the week start reach the frame's session too.
+  expect((await mf.dispatchFetch(`${base}/unfurl`, { headers })).status).toBe(
+    400,
+  );
+  expect(
+    await (
+      await mf.dispatchFetch(`${base}/embeds?url=https://example.com`, {
+        headers,
+      })
+    ).json(),
+  ).toEqual({ embed: null });
+  expect(
+    (
+      await mf.dispatchFetch(`${base}/daily/week-start`, {
+        headers: { ...headers, "content-type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({ operation: "canonicalize" }),
+      })
+    ).status,
+  ).toBe(200);
+  await db.prepare("UPDATE outlineEmbed SET writable = 0").run();
+  expect(
+    (
+      await mf.dispatchFetch(`${base}/nodes`, {
+        headers,
+        method: "POST",
+        body: "{}",
+      })
+    ).status,
+  ).toBe(403);
   const refreshed = await tokenRequest({
     grant_type: "refresh_token",
     refresh_token: first.refresh_token,
   });
   expect(refreshed.status).toBe(200);
+  // ChatGPT refreshes its token on its own schedule; the open card keeps its
+  // session because the grant is unchanged.
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    200,
+  );
   // SAFETY: The refreshed pair has the same provider contract as the first pair and is used below.
   const current = (await refreshed.json()) as typeof first;
   expect(
@@ -4058,6 +4188,45 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     ).status,
   ).not.toBe(200);
   expect((await mcp(current.access_token)).status).toBe(401);
+  // Replaying a spent refresh token revokes the grant, and with it the card.
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    401,
+  );
+  // A client revoking its own token through the OAuth revoke endpoint keeps
+  // the grant's epoch and consent, but still ends its card.
+  const revoking = await issue();
+  const revokingShow = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(revoking.access_token, "show_outline"),
+  );
+  const revokingBase = `${embedOrigin}/api/embed/${randomUUID()}`;
+  const revokingCookie = (
+    await mf.dispatchFetch(`${revokingBase}/redeem`, {
+      method: "POST",
+      headers: { origin: embedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ ticket: revokingShow.result._meta.ticket }),
+    })
+  ).headers
+    .get("set-cookie")!
+    .split(";")[0]!;
+  const revokingNodes = () =>
+    mf.dispatchFetch(`${revokingBase}/nodes`, {
+      headers: { origin: embedOrigin, cookie: revokingCookie },
+    });
+  expect((await revokingNodes()).status).toBe(200);
+  const selfRevoke = await mf.dispatchFetch(
+    `${origin}/api/auth/oauth2/revoke`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: client.client_id,
+        token: revoking.refresh_token,
+        token_type_hint: "refresh_token",
+      }).toString(),
+    },
+  );
+  expect(selfRevoke.status).toBe(200);
+  expect((await revokingNodes()).status).toBe(401);
   const racing = await issue();
   const competitors = await Promise.all(
     [0, 1].map(() =>
@@ -4326,6 +4495,9 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       "get_pro_trial",
       "list_my_feedback",
       "search_nodes",
+      "show_outline",
+      "show_search",
+      "show_today",
     ],
   );
   const captured = await api("/api/capture", captureKey, {

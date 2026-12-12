@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "dotflowy": {
+      "type": "streamable-http",
+      "url": "https://app.dotflowy.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://app.dotflowy.com/api/auth/mcp/authorize",
+            "tokenUrl": "https://app.dotflowy.com/api/auth/mcp/token",
+            "registrationUrl": "https://app.dotflowy.com/api/auth/mcp/register",
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}

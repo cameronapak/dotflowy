@@ -13,11 +13,7 @@ import { Clock, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { ChangeOp, Node } from "../src/data/wire-schema";
-import type {
-  AfterTextWrite,
-  OutlineStore,
-  McpFeedbackContext,
-} from "./mcp-tools";
+import type { AfterTextWrite, OutlineStore, McpContext } from "./mcp-tools";
 
 import { permissionsFor } from "../src/data/permissions";
 import { createNode } from "../src/data/tree";
@@ -475,7 +471,29 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
+  const uri = tool("show_outline")._meta.ui.resourceUri;
+  expect(
+    await (await rpc(store, "resources/read", { uri })).json(),
+  ).toMatchObject({
+    result: {
+      contents: [
+        {
+          uri,
+          _meta: {
+            ui: {
+              domain: "http://test",
+              prefersBorder: true,
+              csp: { frameDomains: ["http://test"] },
+            },
+          },
+        },
+      ],
+    },
+  });
   const expectedHints = {
+    show_outline: [true, false],
+    show_search: [true, false],
+    show_today: [true, false],
     submit_feedback: [false, false],
     list_my_feedback: [true, false],
     get_pro_trial: [true, false],
@@ -551,7 +569,7 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
 
 test("admin discovery and direct calls reuse the pinned policy and fail closed before touching feedback storage", async () => {
   const { store } = makeStore();
-  const feedback: McpFeedbackContext = {
+  const feedback: McpContext = {
     // No database is reachable: discovery and denied calls must not query it.
     env: {
       DB: null!,
@@ -607,7 +625,7 @@ test("protocol faults map to their JSON-RPC codes and GET is declined", async ()
   const { store } = makeStore();
   // SAFETY: parsed from the error body our own handler serializes; field checked by the expect below.
   expect(
-    ((await (await rpc(store, "resources/list")).json()) as any).error.code,
+    ((await (await rpc(store, "unknown/method")).json()) as any).error.code,
   ).toBe(-32601);
   expect((await callTool(store, "not_a_tool", {})).error?.code).toBe(-32602);
   expect((await callTool(store, "add_node", { text: 42 })).error?.code).toBe(
@@ -721,6 +739,12 @@ test("DQL search returns validated structured pages and explicit continuation", 
     limit: 2,
   };
   const first = await callTool(fake.store, "search_nodes", input);
+  const view = await callTool(fake.store, "show_search", input);
+  expect(view.result).toMatchObject({
+    _meta: { query: input.query, nodeId: "p" },
+  });
+  expect(toolText(view)).toContain("Ship 0 #dotflowy [spoiler]");
+  expect(JSON.stringify(view)).not.toContain("secret-");
   const data = Schema.decodeUnknownSync(SearchPage)(
     first.result?.structuredContent,
   );

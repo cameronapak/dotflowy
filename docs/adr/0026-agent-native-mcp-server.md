@@ -309,3 +309,5 @@ are exempt from the blanket paid outline gate. New connection disclosures mentio
 only for admins. No new scopes, grants or permission configuration are introduced.
 Persistence, retries and the bounded admin output are specified in
 [ADR 0087](./0087-membership-experience.md#agent-feedback-access).
+
+The three `show_*` reads can also open the live editor. [ADR 0101](./0101-embedded-outline.md) covers the separate outline-only session and app-only ticket renewal.

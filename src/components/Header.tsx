@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, type ReactNode } from "react";
 
 import type { PluginContext } from "../plugins/types";
 
+import { embedded } from "../data/outline-api";
 import { useIsMobile } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { HeaderAppMenu, HeaderViewMenu } from "./header-more-menu";
@@ -64,7 +65,8 @@ export function Header({
                 ))}
               <FindButton />
               <HeaderViewMenu />
-              <HeaderAppMenu />
+              {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
+              {!embedded && <HeaderAppMenu />}
             </div>
           </div>
         </header>

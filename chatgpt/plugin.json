@@ -1,0 +1,31 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "name": "Cameron Pak"
+  },
+  "description": "Work with your Dotflowy outline from ChatGPT: find notes, capture ideas, organize projects, and manage tasks using Dotflowy's existing secure MCP connection.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Show my unfinished tasks in Dotflowy",
+          "Open my Dotflowy daily note",
+          "Show my Dotflowy outline"
+        ],
+        "developerName": "Cameron Pak",
+        "displayName": "Dotflowy",
+        "longDescription": "Connect ChatGPT to your Dotflowy outline using Dotflowy's existing remote MCP server and OAuth authorization. Search notes and tasks, read outline branches, capture ideas into Today, build nested plans, reorganize nodes, and import or export OPML. Show a branch, search, or daily note as your live Dotflowy outline, and edit it in place. Reads are separate from writes; destructive actions such as deleting a node also delete its descendants. Dotflowy MCP access requires an eligible Pro or Founding account (including an active Pro trial).",
+        "privacyPolicyURL": "https://app.dotflowy.com/privacy",
+        "shortDescription": "Your outline, with AI",
+        "supportURL": "https://dotflowy.com/mcp",
+        "termsOfServiceURL": "https://app.dotflowy.com/terms",
+        "websiteURL": "https://dotflowy.com",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/icon.png"
+      }
+    }
+  },
+  "name": "dotflowy",
+  "version": "3.21.9"
+}
