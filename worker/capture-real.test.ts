@@ -4125,9 +4125,38 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(
     (await mf.dispatchFetch(`${origin}/api/nodes`, { headers })).status,
   ).toBe(401);
+  // Every app's frame in ChatGPT shares one cookie partition. The session is
+  // bound to its frame, so another frame's path cannot use it.
+  expect(
+    (
+      await mf.dispatchFetch(`${embedOrigin}/api/embed/${randomUUID()}/nodes`, {
+        headers,
+      })
+    ).status,
+  ).toBe(401);
   expect(
     (await mf.dispatchFetch(`${base}/membership`, { headers })).status,
   ).toBe(404);
+  // Link titles, embeds and the week start reach the frame's session too.
+  expect((await mf.dispatchFetch(`${base}/unfurl`, { headers })).status).toBe(
+    400,
+  );
+  expect(
+    await (
+      await mf.dispatchFetch(`${base}/embeds?url=https://example.com`, {
+        headers,
+      })
+    ).json(),
+  ).toEqual({ embed: null });
+  expect(
+    (
+      await mf.dispatchFetch(`${base}/daily/week-start`, {
+        headers: { ...headers, "content-type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({ operation: "canonicalize" }),
+      })
+    ).status,
+  ).toBe(200);
   await db.prepare("UPDATE outlineEmbed SET writable = 0").run();
   expect(
     (
@@ -4143,8 +4172,10 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     refresh_token: first.refresh_token,
   });
   expect(refreshed.status).toBe(200);
+  // ChatGPT refreshes its token on its own schedule; the open card keeps its
+  // session because the grant is unchanged.
   expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
-    401,
+    200,
   );
   // SAFETY: The refreshed pair has the same provider contract as the first pair and is used below.
   const current = (await refreshed.json()) as typeof first;
@@ -4157,6 +4188,45 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     ).status,
   ).not.toBe(200);
   expect((await mcp(current.access_token)).status).toBe(401);
+  // Replaying a spent refresh token revokes the grant, and with it the card.
+  expect((await mf.dispatchFetch(`${base}/nodes`, { headers })).status).toBe(
+    401,
+  );
+  // A client revoking its own token through the OAuth revoke endpoint keeps
+  // the grant's epoch and consent, but still ends its card.
+  const revoking = await issue();
+  const revokingShow = Schema.decodeUnknownSync(ticketResult)(
+    await feedbackCall(revoking.access_token, "show_outline"),
+  );
+  const revokingBase = `${embedOrigin}/api/embed/${randomUUID()}`;
+  const revokingCookie = (
+    await mf.dispatchFetch(`${revokingBase}/redeem`, {
+      method: "POST",
+      headers: { origin: embedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ ticket: revokingShow.result._meta.ticket }),
+    })
+  ).headers
+    .get("set-cookie")!
+    .split(";")[0]!;
+  const revokingNodes = () =>
+    mf.dispatchFetch(`${revokingBase}/nodes`, {
+      headers: { origin: embedOrigin, cookie: revokingCookie },
+    });
+  expect((await revokingNodes()).status).toBe(200);
+  const selfRevoke = await mf.dispatchFetch(
+    `${origin}/api/auth/oauth2/revoke`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: client.client_id,
+        token: revoking.refresh_token,
+        token_type_hint: "refresh_token",
+      }).toString(),
+    },
+  );
+  expect(selfRevoke.status).toBe(200);
+  expect((await revokingNodes()).status).toBe(401);
   const racing = await issue();
   const competitors = await Promise.all(
     [0, 1].map(() =>

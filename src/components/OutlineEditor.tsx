@@ -2100,15 +2100,13 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <SelectionActionsMenu ops={selection.ops} getCtx={pluginCtx} />
       <NodeActionsMenu />
       <div className="outline-chrome" ref={headerRef}>
-        {!embedded && (
-          <Header getCtx={pluginCtx}>
-            <BreadcrumbTrail
-              trail={trail}
-              rootId={trailRoot || null}
-              onNavigate={navigateZoom}
-            />
-          </Header>
-        )}
+        <Header getCtx={pluginCtx}>
+          <BreadcrumbTrail
+            trail={trail}
+            rootId={trailRoot || null}
+            onNavigate={navigateZoom}
+          />
+        </Header>
         <Subheader getCtx={pluginCtx} />
         <DailyNavigationProgress />
       </div>

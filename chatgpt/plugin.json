@@ -8,23 +8,24 @@
     "com.openai": {
       "interface": {
         "category": "Productivity",
-        "logo": "./assets/icon.svg",
-        "composerIcon": "./assets/icon.svg",
         "defaultPrompt": [
           "Show my unfinished tasks in Dotflowy",
-          "Show today's note in Dotflowy",
-          "Open the Dotflowy editor"
+          "Open my Dotflowy daily note",
+          "Show my Dotflowy outline"
         ],
         "developerName": "Cameron Pak",
         "displayName": "Dotflowy",
-        "longDescription": "Connect ChatGPT to your Dotflowy outline using Dotflowy's existing remote MCP server and OAuth authorization. Search notes and tasks, read outline branches, capture ideas into Today, build nested plans, reorganize nodes, and import or export OPML. Reads are separate from writes; destructive actions such as deleting a node also delete its descendants. Dotflowy MCP access requires an eligible Pro or Founding account (including an active Pro trial).",
+        "longDescription": "Connect ChatGPT to your Dotflowy outline using Dotflowy's existing remote MCP server and OAuth authorization. Search notes and tasks, read outline branches, capture ideas into Today, build nested plans, reorganize nodes, and import or export OPML. Show a branch, search, or daily note as your live Dotflowy outline, and edit it in place. Reads are separate from writes; destructive actions such as deleting a node also delete its descendants. Dotflowy MCP access requires an eligible Pro or Founding account (including an active Pro trial).",
         "privacyPolicyURL": "https://app.dotflowy.com/privacy",
         "shortDescription": "Your outline, with AI",
         "supportURL": "https://dotflowy.com/mcp",
         "termsOfServiceURL": "https://app.dotflowy.com/terms",
-        "websiteURL": "https://dotflowy.com"
+        "websiteURL": "https://dotflowy.com",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/icon.png"
       }
     }
   },
-  "name": "dotflowy"
+  "name": "dotflowy",
+  "version": "3.21.9"
 }

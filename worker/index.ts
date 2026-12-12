@@ -672,6 +672,62 @@ function handleKv(
   });
 }
 
+/** Link title unfurl (ADR 0016): fetch a pasted URL's <title> server-side so a
+ *  bare-url link can upgrade its label. The ONLY 400 is a missing or
+ *  non-http(s) `url` param; every other "no title" reason (blocked target,
+ *  non-HTML, unreachable, timeout) is a 200 `{title:null}` from unfurlTitleE.
+ *  Per-user rate-limited (the fetch is an authenticated SSRF surface). Shared
+ *  by the browser session and the ChatGPT frame (ADR 0101). */
+function handleUnfurl(
+  url: URL,
+  env: Env,
+  userId: string,
+): Effect.Effect<Response, BadRequest> {
+  return Effect.gen(function* () {
+    const target = url.searchParams.get("url");
+    if (!target || !isHttpUrlString(target)) {
+      return yield* Effect.fail(
+        new BadRequest({ reason: "missing or non-http(s) url param" }),
+      );
+    }
+    const { success } = yield* Effect.promise(() =>
+      env.UNFURL_LIMIT.limit({ key: userId }),
+    );
+    if (!success) return json({ error: "rate limited" }, 429);
+    const refresh = url.searchParams.get("refresh") === "1";
+    return json({ title: yield* unfurlTitleE(target, refresh) });
+  });
+}
+
+/** Rich embed lookup, only after the user opted into external embeds. Shared
+ *  by the browser session and the ChatGPT frame (ADR 0101). */
+function handleEmbedLookup(
+  request: Request,
+  url: URL,
+  stub: DurableObjectStub<UserOutlineDO>,
+  env: Env,
+  userId: string,
+): Effect.Effect<Response> {
+  return Effect.gen(function* () {
+    if (request.method !== "GET")
+      return json({ error: "method not allowed" }, 405);
+    const target = url.searchParams.get("url");
+    if (!target) return json({ embed: null });
+    const preferencesResult = Schema.decodeUnknownOption(
+      Schema.Array(Schema.Unknown),
+    )(yield* Effect.promise(() => stub.getKv("account-prefs")));
+    const preferences =
+      preferencesResult._tag === "Some" ? preferencesResult.value : [];
+    const enabled = preferences.some(Schema.is(ExternalEmbedsPreference));
+    if (!enabled) return json({ embed: null });
+    const { success } = yield* Effect.promise(() =>
+      env.UNFURL_LIMIT.limit({ key: userId }),
+    );
+    if (!success) return json({ error: "rate limited" }, 429);
+    return json({ embed: yield* lookupEmbedE(target) });
+  });
+}
+
 function handleWeekStart(
   request: Request,
   stub: DurableObjectStub<UserOutlineDO>,
@@ -841,7 +897,7 @@ function handleApiRequest(
     // Separate ingress: a frame never falls back to a browser account.
     if (url.pathname.startsWith("/api/embed/")) {
       const match =
-        /^\/api\/embed\/([a-f0-9-]{36})\/(redeem|status|sync|nodes|kv)$/.exec(
+        /^\/api\/embed\/([a-f0-9-]{36})\/(redeem|status|sync|nodes|kv|unfurl|embeds|daily\/week-start)$/.exec(
           url.pathname,
         );
       if (!match) return json({ error: "not found" }, 404);
@@ -876,15 +932,25 @@ function handleApiRequest(
         (request.method !== "GET" && !can("outline.write"))
       )
         return json({ error: "forbidden" }, 403);
-      const expires = Math.min(session.expires, Date.parse(session.expiresAt));
+      const { expires } = session;
+      // Time left, not a timestamp, so the frame's clock cannot skew renewal.
       if (action === "status")
-        return json({ expires, writable: can("outline.write") }, 200, {
-          "cache-control": "no-store",
-        });
+        return json(
+          { ttl: expires - Date.now(), writable: can("outline.write") },
+          200,
+          {
+            "cache-control": "no-store",
+          },
+        );
       const id = resolveUserId(session.userId, env);
+      if (action === "unfurl") return yield* handleUnfurl(url, env, id);
       const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(id));
       if (id === OWNER_DO_ID && request.method === "GET")
         yield* ensureSeededE(stub, env);
+      if (action === "embeds")
+        return yield* handleEmbedLookup(request, url, stub, env, id);
+      if (action === "daily/week-start")
+        return yield* handleWeekStart(request, stub, env, session.userId);
       if (action === "sync") {
         if (request.headers.get("upgrade") !== "websocket")
           return yield* new UpgradeRequired();
@@ -905,13 +971,10 @@ function handleApiRequest(
           session.userId,
           scopePermissionsFor(scope),
         );
+      // The editor's own collections, as in the app: its header and view menu
+      // read release state and toggle preferences.
       const collection = url.searchParams.get("collection");
-      if (
-        !collection ||
-        !KV_COLLECTIONS.has(collection) ||
-        collection === "changelog" ||
-        (request.method !== "GET" && collection === "account-prefs")
-      )
+      if (!collection || !KV_COLLECTIONS.has(collection))
         return json({ error: "unavailable collection" }, 403);
       return yield* handleKv(request, stub, collection, env, session.userId);
     }
@@ -1465,26 +1528,9 @@ function handleApiRequest(
       );
     }
 
-    // Link title unfurl (ADR 0016): fetch a pasted URL's <title> server-side so
-    // a bare-url link can upgrade its label. DO-independent, so it runs before
-    // the per-user stub is resolved. The ONLY 400 is a missing / non-http(s)
-    // `url` param; every other "no title" reason (blocked target, non-HTML,
-    // unreachable, timeout) is a 200 `{title:null}` from unfurlTitleE. Per-user
-    // rate-limited (the fetch is an authenticated SSRF surface).
-    if (url.pathname === "/api/unfurl") {
-      const target = url.searchParams.get("url");
-      if (!target || !isHttpUrlString(target)) {
-        return yield* Effect.fail(
-          new BadRequest({ reason: "missing or non-http(s) url param" }),
-        );
-      }
-      const { success } = yield* Effect.promise(() =>
-        env.UNFURL_LIMIT.limit({ key: userId }),
-      );
-      if (!success) return json({ error: "rate limited" }, 429);
-      const refresh = url.searchParams.get("refresh") === "1";
-      return json({ title: yield* unfurlTitleE(target, refresh) });
-    }
+    // DO-independent, so it runs before the per-user stub is resolved.
+    if (url.pathname === "/api/unfurl")
+      return yield* handleUnfurl(url, env, userId);
 
     const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
 
@@ -1496,23 +1542,8 @@ function handleApiRequest(
         : Effect.sync(() => {});
 
     if (url.pathname === "/api/embeds") {
-      if (request.method !== "GET")
-        return json({ error: "method not allowed" }, 405);
-      const target = url.searchParams.get("url");
-      if (!target) return json({ embed: null });
       yield* maybeSeed;
-      const preferencesResult = Schema.decodeUnknownOption(
-        Schema.Array(Schema.Unknown),
-      )(yield* Effect.promise(() => stub.getKv("account-prefs")));
-      const preferences =
-        preferencesResult._tag === "Some" ? preferencesResult.value : [];
-      const enabled = preferences.some(Schema.is(ExternalEmbedsPreference));
-      if (!enabled) return json({ embed: null });
-      const { success } = yield* Effect.promise(() =>
-        env.UNFURL_LIMIT.limit({ key: userId }),
-      );
-      if (!success) return json({ error: "rate limited" }, 429);
-      return json({ embed: yield* lookupEmbedE(target) });
+      return yield* handleEmbedLookup(request, url, stub, env, userId);
     }
 
     // Real-time sync: a WebSocket upgrade, forwarded to the caller's DO, which

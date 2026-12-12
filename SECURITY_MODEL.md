@@ -16,7 +16,7 @@ internet → Worker. Email/password sign-up (Better Auth, captcha; `SIGNUP_OPEN=
 
 WebMCP exposes a separate, allowlisted set of site tools to compatible browsers from a signed-in top-level tab. `/api/webmcp` requires exact same-origin JSON requests and binds each call to the tab's account in addition to validating the session. It uses the same per-user outline, entitlement, and admin checks as MCP. Browser tool annotations are advisory; direct deletion, bulk import, and feedback submission are blocked by the server allowlist. See [ADR 0098](./docs/adr/0098-webmcp-signed-in-site-tools.md).
 
-ChatGPT can frame only `/embed`. An OAuth-backed ticket opens an outline-only session on `/api/embed/<frame>/`, separate from Better Auth. The frame syncs the full outline; model-facing results redact spoilers. See [ADR 0101](./docs/adr/0101-embedded-outline.md) for cookie isolation, grant expiry and the one-minute socket lease.
+ChatGPT can frame only `/embed`. An OAuth-backed ticket opens an outline-only session on `/api/embed/<frame>/`, separate from Better Auth. The frame syncs the full outline; model-facing results redact spoilers. See [ADR 0101](./docs/adr/0101-embedded-outline.md) for per-frame cookie isolation, grant revocation and the one-minute socket lease.
 
 Feedback from the app, MCP, and CLI lives in private D1 storage, not the outline DO. Agents can read only their authenticated account's submissions; cross-account inbox access requires the existing Dotflowy admin policy on both tool discovery and direct calls. MCP output excludes customer identity fields, diagnostics, and staff correspondence.
 

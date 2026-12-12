@@ -11,7 +11,7 @@ const isTicket = Schema.is(
   }),
 );
 const isSession = Schema.is(
-  Schema.Struct({ expires: Schema.Finite, writable: Schema.Boolean }),
+  Schema.Struct({ ttl: Schema.Finite, writable: Schema.Boolean }),
 );
 
 export function EmbedGate({
@@ -28,6 +28,7 @@ export function EmbedGate({
   useEffect(() => {
     if (parent === window) return;
     let busy = false;
+    let renew: number | undefined;
     let timer = window.setTimeout(() => setState("failed"), 15000);
     async function receive(event: MessageEvent<unknown>) {
       if (busy || event.source !== parent || !isTicket(event.data)) return;
@@ -39,7 +40,6 @@ export function EmbedGate({
           body: JSON.stringify({ ticket: event.data.ticket }),
         });
         if (response.status === 401) {
-          busy = false;
           parent.postMessage("dotflowy-expired", "*");
           return;
         }
@@ -49,14 +49,23 @@ export function EmbedGate({
         if (!status.ok) return setState("failed");
         const session: unknown = await status.json();
         if (!isSession(session)) return setState("failed");
+        // Ask for a fresh ticket a minute before the session ends (never in
+        // its first half), so an open editor keeps working. A redeemed ticket
+        // replaces this frame's cookie.
+        const left = session.ttl;
         window.clearTimeout(timer);
-        timer = window.setTimeout(
-          () => setState("expired"),
-          session.expires - Date.now(),
+        window.clearTimeout(renew);
+        renew = window.setTimeout(
+          () => parent.postMessage("dotflowy-expired", "*"),
+          Math.max(left / 2, left - 60_000),
         );
+        timer = window.setTimeout(() => setState("expired"), left);
         setState(session.writable ? "ready" : "readonly");
+        parent.postMessage("dotflowy-signed-in", "*");
       } catch {
         setState("failed");
+      } finally {
+        busy = false;
       }
     }
     window.addEventListener("message", receive);
@@ -64,6 +73,7 @@ export function EmbedGate({
     return () => {
       window.removeEventListener("message", receive);
       window.clearTimeout(timer);
+      window.clearTimeout(renew);
     };
   }, []);
   if (
@@ -74,7 +84,9 @@ export function EmbedGate({
       children
     ) : (
       <>
-        <p>Read only</p>
+        <p role="status" className="px-6 pt-3 text-sm text-muted-foreground">
+          Read only
+        </p>
         <div className="h-full" inert>
           {children}
         </div>

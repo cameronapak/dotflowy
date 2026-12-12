@@ -46,7 +46,7 @@ Use one view for the result the user wants to see. For background work, use `sea
 
 - To open Dotflowy in chat, use `show_outline`. Include `nodeId` to open a specific branch. `maxDepth` limits the text result only.
 - To show search results, use `show_search` with a DQL query. Scope it to a project with `nodeId` when appropriate. Try `is:todo -is:complete` for unfinished tasks, `has:link #research` for a reading list, `highlight:yellow` for highlighted passages, or `is:agent` for a review of agent-created nodes.
-- For a daily view, call `show_today` with the user's local date or IANA time zone. A missing note stays missing.
+- For a daily view, call `show_today` with the user's local date or IANA time zone. It never creates the note; use `add_to_today` to start one.
 - Show proposed edits and drafts as text in the conversation. Ask before saving them.
 
-The editor saves the user's changes directly. Never repeat them with a tool. If the host lacks interactive views, use the text results.
+The editor saves the user's changes directly. Never repeat them with a tool. Leave `refresh_embed` to the view. If the host lacks interactive views, use the text results.

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { createNode } from "../src/data/tree";
 import { widgetAssets } from "../worker/mcp-widget";
 
-test("reopening a view renews the ticket once and mounts the live editor", async ({
+test("a view renews its ticket when reopened and before its session ends, keeping the live editor", async ({
   page,
   baseURL,
 }) => {
@@ -14,6 +14,7 @@ test("reopening a view renews the ticket once and mounts the live editor", async
     await route.fulfill({ response });
   });
   const tickets: string[] = [];
+  let statuses = 0;
   const accountRequests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/auth/"))
@@ -40,7 +41,12 @@ test("reopening a view renews the ticket once and mounts the live editor", async
     const cookie = await r.request().headerValue("cookie");
     if (!cookie?.includes("__Secure-df-embed=fixture"))
       return r.fulfill({ status: 401 });
-    return r.fulfill({ json: { expires: Date.now() + 60000, writable: true } });
+    // The first session is about to end, so the frame renews it; the
+    // renewed one runs the full 30 minutes.
+    statuses += 1;
+    return r.fulfill({
+      json: { ttl: statuses === 1 ? 2000 : 1_800_000, writable: true },
+    });
   });
   await page.route("**/api/embed/*/kv?*", (r) => r.fulfill({ json: [] }));
   await page.routeWebSocket("**/api/embed/*/sync", (ws) =>
@@ -98,8 +104,17 @@ test("reopening a view renews the ticket once and mounts the live editor", async
   const app = page.frameLocator("iframe").frameLocator("iframe");
   const row = app.locator('li[data-node-id="b"] > .outline-row .node-text');
   await expect(row).toHaveText("Draft the release notes");
-  expect(tickets).toEqual(["old", "new"]);
-  await expect(app.locator("header")).toHaveCount(0);
+  // Reopened: the replayed ticket fails once and is renewed. Then the
+  // session nears its end and renews again without remounting the editor.
+  await expect.poll(() => tickets).toEqual(["old", "new", "new"]);
+  await expect(row).toHaveText("Draft the release notes");
+  // The header navigates the outline, but account pages stay in the app.
+  await app.getByRole("button", { name: /^More/ }).click();
+  await expect(
+    app.getByRole("menuitem", { name: "Collapse all" }),
+  ).toBeVisible();
+  await expect(app.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const save = page.waitForRequest("**/api/embed/*/nodes");
   await page.route("**/api/embed/*/nodes", (r) =>
     r.fulfill({ json: { ok: true, seq: 2 } }),

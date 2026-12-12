@@ -41,6 +41,8 @@ addEventListener('message', event => {
   const msg = event.data;
   if (frame && event.source === frame.contentWindow && event.origin === app) {
     if (msg === 'dotflowy-ready' && ticket) deliver();
+    // Each signed-in session may renew once, so a 30-minute session keeps going.
+    if (msg === 'dotflowy-signed-in') refreshed = false;
     if (msg === 'dotflowy-expired') {
       if (refreshed) return fallback();
       refreshed = true;

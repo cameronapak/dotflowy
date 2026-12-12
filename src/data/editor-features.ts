@@ -13,6 +13,7 @@ import {
   type FocusSettings,
 } from "./focus-settings";
 import { kvFetch, kvPut, toKvRows } from "./kv-api";
+import { outlineApi } from "./outline-api";
 import { queryClient } from "./query-client";
 import { WeekStartPreferenceSchema, WeekStartSchema } from "./wire-schema";
 
@@ -516,7 +517,7 @@ async function requestWeekStartMigration(
   const result = await Effect.runPromise(
     Effect.tryPromise({
       try: (signal) =>
-        fetch("/api/daily/week-start", {
+        fetch(`${outlineApi}/daily/week-start`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(request),
