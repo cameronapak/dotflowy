@@ -22,15 +22,13 @@
         "shortDescription": "Outline notes and tasks",
         "developerName": "FAITH TOOLS SOFTWARE SOLUTIONS, LLC",
         "category": "Productivity",
-        "capabilities": [
-          "Interactive"
-        ],
+        "capabilities": ["Interactive"],
         "defaultPrompt": [
-          "Open my Dotflowy outline.",
-          "Show my unfinished tasks.",
-          "Add “Review the launch checklist” as a task in today’s note."
+          "Help me plan my day using my unfinished tasks.",
+          "Turn this conversation into a project outline.",
+          "What have I been working on lately?"
         ],
-        "longDescription": "Open your Dotflowy outline in ChatGPT, search across notes, and see which tasks are still open. Ask for a summary of a project, turn a plan into nested tasks, or capture an idea in today's daily note.\n\nYou can also move items, mirror a task across branches, and import or export OPML. Connecting gives ChatGPT read and write access across your outline. Outline access requires an existing Dotflowy account with paid agent access or an active trial.",
+        "longDescription": "Bring your Dotflowy outline into ChatGPT. Find notes, summarize a project, turn a conversation into nested tasks, or add an idea to today's daily note.\n\nOpen your outline from the sidebar or work alongside a conversation. Edits sync with your Dotflowy account.\n\nOpening or editing your outline requires a Dotflowy account with AI access. Connecting grants read and write access across the whole outline.",
         "websiteURL": "https://dotflowy.com/",
         "supportURL": "https://dotflowy.com/mcp/",
         "privacyPolicyURL": "https://app.dotflowy.com/privacy",
@@ -100,10 +98,8 @@
         "commerce_description": "Users access features of an existing Dotflowy account. Dotflowy handles subscriptions on its own website. The plugin does not process payments."
       },
       "publication": {
-        "countries": [
-          "US"
-        ],
-        "release_notes": "Open your outline, filter unfinished tasks, summarize projects, and capture tasks in daily notes from ChatGPT."
+        "countries": ["US"],
+        "release_notes": "Open Dotflowy from the sidebar or beside a chat. Accounts without AI access now see account help and can continue on the web."
       }
     }
   },

@@ -4003,13 +4003,78 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(
     await feedbackCall(first.access_token, "get_pro_trial", {}, chatPath),
   ).toMatchObject({ error: { code: -32602 } });
+  const chatCall = (name: string, args = {}) =>
+    feedbackCall(first.access_token, name, args, chatPath);
+  const unavailable = { outlineAccess: "unavailable" };
+  for (const [name, args] of [
+    ["show_outline", {}],
+    ["show_search", { query: "private query" }],
+    ["show_today", { timeZone: "America/Chicago" }],
+    ["refresh_embed", {}],
+  ] as const) {
+    const response = await chatCall(name, args);
+    expect(response).toMatchObject({
+      result: {
+        structuredContent: unavailable,
+        _meta: unavailable,
+        content: [{ type: "text", text: expect.stringContaining("AI access") }],
+      },
+    });
+    expect(response).not.toHaveProperty("result.isError");
+    expect(response).not.toHaveProperty("result._meta.ticket");
+    expect(JSON.stringify(response)).not.toMatch(
+      /private query|billing|checkout|upgrade/i,
+    );
+  }
   expect(
-    await feedbackCall(first.access_token, "get_outline", {}, chatPath),
-  ).toMatchObject({
-    error: {
-      code: -32001,
-      message: "This Dotflowy account does not include agent access.",
-    },
+    await db
+      .prepare("SELECT id FROM subscription WHERE referenceId=?")
+      .bind(users[0])
+      .first(),
+  ).toBeNull();
+  for (const name of [
+    "get_outline",
+    "search_nodes",
+    "export_opml",
+    "add_to_today",
+    "add_node",
+    "update_node",
+    "delete_node",
+    "move_nodes",
+    "add_subtree",
+    "mirror_node",
+    "mirror_to_today",
+    "import_opml",
+  ]) {
+    const response = await chatCall(name, {
+      text: "Do not save this",
+      sourceApp: "ChatGPT",
+    });
+    expect(response).toMatchObject({
+      result: {
+        isError: true,
+        content: [{ type: "text", text: expect.stringContaining("AI access") }],
+      },
+    });
+    expect(response).not.toHaveProperty("result._meta");
+  }
+  const subscriptionId = randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'trialing')",
+    )
+    .bind(subscriptionId, users[0])
+    .run();
+  expect(await chatCall("show_outline")).toHaveProperty("result._meta.ticket");
+  expect(JSON.stringify(await chatCall("get_outline"))).not.toContain(
+    "Do not save this",
+  );
+  await db
+    .prepare("UPDATE subscription SET status='canceled' WHERE id=?")
+    .bind(subscriptionId)
+    .run();
+  expect(await chatCall("refresh_embed")).toMatchObject({
+    result: { structuredContent: unavailable },
   });
   const oauthReport = {
     id: randomUUID(),

@@ -64,7 +64,7 @@ bare `true`, so only a session can change locks (ADR 0067).
 Each tool declares `requires`, the permission paths a caller must hold. One
 declaration drives discovery, direct calls, and the published `readOnlyHint`:
 
-- Without `agent.use` (a free plan), calls get the upgrade error. Bearer
+- Without `agent.use` (a free plan), outline access is denied. The ChatGPT route returns account help for interactive views and a tool error for other outline requests. Other clients retain the existing plan error. Bearer
   discovery still lists paid tools so a client can explain why; the browser
   hides them. A tool that does not require `agent.use` is open on every plan.
 - Without `outline.write` (a Read-only key), discovery hides the tool and a

@@ -36,7 +36,7 @@ Use the connected Dotflowy MCP server for all outline reads and changes. Do not 
 
 ## Account and access
 
-Dotflowy's remote MCP endpoint is `https://app.dotflowy.com/api/mcp/chatgpt` and uses Streamable HTTP with OAuth 2.1, PKCE, and dynamic client registration. The user signs in with Dotflowy during the host's OAuth flow; never ask for or store their password or tokens in chat. Reading and writing the outline requires Dotflowy Pro or Founding (including an active Pro trial). If outline access is unavailable, explain the account requirement without suggesting a purchase or linking to checkout.
+Dotflowy's remote MCP endpoint is `https://app.dotflowy.com/api/mcp/chatgpt` and uses Streamable HTTP with OAuth 2.1, PKCE, and dynamic client registration. The user signs in with Dotflowy during the host's OAuth flow; never ask for or store their password or tokens in chat. Reading or editing an outline requires AI access on the connected Dotflowy account. When a view returns outlineAccess set to unavailable, the account screen opened and no outline was retrieved. Briefly explain the limitation if needed. Do not claim an edit succeeded, invent notes, retry through another tool, recommend an upgrade, or link to checkout. For help, offer https://dotflowy.com/ai-access/ when requested.
 
 OAuth grants broad outline read/write access, not just the node named in a request. Explain this when the user asks about connection permissions. For server-enforced read-only access, Dotflowy offers personal API keys configured in its settings, but do not invent or request a key in chat; use the host's supported authentication flow.
 
