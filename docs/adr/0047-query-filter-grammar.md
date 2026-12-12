@@ -1,5 +1,10 @@
 # A query grammar for the view filter, with plugin-registered operators
 
+**Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** Core adds
+three text terms beside quotes: `word:` (whole word), `case:` (exact case), and
+`/pattern/` (a guarded regular expression). Decision 3's "no fuzzy matching" is
+unchanged; the filter stays literal.
+
 **One search box amendment ([ADR 0089](./0089-one-search-box.md)).** Decision
 6's resident input, its Escape ladder, and the header toggle are gone. Cmd+F
 opens Find on this node; Show in outline or Shift+Enter writes `?q=`, and a

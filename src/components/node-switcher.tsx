@@ -141,6 +141,8 @@ const FUSE_OPTIONS: IFuseOptions<Searchable> = {
 };
 
 const RESULT_LIMIT = 50;
+/** Close matches are a typo safety net under the exact list, not a second list. */
+const CLOSE_LIMIT = 10;
 const ACTIONS_CAP = 6;
 
 const BOOKMARKS_HEADING = (
@@ -406,28 +408,42 @@ function SwitcherDialog({
   const q = query.trim();
   const exact = hasQuerySyntax(q);
   const today = localDateKey();
+  // Every query lists the nodes DQL matches, the same list agents get from
+  // search_nodes: plain words are AND-ed substrings. Plain words also list
+  // typo-tolerant fuzzy rows, but only as Close matches below them.
   const results = useMemo(() => {
     if (!q || !fuse) return null;
     const parsed = parseFilterQuery(q);
-    if (exact && parsed.groups.length === 0) return [];
-    const matched = exact
-      ? nodes
-          .filter(
-            (node) =>
-              node.mirrorOf === null &&
-              nodeMatches(parsed, node, index, filterOperatorMap, today),
-          )
-          .map((node) => ({
-            item: { node },
-            matches: undefined,
-          }))
-      : fuse.search(q);
-    // Stable partition preserves fuzzy rank (or DQL outline order) within each group.
+    // A lone quote or a bare `word:` has no terms; match nothing, as agents do.
+    if (parsed.groups.length === 0) return [];
+    const matched = nodes
+      .filter(
+        (node) =>
+          node.mirrorOf === null &&
+          nodeMatches(parsed, node, index, filterOperatorMap, today),
+      )
+      .map((node) => ({
+        item: { node },
+        matches: undefined,
+      }));
+    // Stable partition preserves outline order within each group.
     return [
       ...matched.filter(({ item }) => nearby.has(item.node.id)),
       ...matched.filter(({ item }) => !nearby.has(item.node.id)),
     ];
-  }, [q, exact, fuse, nodes, index, nearby, today]);
+  }, [q, fuse, nodes, index, nearby, today]);
+  const closeMatches = useMemo(() => {
+    if (!results || exact || !fuse) return [];
+    const literal = new Set(results.map(({ item }) => item.node.id));
+    const close = fuse
+      .search(q)
+      .filter(({ item }) => !literal.has(item.node.id));
+    // Fuzzy rank within each place, this node first.
+    return [
+      ...close.filter(({ item }) => nearby.has(item.node.id)),
+      ...close.filter(({ item }) => !nearby.has(item.node.id)),
+    ];
+  }, [results, exact, fuse, q, nearby]);
   const token = caretToken(query, caret);
   const tokenSuggestions =
     // Tags and every `key:` value, such as `is:todo` and `highlight:red`. A
@@ -665,6 +681,13 @@ function SwitcherDialog({
   const shownHere = shownNodes.filter(({ item }) => nearby.has(item.node.id));
   const shownAway = shownNodes.filter(({ item }) => !nearby.has(item.node.id));
   const awayCount = (results?.length ?? 0) - (hereCount ?? 0);
+  const shownClose = (
+    scope === "commands"
+      ? []
+      : scope === "here"
+        ? closeMatches.filter(({ item }) => nearby.has(item.node.id))
+        : closeMatches
+  ).slice(0, CLOSE_LIMIT);
   const showCommands = scope !== "here";
   const canShowInOutline = q !== "" && scope !== "commands";
   const commandCount = q
@@ -703,7 +726,12 @@ function SwitcherDialog({
     </Button>
   );
 
-  const nodeRows = (rows: typeof shownNodes) =>
+  const nodeRows = (
+    rows: readonly {
+      item: { node: Node };
+      matches?: readonly FuseResultMatch[];
+    }[],
+  ) =>
     rows.map(({ item, matches }) => (
       <ResultRow
         key={item.node.id}
@@ -1049,7 +1077,7 @@ function SwitcherDialog({
                   ) : null
                 ) : scope === "commands" ? (
                   commandCount === 0 && <Hint>No matching commands.</Hint>
-                ) : shownNodes.length === 0 ? (
+                ) : shownNodes.length === 0 && shownClose.length === 0 ? (
                   // An unfinished `key:` token shows its suggestions instead.
                   suggestions.length === 0 &&
                   (scope === "here" ||
@@ -1086,11 +1114,17 @@ function SwitcherDialog({
                         </p>
                       )
                     )}
+                    {shownClose.length > 0 && (
+                      <CommandGroup
+                        heading={`Close matches · ${shownClose.length}`}
+                      >
+                        {nodeRows(shownClose)}
+                      </CommandGroup>
+                    )}
                   </>
                 )}
                 {scope === "all" &&
                   results &&
-                  exact &&
                   results.length > RESULT_LIMIT && (
                     <CommandGroup
                       heading={`Showing 50 of ${results.length} matches`}
