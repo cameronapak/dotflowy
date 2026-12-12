@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.22.2
+
+### Patch Changes
+
+- 8aa917f: The Dotflowy view in ChatGPT opens the outline when ChatGPT keeps the sign-in out of the tool result or reloads the view, and its fallback names what ChatGPT delivered.
+
 ## 3.22.1
 
 ### Patch Changes
