@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.22.1
+
+### Patch Changes
+
+- 09d0d9e: The Dotflowy view in ChatGPT declares its frame for ChatGPT's own settings too, and says which step failed when it can't open.
+
 ## 3.22.0
 
 ### Minor Changes
