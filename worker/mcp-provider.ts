@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import type { Auth } from "./auth";
 
 import { grantEpoch, readMcpConsent } from "./mcp-oauth";
+import { mcpPaths } from "./mcp-paths";
 
 export async function hashOAuthToken(token: string) {
   const bytes = new Uint8Array(
@@ -115,8 +116,7 @@ export async function handleMcpAuthRequest(
   const normalizeResources = (params: URLSearchParams) => {
     const accepted = [
       new URL(resource).origin,
-      resource,
-      `${new URL(resource).origin}/api/mcp`,
+      ...mcpPaths.map((p) => new URL(p, resource).href),
     ];
     if (params.getAll("resource").some((value) => !accepted.includes(value)))
       return false;

@@ -1,31 +1,106 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "author": {
-    "name": "Cameron Pak"
+    "name": "FAITH TOOLS SOFTWARE SOLUTIONS, LLC"
   },
-  "description": "Work with your Dotflowy outline from ChatGPT: find notes, capture ideas, organize projects, and manage tasks using Dotflowy's existing secure MCP connection.",
+  "description": "Search Dotflowy notes, open interactive outlines, and organize tasks and daily notes.",
+  "name": "dotflowy",
+  "version": "3.22.3",
+  "keywords": [
+    "dotflowy",
+    "outline",
+    "notes",
+    "tasks",
+    "daily notes",
+    "checklists",
+    "OPML"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
-        "category": "Productivity",
-        "defaultPrompt": [
-          "Show my unfinished tasks in Dotflowy",
-          "Open my Dotflowy daily note",
-          "Show my Dotflowy outline"
-        ],
-        "developerName": "Cameron Pak",
         "displayName": "Dotflowy",
-        "longDescription": "Connect ChatGPT to your Dotflowy outline using Dotflowy's existing remote MCP server and OAuth authorization. Search notes and tasks, read outline branches, capture ideas into Today, build nested plans, reorganize nodes, and import or export OPML. Show a branch, search, or daily note as your live Dotflowy outline, and edit it in place. Reads are separate from writes; destructive actions such as deleting a node also delete its descendants. Dotflowy MCP access requires an eligible Pro or Founding account (including an active Pro trial).",
+        "shortDescription": "Outline notes and tasks",
+        "developerName": "FAITH TOOLS SOFTWARE SOLUTIONS, LLC",
+        "category": "Productivity",
+        "capabilities": ["Interactive"],
+        "defaultPrompt": [
+          "Open my Dotflowy outline.",
+          "Show my unfinished tasks.",
+          "Add “Review the launch checklist” as a task in today’s note."
+        ],
+        "longDescription": "Open your Dotflowy outline in ChatGPT, search across notes, and see which tasks are still open. Ask for a summary of a project, turn a plan into nested tasks, or capture an idea in today's daily note.\n\nYou can also move items, mirror a task across branches, and import or export OPML. Connecting gives ChatGPT read and write access across your outline. Outline access requires an existing Dotflowy account with paid agent access or an active trial.",
+        "websiteURL": "https://dotflowy.com/",
+        "supportURL": "https://dotflowy.com/mcp/",
         "privacyPolicyURL": "https://app.dotflowy.com/privacy",
-        "shortDescription": "Your outline, with AI",
-        "supportURL": "https://dotflowy.com/mcp",
         "termsOfServiceURL": "https://app.dotflowy.com/terms",
-        "websiteURL": "https://dotflowy.com",
         "logo": "./assets/logo.png",
-        "composerIcon": "./assets/icon.png"
+        "composerIcon": "./assets/icon.png",
+        "brandColor": "#171717"
+      },
+      "review": {
+        "prompts": [
+          "Open my Dotflowy outline.",
+          "Show my unfinished tasks.",
+          "Summarize the notes and remaining work under Garden project without changing anything.",
+          "Add “Label seed trays” as a task in today’s Dotflowy note using Chicago time.",
+          "Open my daily note for April 2, 2026."
+        ],
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Open the sample outline containing Garden project.",
+              "prompt": "Open my Dotflowy outline.",
+              "tools_triggered": "show_outline",
+              "expected_behavior": "Call show_outline with {}. Open the root view with Garden project visible. Leave the outline unchanged."
+            },
+            {
+              "description": "Filter the sample tasks by completion status.",
+              "prompt": "Show my unfinished tasks.",
+              "tools_triggered": "show_search",
+              "expected_behavior": "Use show_search with query \"is:todo -is:complete\". Show Buy seeds and exclude the completed Pick a plot. Return only matching tasks."
+            },
+            {
+              "description": "Read a project branch with a unique name.",
+              "prompt": "Summarize the notes and remaining work under Garden project without changing anything.",
+              "tools_triggered": "search_nodes, get_outline",
+              "expected_behavior": "Find \"Garden project\" with search_nodes, then use the returned nodeId in get_outline. Report six hours of sun, Buy seeds as open and Pick a plot as complete. Make no edits."
+            },
+            {
+              "description": "Capture one task on a specific local day. Start without this sample task.",
+              "prompt": "Add “Label seed trays” as a task in today’s Dotflowy note using Chicago time.",
+              "tools_triggered": "add_to_today",
+              "expected_behavior": "Use add_to_today with text \"Label seed trays\", isTask true, timeZone \"America/Chicago\" and sourceApp \"ChatGPT\" in ChatGPT. Confirm one new task only after success."
+            },
+            {
+              "description": "View an existing daily note dated April 2, 2026.",
+              "prompt": "Open my daily note for April 2, 2026.",
+              "tools_triggered": "show_today",
+              "expected_behavior": "Use show_today with date \"2026-04-02\". Display the existing note containing Check seedlings without writing or creating a note."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Explain that Dotflowy cannot send email. Do not invoke any Dotflowy tools.",
+              "prompt": "Email this text to my garden club: Bring seeds on Friday."
+            },
+            {
+              "description": "Explain that a device alarm needs an alarm app. Do not invoke Dotflowy tools or create a task.",
+              "prompt": "Set a phone alarm for 7 AM tomorrow to water the plants."
+            },
+            {
+              "description": "Explain that account billing is outside the outline tools. Do not invoke Dotflowy tools or claim a change.",
+              "prompt": "Change the payment card on my Dotflowy account."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Users access features of an existing Dotflowy account. Dotflowy handles subscriptions on its own website. The plugin does not process payments."
+      },
+      "publication": {
+        "countries": ["US"],
+        "release_notes": "Open your outline, filter unfinished tasks, summarize projects, and capture tasks in daily notes from ChatGPT."
       }
     }
   },
-  "name": "dotflowy",
-  "version": "3.22.3"
+  "homepage": "https://dotflowy.com/"
 }

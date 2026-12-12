@@ -30,6 +30,7 @@ import {
 
 import type { Can } from "../src/data/permissions";
 
+import { chatgptPath } from "./mcp-paths";
 import {
   type AfterTextWrite,
   type McpContext,
@@ -373,7 +374,7 @@ function handleToolCall(
 
 function dispatch(
   message: typeof JsonRpcMessageSchema.Type,
-  origin: string,
+  url: URL,
   store: OutlineStore,
   can: Can,
   afterTextWrite?: AfterTextWrite,
@@ -385,6 +386,10 @@ function dispatch(
   if (message.id === undefined) return Effect.succeed(accepted());
   const id = message.id;
 
+  // The ChatGPT package only uses existing entitlements. Apply the same
+  // surface restriction to discovery and direct calls, including stale clients.
+  const chatgpt = url.pathname === chatgptPath;
+  const excluded = (name: string) => chatgpt && name === "get_pro_trial";
   switch (message.method) {
     case "initialize":
       return Effect.succeed(handleInitialize(id, message.params, browser));
@@ -395,7 +400,7 @@ function dispatch(
         return Effect.succeed(
           rpcError(id, METHOD_NOT_FOUND, "resources unavailable"),
         );
-      const { widgetResource, widgetHtml } = widgetAssets(origin);
+      const { widgetResource, widgetHtml } = widgetAssets(url.origin);
       if (message.method === "resources/list")
         return Effect.succeed(rpcResult(id, { resources: [widgetResource] }));
       if (message.method === "resources/templates/list")
@@ -427,6 +432,7 @@ function dispatch(
           tools: published
             .filter(
               ({ tool }) =>
+                !excluded(tool.name) &&
                 (!browser || browserTools.has(tool.name)) &&
                 (!tool.appOnly || !!context?.issueTicket) &&
                 tool.requires.every(
@@ -442,6 +448,8 @@ function dispatch(
       // agent.use are exempt; feedback enforces its own kind entitlement, and
       // inbox access follows the admin policy, not plan.
       const called = decodeOrNull(CallToolParamsSchema, message.params);
+      if (called && excluded(called.name))
+        return Effect.succeed(rpcError(id, INVALID_PARAMS, "Unknown tool"));
       if (browser && called && !browserTools.has(called.name))
         return Effect.succeed(
           rpcError(id, INVALID_PARAMS, "tool is not available in the browser"),
@@ -456,7 +464,15 @@ function dispatch(
             can,
             context,
           )
-        : Effect.succeed(rpcError(id, UPGRADE_REQUIRED, UPGRADE_MESSAGE));
+        : Effect.succeed(
+            rpcError(
+              id,
+              UPGRADE_REQUIRED,
+              chatgpt
+                ? "This Dotflowy account does not include agent access."
+                : UPGRADE_MESSAGE,
+            ),
+          );
     default:
       return Effect.succeed(
         rpcError(id, METHOD_NOT_FOUND, `method not found: ${message.method}`),
@@ -467,7 +483,7 @@ function dispatch(
 // --- HTTP surface ------------------------------------------------------------------
 
 /**
- * Handle one HTTP exchange on /mcp (or its /api/mcp alias) for an already-authenticated user.
+ * Handle one HTTP exchange on a remote MCP route or WebMCP for an already-authenticated user.
  * Total: every failure mode becomes a well-formed HTTP/JSON-RPC response, so
  * the caller (worker/index.ts) can treat this as infallible routing.
  *
@@ -528,7 +544,7 @@ export function handleMcp(
     );
     return yield* dispatch(
       message,
-      new URL(request.url).origin,
+      new URL(request.url),
       store,
       can,
       afterTextWrite,

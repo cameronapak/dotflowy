@@ -5,6 +5,8 @@ The outline is reachable by AI agents over the
 at `https://<your-deployment>/mcp` and it walks the standard OAuth flow (sign
 in with your normal account; the client registers itself).
 
+The packaged ChatGPT plugin uses `/api/mcp/chatgpt`. It shares the same OAuth grant and outline permissions as `/mcp`. It omits `get_pro_trial`, rejects direct calls to that tool and explains missing agent access without a checkout link. The general server and CLI keep their setup workflow.
+
 Agents get read tools (`get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write

@@ -77,6 +77,7 @@ import {
 } from "./identity";
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
+import { chatgptPath, mcpPaths } from "./mcp-paths";
 import { handleMcpAuthRequest } from "./mcp-provider";
 import { acknowledgeWelcome, readMembership } from "./membership";
 import { legacyNumberedNode } from "./numbered-compat";
@@ -1218,7 +1219,7 @@ function handleApiRequest(
 
     // OAuth and personal API keys share the same MCP transport and plan gate.
     // Neither grants browser-session access. Capture-only keys cannot use MCP.
-    if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
+    if (mcpPaths.includes(url.pathname)) {
       if (request.method === "OPTIONS") return mcpCorsPreflight();
       const authorization = request.headers.get("authorization");
       const isApiKey = /^Bearer (?:dfc|dfk)_/i.test(authorization ?? "");
@@ -1242,7 +1243,9 @@ function handleApiRequest(
           JSON.stringify({
             error: "unauthorized",
             error_description:
-              "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
+              url.pathname === chatgptPath
+                ? "Reconnect Dotflowy in ChatGPT."
+                : "Remove the Dotflowy connector in your AI app's settings and add it again with https://app.dotflowy.com/mcp. For the CLI, run `dotflowy login`.",
           }),
           {
             status: 401,
@@ -1677,7 +1680,7 @@ const handler = {
       const suffix = url.pathname.slice(
         "/.well-known/oauth-protected-resource".length,
       );
-      if (!["", "/mcp", "/api/mcp"].includes(suffix))
+      if (suffix !== "" && !mcpPaths.includes(suffix))
         return new Response(null, { status: 404 });
       if (!["GET", "HEAD"].includes(request.method))
         return new Response(null, {
@@ -1808,10 +1811,7 @@ const handler = {
             // Fixed categories only: never copy account-specific paths or
             // query strings into tags. This boundary cannot infer which
             // authentication/storage step failed inside the request.
-            route:
-              url.pathname === "/mcp" || url.pathname === "/api/mcp"
-                ? "mcp"
-                : "api",
+            route: mcpPaths.includes(url.pathname) ? "mcp" : "api",
           },
         });
         return json({ error: "internal error" }, 500);
