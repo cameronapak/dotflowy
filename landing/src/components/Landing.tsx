@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ProvenanceTip, Spoiler } from "@/components/home/app-parts";
@@ -22,13 +22,11 @@ import { Footer, GITHUB_URL, LinkButton, Nav } from "@/components/SiteChrome";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
-/* The dotflowy.com homepage. "An outliner that moves as fast as you think."
- * Audience: the evaluator, someone who already keeps an outline (often in
- * Workflowy), is wary of lock-in, and is curious about AI. Every line states a
- * checkable fact; no adjectives the product has to live up to. Everything is
- * in the prerendered HTML at full opacity: no scroll-reveal gating. */
-
 export const FAQ: Faq[] = [
+  {
+    q: "How do I move from Workflowy?",
+    a: "Export your outline as OPML and import the file in Dotflowy. Your nesting comes with it. Enter, Tab, and Shift+Tab work the way you expect.",
+  },
   {
     q: "What counts as a bullet?",
     a: "Every line in your outline: bullets, tasks, and paragraphs. Free includes 10,000.",
@@ -62,8 +60,7 @@ function Hero() {
   const demoRef = useRef<HTMLDivElement>(null);
   const tryRef = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
-  const showDemo = () =>
-    demoRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const showDemo = () => demoRef.current?.scrollIntoView({ block: "center" });
   useEffect(() => {
     if (demo) {
       opened.current = true;
@@ -74,50 +71,55 @@ function Hero() {
     }
   }, [demo]);
   return (
-    <section className="overflow-hidden pt-6 pb-20 sm:pt-8">
-      <div className="mx-auto grid w-full max-w-5xl gap-12 px-6 lg:grid-cols-[minmax(0,26rem)_1fr] lg:items-center">
-        <div>
-          <h1 className="text-5xl leading-[1.02] font-semibold tracking-tight text-balance sm:text-6xl">
-            An outliner that moves as fast as you think.
-          </h1>
-          <p className="mt-6 text-lg leading-relaxed text-pretty text-muted-foreground">
-            Dotflowy keeps your notes, tasks, and ideas in one nested outline.
-            Get everything out of your head, then find it the moment it matters.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-3">
-            <StartFree />
-            <button
-              ref={tryRef}
-              type="button"
-              onClick={() => (demo ? showDemo() : setDemo(true))}
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "hidden h-11 px-5 text-[15px] md:inline-flex",
-              )}
-            >
-              <Play aria-hidden />
-              Try the live demo
-            </button>
-            {/* Framed inline, an outliner traps a phone's scroll; the demo
+    <section className="overflow-hidden pt-8 pb-16 sm:pt-14 sm:pb-24">
+      <div className="relative z-10 px-4 text-center">
+        <a
+          href="#chatgpt"
+          className="hover:border-brand-blue inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-sm font-medium"
+        >
+          <span className="bg-brand-blue size-2 rounded-full" />
+          Now inside ChatGPT <ArrowRight aria-hidden className="size-4" />
+        </a>
+        <h1 className="mt-6 text-[clamp(2rem,10.4vw,5rem)] leading-[1.04] font-semibold tracking-[-0.06em]">
+          Clear your mind.
+          <br />
+          <span className="text-brand-blue">One bullet at a time.</span>
+        </h1>
+        <p className="mx-auto mt-5 max-w-lg text-base leading-relaxed text-balance text-muted-foreground sm:text-xl">
+          Dotflowy keeps your notes, tasks, and ideas in one outline. Zoom into
+          any bullet to give it a page of its own.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <StartFree />
+          <button
+            ref={tryRef}
+            type="button"
+            onClick={() => (demo ? showDemo() : setDemo(true))}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "lg" }),
+              "hidden h-11 px-5 text-[15px] md:inline-flex",
+            )}
+          >
+            <Play aria-hidden />
+            Try the live demo
+          </button>
+          {/* Framed inline, an outliner traps a phone's scroll; the demo
                 gets the whole screen instead. */}
-            <LinkButton
-              href="/try"
-              variant="outline"
-              size="lg"
-              className="h-11 px-5 text-[15px] md:hidden"
-            >
-              <Play aria-hidden />
-              Try the live demo
-            </LinkButton>
-          </div>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Generous free plan. No credit card required.
-          </p>
+          <LinkButton
+            href="/try"
+            variant="outline"
+            size="lg"
+            className="h-11 px-5 text-[15px] md:hidden"
+          >
+            <Play aria-hidden />
+            Try the live demo
+          </LinkButton>
         </div>
-        <div>
-          <HeroGraphic />
-        </div>
+        <p className="mt-3 text-sm text-muted-foreground">
+          10,000 bullets free. No credit card required.
+        </p>
       </div>
+      <HeroGraphic />
       {demo && (
         <div ref={demoRef} className="mx-auto mt-16 w-full max-w-5xl px-6">
           <LiveDemo onClose={() => setDemo(false)} />
@@ -126,12 +128,6 @@ function Hero() {
     </section>
   );
 }
-
-const STEPS = [
-  "In Workflowy, export your outline as OPML.",
-  "In Dotflowy, import the file. Your nesting comes with it.",
-  "Keep typing. Enter, Tab, and Shift+Tab work the way you expect.",
-];
 
 export function Landing() {
   const shipped = recentReleaseCount();
@@ -148,61 +144,60 @@ export function Landing() {
         <Hero />
 
         <Section className="max-w-5xl">
-          <H2>Everything is a bullet.</H2>
+          <H2>From a passing thought to a plan.</H2>
           <FeatureRows />
         </Section>
 
-        <Section>
-          <H2>Coming from Workflowy?</H2>
-          <ol className="mt-10 grid gap-6">
-            {STEPS.map((step, i) => (
-              <li key={step} className="flex items-start gap-4">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-sm font-medium tabular-nums">
-                  {i + 1}
-                </span>
-                <p className="pt-0.5 text-[15px] text-muted-foreground">
-                  {step}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </Section>
-
-        <Section>
-          <p className="text-brand-blue mb-3 text-sm font-medium">
-            AI agents · Pro and Founding
-          </p>
-          <H2>Let your AI agent tidy your outline.</H2>
-          <Lede>
-            Connect ChatGPT, Claude, Cursor, or any MCP client and approve it
-            once. Ask it to sort today&apos;s notes, plan under a bullet, or
-            list your open tasks. Its edits appear live, labeled with its name.
-          </Lede>
-          <ClientRow className="mt-8" />
-          <OutlineMock
-            className="mt-10"
-            crumbs={["Projects", "Apartment move #home"]}
-            rows={[
-              { text: "Movers: get 3 quotes", task: "open" },
-              { text: "Grouped by room", agent: true },
-              { text: "Kitchen: 6 boxes, fragile", depth: 1 },
-              { text: "Office: desk breaks down first", depth: 1 },
-              {
-                text: (
-                  <>
-                    Lockbox code <Spoiler>||4417||</Spoiler>
-                  </>
-                ),
-              },
-            ]}
-            footer={
-              <div className="mt-[0.9em] flex flex-wrap items-center gap-[0.6em] border-t border-border pt-[0.8em] text-[0.8em] text-muted-foreground">
-                <ProvenanceTip className="text-[1em]" />
-                <span>What your agent reads: “Lockbox code [spoiler]”</span>
-              </div>
-            }
-          />
-          <ul className="mt-8 grid gap-3 text-[15px] text-muted-foreground">
+        <Section
+          id="chatgpt"
+          className="grid max-w-5xl items-center gap-x-12 md:grid-cols-2"
+        >
+          <div>
+            <p className="text-brand-blue mb-3 text-sm font-medium">
+              Pro and Founding
+            </p>
+            <H2>Work on your outline inside ChatGPT.</H2>
+            <Lede>
+              Ask ChatGPT to turn your trip notes into a packing list. On
+              supported clients, open Dotflowy beside the conversation and check
+              things off as you pack. Your changes sync back to the same
+              outline.
+            </Lede>
+            <Lede>
+              Connect Claude, Cursor, or another agent over MCP with your
+              approval. You can see which app created each bullet.
+            </Lede>
+            <ClientRow className="mt-8" />
+          </div>
+          <div>
+            <p className="mt-8 ml-auto w-fit rounded-2xl bg-muted px-4 py-2 text-sm md:mt-0">
+              What should I pack for the lake?
+            </p>
+            <OutlineMock
+              className="mt-4 text-[15px]"
+              crumbs={["Trips", "Lake weekend"]}
+              rows={[
+                { text: "Packing list", agent: true },
+                { text: "Tent and stakes", task: "done", depth: 1 },
+                { text: "Sleeping bags", task: "open", depth: 1 },
+                { text: "Headlamps", task: "open", depth: 1 },
+                {
+                  text: (
+                    <>
+                      Gate code <Spoiler>||4417||</Spoiler>
+                    </>
+                  ),
+                },
+              ]}
+              footer={
+                <div className="mt-[0.9em] flex flex-wrap items-center gap-[0.6em] border-t border-border pt-[0.8em] text-[0.8em] text-muted-foreground">
+                  <ProvenanceTip className="text-[1em]" />
+                  <span>What your agent reads: “Gate code [spoiler]”</span>
+                </div>
+              }
+            />
+          </div>
+          <ul className="mt-8 grid gap-3 text-[15px] text-muted-foreground md:col-span-2">
             <li className="flex items-start gap-2.5">
               <Dot className="mt-2" />
               Text in a spoiler reaches agents redacted. You can still search
@@ -264,7 +259,11 @@ export function Landing() {
 
         <Section>
           <H2>Pricing</H2>
-          <Lede>Every plan has the full editor, import, and export.</Lede>
+          <Lede>
+            Every plan includes the full editor, OPML import from Workflowy, and
+            export to OPML or Markdown. Try Pro for 14 days without a credit
+            card.
+          </Lede>
           <PricingCompact className="mt-10" />
           <div className="mt-8">
             <StartFree />
@@ -293,7 +292,7 @@ export function Landing() {
             </LinkButton>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
-            Generous free plan. No credit card required.
+            10,000 bullets free. No credit card required.
           </p>
         </Section>
       </main>

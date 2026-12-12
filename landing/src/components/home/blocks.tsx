@@ -30,12 +30,8 @@ export type MockRow = {
   text: ReactNode;
   depth?: number;
   task?: "open" | "done";
-  collapsed?: boolean;
-  /** A row the mock wants the eye on: the app's mirror-blue dot. */
-  accent?: boolean;
   /** Created by an agent: the provenance sparkle. */
   agent?: boolean;
-  dim?: boolean;
 };
 
 /** An HTML stand-in for the editor, built from the measured app parts. */
@@ -56,20 +52,11 @@ export function OutlineMock({
     <div className={cn("text-[17px]", className)}>
       <AppPage
         crumbs={crumbs ?? []}
-        toolbar={false}
         title={title}
         className="bg-card shadow-[0_16px_40px_-16px_rgb(0_0_0/0.14)] dark:shadow-none"
       >
         {rows.map((r, i) => (
-          <Row
-            key={i}
-            depth={r.depth}
-            task={r.task}
-            collapsed={r.collapsed}
-            accent={r.accent}
-            agent={r.agent}
-            className={r.dim ? "opacity-35" : undefined}
-          >
+          <Row key={i} depth={r.depth} task={r.task} agent={r.agent}>
             {r.text}
           </Row>
         ))}

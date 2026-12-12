@@ -1,12 +1,8 @@
 import type { ReactNode } from "react";
 
 import {
-  Bookmark,
-  Calendar,
   Check as CheckIcon,
   ChevronRight,
-  Command,
-  Ellipsis,
   House,
   Search,
   Sparkle,
@@ -71,7 +67,7 @@ export function ProvenanceTip({ className }: { className?: string }) {
         className,
       )}
     >
-      Created by Claude · 2m ago
+      Created by ChatGPT · 2m ago
     </span>
   );
 }
@@ -118,20 +114,9 @@ export function Spoiler({ children }: { children: string }) {
   );
 }
 
-export function Bullet({
-  collapsed,
-  accent,
-}: {
-  collapsed?: boolean;
-  accent?: boolean;
-}) {
+export function Bullet({ accent }: { accent?: boolean }) {
   return (
-    <span
-      className={cn(
-        "mt-[0.32em] flex size-[0.94em] shrink-0 items-center justify-center rounded-full",
-        collapsed && "bg-foreground/10",
-      )}
-    >
+    <span className="mt-[0.32em] flex size-[0.94em] shrink-0 items-center justify-center">
       <span
         className={cn(
           "size-[0.41em] rounded-full",
@@ -145,7 +130,6 @@ export function Bullet({
 export function Row({
   depth = 0,
   children,
-  collapsed,
   accent,
   task,
   agent,
@@ -153,7 +137,6 @@ export function Row({
 }: {
   depth?: number;
   children: ReactNode;
-  collapsed?: boolean;
   accent?: boolean;
   task?: "open" | "done";
   agent?: boolean;
@@ -168,14 +151,7 @@ export function Row({
       )}
       style={{ paddingLeft: `${depth * 1.41}em` }}
     >
-      {collapsed && (
-        <ChevronRight
-          aria-hidden
-          strokeWidth={2.5}
-          className="absolute mt-[0.4em] size-[0.82em] -translate-x-[1.05em] text-muted-foreground"
-        />
-      )}
-      <Bullet collapsed={collapsed} accent={accent} />
+      <Bullet accent={accent} />
       {task && <Check done={task === "done"} />}
       {agent && <AgentMark />}
       <div
@@ -195,15 +171,12 @@ export function AppPage({
   title,
   children,
   className,
-  toolbar = true,
 }: {
   crumbs: string[];
   title?: ReactNode;
   children: ReactNode;
   className?: string;
-  toolbar?: boolean;
 }) {
-  const icon = "size-[1.05em] shrink-0";
   return (
     <div
       className={cn(
@@ -211,33 +184,22 @@ export function AppPage({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-[1em] border-b border-border px-[1.1em] py-[0.7em] text-[0.82em] text-muted-foreground">
-        <div className="flex min-w-0 items-center gap-[0.45em]">
-          <House
-            className={cn(icon, "text-foreground/70")}
-            strokeWidth={1.75}
-            aria-hidden
-          />
-          {crumbs.map((c) => (
-            <span key={c} className="flex min-w-0 items-center gap-[0.45em]">
-              <ChevronRight
-                className="size-[0.85em] shrink-0"
-                strokeWidth={2}
-                aria-hidden
-              />
-              <span className="truncate">{c}</span>
-            </span>
-          ))}
-        </div>
-        {toolbar && (
-          <div className="flex items-center gap-[0.9em] text-foreground/80">
-            <Calendar className={icon} strokeWidth={1.75} aria-hidden />
-            <Bookmark className={icon} strokeWidth={1.75} aria-hidden />
-            <Search className={icon} strokeWidth={1.75} aria-hidden />
-            <Command className={icon} strokeWidth={1.75} aria-hidden />
-            <Ellipsis className={icon} strokeWidth={1.75} aria-hidden />
-          </div>
-        )}
+      <div className="flex items-center gap-[0.45em] border-b border-border px-[1.1em] py-[0.7em] text-[0.82em] text-muted-foreground">
+        <House
+          className="size-[1.05em] shrink-0 text-foreground/70"
+          strokeWidth={1.75}
+          aria-hidden
+        />
+        {crumbs.map((c) => (
+          <span key={c} className="flex min-w-0 items-center gap-[0.45em]">
+            <ChevronRight
+              className="size-[0.85em] shrink-0"
+              strokeWidth={2}
+              aria-hidden
+            />
+            <span className="truncate">{c}</span>
+          </span>
+        ))}
       </div>
       <div className="px-[1.3em] pt-[1em] pb-[1.2em]">
         {title && (

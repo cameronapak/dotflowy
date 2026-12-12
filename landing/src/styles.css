@@ -153,13 +153,3 @@
   --tag-pink: oklch(0.34 0.06 345);
   --tag-pink-fg: oklch(0.85 0.12 345);
 }
-
-@keyframes hero-float {
-  0%,
-  100% {
-    translate: 0 0;
-  }
-  50% {
-    translate: 0 -6px;
-  }
-}
