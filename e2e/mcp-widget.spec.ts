@@ -5,12 +5,13 @@ import { createNode } from "../src/data/tree";
 import { widgetHtml } from "../worker/mcp-widget";
 import { seedOutline, openSeededOutline, text } from "./fixtures";
 
+// The suite is fully parallel. Each process builds in a private directory so
+// Vite can never empty a peer's assets while a frame is loading.
+const assets = "node_modules/.cache/widget-test-" + process.pid;
 test.beforeAll(() => {
-  execFileSync(
-    "bun",
-    ["run", "build:mcp", "--outDir", "node_modules/.cache/widget-test"],
-    { stdio: "pipe" },
-  );
+  execFileSync("bun", ["run", "build:mcp", "--outDir", assets], {
+    stdio: "pipe",
+  });
 });
 // Playwright screenshots can leave empty style attributes after disabling animations.
 const markup = (html: string) => html.replaceAll(' style=""', "");
@@ -65,11 +66,20 @@ async function frame(
   },
   theme = "light",
 ) {
+  // Keep a secure localhost context for crypto.randomUUID. Hydrating a live
+  // React root can replace a frame inserted into its document during startup.
+  if (page.url() === "about:blank") {
+    await page.route("**/widget-host", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><body></body>",
+      }),
+    );
+    await page.goto("/widget-host");
+  }
   await page.route("https://app.dotflowy.com/mcp-editor/**", (route) =>
     route.fulfill({
-      path:
-        "node_modules/.cache/widget-test/" +
-        route.request().url().split("/").pop(),
+      path: assets + "/" + route.request().url().split("/").pop(),
     }),
   );
   await page.evaluate(
@@ -160,7 +170,6 @@ test("the filtered widget renders the same formatted rows and preserves the sear
 test("draft editing uses the production editor and only writes on save", async ({
   page,
 }) => {
-  await page.goto("/terms");
   const app = await frame(page, { draft: [{ text: "Launch" }] });
   await app.locator("li .node-text").first().fill("New launch");
   await expect(page.locator("#bridge-log")).not.toContainText("editor_page");
@@ -243,7 +252,7 @@ test("one node previews an edit without writing and opens its real branch and fo
   page,
 }) => {
   await page.setViewportSize({ width: 600, height: 480 });
-  await page.goto("/terms");
+
   const app = await frame(page, {
     presentation: "node",
     nodeId: "a",
@@ -271,7 +280,6 @@ test("one node previews an edit without writing and opens its real branch and fo
 test("the direct editor can create and complete a node before an explicit save", async ({
   page,
 }) => {
-  await page.goto("/terms");
   const app = await frame(page, { presentation: "editor" });
   const row = app.locator('li[data-node-id="d"] .node-text');
   await row.click();
