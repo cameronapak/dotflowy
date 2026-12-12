@@ -14,6 +14,7 @@ import { Route as AiAccessRouteImport } from './routes/ai-access'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CliRouteImport } from './routes/cli'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as SandbarRouteImport } from './routes/sandbar'
 import { Route as TryRouteImport } from './routes/try'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +42,11 @@ const McpRoute = McpRouteImport.update({
   path: '/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SandbarRoute = SandbarRouteImport.update({
+  id: '/sandbar',
+  path: '/sandbar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TryRoute = TryRouteImport.update({
   id: '/try',
   path: '/try',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
+  '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
+  '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
 }
 export interface FileRoutesById {
@@ -70,14 +78,24 @@ export interface FileRoutesById {
   '/changelog': typeof ChangelogRoute
   '/cli': typeof CliRoute
   '/mcp': typeof McpRoute
+  '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/try'
+  fullPaths:
+    '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/sandbar' | '/try'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/try'
-  id: '__root__' | '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/try'
+  to: '/' | '/ai-access' | '/changelog' | '/cli' | '/mcp' | '/sandbar' | '/try'
+  id:
+    | '__root__'
+    | '/'
+    | '/ai-access'
+    | '/changelog'
+    | '/cli'
+    | '/mcp'
+    | '/sandbar'
+    | '/try'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -86,6 +104,7 @@ export interface RootRouteChildren {
   ChangelogRoute: typeof ChangelogRoute
   CliRoute: typeof CliRoute
   McpRoute: typeof McpRoute
+  SandbarRoute: typeof SandbarRoute
   TryRoute: typeof TryRoute
 }
 
@@ -126,6 +145,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sandbar': {
+      id: '/sandbar'
+      path: '/sandbar'
+      fullPath: '/sandbar'
+      preLoaderRoute: typeof SandbarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/try': {
       id: '/try'
       path: '/try'
@@ -142,6 +168,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChangelogRoute: ChangelogRoute,
   CliRoute: CliRoute,
   McpRoute: McpRoute,
+  SandbarRoute: SandbarRoute,
   TryRoute: TryRoute,
 }
 export const routeTree = rootRouteImport

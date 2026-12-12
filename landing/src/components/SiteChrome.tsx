@@ -162,6 +162,7 @@ export function Footer() {
               >
                 CLI guide
               </a>
+              <a href="/sandbar">Sandbar Stream</a>
               <a
                 href={GITHUB_URL}
                 target="_blank"

@@ -38,6 +38,7 @@ export default defineConfig({
         { path: "/ai-access", prerender: { enabled: true } },
         { path: "/cli", prerender: { enabled: true } },
         { path: "/mcp", prerender: { enabled: true } },
+        { path: "/sandbar", prerender: { enabled: true } },
         { path: "/try", prerender: { enabled: true } },
       ],
     }),

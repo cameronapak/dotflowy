@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { Star } from "lucide-react";
+
 import { APP_URL, LinkButton } from "@/components/SiteChrome";
 import { releases } from "@/lib/changelog-data";
 import { cn } from "@/lib/utils";
@@ -99,7 +101,7 @@ export function PricingCompact({ className }: { className?: string }) {
       image: "/gear-2.webp",
       price: "$99",
       per: "for 3 years",
-      line: "Pro for 3 years, paid once, to back Dotflowy early. 50 seats. Renews after 3 years unless you cancel.",
+      line: "Back Dotflowy early. Get all of Pro for $45 less than three annual payments. Renews after 3 years unless you cancel.",
     },
   ];
   return (
@@ -108,15 +110,26 @@ export function PricingCompact({ className }: { className?: string }) {
         <div
           key={p.name}
           className={cn(
-            "rounded-2xl border p-6",
-            p.accent ? "border-brand-blue/40 bg-brand-blue/5" : "bg-card",
+            "relative rounded-2xl border p-6",
+            p.name === "Founding"
+              ? "mt-3 border-[var(--tag-yellow-fg)]/50 bg-[var(--tag-yellow)]/35 md:mt-0"
+              : p.accent
+                ? "border-brand-blue/40 bg-brand-blue/5"
+                : "bg-card",
           )}
         >
+          {p.name === "Founding" && (
+            <span className="absolute top-0 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-[var(--tag-yellow-fg)]/30 bg-[var(--tag-yellow)] px-3 py-1 text-xs font-semibold whitespace-nowrap text-[var(--tag-yellow-fg)]">
+              <Star className="size-3 fill-current" aria-hidden />
+              Limited to 50 seats
+            </span>
+          )}
           <div className="flex items-center justify-between md:flex-col-reverse md:items-start md:gap-5">
             <h3
               className={cn(
                 "text-xl font-semibold tracking-tight",
                 p.accent && "text-brand-blue",
+                p.name === "Founding" && "text-[var(--tag-yellow-fg)]",
               )}
             >
               {p.name}

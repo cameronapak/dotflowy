@@ -12,7 +12,18 @@ const features = [
   {
     title: "Save it before you forget.",
     text: "Press Q to drop a thought into today’s note. Share a link with the Apple Shortcut on iPhone or the installed app on Android.",
-    note: "On Pro and Founding, turn on Sandbar Stream in Experiments to send captures to Today.",
+    note: (
+      <>
+        Have a Stream Ring?{" "}
+        <a
+          className="text-foreground underline underline-offset-4"
+          href="/sandbar"
+        >
+          Connect Sandbar Stream
+        </a>{" "}
+        to send voice notes to Today on Pro or Founding.
+      </>
+    ),
     example: (
       <AppPage crumbs={["Daily", "Today"]}>
         <Row>Ask Ava about borrowing a tent</Row>

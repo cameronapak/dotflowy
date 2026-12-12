@@ -1,0 +1,192 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { ArrowUpRight, AudioLines, Play } from "lucide-react";
+
+import { AppPage, Row } from "@/components/home/app-parts";
+import { APP_URL, Footer, LinkButton, Nav } from "@/components/SiteChrome";
+
+const title = "Sandbar Stream and Dotflowy: voice notes in Today";
+const description =
+  "Connect your Stream Ring to Dotflowy. Save a thought in Sandbar Stream and find it as a bullet in your daily note.";
+const url = "https://dotflowy.com/sandbar";
+const post = "https://x.com/minafahmi/status/2126851712812015782";
+
+export const Route = createFileRoute("/sandbar")({
+  head: () => ({
+    meta: [
+      { title },
+      { name: "description", content: description },
+      { property: "og:url", content: url },
+      { property: "og:title", content: title },
+      { property: "og:description", content: description },
+      { name: "twitter:title", content: title },
+      { name: "twitter:description", content: description },
+    ],
+    links: [{ rel: "canonical", href: url }],
+  }),
+  component: StreamGuide,
+});
+
+function StreamGuide() {
+  return (
+    <>
+      <Nav />
+      <main className="mx-auto max-w-3xl px-5 pt-10 pb-20 sm:px-8 sm:pt-16 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_section]:mt-10 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground [&_strong]:font-medium [&_strong]:text-foreground">
+        <header className="text-center">
+          <p className="text-brand-blue flex items-center justify-center gap-2 text-sm font-medium">
+            <AudioLines size={18} aria-hidden />
+            Sandbar Stream + Dotflowy
+          </p>
+          <h1 className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
+            Speak a thought. Find it in Today.
+          </h1>
+          <p className="mx-auto mt-5 max-w-lg text-lg text-balance text-muted-foreground">
+            Out for a walk, you remember who has a spare tent for the lake
+            weekend. Save a note with your Stream Ring and keep walking.
+          </p>
+          <div className="relative mt-7 flex min-h-44 items-center justify-center pt-14 sm:aspect-[3/1] sm:pt-0">
+            <img
+              src="/lake.webp"
+              width={2172}
+              height={724}
+              alt=""
+              className="absolute inset-x-0 top-0 w-full mix-blend-multiply dark:mix-blend-screen dark:hue-rotate-180 dark:invert"
+            />
+            <div className="relative mx-auto w-full max-w-sm rounded-2xl bg-card p-1.5 text-left text-sm shadow-lg ring-1 shadow-black/10 ring-border sm:w-3/5">
+              <AppPage crumbs={["Daily", "Today"]} className="bg-card">
+                <Row>Ask Ava about borrowing a tent.</Row>
+              </AppPage>
+            </div>
+          </div>
+        </header>
+        <figure className="mt-6 rounded-2xl border bg-card p-5 sm:p-6">
+          <blockquote
+            cite={post}
+            className="text-xl font-medium tracking-tight"
+          >
+            “Stream (with your own apps!)”
+          </blockquote>
+          <figcaption className="mt-1 text-sm text-muted-foreground">
+            <a href={post} className="underline underline-offset-4">
+              Mina Fahmi, Sandbar co-founder{" "}
+              <ArrowUpRight className="inline size-3.5" aria-hidden />
+            </a>{" "}
+            on X, sharing Cameron Pak’s Dotflowy demo
+          </figcaption>
+          <a
+            href="https://x.com/CameronPak/status/2126847405194961380"
+            className="mt-5 flex items-center gap-3 border-t pt-4 font-medium"
+          >
+            <img
+              src="/cameron-pak.png"
+              alt=""
+              width={36}
+              height={36}
+              className="rounded-full"
+            />
+            Watch Cameron’s video on X{" "}
+            <Play
+              className="text-brand-blue ml-auto size-5 shrink-0 fill-current"
+              aria-hidden
+            />
+          </a>
+        </figure>
+        <section>
+          <h2>What goes into your outline?</h2>
+          <p>
+            Stream sends <strong>every interaction you save</strong> on your
+            iPhone, including typed notes, questions, reminders, and lists.
+            Dotflowy adds the text to your daily note. Audio, dictation, and
+            Stream’s generated replies stay out of your outline.
+          </p>
+          <p className="mt-3">
+            It’s a one-way connection. Editing or deleting something in Stream
+            won’t change the bullet you saved in Dotflowy.
+          </p>
+        </section>
+        <section>
+          <h2>1. Create your connection</h2>
+          <p>
+            You’ll need Stream with Upstream on iPhone and Dotflowy Pro or
+            Founding. In Dotflowy, open <strong>Settings → Experiments</strong>,
+            turn on <strong>Sandbar Stream</strong>, and choose{" "}
+            <strong>Set up</strong>.
+          </p>
+          <p className="mt-3">
+            Check your time zone and choose 30 or 90 days for the key. Tap{" "}
+            <strong>Create connection</strong> and keep the window open.
+            Dotflowy shows the private authorization header only once.
+          </p>
+          <LinkButton
+            href={`${APP_URL}/settings#sandbar-stream`}
+            className="mt-5 h-11 px-5"
+          >
+            Set up Sandbar Stream <ArrowUpRight aria-hidden />
+          </LinkButton>
+        </section>
+        <section>
+          <h2>2. Paste two things into Stream</h2>
+          <p>
+            On your iPhone, open Stream and go to{" "}
+            <strong>Settings → Other Tools → Developer (Webhook)</strong>.
+          </p>
+          <ol className="marker:text-brand-blue mt-4 list-decimal space-y-3 pl-5 leading-relaxed text-muted-foreground">
+            <li>
+              Copy the <strong>webhook URL</strong> from Dotflowy and paste it
+              into the URL field in Stream.
+            </li>
+            <li>
+              Turn on <strong>Send extra headers</strong>. Copy the entire{" "}
+              <strong>Authorization header</strong> from Dotflowy and paste it
+              there. Keep it private.
+            </li>
+          </ol>
+          <p className="mt-4">
+            Turn on <strong>Send interactions</strong>. The connection can add
+            to Daily notes, but it can’t read, edit, or delete your existing
+            notes.
+          </p>
+        </section>
+        <section>
+          <h2>3. Save a thought</h2>
+          <p>
+            Try saying “Ask Ava about borrowing a tent.” Save it in Stream, then
+            open Today in Dotflowy. Look for the Sandbar mark beside your new
+            bullet.
+          </p>
+          <p className="mt-3">
+            Dotflowy picks the day when it receives the note, using the time
+            zone you chose during setup. That time zone stays the same when you
+            travel.
+          </p>
+        </section>
+        <section className="border-t pt-8">
+          <h2>If a note doesn’t arrive</h2>
+          <p>
+            Check the last capture and expiration date in Dotflowy’s Sandbar
+            Stream settings. If you replace the key, paste the new header into
+            Stream. The URL stays the same. Stream doesn’t retry missed sends,
+            so save a new test note. See{" "}
+            <a
+              className="underline underline-offset-4"
+              href="https://support.sandbar.com/hc/en-us/articles/55372315664404-Set-up-Stream-Webhook"
+            >
+              Sandbar’s webhook guide
+            </a>{" "}
+            for help.
+          </p>
+          <p className="mt-4">
+            To stop captures, choose <strong>Disconnect</strong> in Dotflowy and
+            turn off <strong>Send interactions</strong> in Stream. Turning off
+            the experiment alone won’t stop delivery. Your saved notes stay in
+            Dotflowy.
+          </p>
+          <p className="mt-6 text-sm">
+            Dotflowy built this independent integration. Sandbar does not
+            sponsor or endorse it.
+          </p>
+        </section>
+      </main>
+      <Footer />
+    </>
+  );
+}
