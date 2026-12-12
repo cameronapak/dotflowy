@@ -611,29 +611,34 @@ test("rapid-fire Cmd+Enter preserves order under a slow resolve (bug 6)", async 
     .toEqual(["alpha-cap", "beta-cap"]);
 });
 
-// The FAB is a coarse-pointer surface (ADR 0030's presence seam), so drive it in
+// Touch capture is a coarse-pointer surface (ADR 0030's presence seam), so drive it in
 // Chromium mobile emulation where `(pointer: coarse)` actually matches. The
 // overlay's geometry is checked with synthetic visualViewport events; real
-// keyboard animation remains on the manual iPhone checklist. Also covers the
-// FAB's not-editing visibility.
-test.describe("quick-add mobile FAB (coarse pointer)", () => {
+// keyboard animation remains on the manual iPhone checklist.
+test.describe("quick-add on touch (coarse pointer)", () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  const fab = (page: Page) => page.locator("[data-quick-add-fab]");
-
-  test("a tap focuses the draft synchronously, for both header and FAB", async ({
+  test("a header tap focuses the draft synchronously, and no floating button renders", async ({
     page,
   }) => {
     await load(page);
-    for (const width of [390, 820]) {
+    const quickAdd = page.getByRole("button", {
+      name: "Quick add",
+      exact: true,
+    });
+    // A wide touch screen has no Quick-add button at all: no floating one.
+    await page.setViewportSize({ width: 820, height: 900 });
+    await expect(page.locator(".outline-list")).toBeVisible();
+    await expect(quickAdd).toHaveCount(0);
+    {
+      const width = 390;
       await page.setViewportSize({ width, height: 900 });
-      const trigger =
-        width === 390
-          ? page
-              .locator(".outline-header")
-              .getByRole("button", { name: "Quick add", exact: true })
-          : fab(page);
+      const trigger = page
+        .locator(".outline-header")
+        .getByRole("button", { name: "Quick add", exact: true });
       await expect(trigger).toBeVisible();
+      // The header's button is the only one.
+      await expect(quickAdd).toHaveCount(1);
       // Observe at the end of the same click dispatch, before promises or rAF.
       // Eventual DOM focus alone cannot catch iOS's keyboard activation boundary.
       await page.evaluate(() => {
@@ -701,25 +706,5 @@ test.describe("quick-add mobile FAB (coarse pointer)", () => {
         dialog(page).evaluate((el) => el.getBoundingClientRect().bottom),
       )
       .toBe(884);
-  });
-
-  test("is hidden while a bullet is being edited (complement of the mobile bar)", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 820, height: 900 });
-    await load(page);
-    await expect(fab(page)).toBeVisible();
-    // Focus a bullet -> editing -> the FAB yields to the mobile actions bar.
-    const bullet = page.locator(
-      'li[data-node-id="alpha"] > .outline-row .node-text',
-    );
-    await bullet.tap();
-    await expect(bullet).toBeFocused();
-    await expect(fab(page)).toBeHidden();
-    // Blur back out -> the FAB returns.
-    await bullet.evaluate((el) => {
-      if (el instanceof HTMLElement) el.blur();
-    });
-    await expect(fab(page)).toBeVisible();
   });
 });

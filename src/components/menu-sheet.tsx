@@ -11,7 +11,7 @@ import { Button as AriaButton } from "react-aria-components/Button";
 const Content = lazy(() => import("./menu-sheet-content"));
 
 /** Register the actual button with React Aria's trigger state, without mounting
- * a second overlay, focus trap, or gesture engine around the native Sheet. */
+ * a second overlay, focus trap, or gesture engine around the Drawer. */
 export function MenuSheetButton({
   render,
   ...props
@@ -47,7 +47,7 @@ export function MenuSheetButton({
   );
 }
 
-/** Keep Liquidglass off the wide desktop's initial editor graph. */
+/** Keep the Drawer off the wide desktop's initial editor graph. */
 export function MenuSheetContent(props: ComponentProps<typeof Content>) {
   return (
     <Suspense fallback={null}>

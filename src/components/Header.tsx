@@ -17,7 +17,7 @@ const MobileGlassHeader = lazy(() => import("./MobileGlassHeader"));
  * App header row: breadcrumb trail on the left (passed as children, since it's
  * owned by OutlineEditor's zoom logic), action cluster on the right (search +
  * plugin header slots, with page actions and display toggles in
- * the View and App menus). Below 768px the glass toolbar and the dock replace
+ * the View and App menus). Below 768px the phone toolbar and the dock replace
  * this row (ADR 0076); desktop keeps it.
  *
  * In a browser tab the row aligns with the outline. Installed desktop PWAs
@@ -44,7 +44,7 @@ export function Header({
         // One boundary for the toolbar and the dock, so they reveal together
         // instead of React throttling a second reveal on a timer. The fallback
         // is a 60px <header>, the toolbar's height, so spotlight can measure
-        // the sticky chrome before the glass chunk arrives.
+        // the sticky chrome before the toolbar chunk arrives.
         <Suspense fallback={<header className="outline-header h-15" />}>
           <MobileGlassHeader
             leading={children}

@@ -1,7 +1,5 @@
 import {
   Fragment,
-  lazy,
-  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -26,7 +24,6 @@ import {
   softwareKeyboardOpen,
   useKeyboardViewport,
 } from "../hooks/use-keyboard-viewport";
-import { useOpaqueChrome } from "../hooks/use-opaque-chrome";
 import { caretPosition } from "./caret-menu-utils";
 import { useHistoryState } from "./history-restore";
 import {
@@ -39,13 +36,6 @@ import {
   type SelectionSnapshot,
   snapshotSelection,
 } from "./wrap";
-
-// Like the header and dock, keep package glass out of desktop's editor graph.
-const Glass = lazy(() =>
-  import("@onlymoein/liquidglass").then((module) => ({
-    default: module.Glass,
-  })),
-);
 
 /**
  * The zero-arg command surface the bar drives. Each method resolves the focused
@@ -236,7 +226,7 @@ function BarButton({
         "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
         "transition-transform duration-100 ease-out active:scale-[0.96]",
         "active:bg-accent active:text-accent-foreground",
-        // Lit = re-press removes it (ADR 0069), so it must clear 3:1 on the glass.
+        // Lit = re-press removes it (ADR 0069), so it must clear 3:1 on the bar.
         "data-[active]:bg-foreground data-[active]:text-background",
         "disabled:opacity-35 disabled:active:scale-100",
       )}
@@ -283,10 +273,10 @@ function Divider() {
  * pointer and shows ONLY while an editable bullet has DOM focus and the software
  * keyboard reduces the visual viewport. Position still follows useKeyboardViewport.
  *
- * Styled as a floating Liquid Glass capsule, not a full-width edge bar, so it
- * reads as a sibling of iOS's own keyboard accessory pill (which the web can't
- * remove) rather than a second bar fighting it: same shape grammar (inset, big
- * radius, translucent, soft shadow), our app-action tier above their system tier.
+ * Styled as a floating solid capsule, not a full-width edge bar, so it reads as
+ * a sibling of iOS's own keyboard accessory pill (which the web can't remove)
+ * rather than a second bar fighting it: same shape grammar (inset, big radius,
+ * soft shadow), our app-action tier above their system tier.
  * We match the FAMILY, not iOS's exact tokens (those drift per OS version).
  */
 export function MobileActionsBar({
@@ -299,7 +289,6 @@ export function MobileActionsBar({
   findFocusedId: () => string | null;
 }) {
   const coarse = useCoarsePointer();
-  const opaque = useOpaqueChrome();
   const editing = useOutlineEditing(coarse, findFocusedId);
   const { height, offsetTop } = useKeyboardViewport();
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -493,18 +482,8 @@ export function MobileActionsBar({
           setHeld(formatActive);
         }}
       >
-        {opaque ? (
-          <div className="mobile-actions-solid" aria-hidden="true" />
-        ) : (
-          <Suspense
-            fallback={
-              <div className="mobile-actions-solid" aria-hidden="true" />
-            }
-          >
-            <Glass aria-hidden="true" />
-          </Suspense>
-        )}
-        {/* Scroll controls without clipping the glass. Buttons keep 44px targets
+        <div className="mobile-actions-solid" aria-hidden="true" />
+        {/* Scroll controls without clipping the surface. Buttons keep 44px targets
             and left alignment so both ends remain reachable on narrow screens. */}
         <div className="relative flex max-w-full scroll-fade-x items-center gap-1 overflow-x-auto rounded-full px-1.5 py-1">
           {formatActive ? (

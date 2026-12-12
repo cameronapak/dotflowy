@@ -141,7 +141,7 @@ test("mobile Back names the parent, and the breadcrumb sheet holds Home and the 
   await expect
     .poll(() =>
       page
-        .locator(".lg-sheet")
+        .locator(".menu-sheet")
         .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
     .toBe(692);

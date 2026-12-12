@@ -63,7 +63,7 @@ test("mobile destinations, search, capture, and filter use existing app behavior
   await expect
     .poll(() =>
       page
-        .locator(".lg-sheet")
+        .locator(".menu-sheet")
         .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
     .toBe(836);
@@ -197,8 +197,6 @@ test("dock respects keyboard geometry, accessibility preferences, feature settin
     expect(targets.every(Boolean)).toBe(true);
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(page.locator(".mobile-navigation .lg-glass")).toHaveCount(0);
-  await expect(page.locator(".mobile-glass-header .lg-glass")).toHaveCount(0);
   await expect(
     page.locator(".mobile-glass-header .glass-header-solid-group"),
   ).toHaveCount(1);
@@ -234,4 +232,23 @@ test("dock respects keyboard geometry, accessibility preferences, feature settin
       .locator(".outline-header")
       .getByRole("button", { name: "Quick add", exact: true }),
   ).toHaveCount(0);
+});
+
+test("arrow keys, Home, and End move across the whole toolbar, past the More trigger", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  await openSeededOutline(page);
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  const quickAdd = page.getByRole("button", { name: "Quick add", exact: true });
+  await search.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: /^More/ })).toBeFocused();
+  // The More trigger is a React Aria button, which stops key propagation.
+  await page.keyboard.press("ArrowRight");
+  await expect(quickAdd).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(quickAdd).toBeFocused();
 });
