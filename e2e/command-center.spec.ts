@@ -307,11 +307,11 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   const dialog = page.getByRole("dialog", { name: "Find", exact: true });
   const find = dialog.getByRole("combobox");
   const results = dialog.locator("[data-result-id]");
-  await find.fill("Zephr"); // Typo tolerance remains available for plain words.
+  // Typo tolerance remains available for plain words, below the literal list.
+  await find.fill("Zephr");
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "zephyr");
-  // Mirrored into this node, so it is nearby.
-  await expect(dialog.getByText("In this node · 1")).toBeVisible();
+  await expect(dialog.getByText("Close matches · 1")).toBeVisible();
   await find.fill('"');
   await expect(results).toHaveCount(0);
   await find.fill('""');
@@ -319,11 +319,13 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await find.fill('"Zephyr"');
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "zephyr");
+  // Mirrored into this node, so it is nearby.
   await expect(dialog.getByText("In this node · 1")).toBeVisible();
   await find.fill('"Zephr"'); // Quotes switch to exact DQL, not fuzzy matching.
   await expect(results).toHaveCount(0);
-  await find.fill("Releese"); // Typo-tolerant overflow must not hand off to literal filtering.
-  await expect(results).toHaveCount(50);
+  // Close matches are capped and never hand off to literal filtering.
+  await find.fill("Releese");
+  await expect(results).toHaveCount(10);
   await expect(
     dialog.getByRole("option", { name: /^Filter Home for/ }),
   ).toHaveCount(0);

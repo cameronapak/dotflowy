@@ -4,6 +4,11 @@ status: accepted
 
 # One search box: Find searches here and everywhere at once
 
+**Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** Plain words
+no longer rank fuzzily in the main list: In this node and Everywhere else list
+nodes containing every word, in outline order. Fuzzy-only rows follow under
+**Close matches**. Narrow gains a **Match** menu.
+
 Cam found Find (Cmd+K) and Filter (Cmd+F, the funnel) confusing: two boxes that
 look alike and behave differently. He explored three directions, chose the
 **scope rail** after trying a working demo, and approved it for release. Find is

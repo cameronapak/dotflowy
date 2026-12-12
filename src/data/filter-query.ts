@@ -120,6 +120,17 @@ export interface TextTerm {
   negated: boolean;
 }
 
+/** A regular expression over `flattenInline(node.text)`, compiled once at
+ *  parse time. `/pattern/` (case-insensitive; only patterns
+ *  {@link compilePattern} accepts), `word:` (whole word, case-insensitive), and
+ *  `case:` (exact case) all parse to this term. `source` is the query text. */
+export interface PatternTerm {
+  type: "pattern";
+  source: string;
+  regex: RegExp;
+  negated: boolean;
+}
+
 /** A `#tag` term: EXACT tag equality (case-sensitive Set membership, identical
  *  to the pre-grammar behavior -- ADR 0047 §4 keeps it). */
 export interface TagTerm {
@@ -140,7 +151,7 @@ export interface OperatorTerm {
   negated: boolean;
 }
 
-export type Term = TextTerm | TagTerm | OperatorTerm;
+export type Term = TextTerm | PatternTerm | TagTerm | OperatorTerm;
 
 /** A group of OR-ed terms (one or more). */
 export interface QueryGroup {
@@ -188,6 +199,73 @@ export function tokenizeQuery(q: string | undefined): string[] {
 
 const TAG_TOKEN_RE = /^#[\p{L}\p{N}_-]+$/u;
 const OPERATOR_TOKEN_RE = /^([a-zA-Z]+):(.*)$/;
+const PATTERN_TOKEN_RE = /^\/(.+)\/$/;
+
+/** A character that extends a word for `word:`: a letter, digit, or `_`, except
+ *  in scripts written without spaces (Chinese, Japanese, Thai, Lao, Khmer,
+ *  Burmese), where every character is its own boundary. Otherwise `word:北京`
+ *  could never match inside 我在北京工作. */
+const WORD_CHAR =
+  "(?:(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}])[\\p{L}\\p{N}_])";
+
+/** Patterns run synchronously on the Worker, where timers do not advance during
+ *  CPU work, so a time limit cannot stop one. Instead, refuse the shapes that
+ *  backtrack badly: patterns over 100 characters, backreferences, more than two
+ *  unbounded repeats (`.*.*.*x` is cubic), and a repeated group that holds a
+ *  quantifier or `|` (`(a+)+`, `((a)+)*`, `(a|aa)+`). */
+export const MAX_PATTERN_LENGTH = 100;
+const MAX_UNBOUNDED_REPEATS = 2;
+
+function isUnsafePattern(source: string): boolean {
+  if (/\\(?:[1-9]|k<)/.test(source)) return true;
+  // One flag per open group: does it hold a quantifier or alternation?
+  const groups: boolean[] = [];
+  let unbounded = 0;
+  let inClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (c === "\\") {
+      i++;
+      continue;
+    }
+    if (inClass) {
+      if (c === "]") inClass = false;
+      continue;
+    }
+    if (
+      /^(?:[*+]|\{\d+,\})/.test(source.slice(i)) &&
+      ++unbounded > MAX_UNBOUNDED_REPEATS
+    )
+      return true;
+    if (c === "[") inClass = true;
+    else if (c === "(") {
+      groups.push(false);
+      // `(?:`, lookarounds, and named groups open with a `?` that is not a quantifier.
+      i +=
+        /^\?(?:[:=!]|<[=!]|<[^>]*>)/.exec(source.slice(i + 1))?.[0].length ?? 0;
+    } else if (c === ")") {
+      const risky = groups.pop() ?? false;
+      const quantified = /^[*+?{]/.test(source.slice(i + 1));
+      if (risky && quantified && source[i + 1] !== "?") return true;
+      // A quantified group makes its parent group risky too.
+      if (groups.length && (risky || quantified))
+        groups[groups.length - 1] = true;
+    } else if (groups.length && /[*+?{|]/.test(c))
+      groups[groups.length - 1] = true;
+  }
+  return false;
+}
+
+/** Compile a `/pattern/` body, or null when it is invalid or unsafe. */
+export function compilePattern(source: string): RegExp | null {
+  if (source.length > MAX_PATTERN_LENGTH || isUnsafePattern(source))
+    return null;
+  try {
+    return new RegExp(source, "iu");
+  } catch {
+    return null;
+  }
+}
 
 /** Find keeps fuzzy plain words; visible grammar switches to deterministic DQL. */
 export function hasQuerySyntax(query: string): boolean {
@@ -196,7 +274,8 @@ export function hasQuerySyntax(query: string): boolean {
       token === "OR" ||
       /^[#"-]/.test(token) ||
       token.includes('"') ||
-      OPERATOR_TOKEN_RE.test(token),
+      OPERATOR_TOKEN_RE.test(token) ||
+      PATTERN_TOKEN_RE.test(token),
   );
 }
 
@@ -228,6 +307,16 @@ function classify(token: string): Item {
     return { kind: "term", term: { type: "text", value, negated } };
   }
 
+  // An invalid or unsafe pattern stays literal text, like an unknown operator.
+  const pattern = PATTERN_TOKEN_RE.exec(s);
+  const regex = pattern && compilePattern(pattern[1]!);
+  if (pattern && regex) {
+    return {
+      kind: "term",
+      term: { type: "pattern", source: s, regex, negated },
+    };
+  }
+
   if (TAG_TOKEN_RE.test(s)) {
     return { kind: "term", term: { type: "tag", tag: s, negated } };
   }
@@ -236,6 +325,21 @@ function classify(token: string): Item {
   if (m) {
     const key = m[1]!.toLowerCase();
     const rawVal = m[2]!;
+    // `word:` and `case:` are core text options, not registered operators:
+    // they keep the value's case and accept a quoted phrase.
+    if (key === "word" || key === "case") {
+      const value = unquote(rawVal);
+      if (!value) return { kind: "skip" };
+      const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex =
+        key === "case"
+          ? new RegExp(escaped, "u")
+          : new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "iu");
+      return {
+        kind: "term",
+        term: { type: "pattern", source: s, regex, negated },
+      };
+    }
     const value = rawVal.length > 0 ? rawVal.toLowerCase() : null;
     return {
       kind: "term",
@@ -310,6 +414,9 @@ function termMatches(
       hit = flattenInline(node.text, today)
         .toLowerCase()
         .includes(term.value.toLowerCase());
+      break;
+    case "pattern":
+      hit = term.regex.test(flattenInline(node.text, today));
       break;
     case "tag":
       // Exact, case-sensitive Set membership -- identical to the old

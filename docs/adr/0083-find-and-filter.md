@@ -4,6 +4,11 @@ status: accepted
 
 # Find goes somewhere, Filter stays put
 
+**Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** Decision 1's
+fuzzy matching for plain words now applies only to Close matches below the
+literal list, so Find's main list and Filter's matches agree. Decision 3's
+overflow handoff (Filter Home) is offered for plain words too.
+
 **One search box amendment ([ADR 0089](./0089-one-search-box.md)).** Find is
 now the only search box. Every query lists matches in this node and everywhere
 else together, under visible headings. Cmd+F opens Find on this node, and Show

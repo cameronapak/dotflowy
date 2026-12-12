@@ -226,6 +226,16 @@ case-insensitive and uses flattened reading text. Tags are exact and
 case-sensitive, and do not inherit from parents. Unknown operators match literal
 text.
 
+Three text options narrow a term ([ADR 0102](./adr/0102-exact-text-search.md)):
+`word:cat` matches whole words only, so it skips "concatenate" (characters in
+scripts without spaces, such as Chinese, never extend a word); `case:API` matches
+exact case; and `/\d{4}-\d{2}/` is a case-insensitive JavaScript regular
+expression. `word:` and `case:` accept a quoted phrase, such as
+`word:"cat food"`, and every option takes `-`. A pattern over 100 characters, or
+one that could backtrack badly (backreferences, more than two `*`/`+`/`{n,}`
+repeats, or a repeated group that holds a quantifier or `|`), matches as literal
+text instead of failing.
+
 Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete`,
 `is:mirror`, `is:agent`, `has:link`, `highlight:`, and `highlight:COLOR`.
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.

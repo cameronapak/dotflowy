@@ -32,6 +32,8 @@ test.each<[string, boolean]>([
   ["highlight:", true],
   ["unknown:value", true],
   ["release:notes", true],
+  ["/\\d{4}/", true],
+  ["and/or", false],
 ])("Find uses DQL syntax for %s: %s", (query, exact) => {
   expect(hasQuerySyntax(query)).toBe(exact);
 });
@@ -590,6 +592,60 @@ describe("parseFilterQuery", () => {
       value: "#",
     });
   });
+});
+
+// Exact-text options. Each row's texts include a near miss that a wrong
+// implementation (plain substring, ignored case, literal slashes) would match.
+test.each<[string, string[]]>([
+  ["word:cat", ["Cat food", "the cat.", "typo: /(a+)+/ or /(cat/"]],
+  ['word:"cat food"', ["Cat food"]],
+  [
+    "-word:cat",
+    [
+      "concatenate",
+      "Category",
+      "API docs",
+      "rapid api",
+      "2026-12-10 standup",
+      "我在北京工作",
+    ],
+  ],
+  // Chinese has no spaces, so its characters never extend a word.
+  ["word:北京", ["我在北京工作"]],
+  ["case:API", ["API docs"]],
+  ["/\\d{4}-\\d{2}/", ["2026-12-10 standup"]],
+  ["/^cat/", ["Cat food", "Category"]],
+  [
+    "/(?:ca)+t/",
+    [
+      "Cat food",
+      "concatenate",
+      "Category",
+      "the cat.",
+      "typo: /(a+)+/ or /(cat/",
+    ],
+  ],
+  // Unsafe or invalid patterns stay literal text, like an unknown operator.
+  ["/(a+)+/", ["typo: /(a+)+/ or /(cat/"]],
+  ["/((c)+)*/", []],
+  ["/(cat/", ["typo: /(a+)+/ or /(cat/"]],
+])("exact-text option %s", (query, expected) => {
+  const texts = [
+    "Cat food",
+    "concatenate",
+    "Category",
+    "the cat.",
+    "API docs",
+    "rapid api",
+    "2026-12-10 standup",
+    "typo: /(a+)+/ or /(cat/",
+    "我在北京工作",
+  ];
+  const tree = index(texts.map((text, i) => createNode({ id: `${i}`, text })));
+  const filter = buildQueryFilter(tree, null, query, never, ops);
+  expect([...filter!.matchIds].map((id) => texts[Number(id)])).toEqual(
+    expected,
+  );
 });
 
 describe("buildFilterOperatorMap", () => {

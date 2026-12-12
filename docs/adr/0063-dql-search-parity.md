@@ -4,6 +4,10 @@ status: accepted
 
 # DQL across the app, MCP, and CLI
 
+**Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** DQL gains
+`word:`, `case:`, and `/pattern/`. They reach MCP and the CLI through the shared
+parser, and Find's main list for plain words now uses these same predicates.
+
 The app's filter understands operators, but MCP `search_nodes` only matches a
 single text substring. The CLI calls MCP. DQL (Dotflowy Query Language) names the
 existing grammar from [ADR 0047](./0047-query-filter-grammar.md), rather than a
