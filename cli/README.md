@@ -199,7 +199,8 @@ tags are exact, case-sensitive, and do not inherit. Existing phrase searches mus
 include DQL quotes, for example `dotflowy search '"release notes"'`.
 `word:cat` matches whole words, `case:API` matches exact case, and `/^draft/` is a
 regular expression; quote the query in your shell, as in
-`dotflowy search '/\d{4}-\d{2}/'`.
+`dotflowy search '/\d{4}-\d{2}/'`. Plain words also match link domains, and
+`site:github.com` finds links to that site.
 Mirrors match source content; `is:mirror` tests the instance. Spoiler interiors
 cannot influence matching or appear in results.
 

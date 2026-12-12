@@ -108,7 +108,7 @@ describe("DQL agent matching", () => {
       createNode({
         id: "label",
         prevSiblingId: "apart",
-        text: "[Guide](https://secret-url.test) ==🔴urgent==",
+        text: "[Guide](https://guides.test/secret-path) ==🔴urgent==",
         origin: "Agent",
       }),
       createNode({ id: "literal", prevSiblingId: "label", text: "is:unknown" }),
@@ -119,7 +119,9 @@ describe("DQL agent matching", () => {
     expect(ids(nodes, "is:agent has:link highlight:red GUIDE")).toEqual([
       "label",
     ]);
-    expect(ids(nodes, "secret-url")).toEqual([]);
+    // A folded link matches by its domain (ADR 0103), never by its path.
+    expect(ids(nodes, "guides")).toEqual(["label"]);
+    expect(ids(nodes, "secret-path")).toEqual([]);
     expect(ids(nodes, "is:unknown")).toEqual(["literal"]);
     expect(ids(nodes, '"is:unknown"')).toEqual(["literal"]);
   });

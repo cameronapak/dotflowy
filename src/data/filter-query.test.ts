@@ -648,6 +648,61 @@ test.each<[string, string[]]>([
   );
 });
 
+// Link domains (ADR 0103). Near misses: a lookalike host, a domain only in a
+// visible label, and a host that merely contains the label as a substring.
+test.each<[string, string[]]>([
+  // Plain words match a folded link's host as well as its visible label.
+  [
+    "github",
+    [
+      "[Deploy notes](https://github.com/a/b)",
+      "https://gist.github.com/x",
+      "notgithub.com mention",
+      "[x](https://mygithub.dev)",
+      "[io](https://cameron.github.io)",
+    ],
+  ],
+  [
+    "site:github.com",
+    ["[Deploy notes](https://github.com/a/b)", "https://gist.github.com/x"],
+  ],
+  [
+    "site:https://www.github.com/a",
+    ["[Deploy notes](https://github.com/a/b)", "https://gist.github.com/x"],
+  ],
+  [
+    "site:github",
+    [
+      "[Deploy notes](https://github.com/a/b)",
+      "https://gist.github.com/x",
+      "[io](https://cameron.github.io)",
+    ],
+  ],
+  [
+    "-site:github.com",
+    [
+      "notgithub.com mention",
+      "[x](https://mygithub.dev)",
+      "[io](https://cameron.github.io)",
+    ],
+  ],
+  // Options read the visible text only, so folded links do not match.
+  ["case:github", ["https://gist.github.com/x", "notgithub.com mention"]],
+])("link domain %s", (query, expected) => {
+  const texts = [
+    "[Deploy notes](https://github.com/a/b)",
+    "https://gist.github.com/x",
+    "notgithub.com mention",
+    "[x](https://mygithub.dev)",
+    "[io](https://cameron.github.io)",
+  ];
+  const tree = index(texts.map((text, i) => createNode({ id: `${i}`, text })));
+  const filter = buildQueryFilter(tree, null, query, never, ops);
+  expect([...(filter?.matchIds ?? [])].map((id) => texts[Number(id)])).toEqual(
+    expected,
+  );
+});
+
 describe("buildFilterOperatorMap", () => {
   // A shared key with different values is allowed: the module-level `ops`
   // above already folds three owners' `is` values without throwing.
