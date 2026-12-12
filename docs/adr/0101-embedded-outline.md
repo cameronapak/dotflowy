@@ -40,7 +40,7 @@ The client stays on outline views. The gate renders no login, consent or public 
 
 Only `/embed` and `/embed/<node>` allow `https://chatgpt.com https://*.web-sandbox.oaiusercontent.com`. Every other page, including login and OAuth consent, keeps `'self' https://dotflowy.com`, so ChatGPT cannot frame them and the landing demo still reloads inside its frame after zooming.
 
-The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v3`) because hosts cache it.
+The widget resource declares `csp.frameDomains` for the app, `ui.domain`, `prefersBorder`, and display modes `inline` and `fullscreen`. It repeats the frame domain and app domain under ChatGPT's compatibility keys, `openai/widgetCSP.frame_domains` and `openai/widgetDomain`, because ChatGPT blocks a nested frame unless its allowlist names the frame's origin. ChatGPT has no picture-in-picture, so there is no Pop out control. The resource URI is versioned (`outline-v4`) because hosts cache it.
 
 ## Considered
 
