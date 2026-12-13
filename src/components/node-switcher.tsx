@@ -714,7 +714,7 @@ function SwitcherDialog({
     ? shownAmbient.length + actions.length + matchingGlobals.length
     : undefined;
 
-  /** The rail, tabs, saved rows, and footer sit inside cmdk's root, whose
+  /** The rail, tabs, saved rows, and outline button sit inside cmdk's root, whose
    *  Enter selects the highlighted row and whose Tab opens a node's actions.
    *  A focused control keeps those keys; Escape still closes Find, and the
    *  capture handler has already taken Shift+Enter and Cmd+F. */
@@ -734,15 +734,16 @@ function SwitcherDialog({
 
   const showInOutline = (
     <Button
-      size="xs"
-      variant="outline"
-      className="font-normal [@media(pointer:coarse)]:min-h-11"
+      size={mobile ? "xs" : "sm"}
+      variant={mobile ? "outline" : "secondary"}
+      className="rounded-full font-normal [@media(pointer:coarse)]:min-h-11"
+      aria-keyshortcuts="Shift+Enter"
+      onKeyDown={keepKeysHere}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => filterInPlace()}
     >
       <FilterIcon data-icon="inline-start" />
       Show in outline
-      <span className="hidden text-muted-foreground sm:inline">⇧↵</span>
     </Button>
   );
 
@@ -876,6 +877,19 @@ function SwitcherDialog({
         <CommandInput
           ref={inputRef}
           data-sheet-autofocus=""
+          trailing={
+            !mobile &&
+            !actionNodeId &&
+            canShowInOutline && (
+              <Tooltip>
+                <TooltipTrigger render={showInOutline} />
+                <TooltipContent>
+                  {rootId === null ? "Filter Home" : "Filter this node"} and
+                  keep editing <Kbd>⇧↵</Kbd>
+                </TooltipContent>
+              </Tooltip>
+            )
+          }
           value={query}
           onValueChange={changeQuery}
           onSelect={(event) =>
@@ -1046,6 +1060,15 @@ function SwitcherDialog({
                           )
                         }
                       >
+                        {suggestion.swatch && (
+                          <span
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 rounded-full border"
+                            style={{
+                              background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
+                            }}
+                          />
+                        )}
                         {suggestion.label}
                       </CommandItem>
                     ))}
@@ -1198,31 +1221,6 @@ function SwitcherDialog({
                 </section>
               )}
             </div>
-          </div>
-        )}
-        {!actionNodeId && !mobile && q !== "" && (
-          <div
-            onKeyDown={keepKeysHere}
-            className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-1.5 text-xs text-muted-foreground"
-          >
-            <span>
-              <Kbd>↵</Kbd> Open
-            </span>
-            <span>
-              <Kbd>→</Kbd> Actions
-            </span>
-            {rootId !== null && (
-              <span>
-                <Kbd>⌘F</Kbd> Search this node
-              </span>
-            )}
-            {canShowInOutline ? (
-              <span className="ml-auto">{showInOutline}</span>
-            ) : (
-              <span>
-                <Kbd>⇧↵</Kbd> Show in outline
-              </span>
-            )}
           </div>
         )}
       </Command>

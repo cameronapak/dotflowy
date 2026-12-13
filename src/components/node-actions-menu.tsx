@@ -37,6 +37,20 @@ export function openNodeActionsMenu(request: Request) {
   opener?.(request);
 }
 
+export function openRowActions(
+  key: string,
+  anchor: HTMLElement,
+  keyboard: boolean,
+) {
+  const focused = document.activeElement;
+  openNodeActionsMenu({
+    key,
+    anchor,
+    keyboard,
+    returnFocus: focused instanceof HTMLElement ? focused : null,
+  });
+}
+
 /** The More button OutlineRow renders. Pointer opens keep the caret where it is. */
 export function NodeActionsButton({
   rowKey,
@@ -56,15 +70,7 @@ export function NodeActionsButton({
       title="More actions (⌘⇧.)"
       tabIndex={-1}
       onPointerDown={(e) => e.preventDefault()}
-      onClick={(e) => {
-        const focused = document.activeElement;
-        openNodeActionsMenu({
-          key: rowKey,
-          anchor: e.currentTarget,
-          keyboard: e.detail === 0,
-          returnFocus: focused instanceof HTMLElement ? focused : null,
-        });
-      }}
+      onClick={(e) => openRowActions(rowKey, e.currentTarget, e.detail === 0)}
     >
       <MoreIcon size={18} />
     </button>
@@ -106,7 +112,7 @@ export function NodeActionsMenu() {
   // A plain trigger, not a Base UI one, so keep its expanded state here.
   useLayoutEffect(() => {
     const trigger = request?.anchor;
-    if (!trigger?.matches(".node-actions-trigger") || !open) return;
+    if (!trigger?.matches(".node-actions-trigger, .bullet") || !open) return;
     trigger.setAttribute("aria-expanded", "true");
     return () => trigger.setAttribute("aria-expanded", "false");
   }, [request, open]);
@@ -135,7 +141,7 @@ export function NodeActionsMenu() {
         <Menu.Positioner
           anchor={request.anchor}
           side="bottom"
-          align="end"
+          align={request.anchor?.matches(".bullet") ? "start" : "end"}
           sideOffset={4}
           collisionPadding={8}
           className="z-50"

@@ -40,17 +40,17 @@ to keep working in the filtered view. This amends
    in Find. Empty
    desktop Find starts with compact focused actions and bookmarks, or four
    quick actions when neither is present. Commands still browses the full
-   list. Typing restores descriptions and the keyboard footer. Phones show
+   list. Typing restores descriptions. Phones show
    scope tabs and the horizontal shortcut row instead; on phones they scroll
    away with the results so a short keyboard viewport keeps room for rows.
-   Rail, tab, saved, and footer controls keep Enter and Tab for themselves
+   Rail, tab, saved, and outline controls keep Enter and Tab for themselves
    instead of running the highlighted row. Choosing a scope never
    changes the layout, which keeps 0083 #9's rejection of a mode toggle that
    swaps pages. The scope label is the generic "This node", not the node's
    name: Cam found the node's name harder to read at a glance.
 3. **Show in outline replaces the resident filter input.** Shift+Enter, or the
-   **Show in outline** button (the desktop footer, or beside the phone scope
-   tabs, whenever there is a query), writes `?q=` for the current route, closes
+   **Show in outline** button (inside the desktop search field or below the
+   phone shortcuts, for nonempty node searches), writes `?q=` for the current route, closes
    Find, and focuses the pill. The filter semantics, recovery, retention,
    and mirror rules in 0047 and 0083 #4 are unchanged. An emptied query clears
    `?q=`.

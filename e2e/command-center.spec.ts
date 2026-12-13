@@ -529,6 +529,11 @@ test("a row's More button and Mod+Shift+. open that bullet's actions", async ({
   // it against Bravo, not the focused row (Zephyr holds the caret).
   await text(page, "zephyr").click();
   const bravoRow = page.locator('li[data-node-id="bravo"] > .outline-row');
+  await bravoRow.locator(".bullet").click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "Zoom in" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
   await bravoRow.hover();
   await bravoRow
     .getByRole("button", { name: "More actions for Bravo" })

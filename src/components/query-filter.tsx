@@ -14,6 +14,7 @@ import { trueSourceOf } from "../data/tree";
 import { useTree } from "../data/useTree";
 import { buildViewFilter, composeHidden } from "../plugins/registry";
 import { openNodeSwitcher } from "./node-switcher-opener";
+import { filterTermLabel } from "./query-filter-chips";
 import {
   addTermToFilter,
   bindQueryFilterNav,
@@ -22,7 +23,6 @@ import {
 } from "./query-filter-nav";
 import { useShowCompleted } from "./show-completed-provider";
 import { Button } from "./ui/button";
-import { Kbd } from "./ui/kbd";
 
 // The `?q=` filter is CORE chrome (the query grammar, ADR 0047 §6). Find is the
 // only search box; this file owns the applied-filter pill, the route hook, and
@@ -78,67 +78,64 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
       ? index.byId.get(trueSourceOf(index, root.id))
       : root;
   const title = flattenInline(titleNode?.text ?? "").trim() || "Untitled";
-  const hasRecovery = recovery.completed > 0 || recovery.removals.length > 0;
+  const home = viewCtx.rootId === null;
 
   return (
     <section
-      className="outline-empty flex max-w-md flex-col gap-4"
+      className="mx-auto flex max-w-sm flex-col items-center gap-4 py-12 text-center"
       aria-label="No filter matches"
     >
-      <div className="flex flex-col gap-2">
-        <h2 className="text-base font-medium text-foreground">
-          {viewCtx.rootId === null ? "No matches" : `No matches in ${title}`}
-        </h2>
-        <p className="break-words">
-          Nothing here matches &quot;{query}&quot;. Find looks through your
-          whole outline.
-        </p>
-      </div>
-      <Button
-        aria-label="Find everywhere"
-        className="min-h-11 w-full md:w-fit"
-        onClick={() => openNodeSwitcher({ query })}
+      <span
+        aria-hidden
+        className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground"
       >
-        <SearchIcon data-icon="inline-start" />
-        Find everywhere
-        <Kbd className="ml-2 max-md:hidden">⌘K</Kbd>
-      </Button>
-      <div className="flex flex-col gap-1">
-        <p className="mb-1">
-          {hasRecovery ? "Or change this filter" : "Or start over"}
-        </p>
+        <FilterIcon className="size-5" />
+      </span>
+      <h2 className="max-w-full text-lg font-semibold text-balance wrap-anywhere">
+        {home ? "No matches" : `No matches in ${title}`}
+      </h2>
+      <div className="flex max-w-full flex-col items-center gap-2 empty:hidden">
         {recovery.completed > 0 && (
           <Button
-            variant="ghost"
-            className="min-h-11 w-full justify-between gap-4"
+            variant="outline"
+            className="h-10 gap-3 px-4 [@media(pointer:coarse)]:min-h-11"
             onClick={() => setShowCompleted(true)}
           >
             <span>Show completed</span>
-            <span className="text-muted-foreground tabular-nums">
-              {recovery.completed}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {recovery.completed}{" "}
+              {recovery.completed === 1 ? "match" : "matches"}
             </span>
           </Button>
         )}
         {recovery.removals.map(({ term, next, matches, position }) => (
           <Button
             key={position}
-            variant="ghost"
-            className="min-h-11 w-full justify-between gap-4"
+            variant="outline"
+            className="h-10 max-w-full gap-3 px-4 [@media(pointer:coarse)]:min-h-11"
             onClick={() => writeQuery(next)}
           >
-            <span className="truncate">Remove &quot;{term}&quot;</span>
-            <span className="text-muted-foreground tabular-nums">
-              {matches}
+            <span className="truncate">Remove “{filterTermLabel(term)}”</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {matches} {matches === 1 ? "match" : "matches"}
             </span>
           </Button>
         ))}
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button
+          className="h-10 px-4 [@media(pointer:coarse)]:min-h-11"
+          onClick={() => openNodeSwitcher({ query })}
+        >
+          <SearchIcon data-icon="inline-start" />
+          {home ? "Edit search" : "Find everywhere"}
+        </Button>
         <Button
           variant="ghost"
-          className="min-h-11 w-full justify-between gap-4"
+          className="h-10 px-4 text-muted-foreground [@media(pointer:coarse)]:min-h-11"
           onClick={() => writeQuery("")}
         >
-          <span>Clear filter</span>
-          <span className="text-muted-foreground">Show everything</span>
+          Clear filter
         </Button>
       </div>
     </section>

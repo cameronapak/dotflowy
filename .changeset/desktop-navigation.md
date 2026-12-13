@@ -12,4 +12,6 @@ Desktop Search opens with a shorter list. Choose Filters to narrow results or Co
 
 Pick Yes or No directly in Search filters. Tap the same answer again to clear it. Back to search shows your query below the toolbar.
 
+Desktop Search puts Show in outline beside your query. Highlight suggestions show their colors, and empty filters show how many matches a change would reveal. Right-click a bullet for node actions without zooming in.
+
 Settings opens on Appearance. Jump to any section from the sidebar on desktop or the section picker on phones.

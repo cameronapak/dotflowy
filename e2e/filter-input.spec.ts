@@ -137,10 +137,10 @@ test("empty-filter recovery ranks useful removals and protects OR operands", asy
   await expect(empty.getByRole("heading")).toHaveText("No matches");
   const removals = empty.getByRole("button", { name: /^Remove / });
   // Dropping the phrase restores both tagged rows; dropping the tag restores mom.
-  await expect(removals).toHaveText([
-    'Remove ""Call mom""2',
-    'Remove "#work"1',
-  ]);
+  await expect(removals.first()).toHaveAccessibleName(
+    "Remove “Call mom” 2 matches",
+  );
+  await expect(removals.last()).toHaveAccessibleName("Remove “#work” 1 match");
   await expect(
     empty.getByRole("button", { name: /^Show completed/ }),
   ).toHaveCount(0);
@@ -150,7 +150,7 @@ test("empty-filter recovery ranks useful removals and protects OR operands", asy
   await expect(row(page, "ship")).toBeVisible();
 
   await applyFilter(page, "milk OR mom missing");
-  await expect(removals).toHaveText(['Remove "missing"2']);
+  await expect(removals).toHaveAccessibleName("Remove “missing” 2 matches");
   await removals.first().click();
   await expect(filterPill(page)).toContainText("milk OR mom");
   await expect(row(page, "milk")).toBeVisible();
@@ -159,7 +159,7 @@ test("empty-filter recovery ranks useful removals and protects OR operands", asy
   // Removing mom would also unlock results by changing the OR grouping. Only
   // the independent milk term is safe to offer.
   await applyFilter(page, "milk mom OR ship");
-  await expect(removals).toHaveText(['Remove "milk"2']);
+  await expect(removals).toHaveAccessibleName("Remove “milk” 2 matches");
   // A sole token defers to Clear filter, rather than a duplicate action.
   await applyFilter(page, "missing");
   await expect(page).toHaveURL(/q=missing/);
@@ -604,9 +604,9 @@ test("recovery counts stay local through mirrors and respect the completed setti
   const empty = page.getByRole("region", { name: "No filter matches" });
   await expect(empty.getByRole("heading")).toContainText("Today");
   // Only the mirrored path is in scope, not its source path under Project.
-  await expect(empty.getByRole("button", { name: /^Remove / })).toHaveText([
-    'Remove "missing"1',
-  ]);
+  await expect(
+    empty.getByRole("button", { name: /^Remove / }),
+  ).toHaveAccessibleName("Remove “missing” 1 match");
   await empty.getByRole("button", { name: /^Remove / }).click();
   await expect(row(page, "child")).toHaveCount(1);
   await expect(row(page, "project")).toHaveCount(0);
@@ -614,7 +614,7 @@ test("recovery counts stay local through mirrors and respect the completed setti
   await openSeededOutline(page, { path: "/project", anchorId: "source" });
   await applyFilter(page, "is:complete");
   const showCompleted = empty.getByRole("button", { name: /^Show completed/ });
-  await expect(showCompleted).toHaveText("Show completed1");
+  await expect(showCompleted).toHaveAccessibleName("Show completed 1 match");
   await expect(empty.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   await showCompleted.click();
   await expect(filterPill(page)).toContainText("is:complete");

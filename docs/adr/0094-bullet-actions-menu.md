@@ -12,7 +12,7 @@ chose the ⋯ button.
 
 ## Decisions
 
-1. **One action list.** A ⋯ button at the row's end and `Mod+Shift+.`
+1. **One action list.** Right-clicking the bullet on desktop, the ⋯ button at the row's end, and `Mod+Shift+.`
    while a bullet holds the caret open the same per-editor `NodeActionsMenu`.
    On desktop, View → Node actions shares those items for the zoomed node,
    even when a child holds the caret. Omit Zoom in because the node is already

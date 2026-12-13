@@ -65,6 +65,15 @@ const shortcuts = [
   },
 ];
 
+export function filterTermLabel(term: string) {
+  const shortcut = shortcuts.find(
+    (item) => !item.prefix && item.term === term.replace(/^-/, ""),
+  );
+  if (shortcut)
+    return `${shortcut.label}: ${term.startsWith("-") ? "No" : "Yes"}`;
+  return term.replace(/^"(.*)"$/, "$1");
+}
+
 type TextMode = "plain" | "phrase" | "word" | "case" | "pattern";
 
 const textModes: { mode: TextMode; label: string; hint: string }[] = [
