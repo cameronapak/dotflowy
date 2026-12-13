@@ -38,6 +38,7 @@ import { ShowCompletedProvider } from "../components/show-completed-provider";
 import { SpotlightController } from "../components/spotlight-mode";
 import { TextSizeProvider } from "../components/text-size-provider";
 import { ThemeProvider } from "../components/theme-provider";
+import { TypefaceSync } from "../components/typeface";
 import { Toaster } from "../components/ui/sonner";
 import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
@@ -259,6 +260,7 @@ function RootComponent() {
                   <MirrorPlaces />
                   <TagColorStyles />
                   <ColorThemeSync />
+                  <TypefaceSync />
                   <SpotlightController />
                   <PluginEditorAppearance />
                   {/* A distinct mechanism from the changelog (ADR 0046): the
