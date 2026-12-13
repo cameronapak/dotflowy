@@ -257,7 +257,7 @@ function ProviderFrame({
 }: {
   nodeId: string;
   url: string;
-  getCtx: () => PluginContext;
+  getCtx?: () => PluginContext;
 }) {
   // A virtualized row remounts each time it scrolls back into the window. A
   // descriptor fetched before already gives the frame's final size, so the
@@ -328,7 +328,7 @@ function ProviderFrame({
 
   useEffect(() => {
     if (result !== null && !failed) return;
-    if (reported.current) return;
+    if (!getCtx || reported.current) return;
     reported.current = true;
     fallbackToLink(nodeId, url, getCtx);
   }, [result, failed, nodeId, url, getCtx]);
@@ -387,7 +387,7 @@ function XFrame({
   nodeId: string;
   id: string;
   url: string;
-  getCtx: () => PluginContext;
+  getCtx?: () => PluginContext;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
@@ -432,7 +432,7 @@ function XFrame({
   }, [id]);
   useEffect(() => {
     if (!failed) return;
-    if (reported.current) return;
+    if (!getCtx || reported.current) return;
     reported.current = true;
     fallbackToLink(nodeId, url, getCtx);
   }, [failed, nodeId, url, getCtx]);
@@ -485,21 +485,23 @@ function AnimatedEmbedBody({ children }: { children: ReactNode }) {
   );
 }
 
-function EmbedBody({
+// Without an editor context a presentation can play permitted media, but
+// cannot grant permission or rewrite a failed embed as a link.
+export function EmbedBody({
   node,
   getCtx,
 }: {
   node: Node;
-  getCtx: () => PluginContext;
+  getCtx?: () => PluginContext;
 }) {
   const prefs = useEditorFeatures();
   if (node.kind !== "embed") return null;
   const resource = embedResource(node.text);
   // Unsupported resources fall back to the existing inline source link.
-  if (!resource || !prefs.ready) return null;
+  if (!resource || !prefs.ready || !prefs.embeds) return null;
   return (
     <div className="space-y-1 empty:hidden" data-embed-body>
-      {!prefs.externalEmbeds && (
+      {!prefs.externalEmbeds && getCtx && (
         <Button
           size="sm"
           variant="ghost"

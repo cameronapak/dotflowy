@@ -8,7 +8,6 @@ import type { CommandCenterAction } from "../data/command-center-types";
 import { getNodeActionBridge } from "../data/command-bridge";
 import { buildNodeActions } from "../data/command-center";
 import { getTreeIndex } from "../data/tree-store";
-import { instanceIdForKey } from "../data/visible-order";
 import { Kbd, KbdGroup } from "./ui/kbd";
 
 /**
@@ -85,15 +84,10 @@ export function NodeActionsMenu() {
     };
   }, []);
 
-  // The instance id, as Cmd+K's ambient target reads `data-node-id`: position
-  // verbs act where the row sits, and content verbs resolve mirrors themselves.
+  // Keep the occurrence for view commands. Position verbs still use the instance.
   // Cmd+K's order, except Delete, which a menu ends with behind a separator.
   const all = request
-    ? buildNodeActions(
-        instanceIdForKey(request.key),
-        getTreeIndex(),
-        getNodeActionBridge(),
-      )
+    ? buildNodeActions(request.key, getTreeIndex(), getNodeActionBridge())
     : [];
   const actions = all.filter((a) => a.id !== DELETE_ID);
   const remove = all.find((a) => a.id === DELETE_ID);

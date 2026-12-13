@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   applyFilter,
+  openSeededOutline,
   placeCaret,
   seedOutline,
   text,
@@ -16,6 +17,42 @@ const TREE: SeedNode[] = [
 
 const row = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"] > .outline-row`);
+
+test("presenting a locked branch keeps editor formatting without lock icons", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    { ...TREE[0]!, locked: true },
+    {
+      ...TREE[1]!,
+      isTask: true,
+      text: "Review #launch ||secret|| [[n_demo_person]]",
+    },
+    {
+      id: "n_demo_person",
+      parentId: null,
+      prevSiblingId: "root",
+      text: "Ada ||secret||",
+    },
+  ]);
+  await openSeededOutline(page, { anchorId: "root" });
+  const lock = row(page, "root").getByLabel("Locked subtree");
+  await expect(lock).toBeVisible();
+  await row(page, "root").getByLabel("More actions for Lock root").click();
+  await page.getByRole("menuitem", { name: "Present", exact: true }).click();
+  const slide = page.getByRole("dialog");
+  await expect(slide.getByRole("heading")).toHaveText(/Lock root/);
+  await expect(slide.locator(".node-text")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(slide.locator(".tag[data-tag=launch]")).toBeVisible();
+  await expect(slide.locator(".checkbox")).toBeVisible();
+  await expect(slide.locator("[data-node-link]")).toHaveText("Ada [spoiler]");
+  await expect(slide).not.toContainText("secret");
+  await expect(slide.getByLabel("Locked subtree")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(lock).toBeVisible();
+  await expect(text(page, "child")).toHaveAttribute("contenteditable", "false");
+});
 
 test("locking a node makes its subtree read-only while view state stays mutable", async ({
   page,

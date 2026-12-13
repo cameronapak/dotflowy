@@ -2680,6 +2680,16 @@ h2.zoomed-title .row-body > .title-number {
   flex-grow: 0;
 }
 
+/* The editor stays mounted behind the player. Only the slide may claim
+   zoom-target while presenting, even if the last editor zoom left a pivot. */
+:root:has([data-presentation]) .outline-scroll .vt-morph {
+  view-transition-name: none !important;
+}
+
+[data-presentation] .vt-morph {
+  view-transition-name: zoom-target;
+}
+
 /* Zoom morph timing. The group drives position + size; the old/new images
    crossfade across it, so the pivot text grows/shrinks between bullet and
    title. */

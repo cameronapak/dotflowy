@@ -17,6 +17,7 @@ import focus from "./focus";
 import highlight from "./highlight";
 import links from "./links";
 import nodeLinks from "./node-links";
+import presentation from "./presentation";
 import provenance from "./provenance";
 import quote from "./quote";
 import routeBible from "./route-bible";
@@ -44,6 +45,7 @@ export const plugins: PluginDef[] = [
   quote,
   daily,
   scribble,
+  presentation,
   // Focus requires a full browser account and can open a PiP window.
   ...(embedded ? [] : [focus]),
 ];

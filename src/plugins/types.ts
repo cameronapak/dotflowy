@@ -415,8 +415,8 @@ export interface CommandSpec {
    * whole-node commands (To-do, Send to Today).
    */
   caretScoped?: boolean;
-  /** Run the command against the focused node. */
-  run(nodeId: string, ctx: PluginContext): void;
+  /** The optional render key identifies the exact occurrence inside a mirror. */
+  run(nodeId: string, ctx: PluginContext, rowKey?: string): void;
   /**
    * Set-aware variant for node multi-selection (ADR 0018): run against the
    * SELECTED ROOT ids (subtrees implied) in ONE shot. A single-node `run` can't
