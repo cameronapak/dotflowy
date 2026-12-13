@@ -12,6 +12,7 @@ import {
   ExpandIcon,
   FileIcon,
   FocusIcon,
+  InfoIcon,
   LogoutIcon,
   MessageWarningIcon,
   MoreIcon,
@@ -260,6 +261,7 @@ function AccountAvatar() {
 }
 
 function AppMenuItems() {
+  const mobile = useIsMobile();
   const navigate = useNavigate();
   const install = useInstallApp();
   const unseen = useUnseenReleaseCount();
@@ -268,6 +270,10 @@ function AppMenuItems() {
   const paid = plan !== null && plan !== "free";
   return (
     <>
+      <DropdownMenuItem onAfterClose={() => void navigate({ to: "/settings" })}>
+        <SettingsIcon />
+        Settings
+      </DropdownMenuItem>
       <DropdownMenuItem
         onAfterClose={() =>
           plan === "free"
@@ -275,16 +281,11 @@ function AppMenuItems() {
             : void navigate({ to: "/settings", hash: "billing" })
         }
       >
-        <SparklesIcon />
+        <UserIcon />
         {paid ? `${PLAN_LABELS[plan]} member` : "Membership"}
         {!paid && plan === "free" && (
           <span className="ml-auto text-xs text-muted-foreground">Free</span>
         )}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onAfterClose={() => void navigate({ to: "/settings" })}>
-        <SettingsIcon />
-        Settings
       </DropdownMenuItem>
       {install && (
         <DropdownMenuItem
@@ -304,6 +305,7 @@ function AppMenuItems() {
         </DropdownMenuItem>
       )}
 
+      <DropdownMenuSeparator />
       {/* The permanent home for the changelog (ADR 0046). While releases
         are unread, it's emphasized -- bolder text + a solid count pill --
         so the eye lands here once the trigger's dot draws the menu open. */}
@@ -331,6 +333,36 @@ function AppMenuItems() {
         {paid ? "Send feedback" : "Report a bug"}
       </DropdownMenuItem>
 
+      {mobile ? (
+        <AboutLinks />
+      ) : (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <InfoIcon />
+            About Dotflowy
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent
+            aria-label="About Dotflowy"
+            sideOffset={14}
+            className="desktop-menu min-w-44"
+          >
+            <AboutLinks />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
+
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => signOutAndReload()}>
+        <LogoutIcon />
+        Sign out
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+function AboutLinks() {
+  return (
+    <>
       <DropdownMenuItem
         onClick={() =>
           window.open(
@@ -344,8 +376,6 @@ function AppMenuItems() {
         GitHub
       </DropdownMenuItem>
 
-      {/* Legal pages (#285/#286): read-only links, so they live with the
-        other link items (What's new, GitHub) rather than /settings. */}
       <DropdownMenuItem
         onClick={() => window.open("/terms", "_blank", "noopener,noreferrer")}
       >
@@ -358,16 +388,6 @@ function AppMenuItems() {
       >
         <ShieldCheckIcon />
         Privacy Policy
-      </DropdownMenuItem>
-
-      <DropdownMenuSeparator />
-
-      <DropdownMenuItem
-        variant="destructive"
-        onClick={() => signOutAndReload()}
-      >
-        <LogoutIcon />
-        Sign out
       </DropdownMenuItem>
     </>
   );

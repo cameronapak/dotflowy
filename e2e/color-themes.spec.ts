@@ -227,19 +227,10 @@ async function contrastFailures(
     };
     // Composite actual ancestor backgrounds, including highlights and chip
     // tints. Token pairs alone miss text on layered or translucent surfaces.
-    const backgrounds = (el: Element, banner?: Element) => {
+    const backgrounds = (el: Element) => {
       const layers = ["white"];
       for (let p: Element | null = el; p; p = p.parentElement)
-        layers.splice(
-          1,
-          0,
-          getComputedStyle(p).backgroundColor,
-          // Conservatively check the strongest point of the decorative tint,
-          // even though most text sits on a weaker part of the gradient.
-          ...(p === banner
-            ? ["color-mix(in oklab, var(--primary) 10%, transparent)"]
-            : []),
-        );
+        layers.splice(1, 0, getComputedStyle(p).backgroundColor);
       return layers;
     };
     if (surface === "settings" || surface === "trial") {
@@ -253,7 +244,7 @@ async function contrastFailures(
           check(
             el.textContent!.trim(),
             getComputedStyle(el).color,
-            backgrounds(el, banner),
+            backgrounds(el),
             4.5,
           );
         probe.remove();

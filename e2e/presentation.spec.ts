@@ -91,17 +91,22 @@ test("source icons are opt-in for slides and stay intact in the editor", async (
       id: "child",
       parentId: "root",
       prevSiblingId: null,
-      text: "Topic",
+      text: "Topic https://example.org/",
       origin: "Amp",
     },
   ]);
   await openSeededOutline(page, { anchorId: "root" });
   await page.getByLabel("More actions for Talk").click();
+  const menu = page.getByRole("menu", { name: "Bullet actions" });
+  await expect(menu.locator("time")).toHaveCount(2);
+  await expect(menu.getByText("Claude", { exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "Present", exact: true }).click();
   const slide = page.locator("[role=dialog] article");
   await expect(slide).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(slide.locator(".node-text")).toHaveCount(2);
+  await expect(slide.locator(".node-link")).toHaveText("https://example.org/");
+  await expect(slide.locator(".link-edit-button")).toHaveCount(0);
   const marks = slide.locator("[data-origin]");
   await expect(marks).toHaveCount(0);
   await page.getByRole("button", { name: "Presentation settings" }).click();

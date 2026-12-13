@@ -395,6 +395,9 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(page.locator('li[data-node-id="bravo"]')).toBeVisible();
   await expect(page.locator('li[data-node-id="near"]')).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
+  const filters = dialog.getByRole("button", { name: "Filters", exact: true });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
   const todoShortcut = dialog.getByRole("button", {
     name: "To-do",
     exact: true,
@@ -491,6 +494,7 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   );
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await find.fill("");
+  await filters.click();
   await dialog
     .getByRole("button", { name: "Has children", exact: true })
     .click();
@@ -502,6 +506,12 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(results.nth(0)).toHaveAttribute("data-result-id", "alpha");
   await expect(results.nth(1)).toHaveAttribute("data-result-id", "alpha-1");
   await expect(results.nth(2)).toHaveAttribute("data-result-id", "bravo");
+  await find.fill("Alpha has:children");
+  await dialog
+    .getByRole("button", { name: "Remove Has children filter" })
+    .click();
+  await expect(find).toHaveValue("Alpha");
+  await expect(find).toBeFocused();
 });
 
 test("Enter on a focused rail control works the control, not the highlighted row", async ({

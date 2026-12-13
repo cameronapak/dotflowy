@@ -371,6 +371,7 @@ function SwitcherDialog({
   const mobile = useIsMobile();
   const inputRef = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [actionNodeId, setActionNodeId] = useState<string | null>(null);
   const bridge = getNodeActionBridge();
   const afterClose = useRef<(() => void) | null>(null);
@@ -524,6 +525,7 @@ function SwitcherDialog({
 
   function reset() {
     setActionNodeId(null);
+    setFiltersOpen(false);
   }
 
   function close() {
@@ -644,16 +646,28 @@ function SwitcherDialog({
     : q
       ? ambientActions.filter((a) => matchAction(q, a))
       : ambientActions;
-  // On an empty query, show every global action so the palette is BROWSABLE
-  // (read what exists, try it). On a query, match + cap so nodes aren't buried.
+  const browsing = !mobile && !q && requestedScope !== "commands";
+  // Give bookmarks and focused-node actions priority over generic shortcuts.
   const matchingGlobals = exact
     ? []
     : q
       ? globalActions.filter((a) => matchAction(q, a))
       : globalActions;
   // The Commands scope lists every match; mixed results cap so nodes stay visible.
-  const shownGlobals =
-    q && requestedScope !== "commands"
+  const shownGlobals = browsing
+    ? bookmarks.length || shownAmbient.length
+      ? []
+      : matchingGlobals.filter(
+          ({ id, disabled }) =>
+            !disabled &&
+            [
+              "g:quick-add",
+              "g:copy-md",
+              "g:collapse-all",
+              "g:expand-all",
+            ].includes(id),
+        )
+    : q && requestedScope !== "commands"
       ? matchingGlobals.slice(0, ACTIONS_CAP)
       : matchingGlobals;
   const shownSub = q ? subActions.filter((a) => matchAction(q, a)) : subActions;
@@ -900,7 +914,8 @@ function SwitcherDialog({
           <div
             className={cn(
               "flex min-h-0 flex-1",
-              !mobile && "mt-1 h-[26rem] border-t",
+              !mobile && "mt-2 border-t",
+              !mobile && (browsing && !filtersOpen ? "h-48" : "h-[26rem]"),
             )}
           >
             {!mobile && (
@@ -917,8 +932,9 @@ function SwitcherDialog({
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => chooseScope(option.value)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted",
-                        scope === option.value && "bg-muted text-foreground",
+                        "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-sm hover:bg-muted",
+                        scope === option.value &&
+                          "bg-(--chrome-selected) text-foreground",
                       )}
                     >
                       <span className="shrink-0 text-muted-foreground">
@@ -935,13 +951,28 @@ function SwitcherDialog({
                     </button>
                   ))}
                 </RailSection>
-                <RailSection title="Narrow">
-                  <QueryFilterChips
-                    vertical
-                    query={query}
-                    onChange={insertQuery}
-                  />
-                </RailSection>
+                {scope !== "commands" && (
+                  <div>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-start rounded-full font-normal"
+                      aria-expanded={filtersOpen}
+                      onClick={() => setFiltersOpen(!filtersOpen)}
+                    >
+                      <FilterIcon /> Filters{" "}
+                      <ChevronRightIcon
+                        className={cn("ml-auto", filtersOpen && "rotate-90")}
+                      />
+                    </Button>
+                    {filtersOpen && (
+                      <QueryFilterChips
+                        vertical
+                        query={query}
+                        onChange={insertQuery}
+                      />
+                    )}
+                  </div>
+                )}
                 {savedQueries.length > 0 && (
                   <RailSection title="Saved">
                     <SavedQueryRows
@@ -1026,6 +1057,7 @@ function SwitcherDialog({
                       <ActionCommandRow
                         key={a.id}
                         action={a}
+                        compact={browsing}
                         onRun={() => runAction(a)}
                       />
                     ))}
@@ -1034,7 +1066,9 @@ function SwitcherDialog({
 
                 {showCommands &&
                   (actions.length > 0 || shownGlobals.length > 0) && (
-                    <CommandGroup heading="Commands">
+                    <CommandGroup
+                      heading={browsing ? "Quick actions" : "Commands"}
+                    >
                       {actions.map((a) => (
                         <SearchActionRow key={a.key} action={a} />
                       ))}
@@ -1042,6 +1076,7 @@ function SwitcherDialog({
                         <ActionCommandRow
                           key={a.id}
                           action={a}
+                          compact={browsing}
                           onRun={() => runAction(a)}
                         />
                       ))}
@@ -1077,7 +1112,7 @@ function SwitcherDialog({
                         />
                       ))}
                     </CommandGroup>
-                  ) : scope === "all" && shownSaved.length === 0 ? (
+                  ) : mobile && scope === "all" && shownSaved.length === 0 ? (
                     <Hint>
                       No bookmarks yet. Type to search nodes and commands.
                     </Hint>
@@ -1165,7 +1200,7 @@ function SwitcherDialog({
             </div>
           </div>
         )}
-        {!actionNodeId && !mobile && (
+        {!actionNodeId && !mobile && q !== "" && (
           <div
             onKeyDown={keepKeysHere}
             className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-1.5 text-xs text-muted-foreground"
@@ -1274,9 +1309,11 @@ export function BackToFind() {
 function ActionCommandRow({
   action,
   onRun,
+  compact,
 }: {
   action: CommandCenterAction;
   onRun: () => void;
+  compact?: boolean;
 }) {
   const Icon = action.icon;
   return (
@@ -1284,7 +1321,11 @@ function ActionCommandRow({
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate">{action.label}</span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span
+          className={
+            compact ? "sr-only" : "truncate text-xs text-muted-foreground"
+          }
+        >
           {action.description}
         </span>
       </div>

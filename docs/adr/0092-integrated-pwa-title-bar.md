@@ -22,7 +22,9 @@ a separate, themed native-height drag strip. Narrow windows keep their existing
 mobile toolbar and dock, rather than squeezing touch targets into the native
 row ([ADR 0076](./0076-mobile-navigation-dock.md)). The editor remains a
 screen-height shell with its own scroller ([ADR 0077](./0077-screen-height-editor-shell.md)).
-Writing still fades the app's navigation without changing its geometry
+Full-window presentations cover that header. Reserve the native drag strip
+above the presentation toolbar so Exit stays clear of window controls on
+either side. Writing still fades the app's navigation without changing its geometry
 ([ADR 0078](./0078-writing-chrome.md)); native controls are unaffected.
 
 Use existing `--background` and foreground tokens. The cached startup theme and

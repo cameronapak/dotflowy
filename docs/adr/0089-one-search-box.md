@@ -31,8 +31,11 @@ to keep working in the filtered view. This amends
    own **Commands** section, with no `>` prefix. Cam asked for the robust
    choice; a prefix would hide commands from people who never learn it.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
-   (Everywhere, This node, Commands, each with a live count), **Narrow** (0083
-   #8's six include/exclude shortcuts, stacked), and **Saved**. Phones show
+   (Everywhere, This node, Commands, each with a live count), **Filters** (expand
+   for Match and the six include/exclude shortcuts), and **Saved**. Empty
+   desktop Find starts with compact focused actions and bookmarks, or four
+   quick actions when neither is present. Commands still browses the full
+   list. Typing restores descriptions and the keyboard footer. Phones show
    scope tabs and the horizontal shortcut row instead; on phones they scroll
    away with the results so a short keyboard viewport keeps room for rows.
    Rail, tab, saved, and footer controls keep Enter and Tab for themselves

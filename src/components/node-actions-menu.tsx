@@ -1,7 +1,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
-import { MoreIcon } from "@/lib/icons";
+import { CalendarIcon, ClockIcon, MoreIcon } from "@/lib/icons";
+import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
 import type { CommandCenterAction } from "../data/command-center-types";
@@ -9,6 +10,7 @@ import type { CommandCenterAction } from "../data/command-center-types";
 import { getNodeActionBridge } from "../data/command-bridge";
 import { buildNodeActions } from "../data/command-center";
 import { getTreeIndex } from "../data/tree-store";
+import { instanceIdForKey } from "../data/visible-order";
 import { Kbd, KbdGroup } from "./ui/kbd";
 
 /**
@@ -167,7 +169,9 @@ export function NodeActionItems({
   onChoose: (action: CommandCenterAction) => void;
   zoomed?: boolean;
 }) {
-  const all = buildNodeActions(rowKey, getTreeIndex(), getNodeActionBridge());
+  const index = getTreeIndex();
+  const node = index.byId.get(instanceIdForKey(rowKey));
+  const all = buildNodeActions(rowKey, index, getNodeActionBridge());
   const actions = all.filter(
     ({ id }) => id !== DELETE_ID && !(zoomed && id === "node:zoom"),
   );
@@ -181,6 +185,17 @@ export function NodeActionItems({
           : "max-h-80",
       )}
     >
+      {node && (
+        <Menu.GroupLabel className="mb-1 grid grid-cols-2 gap-y-2 border-b py-2 text-xs text-muted-foreground">
+          <NodeTime label="Created" timestamp={node.createdAt} />
+          <NodeTime label="Updated" timestamp={node.updatedAt} />
+          {node.origin && (
+            <span className="col-span-2 px-3 wrap-anywhere">
+              Created via <span className="text-foreground">{node.origin}</span>
+            </span>
+          )}
+        </Menu.GroupLabel>
+      )}
       {actions.map((action, i) => (
         <MenuItem
           key={action.id}
@@ -196,6 +211,33 @@ export function NodeActionItems({
         </>
       )}
     </Menu.Group>
+  );
+}
+
+function NodeTime({
+  label,
+  timestamp,
+}: {
+  label: "Created" | "Updated";
+  timestamp: number;
+}) {
+  const date = new Date(timestamp);
+  const Icon = label === "Created" ? CalendarIcon : ClockIcon;
+  return (
+    <time
+      className="flex flex-col gap-1 px-3 first:border-r"
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
+    >
+      <span className="flex items-center gap-1.5">
+        <Icon className="size-3.5" />
+        {label}
+      </span>
+      <span className="text-sm font-medium text-foreground tabular-nums">
+        {relativeTime(timestamp)}
+      </span>
+      <span className="sr-only">{date.toLocaleString()}</span>
+    </time>
   );
 }
 

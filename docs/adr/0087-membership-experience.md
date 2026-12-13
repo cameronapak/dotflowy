@@ -10,6 +10,12 @@ asks for a paid feature, plus Plan & billing and the app menu, rather than
 interrupting writing with repeated prompts. Mode and the default palette stay
 free. Theme preview and the one launch exception are in [ADR 0082](./0082-color-themes.md).
 
+Settings and feature offers share the homepage's Pro and Founding comparison.
+Show both Pro billing intervals together and put each renewal disclosure next
+to its checkout action. Keep the optional trial separate so a paid checkout
+never looks like a trial. The dialog summarizes Free rather than offering a
+second signup to an existing user.
+
 The session-owned `/api/membership` projection shares one D1-backed plan across
 Settings, menus, and commands. The Worker remains the authority for writes;
 client state and checkout return URLs never grant access. Trialing and active
@@ -151,8 +157,8 @@ one can claim it first. This deliberately supports GitHub reporters without
 matching their GitHub identity to a Dotflowy account. Separate codes may stack;
 the admin reason is an audit note, not a duplicate-bug restriction.
 
-Redemption lives at `https://app.dotflowy.com/redeem`, with a quiet **Redeem
-code** link in Plan & billing, not a public free-Pro promotion. This public
+Redemption lives at `https://app.dotflowy.com/redeem`. Recipients get the link
+with their code, so Settings does not advertise redemption. This public
 page explains the gift before sign-in and reuses the existing auth form.
 Email signup and sign-in pass a fixed `/redeem` verification callback;
 confirmation returns there without automatically signing in. Signup gates,

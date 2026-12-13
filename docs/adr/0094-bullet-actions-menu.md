@@ -17,6 +17,9 @@ chose the ⋯ button.
    On desktop, View → Node actions shares those items for the zoomed node,
    even when a child holds the caret. Omit Zoom in because the node is already
    open. Wait for the outer menu to close before opening a picker.
+   The menu shows the instance's local creation and update times above the
+   actions. A recorded origin identifies the creating app only (ADR 0081).
+   Updates include structural changes and carry no last-editor attribution.
 2. **Cmd+K's action list, not a new registry.** The menu renders
    `buildNodeActions`, the "Acting on" list, for the row's render key. As in
    Cmd+K, position verbs use the instance id and view commands can retain the

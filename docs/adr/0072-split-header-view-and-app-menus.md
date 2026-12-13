@@ -32,11 +32,11 @@ Actions keep their current zoom-root scope. On a zoomed page, a ghost Play
 button beside Search starts Present this page on desktop, so View omits it. Narrow screens keep
 it in More to leave room for the breadcrumb. Home and empty date routes have
 no page node to present, so they keep the shorter toolbar.
-The App menu contains Settings,
-Install Dotflowy (in a browser tab, also in the mobile More sheet),
-What's new (with unread count), Report a bug, GitHub, Terms, Privacy Policy,
-then Sign out. The unread dot moves to the avatar. Legal links remain normal
-menu rows, not small footer links, for keyboard navigation and touch targets.
+The App menu groups Settings, Membership and Install Dotflowy above What's new
+(with unread count) and feedback. On desktop, About Dotflowy groups GitHub,
+Terms and Privacy Policy in a submenu. On phones these stay full-size rows in
+More so they need no second sheet. Sign out has its own row below a divider.
+The unread dot moves to the avatar.
 Both menus use anchored desktop menus and sheets below 768px, as specified in
 [ADR 0066](./0066-narrow-screen-menu-drawers.md).
 

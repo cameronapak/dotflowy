@@ -49,6 +49,7 @@ import { CustomThemePicker } from "../components/custom-theme-picker";
 import { DeleteAccountDialog } from "../components/delete-account-dialog";
 import { McpConnectDialog } from "../components/mcp-connect-dialog";
 import { McpConnections } from "../components/mcp-connections";
+import { UpgradePlans } from "../components/membership-dialog";
 import { openMembership } from "../components/membership-opener";
 import { openOpmlImport } from "../components/opml-import-opener";
 import { ProTrialOffer } from "../components/pro-trial-offer";
@@ -311,56 +312,6 @@ function UsageMeter() {
   );
 }
 
-/** One upgrade card: a headline price, a supporting line, and a single primary
- *  action. `featured` gives the founding card a subtle ring. */
-function UpgradeCard({
-  name,
-  price,
-  cadence,
-  note,
-  cta,
-  onUpgrade,
-  featured,
-  busy,
-}: {
-  name: string;
-  price: string;
-  cadence: string;
-  note: ReactNode;
-  cta: string;
-  onUpgrade: () => void;
-  featured?: boolean;
-  busy: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-3 rounded-xl bg-card p-4 ring-1",
-        featured ? "ring-primary/40" : "ring-foreground/10",
-      )}
-    >
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium text-foreground">{name}</span>
-        <div className="flex items-baseline gap-1">
-          <span className="text-2xl font-semibold tracking-tight text-foreground">
-            {price}
-          </span>
-          <span className="text-sm text-muted-foreground">{cadence}</span>
-        </div>
-      </div>
-      <p className="flex-1 text-sm text-muted-foreground">{note}</p>
-      <Button
-        variant={featured ? "default" : "outline"}
-        onClick={onUpgrade}
-        disabled={busy}
-      >
-        {busy && <LoaderIcon className="animate-spin" />}
-        {cta}
-      </Button>
-    </div>
-  );
-}
-
 function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
   const [busy, setBusy] = useState(false);
   const { giftEndsAt, rewardMessage } = useMembership();
@@ -540,12 +491,6 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
           )}
       </div>
 
-      <a
-        href="/redeem"
-        className="self-start text-sm underline underline-offset-4"
-      >
-        Redeem code
-      </a>
       {plan === "free" && <ProTrialOffer />}
       {giftEndsAt && !sub && (
         <p className="text-sm text-muted-foreground">
@@ -556,55 +501,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
 
       {/* A gift is not a subscription. Deliberate Pro checkout preserves its time. */}
       {(plan === "free" || (giftEndsAt && !sub)) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <UpgradeCard
-            name="Pro"
-            price="$5"
-            cadence="/ month"
-            note={
-              <>
-                Every theme, AI app connections, member feedback, and no node
-                limit. Or{" "}
-                <span className="font-medium text-foreground">
-                  $48/yr ($4/mo billed yearly)
-                </span>
-                .
-              </>
-            }
-            cta="Upgrade monthly"
-            onUpgrade={() => void upgrade("unlimited", false)}
-            busy={busy}
-          />
-          <UpgradeCard
-            name="Pro, yearly"
-            price="$48"
-            cadence="/ year"
-            note="Everything in Pro, billed once a year — that's $4/mo."
-            cta="Upgrade yearly"
-            onUpgrade={() => void upgrade("unlimited", true)}
-            busy={busy}
-          />
-          <div className="sm:col-span-2">
-            <UpgradeCard
-              name="Founding"
-              price="$99"
-              cadence="/ 3 years"
-              featured
-              note={
-                <>
-                  Support Dotflowy early and lock in three years. Limited to 50
-                  seats.{" "}
-                  <span className="text-foreground">
-                    Renews after 3 years unless you cancel — cancel anytime.
-                  </span>
-                </>
-              }
-              cta="Become a founding member"
-              onUpgrade={() => void upgrade("founding", false)}
-              busy={busy}
-            />
-          </div>
-        </div>
+        <UpgradePlans busy={busy} onUpgrade={upgrade} />
       )}
     </div>
   );
@@ -1311,13 +1208,13 @@ function AppearanceSection() {
             in a menu (a sheet on narrow screens). */}
           <div className="flex flex-col gap-3 bg-card px-4 py-3">
             <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">Theme</div>
-                <div className="mt-0.5 text-sm text-muted-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                Theme
+                <Badge variant="secondary">
                   {membership.state === "ready" && membership.plan !== "free"
                     ? "Included with your subscription"
                     : "Included with Pro"}
-                </div>
+                </Badge>
               </div>
               <ResponsiveMenu title="Theme">
                 <ResponsiveMenuTrigger
@@ -1409,7 +1306,8 @@ function AppearanceSection() {
               </div>
             ) : membership.plan === "free" ? (
               <p className="text-sm text-muted-foreground">
-                Dotflowy is free. Try any other palette before you subscribe.
+                The default Dotflowy theme is free. You can preview other themes
+                before subscribing.
               </p>
             ) : null}
             {membership.state === "error" && (

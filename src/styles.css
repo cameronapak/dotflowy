@@ -508,6 +508,23 @@
   .outline-header-desktop button {
     max-height: env(titlebar-area-height, 100%);
   }
+
+  /* The full-window presentation covers the outline's draggable header. */
+  .presentation-toolbar {
+    padding-top: calc(
+      env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px) + 12px
+    );
+  }
+
+  .presentation-toolbar::before {
+    content: "";
+    position: absolute;
+    top: env(titlebar-area-y, 0px);
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 0px);
+    -webkit-app-region: drag;
+  }
 }
 
 /* Only outline routes lock the root. Settings, auth and legal pages retain
@@ -666,6 +683,15 @@ body:has(.outline-shell) {
 body:has(.outline-header-desktop) .quick-add-popup {
   background: var(--chrome-surface);
   box-shadow: var(--chrome-shadow);
+}
+
+.desktop-find > div {
+  border-radius: 1.5rem;
+}
+
+.desktop-find [cmdk-item] {
+  border-radius: 0.875rem;
+  min-height: 2.25rem;
 }
 
 .desktop-tools {
