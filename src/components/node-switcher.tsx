@@ -87,7 +87,7 @@ import {
   setNodeSwitcherOpener,
   openNodeSwitcher,
 } from "./node-switcher-opener";
-import { QueryFilterChips } from "./query-filter-chips";
+import { activeFilterLabels, QueryFilterChips } from "./query-filter-chips";
 import { writeQuery } from "./query-filter-nav";
 import { readFormatTarget } from "./selection-format";
 import { Button } from "./ui/button";
@@ -202,6 +202,11 @@ function readFocusedRowKey(): string | null {
     null
   );
 }
+
+/** Keep focus in the search field while a result is pressed: a blur would drop
+ *  the phone keyboard and move the sheet before the click lands. */
+const keepInputFocus = (event: { preventDefault: () => void }) =>
+  event.preventDefault();
 
 export function NodeSwitcher() {
   const [open, setOpen] = useState(false);
@@ -366,6 +371,7 @@ function SwitcherDialog({
   const mobile = useIsMobile();
   const inputRef = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [actionNodeId, setActionNodeId] = useState<string | null>(null);
   const bridge = getNodeActionBridge();
   const afterClose = useRef<(() => void) | null>(null);
@@ -519,6 +525,7 @@ function SwitcherDialog({
 
   function reset() {
     setActionNodeId(null);
+    setFiltersOpen(false);
   }
 
   function close() {
@@ -639,16 +646,28 @@ function SwitcherDialog({
     : q
       ? ambientActions.filter((a) => matchAction(q, a))
       : ambientActions;
-  // On an empty query, show every global action so the palette is BROWSABLE
-  // (read what exists, try it). On a query, match + cap so nodes aren't buried.
+  const browsing = !q && requestedScope !== "commands";
+  // Give bookmarks and focused-node actions priority over generic shortcuts.
   const matchingGlobals = exact
     ? []
     : q
       ? globalActions.filter((a) => matchAction(q, a))
       : globalActions;
   // The Commands scope lists every match; mixed results cap so nodes stay visible.
-  const shownGlobals =
-    q && requestedScope !== "commands"
+  const shownGlobals = browsing
+    ? bookmarks.length || shownAmbient.length
+      ? []
+      : matchingGlobals.filter(
+          ({ id, disabled }) =>
+            !disabled &&
+            [
+              "g:quick-add",
+              "g:copy-md",
+              "g:collapse-all",
+              "g:expand-all",
+            ].includes(id),
+        )
+    : q && requestedScope !== "commands"
       ? matchingGlobals.slice(0, ACTIONS_CAP)
       : matchingGlobals;
   const shownSub = q ? subActions.filter((a) => matchAction(q, a)) : subActions;
@@ -690,12 +709,13 @@ function SwitcherDialog({
         : closeMatches
   ).slice(0, CLOSE_LIMIT);
   const showCommands = scope !== "here";
+  const filters = activeFilterLabels(query);
   const canShowInOutline = q !== "" && scope !== "commands";
   const commandCount = q
     ? shownAmbient.length + actions.length + matchingGlobals.length
     : undefined;
 
-  /** The rail, tabs, saved rows, and footer sit inside cmdk's root, whose
+  /** The rail, tabs, saved rows, and outline button sit inside cmdk's root, whose
    *  Enter selects the highlighted row and whose Tab opens a node's actions.
    *  A focused control keeps those keys; Escape still closes Find, and the
    *  capture handler has already taken Shift+Enter and Cmd+F. */
@@ -713,17 +733,30 @@ function SwitcherDialog({
     requestAnimationFrame(focusInputNow);
   }
 
+  const filterButton = (
+    <Button
+      variant="ghost"
+      className="justify-start font-normal max-md:min-h-11 md:w-full"
+      aria-expanded={filtersOpen}
+      onClick={() => setFiltersOpen(!filtersOpen)}
+    >
+      <FilterIcon /> Filters{filters.length > 0 && ` (${filters.length})`}
+      <ChevronRightIcon className={cn("ml-auto", filtersOpen && "rotate-90")} />
+    </Button>
+  );
+
   const showInOutline = (
     <Button
-      size="xs"
-      variant="outline"
-      className="font-normal [@media(pointer:coarse)]:min-h-11"
+      size={mobile ? "xs" : "sm"}
+      variant={mobile ? "outline" : "secondary"}
+      className="rounded-full font-normal [@media(pointer:coarse)]:min-h-11"
+      aria-keyshortcuts="Shift+Enter"
+      onKeyDown={keepKeysHere}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => filterInPlace()}
     >
       <FilterIcon data-icon="inline-start" />
       Show in outline
-      <span className="hidden text-muted-foreground sm:inline">⇧↵</span>
     </Button>
   );
 
@@ -838,7 +871,7 @@ function SwitcherDialog({
       }}
     >
       <Command
-        className="[@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11"
+        className="bg-transparent [@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11"
         shouldFilter={false}
         label={actionNodeId ? "Filter actions" : "Find nodes and actions"}
         value={selection}
@@ -857,6 +890,19 @@ function SwitcherDialog({
         <CommandInput
           ref={inputRef}
           data-sheet-autofocus=""
+          trailing={
+            !mobile &&
+            !actionNodeId &&
+            canShowInOutline && (
+              <Tooltip>
+                <TooltipTrigger render={showInOutline} />
+                <TooltipContent>
+                  {rootId === null ? "Filter Home" : "Filter this node"} and
+                  keep editing <Kbd>⇧↵</Kbd>
+                </TooltipContent>
+              </Tooltip>
+            )
+          }
           value={query}
           onValueChange={changeQuery}
           onSelect={(event) =>
@@ -876,7 +922,7 @@ function SwitcherDialog({
           }
         />
         {actionNodeId ? (
-          <CommandList>
+          <CommandList onMouseDown={keepInputFocus}>
             {shownSub.length === 0 ? (
               <Hint>No matching actions.</Hint>
             ) : (
@@ -895,13 +941,14 @@ function SwitcherDialog({
           <div
             className={cn(
               "flex min-h-0 flex-1",
-              !mobile && "mt-1 h-[26rem] border-t",
+              !mobile && "mt-2 border-t",
+              !mobile && (browsing && !filtersOpen ? "h-48" : "h-[26rem]"),
             )}
           >
             {!mobile && (
               <div
                 onKeyDown={keepKeysHere}
-                className="no-scrollbar flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r p-1 pt-2"
+                className="no-scrollbar flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r p-1 pt-2 [@media(pointer:coarse)]:w-60"
               >
                 <RailSection title="Search in">
                   {scopeOptions.map((option) => (
@@ -912,8 +959,9 @@ function SwitcherDialog({
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => chooseScope(option.value)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted",
-                        scope === option.value && "bg-muted text-foreground",
+                        "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-sm hover:bg-muted",
+                        scope === option.value &&
+                          "bg-(--chrome-selected) text-foreground",
                       )}
                     >
                       <span className="shrink-0 text-muted-foreground">
@@ -930,13 +978,14 @@ function SwitcherDialog({
                     </button>
                   ))}
                 </RailSection>
-                <RailSection title="Narrow">
-                  <QueryFilterChips
-                    vertical
-                    query={query}
-                    onChange={insertQuery}
-                  />
-                </RailSection>
+                {scope !== "commands" && (
+                  <div>
+                    {filterButton}
+                    {filtersOpen && (
+                      <QueryFilterChips query={query} onChange={insertQuery} />
+                    )}
+                  </div>
+                )}
                 {savedQueries.length > 0 && (
                   <RailSection title="Saved">
                     <SavedQueryRows
@@ -958,11 +1007,11 @@ function SwitcherDialog({
               )}
             >
               {mobile && (
-                <div onKeyDown={keepKeysHere}>
+                <div className="shrink-0" onKeyDown={keepKeysHere}>
                   <div
                     role="group"
                     aria-label="Search in"
-                    className="flex gap-1.5 overflow-x-auto px-1 pt-2"
+                    className="flex flex-wrap gap-1.5 px-1 pt-2"
                   >
                     {scopeOptions.map((option) => (
                       <Button
@@ -983,9 +1032,25 @@ function SwitcherDialog({
                       </Button>
                     ))}
                   </div>
-                  <QueryFilterChips query={query} onChange={insertQuery} />
-                  {canShowInOutline && (
-                    <div className="px-1 pb-1">{showInOutline}</div>
+                  {scope !== "commands" && (
+                    <div className="flex flex-col gap-1 px-1 py-1">
+                      <div className="flex flex-wrap items-center justify-between">
+                        {filterButton}
+                        {canShowInOutline && showInOutline}
+                      </div>
+                      {filtersOpen ? (
+                        <QueryFilterChips
+                          query={query}
+                          onChange={insertQuery}
+                        />
+                      ) : (
+                        filters.length > 0 && (
+                          <p className="px-3 pb-1 text-sm break-words text-muted-foreground">
+                            {filters.join(" · ")}
+                          </p>
+                        )
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -994,6 +1059,7 @@ function SwitcherDialog({
                   "max-h-none",
                   mobile ? "shrink-0 overflow-visible" : "flex-1",
                 )}
+                onMouseDown={keepInputFocus}
               >
                 {suggestions.length > 0 && (
                   <CommandGroup heading="Suggestions">
@@ -1009,10 +1075,39 @@ function SwitcherDialog({
                           )
                         }
                       >
+                        {suggestion.swatch && (
+                          <span
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 rounded-full border"
+                            style={{
+                              background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
+                            }}
+                          />
+                        )}
                         {suggestion.label}
                       </CommandItem>
                     ))}
                   </CommandGroup>
+                )}
+                {shownHere.length > 0 && (
+                  <CommandGroup heading={`In this node · ${hereCount}`}>
+                    {nodeRows(shownHere)}
+                  </CommandGroup>
+                )}
+                {shownAway.length > 0 ? (
+                  <CommandGroup
+                    heading={`${rootId === null ? "Nodes" : "Everywhere else"} · ${awayCount}`}
+                  >
+                    {nodeRows(shownAway)}
+                  </CommandGroup>
+                ) : (
+                  scope === "all" &&
+                  awayCount > 0 && (
+                    <p className="px-3 py-2 text-xs text-muted-foreground">
+                      Everywhere else · {awayCount} more. Narrow the search to
+                      see them.
+                    </p>
+                  )
                 )}
                 {showCommands && shownAmbient.length > 0 && (
                   <CommandGroup heading={`Acting on: ${ambientLabel}`}>
@@ -1020,6 +1115,7 @@ function SwitcherDialog({
                       <ActionCommandRow
                         key={a.id}
                         action={a}
+                        compact={browsing}
                         onRun={() => runAction(a)}
                       />
                     ))}
@@ -1028,7 +1124,9 @@ function SwitcherDialog({
 
                 {showCommands &&
                   (actions.length > 0 || shownGlobals.length > 0) && (
-                    <CommandGroup heading="Commands">
+                    <CommandGroup
+                      heading={browsing ? "Quick actions" : "Commands"}
+                    >
                       {actions.map((a) => (
                         <SearchActionRow key={a.key} action={a} />
                       ))}
@@ -1036,6 +1134,7 @@ function SwitcherDialog({
                         <ActionCommandRow
                           key={a.id}
                           action={a}
+                          compact={browsing}
                           onRun={() => runAction(a)}
                         />
                       ))}
@@ -1071,10 +1170,6 @@ function SwitcherDialog({
                         />
                       ))}
                     </CommandGroup>
-                  ) : scope === "all" && shownSaved.length === 0 ? (
-                    <Hint>
-                      No bookmarks yet. Type to search nodes and commands.
-                    </Hint>
                   ) : null
                 ) : scope === "commands" ? (
                   commandCount === 0 && <Hint>No matching commands.</Hint>
@@ -1093,36 +1188,13 @@ function SwitcherDialog({
                     </Hint>
                   )
                 ) : (
-                  <>
-                    {shownHere.length > 0 && (
-                      <CommandGroup heading={`In this node · ${hereCount}`}>
-                        {nodeRows(shownHere)}
-                      </CommandGroup>
-                    )}
-                    {shownAway.length > 0 ? (
-                      <CommandGroup
-                        heading={`${rootId === null ? "Nodes" : "Everywhere else"} · ${awayCount}`}
-                      >
-                        {nodeRows(shownAway)}
-                      </CommandGroup>
-                    ) : (
-                      scope === "all" &&
-                      awayCount > 0 && (
-                        // The first 50 rows all matched here; say what is left.
-                        <p className="px-3 py-2 text-xs text-muted-foreground">
-                          Everywhere else · {awayCount} more. Narrow the search
-                          to see them.
-                        </p>
-                      )
-                    )}
-                    {shownClose.length > 0 && (
-                      <CommandGroup
-                        heading={`Close matches · ${shownClose.length}`}
-                      >
-                        {nodeRows(shownClose)}
-                      </CommandGroup>
-                    )}
-                  </>
+                  shownClose.length > 0 && (
+                    <CommandGroup
+                      heading={`Close matches · ${shownClose.length}`}
+                    >
+                      {nodeRows(shownClose)}
+                    </CommandGroup>
+                  )
                 )}
                 {scope === "all" &&
                   results &&
@@ -1159,31 +1231,6 @@ function SwitcherDialog({
             </div>
           </div>
         )}
-        {!actionNodeId && !mobile && (
-          <div
-            onKeyDown={keepKeysHere}
-            className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-1.5 text-xs text-muted-foreground"
-          >
-            <span>
-              <Kbd>↵</Kbd> Open
-            </span>
-            <span>
-              <Kbd>→</Kbd> Actions
-            </span>
-            {rootId !== null && (
-              <span>
-                <Kbd>⌘F</Kbd> Search this node
-              </span>
-            )}
-            {canShowInOutline ? (
-              <span className="ml-auto">{showInOutline}</span>
-            ) : (
-              <span>
-                <Kbd>⇧↵</Kbd> Show in outline
-              </span>
-            )}
-          </div>
-        )}
       </Command>
     </div>
   );
@@ -1194,7 +1241,7 @@ function SwitcherDialog({
   return mobile ? (
     <MenuSheetContent
       title="Find"
-      detents={["large"]}
+      fullHeight
       isOpen={open}
       onOpenChange={changeOpen}
       onAfterClose={afterPaletteClose}
@@ -1208,7 +1255,7 @@ function SwitcherDialog({
       title="Find"
       animateResize
       description="Search this node and everywhere at once, run commands, or show matches in the outline."
-      className="sm:max-w-[46rem]"
+      className="desktop-find sm:max-w-[46rem]"
       finalFocus={afterPaletteClose}
     >
       {content}
@@ -1247,19 +1294,24 @@ export function BackToFind() {
   const router = useRouter();
   if (!previous) return null;
   return (
-    <div className="mx-auto w-full max-w-180 px-6 pt-3 max-sm:px-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          router.history.back();
-          openNodeSwitcher(previous);
-        }}
-      >
-        <ChevronLeftIcon />
-        Back to search
-      </Button>
-    </div>
+    <Button
+      variant="outline"
+      size="sm"
+      className="max-w-full rounded-full shadow-xs [@media(pointer:coarse)]:min-h-11"
+      data-subheader-snap-open
+      onClick={() => {
+        router.history.back();
+        openNodeSwitcher(previous);
+      }}
+    >
+      <ChevronLeftIcon data-icon="inline-start" />
+      Back to search
+      {previous.query && (
+        <span className="ml-1 max-w-60 truncate border-l pl-2 font-normal text-muted-foreground">
+          {previous.query}
+        </span>
+      )}
+    </Button>
   );
 }
 
@@ -1268,9 +1320,11 @@ export function BackToFind() {
 function ActionCommandRow({
   action,
   onRun,
+  compact,
 }: {
   action: CommandCenterAction;
   onRun: () => void;
+  compact?: boolean;
 }) {
   const Icon = action.icon;
   return (
@@ -1278,7 +1332,11 @@ function ActionCommandRow({
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate">{action.label}</span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span
+          className={
+            compact ? "sr-only" : "truncate text-xs text-muted-foreground"
+          }
+        >
           {action.description}
         </span>
       </div>

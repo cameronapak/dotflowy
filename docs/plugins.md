@@ -60,7 +60,9 @@ DOM when the overlay closes. See [ADR 0034](./adr/0034-cmd-k-command-center.md).
 
 **Global actions and editor font (ADR 0071).** `globalActions()` returns node-less
 Cmd+K commands; IDs are namespaced by plugin. `menuLabel` projects an action into
-the View menu; adding `checked` makes it a toggle. `available(rootId)` gates a
+the View menu; adding `checked` makes it a toggle. Use `mobileMenuLabel` instead
+for a shortcut that belongs only in the phone's More sheet because the desktop
+toolbar already exposes it. `available(rootId)` gates a
 page action in both surfaces, and `run(rootId)` receives the route-owned page
 root, never the Day stream's caret section. These actions remain available when optional
 editor seams are off, so Bible, Daily, and Embeds can be re-enabled. Daily also
@@ -74,15 +76,10 @@ mode state without rebuilding tokens. Scribble uses these seams plus an
 existing header slot for its active-only off-switch. No arbitrary CSS seam.
 See [ADR 0071](./adr/0071-plugin-global-actions-and-editor-font.md).
 
-**Mobile destinations (ADR 0076).** `HeaderSlotSpec.mobileTab` projects a header
-destination into the dock below 768px. The plugin supplies `label`, `icon`,
-`href`, and `isActive(rootId, sectionKey)`; core renders SPA links and owns the
-glass/opaque presentation. The predicate reads identity without creating nodes.
-Optional `onSelect(getCtx, navigate)` handles same-tab activation; modified clicks
-still follow the href. Daily shares its header action for in-stream Today scrolling
-and uses `/today` for new tabs; disabling Daily removes the tab.
-Header slots without a mobile tab, such as Scribble's off-switch, stay in the
-toolbar. See [ADR 0076](./adr/0076-mobile-navigation-dock.md).
+**Mobile destinations ([ADR 0076](./adr/0076-mobile-navigation-dock.md)).**
+Daily renders the same Today button on desktop and phone. Its header slot sets
+`hideInInlineEmbed` so narrow inline cards omit Today until expanded. Turning
+off Daily removes its header slot on both layouts.
 
 **Focus sessions (ADR 0074).** `focus` uses C, F (full-width subheader and
 row/title after-text), and global actions. Its picker and PiP card use the kit.

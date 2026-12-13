@@ -1,6 +1,15 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
-import { ChevronDownIcon } from "@/lib/icons";
+import {
+  ChevronDownIcon,
+  CircleCheckIcon,
+  CloseIcon,
+  HighlighterIcon,
+  IndentIcon,
+  LinkIcon,
+  SquareCheckIcon,
+  TextIcon,
+} from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 import { hasQuerySyntax, tokenizeQuery } from "../data/filter-query";
@@ -15,42 +24,55 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 const shortcuts = [
-  { label: "To-do", term: "is:todo", include: "To-do", exclude: "Not a to-do" },
   {
-    label: "Completed",
-    term: "is:complete",
-    include: "Completed",
-    exclude: "Not completed",
+    icon: SquareCheckIcon,
+    label: "To-do",
+    term: "is:todo",
   },
   {
+    icon: CircleCheckIcon,
+    label: "Completed",
+    term: "is:complete",
+  },
+  {
+    icon: LinkIcon,
+    label: "Has link",
+    term: "has:link",
+  },
+  {
+    icon: IndentIcon,
+    label: "Has children",
+    term: "has:children",
+  },
+  {
+    icon: null,
     label: "Tag",
     term: "#",
-    prefix: true,
+    prefix: true as const,
     include: "Include tag…",
     exclude: "Exclude tag…",
   },
   {
+    icon: HighlighterIcon,
     label: "Highlight",
     term: "highlight:",
-    prefix: true,
+    prefix: true as const,
     include: "Highlighted",
     exclude: "Not highlighted",
   },
-  {
-    label: "Has link",
-    term: "has:link",
-    include: "Has link",
-    exclude: "No links",
-  },
-  {
-    label: "Has children",
-    term: "has:children",
-    include: "Has children",
-    exclude: "No children",
-  },
 ];
+
+export function filterTermLabel(term: string) {
+  const shortcut = shortcuts.find(
+    (item) => !item.prefix && matchesShortcut(term, item),
+  );
+  if (shortcut)
+    return `${shortcut.label}: ${term.startsWith("-") ? "No" : "Yes"}`;
+  return term.replace(/^"(.*)"$/, "$1");
+}
 
 type TextMode = "plain" | "phrase" | "word" | "case" | "pattern";
 
@@ -143,39 +165,51 @@ function currentTextMode(query: string): TextMode | "mixed" | null {
   return modes.size === 1 ? [...modes][0]! : "mixed";
 }
 
-/** Find's text-producing include/exclude menus: a chip row on phones, and a
- *  vertical list in the desktop rail's Narrow section. */
+function matchesShortcut(token: string, shortcut: (typeof shortcuts)[number]) {
+  const term = token.replace(/^-/, "").toLowerCase();
+  return shortcut.prefix
+    ? term.startsWith(shortcut.term)
+    : term === shortcut.term;
+}
+
+export function activeFilterLabels(query: string) {
+  const labels = tokenizeQuery(query)
+    .filter((token) =>
+      shortcuts.some((shortcut) => matchesShortcut(token, shortcut)),
+    )
+    .map(filterTermLabel);
+  const mode = currentTextMode(query);
+  if (mode && mode !== "plain") {
+    labels.unshift(
+      textModes.find((item) => item.mode === mode)?.label ?? "Mixed match",
+    );
+  }
+  return labels;
+}
+
 export function QueryFilterChips({
   query,
   onChange,
-  vertical = false,
 }: {
   query: string;
   onChange: (query: string) => void;
-  vertical?: boolean;
 }) {
   return (
     <div
       role="group"
       aria-label="Query shortcuts"
       data-query-shortcuts
-      className={cn(
-        "flex gap-1",
-        vertical ? "flex-col" : "overflow-x-auto px-1 py-2",
-      )}
+      className="flex flex-col gap-0.5 pt-1 max-md:p-2"
     >
-      <TextMatchShortcut
-        query={query}
-        onChange={onChange}
-        vertical={vertical}
-      />
+      {currentTextMode(query) !== null && (
+        <TextMatchShortcut query={query} onChange={onChange} />
+      )}
       {shortcuts.map((shortcut) => (
         <QueryShortcut
           key={shortcut.term}
           shortcut={shortcut}
           query={query}
           onChange={onChange}
-          vertical={vertical}
         />
       ))}
     </div>
@@ -186,23 +220,15 @@ function QueryShortcut({
   shortcut,
   query,
   onChange,
-  vertical,
 }: {
   shortcut: (typeof shortcuts)[number];
   query: string;
   onChange: (query: string) => void;
-  vertical: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
   const tokens = tokenizeQuery(query);
-  const active = tokens.filter((token) => {
-    const term = token.replace(/^-/, "");
-    return shortcut.prefix
-      ? term.startsWith(shortcut.term)
-      : term === shortcut.term;
-  });
+  const active = tokens.filter((token) => matchesShortcut(token, shortcut));
   const terms =
     shortcut.prefix && active.length
       ? [...new Set(active.map((token) => token.replace(/^-/, "")))]
@@ -214,7 +240,8 @@ function QueryShortcut({
     let replaced = false;
     const updated = tokens
       .map((token, i) => {
-        if (token !== term && token !== `-${term}`) return token;
+        if (token.replace(/^-/, "").toLowerCase() !== term.toLowerCase())
+          return token;
         if (next && !replaced) {
           replaced = true;
           return next;
@@ -231,99 +258,132 @@ function QueryShortcut({
   }
 
   const selected = active[0];
+  if (!shortcut.prefix) {
+    return (
+      <div className="flex shrink-0 items-center justify-between gap-1 rounded-full py-0.5 pr-1 pl-3 text-xs max-md:text-sm">
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          <shortcut.icon className="size-3.5 text-muted-foreground" />
+          {shortcut.label}
+        </span>
+        <ToggleGroup
+          aria-label={shortcut.label}
+          spacing={0}
+          size="sm"
+          value={selected ? [selected.toLowerCase()] : []}
+          onValueChange={([next]) => choose(shortcut.term, next ?? "")}
+          onMouseDown={(event) => event.preventDefault()}
+          className="rounded-full bg-muted/60 p-0.5 forced-colors:[&_[aria-pressed=true]]:outline forced-colors:[&_button:focus-visible]:outline-double"
+        >
+          {["Yes", "No"].map((answer) => (
+            <ToggleGroupItem
+              key={answer}
+              value={answer === "Yes" ? shortcut.term : `-${shortcut.term}`}
+              className="h-6 min-w-8 rounded-full px-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background [@media(pointer:coarse)]:size-11"
+            >
+              {answer}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+    );
+  }
   const label = !selected
     ? shortcut.label
-    : shortcut.prefix
-      ? active.length > 1
-        ? `${shortcut.label} (${active.length})`
-        : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`
-      : selected.startsWith("-")
-        ? shortcut.exclude
-        : shortcut.include;
+    : active.length > 1
+      ? `${shortcut.label} (${active.length})`
+      : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`;
 
+  const clearable = active.length === 1;
   return (
-    <DropdownMenu
-      modal={false}
-      onOpenChange={(open) => {
-        // A body portal is inert while Find's native phone sheet owns the top layer.
-        if (open) {
-          edited.current = false;
-          setContainer(trigger.current?.closest("dialog") ?? null);
-        }
-      }}
+    <div
+      className={cn(
+        "flex items-center rounded-full",
+        selected && "bg-(--chrome-selected)",
+        shortcut.term === "#" && "mt-2",
+      )}
     >
-      <DropdownMenuTrigger
-        ref={trigger}
-        onKeyDown={(event) => event.stopPropagation()}
-        render={
-          <Button
-            type="button"
-            variant={
-              active.length ? "secondary" : vertical ? "ghost" : "outline"
-            }
-            size="xs"
-            className={cn(
-              "[@media(pointer:coarse)]:min-h-11",
-              vertical &&
-                "w-full justify-between font-normal text-muted-foreground aria-expanded:text-foreground data-[state=open]:text-foreground",
-              vertical && active.length && "text-foreground",
-            )}
-          />
-        }
+      <DropdownMenu
+        modal={false}
+        onOpenChange={(open) => {
+          if (open) edited.current = false;
+        }}
       >
-        {label}
-        <ChevronDownIcon data-icon="inline-end" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        portalContainer={container ?? undefined}
-        data-query-shortcut-menu
-        finalFocus={() => (edited.current ? false : trigger.current)}
-        onKeyDown={(event) => event.stopPropagation()}
-        className="w-auto min-w-44 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
-      >
-        {terms.map((term) => (
-          <DropdownMenuGroup key={term}>
-            {shortcut.prefix && active.length > 0 && (
-              <DropdownMenuLabel>{term}</DropdownMenuLabel>
-            )}
-            <DropdownMenuRadioGroup
-              value={
-                tokens.includes(`-${term}`)
-                  ? `-${term}`
-                  : tokens.includes(term)
-                    ? term
-                    : ""
-              }
+        <DropdownMenuTrigger
+          ref={trigger}
+          onKeyDown={(event) => event.stopPropagation()}
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="group h-8 min-w-0 flex-1 justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11"
+            />
+          }
+        >
+          {shortcut.icon ? (
+            <shortcut.icon className="text-muted-foreground" />
+          ) : (
+            <span
+              aria-hidden
+              className="w-4 text-center text-base text-muted-foreground"
             >
-              <DropdownMenuRadioItem
-                closeOnClick
-                value=""
-                onClick={() => choose(term, "")}
+              #
+            </span>
+          )}
+          <span className="truncate">{label}</span>
+          {!clearable && (
+            <ChevronDownIcon
+              data-icon="inline-end"
+              className="ml-auto opacity-70 group-hover:opacity-70 group-focus-visible:opacity-70 md:opacity-0"
+            />
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          data-query-shortcut-menu
+          finalFocus={() => (edited.current ? false : trigger.current)}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="desktop-menu w-auto min-w-44 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
+        >
+          {terms.map((term) => (
+            <DropdownMenuGroup key={term}>
+              {active.length > 0 && (
+                <DropdownMenuLabel>{term}</DropdownMenuLabel>
+              )}
+              <DropdownMenuRadioGroup
+                value={
+                  tokens.includes(`-${term}`)
+                    ? `-${term}`
+                    : tokens.includes(term)
+                      ? term
+                      : ""
+                }
               >
-                {shortcut.prefix ? "Remove filter" : "Any"}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem
-                closeOnClick
-                value={term}
-                onClick={() => choose(term, term)}
-              >
-                {shortcut.prefix && active.length
-                  ? `Include ${term}`
-                  : shortcut.include}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem
-                closeOnClick
-                value={`-${term}`}
-                onClick={() => choose(term, `-${term}`)}
-              >
-                {shortcut.prefix && active.length
-                  ? `Exclude ${term}`
-                  : shortcut.exclude}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        ))}
-        {shortcut.prefix && (
+                {active.length > 0 && (
+                  <DropdownMenuRadioItem
+                    closeOnClick
+                    value=""
+                    onClick={() => choose(term, "")}
+                  >
+                    Remove filter
+                  </DropdownMenuRadioItem>
+                )}
+                <DropdownMenuRadioItem
+                  closeOnClick
+                  value={term}
+                  onClick={() => choose(term, term)}
+                >
+                  {active.length ? `Include ${term}` : shortcut.include}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem
+                  closeOnClick
+                  value={`-${term}`}
+                  onClick={() => choose(term, `-${term}`)}
+                >
+                  {active.length ? `Exclude ${term}` : shortcut.exclude}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          ))}
           <DropdownMenuGroup>
             {active.length > 0 && (
               <DropdownMenuItem
@@ -340,9 +400,21 @@ function QueryShortcut({
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {clearable && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full [@media(pointer:coarse)]:size-11"
+          aria-label={`Remove ${label} filter`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => choose(terms[0]!, "")}
+        >
+          <CloseIcon />
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -351,15 +423,12 @@ function QueryShortcut({
 function TextMatchShortcut({
   query,
   onChange,
-  vertical,
 }: {
   query: string;
   onChange: (query: string) => void;
-  vertical: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
   const current = currentTextMode(query);
   const active = current !== null && current !== "plain";
   const label =
@@ -373,10 +442,7 @@ function TextMatchShortcut({
     <DropdownMenu
       modal={false}
       onOpenChange={(open) => {
-        if (open) {
-          edited.current = false;
-          setContainer(trigger.current?.closest("dialog") ?? null);
-        }
+        if (open) edited.current = false;
       }}
     >
       <DropdownMenuTrigger
@@ -385,26 +451,27 @@ function TextMatchShortcut({
         render={
           <Button
             type="button"
-            variant={active ? "secondary" : vertical ? "ghost" : "outline"}
+            variant={active ? "secondary" : "ghost"}
             size="xs"
             className={cn(
-              "[@media(pointer:coarse)]:min-h-11",
-              vertical &&
-                "w-full justify-between font-normal text-muted-foreground aria-expanded:text-foreground data-[state=open]:text-foreground",
-              vertical && active && "text-foreground",
+              "h-8 w-full justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11",
+              active && "bg-(--chrome-selected) text-foreground",
             )}
           />
         }
       >
-        {label}
-        <ChevronDownIcon data-icon="inline-end" />
+        <TextIcon className="text-muted-foreground" />
+        {!active ? "Match text" : label}
+        <ChevronDownIcon
+          data-icon="inline-end"
+          className="ml-auto opacity-70"
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        portalContainer={container ?? undefined}
         data-query-shortcut-menu
         finalFocus={() => (edited.current ? false : trigger.current)}
         onKeyDown={(event) => event.stopPropagation()}
-        className="w-auto min-w-52 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
+        className="desktop-menu w-auto min-w-52 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
       >
         {current === null ? (
           <DropdownMenuLabel>Type words to match first</DropdownMenuLabel>

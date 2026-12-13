@@ -259,7 +259,7 @@ Code generation needs only an internal reason/comment, not an account or
 in-app report. History shows creation/expiry dates, use status, redeemer and
 redemption time. Codes are single-use, claimable for 90 days, shown once and
 stored hash-only. Send them privately: the first verified account to redeem
-one in Settings, Plan & billing claims it. No email is sent implicitly.
+one at `/redeem` claims it. Send the redemption link with the code. No email is sent implicitly.
 Free gifts never create a subscription or renew; ordinary
 monthly/yearly Pro subscriptions retain their plan with renewal moved beyond
 verified coverage, and existing cancellations stay canceled. Apply migration

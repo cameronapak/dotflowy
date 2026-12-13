@@ -10,15 +10,13 @@ import { InlineEmbed } from "./inline-embed";
 import { FindButton } from "./node-switcher";
 import { SpotlightIndicator } from "./spotlight-indicator";
 
-const MobileNavigation = lazy(() => import("./MobileNavigation"));
 const MobileGlassHeader = lazy(() => import("./MobileGlassHeader"));
 
 /**
  * App header row: breadcrumb trail on the left (passed as children, since it's
  * owned by OutlineEditor's zoom logic), action cluster on the right (search +
  * plugin header slots, with page actions and display toggles in
- * the View and App menus). Below 768px the glass toolbar and the dock replace
- * this row (ADR 0076); desktop keeps it.
+ * the View and App menus). Below 768px the phone toolbar replaces this row.
  *
  * In a browser tab the row aligns with the outline. Installed desktop PWAs
  * can share the native title-bar row, using its safe area (ADR 0092).
@@ -31,9 +29,11 @@ const MobileGlassHeader = lazy(() => import("./MobileGlassHeader"));
 export function Header({
   children,
   getCtx,
+  actionNodeId,
 }: {
   children?: ReactNode;
   getCtx?: () => PluginContext;
+  actionNodeId: string | null;
 }) {
   const mobile = useIsMobile();
   const inline = useContext(InlineEmbed);
@@ -41,34 +41,34 @@ export function Header({
   return (
     <>
       {mobile ? (
-        // One boundary for the toolbar and the dock, so they reveal together
-        // instead of React throttling a second reveal on a timer. The fallback
-        // is a 60px <header>, the toolbar's height, so spotlight can measure
-        // the sticky chrome before the glass chunk arrives.
+        // Reserve the toolbar's height for Spotlight before its chunk arrives.
         <Suspense fallback={<header className="outline-header h-15" />}>
           <MobileGlassHeader
             leading={children}
-            slots={headerSlots}
+            slots={
+              inline
+                ? headerSlots.filter((slot) => !slot.hideInInlineEmbed)
+                : headerSlots
+            }
             getCtx={getCtx}
           />
-          {getCtx && !inline && (
-            <MobileNavigation slots={headerSlots} getCtx={getCtx} />
-          )}
         </Suspense>
       ) : (
-        <header className="outline-header outline-header-desktop border-b bg-background">
-          {/* Border spans the full viewport; inner row is centered to match the
-            720px outline content below. */}
-          <div className="outline-header-row mx-auto flex max-w-[720px] items-center justify-between gap-3 px-6 py-3">
-            <div className="min-w-0 flex-1">{children}</div>
-            <div className="flex shrink-0 items-center gap-1">
+        <header className="outline-header outline-header-desktop">
+          <div className="outline-header-row mx-auto flex max-w-[720px] items-center gap-3 px-6 py-3">
+            {children && (
+              <div className="desktop-tools flex min-w-0 items-center">
+                {children}
+              </div>
+            )}
+            <div className="desktop-tools ml-auto flex shrink-0 items-center gap-1">
               <SpotlightIndicator />
               {getCtx &&
-                headerSlots.map((s) => (
-                  <Fragment key={s.id}>{s.render(getCtx)}</Fragment>
+                headerSlots.map((slot) => (
+                  <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
                 ))}
               <FindButton />
-              <HeaderViewMenu />
+              <HeaderViewMenu actionNodeId={actionNodeId} />
               {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
               {!embedded && <HeaderAppMenu />}
             </div>

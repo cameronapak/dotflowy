@@ -142,7 +142,13 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
     name: "Bookmark this page",
     exact: true,
   });
+  await expect(
+    page.getByRole("button", { name: "Home", exact: true }),
+  ).toHaveCount(0);
   await view.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Node actions" }),
+  ).toHaveCount(0);
   await expect(bookmark).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -174,9 +180,7 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
   await expect(bookmark).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Escape");
   await openPalette(page);
-  await expect(
-    page.getByText("No bookmarks yet.", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByRole("option", { name: /Alpha/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await page.goto("/");
@@ -184,6 +188,26 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
   await more.click();
   await expect(page.getByRole("dialog", { name: "More" })).toBeVisible();
   await expect(bookmark).toHaveCount(0);
+});
+
+test("Enter opens a matching note before a theme command", async ({ page }) => {
+  await seedOutline(page, [
+    {
+      id: "trip",
+      text: "Weekend at the lake",
+      parentId: null,
+      prevSiblingId: null,
+    },
+  ]);
+  await openSeededOutline(page, { anchorId: "trip" });
+  await openPalette(page);
+  const input = page.getByRole("combobox");
+  await input.fill("lake");
+  await expect(
+    page.getByRole("option", { name: /Mountain Lake/ }),
+  ).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/trip$/);
 });
 
 test.describe("mobile", () => {
@@ -389,27 +413,17 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(page.locator('li[data-node-id="bravo"]')).toBeVisible();
   await expect(page.locator('li[data-node-id="near"]')).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
-  const todoShortcut = dialog.getByRole("button", {
-    name: "To-do",
-    exact: true,
-  });
-  await todoShortcut.focus();
-  await todoShortcut.press("Enter");
-  await expect(
-    page.getByRole("menuitemradio", { name: "To-do", exact: true }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(todoShortcut).toBeFocused();
-  await todoShortcut.press("Enter");
-  await page
-    .getByRole("menuitemradio", { name: "To-do", exact: true })
-    .press("Enter");
+  const filters = dialog.getByRole("button", { name: "Filters", exact: true });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
+  const answer = (name: string, choice: string) =>
+    dialog
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: choice });
+  await answer("To-do", "Yes").press("Enter");
   await expect(find).toHaveValue("is:todo");
   await expect(find).toBeFocused();
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Not completed", exact: true })
-    .click();
+  await answer("Completed", "No").click();
   await expect(find).toHaveValue("is:todo -is:complete");
   await dialog.getByRole("button", { name: "Tag", exact: true }).click();
   await page
@@ -418,24 +432,17 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await dialog.getByRole("option", { name: "#launch", exact: true }).click();
   await expect(find).toHaveValue("is:todo -is:complete #launch ");
   await find.fill("#launch");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "done");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Not completed", exact: true })
-    .click();
+  await answer("Completed", "No").click();
   await expect(find).toHaveValue("#launch -is:complete");
-  await dialog
-    .getByRole("button", { name: "Not completed", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await expect(answer("Completed", "No")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   // Home has no narrower place, so Cmd+F inside Find stays on Everywhere.
   await find.press("ControlOrMeta+f");
@@ -451,10 +458,7 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "done");
   await find.fill("#launch");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   await dialog.getByRole("button", { name: "#launch", exact: true }).click();
   await page
@@ -469,12 +473,7 @@ test("Find searches here and everywhere at once, returns to selection, and shows
     .click();
   await expect(find).toHaveValue("is:complete");
   await find.fill("");
-  await dialog
-    .getByRole("button", { name: "Has children", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Has children", exact: true })
-    .click();
+  await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("has:children");
   // Shift+Enter shows this node's matches in the outline, behind a pill.
   await find.press("Shift+Enter");
@@ -485,17 +484,23 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   );
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await find.fill("");
-  await dialog
-    .getByRole("button", { name: "Has children", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Has children", exact: true })
-    .click();
+  await filters.click();
+  await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("has:children");
   await expect(results).toHaveCount(3);
   await expect(results.nth(0)).toHaveAttribute("data-result-id", "alpha");
   await expect(results.nth(1)).toHaveAttribute("data-result-id", "alpha-1");
   await expect(results.nth(2)).toHaveAttribute("data-result-id", "bravo");
+  await find.fill("Alpha HAS:CHILDREN");
+  await expect(answer("Has children", "Yes")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await answer("Has children", "Yes").click();
+  await expect(find).toHaveValue("Alpha");
+  await expect(find).toBeFocused();
+  await answer("Has children", "Yes").press("Escape");
+  await expect(dialog).toHaveCount(0);
 });
 
 test("Enter on a focused rail control works the control, not the highlighted row", async ({
@@ -548,6 +553,11 @@ test("a row's More button and Mod+Shift+. open that bullet's actions", async ({
   // it against Bravo, not the focused row (Zephyr holds the caret).
   await text(page, "zephyr").click();
   const bravoRow = page.locator('li[data-node-id="bravo"] > .outline-row');
+  await bravoRow.locator(".bullet").click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "Zoom in" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
   await bravoRow.hover();
   await bravoRow
     .getByRole("button", { name: "More actions for Bravo" })
@@ -717,9 +727,47 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
   });
   await placeCaret(text(page, "target"), "start");
   await page.keyboard.type("/bottom");
+  const moved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/nodes") &&
+      response.request().method() === "POST" &&
+      response.ok(),
+  );
   await page.getByRole("option", { name: /^Move to bottom/ }).click();
+  await moved;
   await openSeededOutline(page, { path: "/parent", anchorId: "target" });
   await expect(rows).toHaveText(["First", "Last", "Target", "Child", "Deep"]);
+});
+
+test("View targets the zoomed node even when a descendant holds the caret", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { path: "/alpha", anchorId: "alpha-1" });
+  await text(page, "alpha-1-a").click();
+  const before = page.url();
+  await page.getByRole("button", { name: "View options" }).click();
+  await page.getByRole("menuitem", { name: "Node actions" }).hover();
+  const nodeMenu = page.getByRole("menu", { name: "Node actions" });
+  await expect(nodeMenu).toBeVisible();
+  await expect(nodeMenu.getByRole("menuitem", { name: "Zoom in" })).toHaveCount(
+    0,
+  );
+  await nodeMenu.getByRole("menuitem", { name: "Copy link to node" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(new URL("/alpha", before).href);
+  await expect(nodeMenu).toBeHidden();
+  await page.getByRole("button", { name: "View options" }).click();
+  await page
+    .getByRole("menuitem", { name: "Node actions" })
+    .press("ArrowRight");
+  await nodeMenu
+    .getByRole("menuitem", { name: "Move to…", exact: true })
+    .click();
+  await expect(page.getByPlaceholder("Move under...")).toBeFocused();
 });
 
 test("Copy link targets the row, preserves the view, and opens that node", async ({

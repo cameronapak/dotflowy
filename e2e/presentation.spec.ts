@@ -91,17 +91,22 @@ test("source icons are opt-in for slides and stay intact in the editor", async (
       id: "child",
       parentId: "root",
       prevSiblingId: null,
-      text: "Topic",
+      text: "Topic https://example.org/",
       origin: "Amp",
     },
   ]);
   await openSeededOutline(page, { anchorId: "root" });
   await page.getByLabel("More actions for Talk").click();
+  const menu = page.getByRole("menu", { name: "Bullet actions" });
+  await expect(menu.locator("time")).toHaveCount(2);
+  await expect(menu.getByText("Claude", { exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "Present", exact: true }).click();
   const slide = page.locator("[role=dialog] article");
   await expect(slide).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(slide.locator(".node-text")).toHaveCount(2);
+  await expect(slide.locator(".node-link")).toHaveText("https://example.org/");
+  await expect(slide.locator(".link-edit-button")).toHaveCount(0);
   const marks = slide.locator("[data-origin]");
   await expect(marks).toHaveCount(0);
   await page.getByRole("button", { name: "Presentation settings" }).click();
@@ -146,6 +151,14 @@ test("a presentation zooms from the visible branch and keeps its logo dismissed"
   await expect(page.getByLabel("More actions for Talk")).toBeVisible();
   await expect(play).toHaveCount(0);
   await page.locator('li[data-node-id="root"] > .outline-row .bullet').click();
+  await expect(play).toBeVisible();
+  await page.getByRole("button", { name: "View options" }).click();
+  const view = page.getByRole("menu", { name: "View options" });
+  await expect(view).toBeVisible();
+  await expect(
+    view.getByRole("menuitem", { name: "Present this page" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await play.click();
   const slide = page.getByRole("dialog");
   const logo = slide.getByRole("link", { name: "Dotflowy" });

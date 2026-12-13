@@ -12,8 +12,11 @@ import {
   ExpandIcon,
   FileIcon,
   FocusIcon,
+  InfoIcon,
   LogoutIcon,
   MessageWarningIcon,
+  MoreIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -42,10 +45,18 @@ import { usePluginChrome } from "../plugins/registry";
 import { openChangelog } from "./changelog-opener";
 import { useInstallApp } from "./install-app";
 import { openMembership } from "./membership-opener";
+import { NodeActionItems, useNodeActionSelection } from "./node-actions-menu";
 import { openFilterInput } from "./query-filter-nav";
+import { openQuickAdd } from "./quick-add-opener";
 import { useShowCompleted } from "./show-completed-provider";
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu as DesktopMenu,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "./ui/dropdown-menu";
 import {
   ResponsiveMenu as DropdownMenu,
   ResponsiveMenuCheckboxItem as DropdownMenuCheckboxItem,
@@ -74,14 +85,21 @@ function GitHubIcon() {
 }
 
 /** Current-view actions and display toggles, separate from account/help (ADR 0072). */
-function ViewMenuItems() {
+function ViewMenuItems({
+  onNodeAction,
+  actionNodeId,
+}: {
+  onNodeAction?: ComponentProps<typeof NodeActionItems>["onChoose"];
+  actionNodeId?: string | null;
+}) {
   const mobile = useIsMobile();
   const { globalActions } = usePluginChrome();
   const { showCompleted, setShowCompleted } = useShowCompleted();
   const spotlight = useSpotlightEnabled();
   const { index } = useTree();
   const rootId = useParams({ strict: false }).nodeId ?? null;
-  const current = rootId ? index.byId.get(rootId) : null;
+  const pageId = actionNodeId === undefined ? rootId : actionNodeId;
+  const current = pageId ? index.byId.get(pageId) : null;
 
   return (
     <>
@@ -91,6 +109,25 @@ function ViewMenuItems() {
       >
         This view
       </div>
+      {current && onNodeAction && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <MoreIcon />
+            Node actions
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent
+            aria-label="Node actions"
+            sideOffset={14}
+            className="desktop-menu w-64"
+          >
+            <NodeActionItems
+              rowKey={current.id}
+              zoomed
+              onChoose={onNodeAction}
+            />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
       {mobile && (
         <DropdownMenuItem onAfterClose={openFilterInput}>
           <SearchIcon />
@@ -107,6 +144,13 @@ function ViewMenuItems() {
         </DropdownMenuCheckboxItem>
       )}
 
+      <DropdownMenuItem
+        onClick={() => void copyOutlineAsMarkdown(getViewRootId())}
+      >
+        <CopyIcon />
+        Copy as Markdown
+      </DropdownMenuItem>
+
       <DropdownMenuItem onClick={() => setViewCollapsed(getViewRootId(), true)}>
         <CollapseIcon />
         Collapse all
@@ -117,13 +161,6 @@ function ViewMenuItems() {
       >
         <ExpandIcon />
         Expand all
-      </DropdownMenuItem>
-
-      <DropdownMenuItem
-        onClick={() => void copyOutlineAsMarkdown(getViewRootId())}
-      >
-        <CopyIcon />
-        Copy as Markdown
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />
@@ -150,39 +187,47 @@ function ViewMenuItems() {
         Spotlight mode
       </DropdownMenuCheckboxItem>
 
-      {globalActions
-        .filter(
-          (action) => action.menuLabel && (action.available?.(rootId) ?? true),
-        )
-        .map((action) =>
-          action.checked === undefined ? (
-            <DropdownMenuItem
-              key={action.id}
-              disabled={action.disabled}
-              onAfterClose={() => action.run(rootId)}
-            >
-              <action.icon />
-              {action.menuLabel}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuCheckboxItem
-              key={action.id}
-              checked={action.checked}
-              disabled={action.disabled}
-              onCheckedChange={() => action.run(rootId)}
-            >
-              <action.icon />
-              {action.menuLabel}
-            </DropdownMenuCheckboxItem>
-          ),
-        )}
+      {globalActions.map((action) => {
+        const label =
+          action.menuLabel ?? (mobile ? action.mobileMenuLabel : undefined);
+        if (!label || action.available?.(rootId) === false) return null;
+        return action.checked === undefined ? (
+          <DropdownMenuItem
+            key={action.id}
+            disabled={action.disabled}
+            onAfterClose={() => action.run(rootId)}
+          >
+            <action.icon />
+            {label}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuCheckboxItem
+            key={action.id}
+            checked={action.checked}
+            disabled={action.disabled}
+            onCheckedChange={() => action.run(rootId)}
+          >
+            <action.icon />
+            {label}
+          </DropdownMenuCheckboxItem>
+        );
+      })}
     </>
   );
 }
 
-export function HeaderViewMenu() {
+export function HeaderViewMenu({
+  actionNodeId,
+}: {
+  actionNodeId: string | null;
+}) {
+  const { choose, afterClose } = useNodeActionSelection();
   return (
-    <DropdownMenu title="View options">
+    <DesktopMenu
+      onOpenChangeComplete={(open) => {
+        if (!open) afterClose();
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button variant="ghost" size="icon-sm" title="View options">
@@ -191,10 +236,14 @@ export function HeaderViewMenu() {
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-52">
-        <ViewMenuItems />
+      <DropdownMenuContent
+        align="end"
+        sideOffset={12}
+        className="desktop-menu min-w-60"
+      >
+        <ViewMenuItems actionNodeId={actionNodeId} onNodeAction={choose} />
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DesktopMenu>
   );
 }
 
@@ -221,6 +270,7 @@ function AccountAvatar() {
 }
 
 function AppMenuItems() {
+  const mobile = useIsMobile();
   const navigate = useNavigate();
   const install = useInstallApp();
   const unseen = useUnseenReleaseCount();
@@ -229,6 +279,10 @@ function AppMenuItems() {
   const paid = plan !== null && plan !== "free";
   return (
     <>
+      <DropdownMenuItem onAfterClose={() => void navigate({ to: "/settings" })}>
+        <SettingsIcon />
+        Settings
+      </DropdownMenuItem>
       <DropdownMenuItem
         onAfterClose={() =>
           plan === "free"
@@ -236,16 +290,11 @@ function AppMenuItems() {
             : void navigate({ to: "/settings", hash: "billing" })
         }
       >
-        <SparklesIcon />
+        <UserIcon />
         {paid ? `${PLAN_LABELS[plan]} member` : "Membership"}
         {!paid && plan === "free" && (
           <span className="ml-auto text-xs text-muted-foreground">Free</span>
         )}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onAfterClose={() => void navigate({ to: "/settings" })}>
-        <SettingsIcon />
-        Settings
       </DropdownMenuItem>
       {install && (
         <DropdownMenuItem
@@ -265,6 +314,7 @@ function AppMenuItems() {
         </DropdownMenuItem>
       )}
 
+      <DropdownMenuSeparator />
       {/* The permanent home for the changelog (ADR 0046). While releases
         are unread, it's emphasized -- bolder text + a solid count pill --
         so the eye lands here once the trigger's dot draws the menu open. */}
@@ -292,6 +342,36 @@ function AppMenuItems() {
         {paid ? "Send feedback" : "Report a bug"}
       </DropdownMenuItem>
 
+      {mobile ? (
+        <AboutLinks />
+      ) : (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <InfoIcon />
+            About Dotflowy
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent
+            aria-label="About Dotflowy"
+            sideOffset={14}
+            className="desktop-menu min-w-44"
+          >
+            <AboutLinks />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
+
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => signOutAndReload()}>
+        <LogoutIcon />
+        Sign out
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+function AboutLinks() {
+  return (
+    <>
       <DropdownMenuItem
         onClick={() =>
           window.open(
@@ -305,8 +385,6 @@ function AppMenuItems() {
         GitHub
       </DropdownMenuItem>
 
-      {/* Legal pages (#285/#286): read-only links, so they live with the
-        other link items (What's new, GitHub) rather than /settings. */}
       <DropdownMenuItem
         onClick={() => window.open("/terms", "_blank", "noopener,noreferrer")}
       >
@@ -319,16 +397,6 @@ function AppMenuItems() {
       >
         <ShieldCheckIcon />
         Privacy Policy
-      </DropdownMenuItem>
-
-      <DropdownMenuSeparator />
-
-      <DropdownMenuItem
-        variant="destructive"
-        onClick={() => signOutAndReload()}
-      >
-        <LogoutIcon />
-        Sign out
       </DropdownMenuItem>
     </>
   );
@@ -364,7 +432,11 @@ export function HeaderAppMenu() {
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-44">
+      <DropdownMenuContent
+        align="end"
+        sideOffset={12}
+        className="desktop-menu min-w-56"
+      >
         <AppMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -385,6 +457,15 @@ export function HeaderMoreMenu({
     <DropdownMenu title="More">
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="end" className="min-w-52">
+        {!embedded && (
+          <>
+            <DropdownMenuItem onClick={openQuickAdd}>
+              <PlusIcon />
+              Quick add
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <ViewMenuItems />
         {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
         {!embedded && (

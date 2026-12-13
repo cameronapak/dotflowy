@@ -91,7 +91,7 @@ import {
 } from "./get-or-create";
 import { useDailyNavigationPending } from "./pending";
 import { formatWeekRange, formatWeekRelative } from "./scaffold";
-import { WeekCalendar } from "./week-calendar";
+import { useVisibleDay, WeekCalendar } from "./week-calendar";
 
 // `getOrCreateDay` is re-exported for the `/today` route (routes/today.tsx),
 // which resolves the day without navigating through a PluginContext.
@@ -230,6 +230,7 @@ function openToday(
 }
 
 function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
+  const { dayKey } = useVisibleDay();
   const pending = useDailyNavigationPending();
   const navigate = useNavigate();
   return (
@@ -238,6 +239,8 @@ function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
       size="icon-sm"
       disabled={pending}
       aria-busy={pending}
+      title="Go to Today"
+      aria-current={dayKey === localDateKey() ? "page" : undefined}
       data-daily-nav-pending={pending ? "" : undefined}
       onClick={() => openToday(getCtx, navigate)}
     >
@@ -387,22 +390,7 @@ export default definePlugin({
     {
       id: "daily-today",
       render: (getCtx) => <TodayButton getCtx={getCtx} />,
-      mobileTab: {
-        label: "Today",
-        href: "/today",
-        icon: <CalendarIcon aria-hidden="true" />,
-        onSelect: openToday,
-        isActive: (rootId, sectionKey) => {
-          const rootKey = isDayRoute(rootId)
-            ? rootId
-            : rootId === null
-              ? null
-              : getKeyForNode(rootId);
-          return (
-            rootKey?.length === 10 && (sectionKey ?? rootKey) === localDateKey()
-          );
-        },
-      },
+      hideInInlineEmbed: true,
     },
   ],
 

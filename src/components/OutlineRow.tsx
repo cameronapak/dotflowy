@@ -49,7 +49,7 @@ import {
 } from "./inline-code";
 import { useMenus } from "./menu-engine";
 import { MirrorBadge } from "./mirror-chrome";
-import { NodeActionsButton } from "./node-actions-menu";
+import { NodeActionsButton, openRowActions } from "./node-actions-menu";
 import { NodeBody } from "./node-body";
 import { NodeDecorations } from "./NodeDecorations";
 import {
@@ -468,7 +468,18 @@ function RowChrome({
           // real node to work its subtree. For a normal row content.id ===
           // instance.id, so this is today's behavior.
           onClick={() => commands.onBulletClick(content.id)}
-          title="Zoom in"
+          onContextMenu={(event) => {
+            if (window.matchMedia("(pointer: coarse)").matches) return;
+            event.preventDefault();
+            event.stopPropagation();
+            openRowActions(
+              rowKey,
+              event.currentTarget,
+              event.detail === 0 &&
+                document.activeElement === event.currentTarget,
+            );
+          }}
+          title="Zoom in · Right-click for node actions"
         >
           {/* Dot, paragraph glyph, or quote bar, per the CONTENT's kind and
               text (ADR 0045, ADR 0079). */}

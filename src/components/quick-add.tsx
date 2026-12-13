@@ -1,6 +1,6 @@
 // Quick-add: a distraction-free capture surface (ADR 0049). Core chrome mounted
 // once in `__root.tsx`, opened by the bare "q" hotkey (Todoist parity -- fired
-// only when you're not typing) / a Cmd+K action / the mobile FAB. It captures a
+// only when you're not typing) / a Cmd+K action / the phone header button. It captures a
 // REAL node in one gesture and never shows you Today unless you choose to look:
 //
 //  - The node is BORN on the first keystroke in the current destination, edited
@@ -524,7 +524,12 @@ function CaptureTargetPicker({
           }
         }}
       />
-      <CommandList className="max-h-56">
+      {/* Keep focus in the search field while an option is pressed: a blur
+          would drop the phone keyboard and move the sheet before the click. */}
+      <CommandList
+        className="max-h-56"
+        onMouseDown={(event) => event.preventDefault()}
+      >
         {showHome && (
           <CommandGroup heading="Top level">
             <CommandItem
@@ -1245,7 +1250,7 @@ function QuickAddOverlay({
           // `sm:max-w-lg` (not a bare `max-w-*`): the DialogContent base carries
           // `sm:max-w-sm`, which outlives any unprefixed max-width at that
           // breakpoint -- the wider capture surface must override it in kind.
-          "quick-add-popup inset-x-0! mx-auto flex max-h-[85vh] w-[calc(100%-2rem)] translate-none! transform-none! flex-col gap-0 overflow-hidden rounded-xl! p-0 sm:max-w-lg",
+          "quick-add-popup inset-x-0! mx-auto flex max-h-[85vh] w-[calc(100%-2rem)] translate-none! transform-none! flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-lg",
           coarse ? "top-auto bottom-4 translate-y-0" : "top-1/3 translate-y-0",
         )}
         style={captureStyle}
@@ -1276,7 +1281,7 @@ function QuickAddOverlay({
             contentEditable, so the InputGroup look is replicated on a plain
             container. */}
           <div className="p-3">
-            <div className="flex min-h-9 items-center gap-2 rounded-lg border border-input/30 bg-input/30 px-3 py-2 transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+            <div className="flex min-h-11 items-center gap-2 rounded-2xl border border-input/30 bg-input/30 px-3 py-2 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
               <PlusIcon className="size-4 shrink-0 opacity-60" />
               <div className="min-w-0 flex-1">
                 <MiniNodeEditor
@@ -1324,14 +1329,14 @@ function QuickAddOverlay({
               stays on coarse -- it's the only retarget control on touch. */}
           {/* `pl-4` + the pill's `px-2` lands the destination glyph on the input's
               plus-icon column (12px padding + 12px input inset = 24px). */}
-          <div className="flex items-center justify-between gap-3 border-t py-2 pr-3 pl-4">
+          <div className="flex items-center justify-between gap-3 pr-3 pb-2 pl-4">
             <DestinationButton
               index={index}
               excludeId={draftId}
               onPick={retargetCurrent}
               title={`Capture into ${dest.label}`}
               data-quick-add-dest={dest.label}
-              triggerClassName="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-[background-color,transform] duration-100 ease-out hover:bg-muted active:scale-[0.97]"
+              triggerClassName="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-[background-color,transform] duration-100 ease-out hover:bg-muted active:scale-[0.97] max-md:min-h-11"
             >
               {destIcon}
               <span className="max-w-[12rem] truncate font-medium text-foreground">
@@ -1366,69 +1371,9 @@ function QuickAddOverlay({
   );
 }
 
-// --- The mobile FAB --------------------------------------------------------
-
-/** Whether ANY contentEditable currently holds focus -- the "is editing" probe
- *  for the FAB (its complement of the mobile actions bar's focus gate, ADR 0030,
- *  but DOM-based so the __root-mounted FAB needs no focus registry). focusout
- *  fires before the next focusin when hopping spans, so re-check next frame. */
-function useContentEditableFocused(): boolean {
-  const [editing, setEditing] = useState(false);
-  useEffect(() => {
-    const update = () => {
-      // SAFETY: document.activeElement is an Element or null, elements here are HTMLElements
-      const el = document.activeElement as HTMLElement | null;
-      setEditing(!!el?.isContentEditable);
-    };
-    const onFocusOut = () => requestAnimationFrame(update);
-    update();
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", onFocusOut);
-    return () => {
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", onFocusOut);
-    };
-  }, []);
-  return editing;
-}
-
-/**
- * The mobile capture button (ADR 0049 / build order phase 6). There's no hotkey
- * on mobile, and the mobile actions bar only appears WHILE editing, so the FAB
- * is its complement -- shown when NOT editing -- giving thumb-reach capture. Same
- * three-signal discipline as the mobile bar (ADR 0030): presence = coarse
- * pointer, visibility = not-editing (and overlay-closed), position = a fixed
- * bottom-right anchor with the safe-area inset. A frosted circle in the app's
- * grayscale grammar, kept unobtrusive.
- */
-function QuickAddFab({ onOpen }: { onOpen: () => void }) {
-  const coarse = useCoarsePointer();
-  const editing = useContentEditableFocused();
-  if (!coarse || editing) return null;
-  return (
-    <button
-      type="button"
-      aria-label="Quick add"
-      data-quick-add-fab
-      onClick={onOpen}
-      className={cn(
-        "fixed right-4 bottom-4 z-40 flex size-14 items-center justify-center rounded-full",
-        "border border-border/60 bg-background/70 text-foreground shadow-lg backdrop-blur-xl",
-        "ring-1 ring-black/5 transition-transform duration-100 ease-out active:scale-[0.94] dark:ring-white/10",
-      )}
-      style={{
-        marginBottom: "env(safe-area-inset-bottom)",
-        marginRight: "env(safe-area-inset-right)",
-      }}
-    >
-      <PlusIcon className="size-6" />
-    </button>
-  );
-}
-
 /**
  * The quick-add shell (ADR 0049): registers the opener + the global bare-"q"
- * hotkey, mounts the mobile FAB (coarse pointer), and mounts the overlay when
+ * hotkey, and mounts the overlay when
  * open. Client-only (the overlay reads the live tree via TanStack DB, which
  * hard-fails the `/` prerender -- ADR 0004), so it renders nothing until
  * mounted, mirroring MoveDialog/NodeSwitcher.
@@ -1501,7 +1446,6 @@ export function QuickAdd() {
   if (!mounted) return null;
   return (
     <>
-      {!open && <QuickAddFab onOpen={requestOpen} />}
       {open && (
         <QuickAddOverlay editorRef={editorRef} onClose={() => setOpen(false)} />
       )}

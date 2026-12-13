@@ -214,7 +214,6 @@ import { MobileActionsBar, type MobileBarActions } from "./MobileActionsBar";
 import { openMoveDialog } from "./move-dialog-opener";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeBody } from "./node-body";
-import { BackToFind } from "./node-switcher";
 import { NodeDecorations } from "./NodeDecorations";
 import { OutlineLoading } from "./OutlineLoading";
 import { INDENT_PX, OutlineRow } from "./OutlineRow";
@@ -854,12 +853,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const streamView = useStreamView();
   const inViewSection =
     stream && streamView?.anchor === stream.anchor ? streamView.inView : null;
+  const section = inViewSection ?? stream?.anchor;
+  const actionNodeId = stream && section ? stream.resolve(section) : rootId;
   const trailRoot =
-    stream && inViewSection
-      ? (stream.resolve(inViewSection) ??
-        stream.trailFor(inViewSection) ??
-        rootId)
-      : rootId;
+    actionNodeId ??
+    (stream && section ? stream.trailFor(section) : null) ??
+    rootId;
   const trail = useTrail(trailRoot);
   // Select the one boolean, so other account preferences never re-render the
   // whole editor (the snapshot also changes on focus refetches).
@@ -1435,8 +1434,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const maybeExtend = useCallback(() => {
     if (!streamRef.current || extendingRef.current) return;
     // Do not extend the background stream while a modal sheet is in use.
-    // Resume on the next scroll after it releases the native top layer.
-    if (document.querySelector("dialog[open].lg-sheet-dialog")) return;
+    // Resume on the next scroll after it closes.
+    if (document.querySelector(".menu-sheet[data-open]")) return;
     const snapshot = snapshotRef.current;
     const list = itemsRef.current;
     const cache = virtualizer.measurementsCache;
@@ -2101,17 +2100,18 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <SelectionActionsMenu ops={selection.ops} getCtx={pluginCtx} />
       <NodeActionsMenu />
       <div className="outline-chrome" ref={headerRef}>
-        <Header getCtx={pluginCtx}>
-          <BreadcrumbTrail
-            trail={trail}
-            rootId={trailRoot || null}
-            onNavigate={navigateZoom}
-          />
+        <Header getCtx={pluginCtx} actionNodeId={actionNodeId}>
+          {trailRoot && (
+            <BreadcrumbTrail
+              trail={trail}
+              rootId={trailRoot}
+              onNavigate={navigateZoom}
+            />
+          )}
         </Header>
         <Subheader getCtx={pluginCtx} />
         <DailyNavigationProgress />
       </div>
-      <BackToFind />
       {!embedded && presentationReady && !spotlight && <InstallInvitation />}
       <div className="outline-scroll" ref={scrollRef}>
         {/* Tag chips live inside the bullets' contentEditable, so the click that
@@ -4064,7 +4064,7 @@ function BreadcrumbTrail({
   onNavigate,
 }: {
   trail: Node[];
-  rootId: string | null;
+  rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
 }) {
   const isMobile = useIsMobile();
@@ -4076,11 +4076,10 @@ function BreadcrumbTrail({
   const hidden = collapse ? trail.slice(LEADING, trail.length - TRAILING) : [];
   const tail = collapse ? trail.slice(trail.length - TRAILING) : [];
 
-  // Narrow screens (ADR 0076): nothing at Home, where the dock owns navigation;
-  // otherwise Back to the direct parent plus a menu of every other ancestor.
+  // Narrow screens (ADR 0076): Back to the direct parent plus an ancestor menu.
   // The focused node itself is the page title right below, so it is dropped.
   if (isMobile) {
-    if (rootId === null || !renderGlassBreadcrumb) return null;
+    if (!renderGlassBreadcrumb) return null;
     const ancestors = trail.slice(0, -1);
     return renderGlassBreadcrumb({
       ancestors: ancestors.map((node) => ({
@@ -4106,38 +4105,34 @@ function BreadcrumbTrail({
         type="button"
         size="icon"
         variant="ghost"
-        onClick={() => {
-          if (rootId === null) return;
-          onNavigate(null, rootId);
-        }}
+        aria-label="Home"
+        onClick={() => onNavigate(null, rootId)}
       >
         <HomeIcon />
       </Button>
-      {rootId &&
-        lead.map((ancestor) => (
-          <Crumb
-            key={ancestor.id}
-            ancestor={ancestor}
-            rootId={rootId}
-            onNavigate={onNavigate}
-          />
-        ))}
-      {rootId && hidden.length > 0 && (
+      {lead.map((ancestor) => (
+        <Crumb
+          key={ancestor.id}
+          ancestor={ancestor}
+          rootId={rootId}
+          onNavigate={onNavigate}
+        />
+      ))}
+      {hidden.length > 0 && (
         <CollapsedCrumbs
           hidden={hidden}
           rootId={rootId}
           onNavigate={onNavigate}
         />
       )}
-      {rootId &&
-        tail.map((ancestor) => (
-          <Crumb
-            key={ancestor.id}
-            ancestor={ancestor}
-            rootId={rootId}
-            onNavigate={onNavigate}
-          />
-        ))}
+      {tail.map((ancestor) => (
+        <Crumb
+          key={ancestor.id}
+          ancestor={ancestor}
+          rootId={rootId}
+          onNavigate={onNavigate}
+        />
+      ))}
     </nav>
   );
 }
@@ -4208,7 +4203,7 @@ function CollapsedCrumbs({
   hidden: Node[];
   rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
-  /** Narrow screens: the glass toolbar's trigger. Without a Home crumb beside
+  /** Narrow screens: the phone toolbar's trigger. Without a Home crumb beside
    *  it, the menu lists Home first (ADR 0076). */
   trigger?: ReactElement<ComponentProps<"button">>;
 }) {
@@ -4233,7 +4228,8 @@ function CollapsedCrumbs({
             ellipsis-truncates within it. */}
       <DropdownMenuContent
         align="start"
-        className="w-[min(22rem,calc(100vw-1.5rem))]"
+        sideOffset={14}
+        className="desktop-menu w-[min(22rem,calc(100vw-1.5rem))]"
       >
         {trigger && (
           <DropdownMenuItem onAfterClose={() => onNavigate(null, rootId)}>

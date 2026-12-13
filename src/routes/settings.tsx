@@ -20,11 +20,16 @@ import {
   LogoutIcon,
   MonitorIcon,
   MoonIcon,
+  PaletteIcon,
   PlugIcon,
+  PuzzleIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
+  SparklesIcon,
   SunIcon,
   TerminalIcon,
   TrashIcon,
+  UserIcon,
 } from "@/lib/icons";
 
 import { openAppleShortcut } from "../components/apple-shortcut-opener";
@@ -49,6 +54,7 @@ import { CustomThemePicker } from "../components/custom-theme-picker";
 import { DeleteAccountDialog } from "../components/delete-account-dialog";
 import { McpConnectDialog } from "../components/mcp-connect-dialog";
 import { McpConnections } from "../components/mcp-connections";
+import { UpgradePlans } from "../components/membership-dialog";
 import { openMembership } from "../components/membership-opener";
 import { openOpmlImport } from "../components/opml-import-opener";
 import { ProTrialOffer } from "../components/pro-trial-offer";
@@ -69,6 +75,10 @@ import {
 } from "../components/ui/accordion";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "../components/ui/native-select";
 import {
   ResponsiveMenu,
   ResponsiveMenuContent,
@@ -147,9 +157,11 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-sm font-medium text-foreground">{title}</h2>
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 tabIndex={-1} className="text-xl font-semibold tracking-tight">
+          {title}
+        </h2>
         {description && (
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
@@ -162,7 +174,7 @@ function Section({
 /** A bordered container that stacks {@link SettingRow}s with divider lines. */
 function RowGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-xl ring-1 ring-foreground/10">
+    <div className="divide-y divide-border overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10">
       {children}
     </div>
   );
@@ -262,7 +274,7 @@ function SettingRow({
   action: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 bg-card px-4 py-3 sm:flex-nowrap">
+    <div className="flex flex-wrap items-center justify-between gap-4 bg-card px-4 py-3 has-[[data-slot=switch]]:flex-nowrap sm:flex-nowrap">
       <div className="flex min-w-0 items-start gap-3">
         {icon && (
           <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">
@@ -301,7 +313,7 @@ function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+      className="inline-flex items-center gap-0.5 rounded-full bg-muted p-1"
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -315,7 +327,7 @@ function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-3 text-[0.8rem] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5",
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11 [&_svg]:size-4",
               active
                 ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/10"
                 : "text-muted-foreground hover:text-foreground",
@@ -394,56 +406,6 @@ function UsageMeter() {
   );
 }
 
-/** One upgrade card: a headline price, a supporting line, and a single primary
- *  action. `featured` gives the founding card a subtle ring. */
-function UpgradeCard({
-  name,
-  price,
-  cadence,
-  note,
-  cta,
-  onUpgrade,
-  featured,
-  busy,
-}: {
-  name: string;
-  price: string;
-  cadence: string;
-  note: ReactNode;
-  cta: string;
-  onUpgrade: () => void;
-  featured?: boolean;
-  busy: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-3 rounded-xl bg-card p-4 ring-1",
-        featured ? "ring-primary/40" : "ring-foreground/10",
-      )}
-    >
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium text-foreground">{name}</span>
-        <div className="flex items-baseline gap-1">
-          <span className="text-2xl font-semibold tracking-tight text-foreground">
-            {price}
-          </span>
-          <span className="text-sm text-muted-foreground">{cadence}</span>
-        </div>
-      </div>
-      <p className="flex-1 text-sm text-muted-foreground">{note}</p>
-      <Button
-        variant={featured ? "default" : "outline"}
-        onClick={onUpgrade}
-        disabled={busy}
-      >
-        {busy && <LoaderIcon className="animate-spin" />}
-        {cta}
-      </Button>
-    </div>
-  );
-}
-
 function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
   const [busy, setBusy] = useState(false);
   const { giftEndsAt, rewardMessage } = useMembership();
@@ -471,7 +433,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     setBusy(true);
     try {
       const { error } = await subscription.billingPortal({
-        returnUrl: "/settings",
+        returnUrl: "/settings#billing",
       });
       if (error) {
         toast.error("Couldn't open the billing portal. Please try again.");
@@ -488,7 +450,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     setBusy(true);
     try {
       const { error } = await subscription.cancel({
-        returnUrl: "/settings",
+        returnUrl: "/settings#billing",
         subscriptionId: activeSub(subs)?.stripeSubscriptionId ?? undefined,
       });
       if (error) {
@@ -623,12 +585,6 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
           )}
       </div>
 
-      <a
-        href="/redeem"
-        className="self-start text-sm underline underline-offset-4"
-      >
-        Redeem code
-      </a>
       {plan === "free" && <ProTrialOffer />}
       {giftEndsAt && !sub && (
         <p className="text-sm text-muted-foreground">
@@ -639,55 +595,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
 
       {/* A gift is not a subscription. Deliberate Pro checkout preserves its time. */}
       {(plan === "free" || (giftEndsAt && !sub)) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <UpgradeCard
-            name="Pro"
-            price="$5"
-            cadence="/ month"
-            note={
-              <>
-                Every theme, AI app connections, member feedback, and no node
-                limit. Or{" "}
-                <span className="font-medium text-foreground">
-                  $48/yr ($4/mo billed yearly)
-                </span>
-                .
-              </>
-            }
-            cta="Upgrade monthly"
-            onUpgrade={() => void upgrade("unlimited", false)}
-            busy={busy}
-          />
-          <UpgradeCard
-            name="Pro, yearly"
-            price="$48"
-            cadence="/ year"
-            note="Everything in Pro, billed once a year — that's $4/mo."
-            cta="Upgrade yearly"
-            onUpgrade={() => void upgrade("unlimited", true)}
-            busy={busy}
-          />
-          <div className="sm:col-span-2">
-            <UpgradeCard
-              name="Founding"
-              price="$99"
-              cadence="/ 3 years"
-              featured
-              note={
-                <>
-                  Support Dotflowy early and lock in three years. Limited to 50
-                  seats.{" "}
-                  <span className="text-foreground">
-                    Renews after 3 years unless you cancel — cancel anytime.
-                  </span>
-                </>
-              }
-              cta="Become a founding member"
-              onUpgrade={() => void upgrade("founding", false)}
-              busy={busy}
-            />
-          </div>
-        </div>
+        <UpgradePlans busy={busy} onUpgrade={upgrade} />
       )}
     </div>
   );
@@ -930,10 +838,7 @@ function ConnectionsSection() {
 
 function DataSection() {
   return (
-    <Section
-      title="Data"
-      description="Your whole outline — export it or bring one in. These act on everything, not just the current view."
-    >
+    <Section title="Data" description="Import or export your entire outline.">
       <RowGroup>
         <SettingRow
           icon={<FileUploadIcon />}
@@ -1227,12 +1132,12 @@ function PluginsSection() {
   return (
     <Section
       title="Plugins"
-      description="Turning one off never deletes your notes. These settings follow your account across devices."
+      description="Choose which tools appear on all your devices. Turning one off keeps your notes."
     >
       <Accordion
         value={open}
         onValueChange={(value) => setOpen(value.map(String))}
-        className="overflow-hidden rounded-xl ring-1 ring-foreground/10"
+        className="overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10"
       >
         {PLUGINS.map(({ id, anchor, name, description, off, Options }) => {
           const enabled = preferences[id];
@@ -1354,26 +1259,26 @@ function AppearanceSection() {
     );
   };
   return (
-    <div id="appearance" className="scroll-mt-20">
+    <div id="appearance">
       <Section title="Appearance">
         <RowGroup>
           {/* The color theme (ADR 0082): one row like Mode, with the choices
             in a menu (a sheet on narrow screens). */}
           <div className="flex flex-col gap-3 bg-card px-4 py-3">
             <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">Theme</div>
-                <div className="mt-0.5 text-sm text-muted-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                Theme
+                <Badge variant="secondary">
                   {membership.state === "ready" && membership.plan !== "free"
                     ? "Included with your subscription"
                     : "Included with Pro"}
-                </div>
+                </Badge>
               </div>
               <ResponsiveMenu title="Theme">
                 <ResponsiveMenuTrigger
                   aria-label={`Theme, ${colorThemeLabel(colorTheme)}`}
                   disabled={membership.state !== "ready"}
-                  className="inline-flex h-8 max-w-48 shrink-0 items-center gap-2 rounded-lg bg-muted pr-2 pl-3 text-[0.8rem] font-medium text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+                  className="inline-flex h-10 max-w-48 shrink-0 items-center gap-2 rounded-full bg-muted px-3 text-sm font-medium text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 max-md:max-w-[55%] [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
                 >
                   <ThemeSwatch id={colorTheme} />
                   <span className="truncate">
@@ -1430,36 +1335,54 @@ function AppearanceSection() {
             )}
             {preview ? (
               <div
-                className="flex flex-col gap-3 rounded-lg bg-muted p-3"
+                className="flex flex-col gap-3 rounded-3xl bg-muted p-3"
                 role="status"
               >
-                <p className="text-sm font-medium">
-                  Previewing {colorThemeLabel(preview)}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Try it here. Unlock themes to keep your choice on every
-                  device.
-                </p>
-                <ul className="theme-preview list-inside list-disc rounded-lg bg-background p-3 text-sm">
-                  <li>Room for your next idea</li>
-                  <li>A little more space to think</li>
-                </ul>
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => openMembership("themes")}>
-                    Unlock themes
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="pl-1 text-sm font-medium">
+                    Previewing {colorThemeLabel(preview)}
+                  </p>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
+                    className="max-md:min-h-11"
                     onClick={endColorThemePreview}
                   >
                     End preview
                   </Button>
                 </div>
+                <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-[17px] leading-relaxed text-foreground">
+                  <p className="mb-3 text-xl font-semibold tracking-tight">
+                    Weekend at the lake
+                  </p>
+                  <ul className="list-disc pl-5 marker:text-muted-foreground">
+                    <li>
+                      Plan the hike
+                      <ul className="my-1 list-disc border-l pl-6">
+                        <li>Pick a trail</li>
+                        <li>Pack binoculars</li>
+                      </ul>
+                    </li>
+                    <li>Watch the sunset</li>
+                  </ul>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                  <p className="text-sm text-muted-foreground">
+                    This preview won’t change your saved theme.
+                  </p>
+                  <Button
+                    size="sm"
+                    className="max-md:min-h-11"
+                    onClick={() => openMembership("themes")}
+                  >
+                    Unlock themes
+                  </Button>
+                </div>
               </div>
             ) : membership.plan === "free" ? (
               <p className="text-sm text-muted-foreground">
-                Dotflowy is free. Try any other palette before you subscribe.
+                The default Dotflowy theme is free. You can preview other themes
+                before subscribing.
               </p>
             ) : null}
             {membership.state === "error" && (
@@ -1652,10 +1575,10 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   };
 
   return (
-    <div id="experiments" className="scroll-mt-20">
+    <div id="experiments">
       <Section
         title="Experiments"
-        description="Opt in to features that are still being tested. These follow your account across devices."
+        description="Try features in development across all your devices."
       >
         <Accordion
           multiple
@@ -1765,52 +1688,138 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   );
 }
 
+const sections = [
+  { id: "appearance", title: "Appearance", icon: PaletteIcon },
+  { id: "plugins", title: "Plugins", icon: PuzzleIcon },
+  { id: "connections", title: "Connections", icon: PlugIcon },
+  { id: "experiments", title: "Experiments", icon: SparklesIcon },
+  { id: "account", title: "Account", icon: UserIcon },
+  { id: "billing", title: "Plan & billing", icon: ShieldCheckIcon },
+  { id: "data", title: "Data", icon: DownloadIcon },
+];
+
 function SettingsPage() {
   const subscriptions = useMembership();
-  const plan = subscriptions.plan;
+  const navigate = Route.useNavigate();
+  const [current, setCurrent] = useState("appearance");
+
+  function jumpToSection(id: string) {
+    document
+      .getElementById(id)
+      ?.querySelector("h2")
+      ?.focus({ preventScroll: true });
+    void navigate({ hash: id });
+  }
+
+  useEffect(() => {
+    if (
+      !window.location.hash &&
+      new URLSearchParams(window.location.search).has("checkout")
+    ) {
+      void navigate({ hash: "billing", search: true, replace: true });
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    const items = sections
+      .map(({ id }) => document.getElementById(id)!)
+      .reverse();
+    function updateSection() {
+      const atEnd =
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 1;
+      const active = atEnd
+        ? items[0]
+        : items.find(
+            (item) =>
+              item.getBoundingClientRect().top <= window.innerHeight / 3,
+          );
+      setCurrent(active?.id ?? "appearance");
+    }
+    updateSection();
+    window.addEventListener("scroll", updateSection);
+    window.addEventListener("resize", updateSection);
+    return () => {
+      window.removeEventListener("scroll", updateSection);
+      window.removeEventListener("resize", updateSection);
+    };
+  }, []);
 
   return (
     <main className="min-h-dvh bg-background">
-      {/* Minimal page header: back to the outline + title. The outline's own
-          header (Header.tsx) doesn't render on this route, so /settings carries
-          its own chrome. */}
-      <header className="sticky top-[env(titlebar-area-height,0px)] z-10 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-3 sm:px-6">
+      <header className="sticky top-[env(titlebar-area-height,0px)] z-10 bg-background">
+        <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-3 sm:px-6">
           <Button
-            variant="ghost"
-            size="icon-sm"
+            variant="outline"
+            size="icon"
+            className="rounded-full shadow-xs [@media(pointer:coarse)]:size-11"
             nativeButton={false}
             render={<Link to="/" />}
             aria-label="Back to outline"
           >
             <ArrowLeftIcon />
           </Button>
-          <h1 className="text-base font-semibold text-foreground">Settings</h1>
+          <h1 className="text-base font-semibold">Settings</h1>
+          <NativeSelect
+            aria-label="Jump to section"
+            value={current}
+            onChange={(event) => jumpToSection(event.target.value)}
+            className="ml-auto md:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:pl-4"
+          >
+            {sections.map(({ id, title }) => (
+              <NativeSelectOption key={id} value={id}>
+                {title}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-2xl flex-col gap-10 px-4 py-8 sm:px-6">
-        <div id="billing" className="scroll-mt-20">
-          <Section
-            title="Plan & billing"
-            description="Your plan, usage, and payment."
-          >
-            <PlanBilling {...subscriptions} />
-          </Section>
-        </div>
-        <ConnectionsSection />
-        <PluginsSection />
-        <AppearanceSection />
-        <ExperimentsSection plan={plan} />
-        <details className="border-t pt-4">
-          <summary className="cursor-pointer text-sm text-muted-foreground">
-            Other settings
-          </summary>
-          <div className="mt-6 flex flex-col gap-10">
+      <div className="mx-auto flex max-w-4xl items-start gap-10 px-4 pt-4 pb-20 sm:px-6 md:pt-6">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-[calc(5rem+env(titlebar-area-height,0px))] hidden max-h-[calc(100dvh-6rem)] w-44 shrink-0 flex-col gap-1 overflow-y-auto md:flex"
+        >
+          {sections.map(({ id, title, icon: Icon }) => (
+            <Button
+              key={id}
+              variant="ghost"
+              onClick={() => jumpToSection(id)}
+              aria-current={current === id ? "location" : undefined}
+              className={cn(
+                "h-10 justify-start gap-3 rounded-full px-3 [@media(pointer:coarse)]:min-h-11",
+                current === id
+                  ? "bg-(--chrome-selected)"
+                  : "font-normal text-muted-foreground",
+                id === "account" && "mt-4",
+              )}
+            >
+              <Icon />
+              {title}
+            </Button>
+          ))}
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col gap-12 [&>div]:scroll-mt-[calc(5rem+env(titlebar-area-height,0px))]">
+          <AppearanceSection />
+          <div id="plugins">
+            <PluginsSection />
+          </div>
+          <div id="connections">
+            <ConnectionsSection />
+          </div>
+          <ExperimentsSection plan={subscriptions.plan} />
+          <div id="account">
             <AccountSection />
+          </div>
+          <div id="billing">
+            <Section title="Plan & billing">
+              <PlanBilling {...subscriptions} />
+            </Section>
+          </div>
+          <div id="data">
             <DataSection />
           </div>
-        </details>
+        </div>
       </div>
     </main>
   );

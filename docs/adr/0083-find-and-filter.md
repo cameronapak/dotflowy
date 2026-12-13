@@ -50,13 +50,13 @@ their existing detents ([0066](./0066-narrow-screen-menu-drawers.md)).
    searches do not offer that overflow handoff: their typo-tolerant matches can
    differ from Filter's literal substring matches. Shift+Enter and Filter in
    place remain available for every query and apply it to the current route.
-4. Tag clicks continue adding terms to the local filter. Empty Filter uses the
-   Find + fixes design: a place-specific heading, plain-language explanation,
-   primary Find everywhere action, and a short recovery list. Find opens with the
+4. Tag clicks continue adding terms to the local filter. Empty Filter shows a
+   place-specific heading and only suggests changes that reveal matches. The
+   primary action is Edit search at Home or Find everywhere inside a node. Find opens with the
    query prefilled without changing the view first. Show completed appears only
    when enabling the existing setting reveals matches. Up to two Remove term
    suggestions rank by positive result count, excluding OR and adjacent operands.
-   Clear filter always finishes the list. Counts use the same scoped view-filter
+   Clear filter sits beside the primary action. Counts use the same scoped view-filter
    path, hide rules, and mirror behavior as the outline, only while empty.
 5. Selecting a saved query in Find fills the palette without navigating.
    Shift+Enter applies it locally. Selecting one from the filter popover still

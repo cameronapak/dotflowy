@@ -88,6 +88,7 @@ export function ResponsiveMenuTrigger(
 export function ResponsiveMenuContent({
   children,
   align,
+  sideOffset,
   className,
 }: ComponentProps<typeof DropdownMenuContent>) {
   const mobile = useContext(MobileMenu);
@@ -121,7 +122,11 @@ export function ResponsiveMenuContent({
       </div>
     </MenuSheetContent>
   ) : (
-    <DropdownMenuContent align={align} className={className}>
+    <DropdownMenuContent
+      align={align}
+      sideOffset={sideOffset}
+      className={className}
+    >
       <DropdownMenuGroup>{children}</DropdownMenuGroup>
     </DropdownMenuContent>
   );

@@ -587,7 +587,9 @@ function FocusSurface({
           ? "flex min-h-dvh flex-col p-3"
           : cn(
               "w-full transition-colors duration-200 motion-reduce:transition-none",
-              fill ? "bg-primary text-primary-foreground" : "bg-muted/30",
+              fill
+                ? "overflow-hidden bg-primary text-primary-foreground max-md:mx-3 max-md:mb-1 max-md:w-auto max-md:rounded-3xl"
+                : "bg-muted/30",
             ),
       )}
     >
@@ -596,7 +598,7 @@ function FocusSurface({
           "flex min-w-0 gap-2",
           card
             ? "flex-col gap-1.5"
-            : "relative mx-auto max-w-[720px] flex-wrap items-center px-6 py-2 max-sm:px-4",
+            : "relative mx-auto max-w-[720px] flex-wrap items-center px-6 py-2 max-md:gap-1 max-md:py-1 max-md:pr-1 max-md:pl-3",
         )}
       >
         {card && (
@@ -608,7 +610,12 @@ function FocusSurface({
           <>
             {/* A floor for the title: crowded controls wrap to a second line
                 instead of squeezing what you set out to do away. */}
-            <div className="flex min-w-0 flex-1 basis-72 items-center gap-2 max-sm:basis-full">
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 basis-72 items-center gap-2",
+                !card && !up && !breaking && "max-md:basis-12",
+              )}
+            >
               {task && (
                 <Checkbox
                   aria-label="Complete focused task"
@@ -619,7 +626,13 @@ function FocusSurface({
                   }}
                 />
               )}
-              <span className={cn("shrink-0 font-medium", !up && "opacity-75")}>
+              <span
+                className={cn(
+                  "shrink-0 font-medium",
+                  !up && "opacity-75",
+                  !card && !up && !breaking && "max-md:sr-only",
+                )}
+              >
                 {session.phase === "ready"
                   ? "Next"
                   : breaking
@@ -654,7 +667,7 @@ function FocusSurface({
               <Button
                 variant="outline"
                 size="sm"
-                className={outline}
+                className={cn(outline, !card && "max-md:hidden")}
                 onClick={returnToFocus}
               >
                 Return
@@ -665,6 +678,9 @@ function FocusSurface({
         <div
           className={cn(
             "flex items-center gap-1",
+            !card &&
+              session.phase !== "reflect" &&
+              "max-md:flex-wrap max-md:gap-0 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11",
             session.phase === "reflect" && "w-full",
             card && "flex-wrap",
           )}

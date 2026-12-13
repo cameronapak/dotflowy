@@ -67,9 +67,7 @@ type SelectionHandoff = {
 
 let pendingSelectionHandoff: SelectionHandoff | null = null;
 
-export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
-  const { weekStart, weekStrip } = useEditorFeatures();
-  useDateRouteAlias();
+export function useVisibleDay() {
   const params = useParams({ strict: false });
   const rootId = params.nodeId ?? null;
   // Reactive: the zoom root's scaffold key (null unless it maps to a scaffold
@@ -86,7 +84,13 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   // in view, not the route's anchor day.
   const streamView = useStreamView();
   const inStream = routeDay !== null && streamView?.anchor === routeDay;
-  const dayKey = inStream ? streamView.inView : routeDay;
+  return { dayKey: inStream ? streamView.inView : routeDay, inStream };
+}
+
+export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
+  const { weekStart, weekStrip } = useEditorFeatures();
+  useDateRouteAlias();
+  const { dayKey, inStream } = useVisibleDay();
 
   const reduceMotion = useReducedMotion();
   // Ephemeral paging offset from the zoomed day's week (ADR 0054, decision 5):
@@ -155,7 +159,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   const paged = offset !== 0;
 
   const iconBtn =
-    "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
+    "flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:size-11";
 
   return (
     <nav
@@ -198,7 +202,10 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           )}
           <span
             data-testid="week-calendar-week-range"
-            className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] leading-none text-muted-foreground"
+            className={cn(
+              "shrink-0 text-xs text-muted-foreground max-[420px]:hidden",
+              !paged && "max-md:hidden",
+            )}
           >
             {weekRange}
           </span>
@@ -207,7 +214,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
               type="button"
               aria-label="Back to the current week"
               data-testid="week-calendar-snapback"
-              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:min-h-11"
               onClick={() => {
                 setSelectionHandoff(null);
                 setOffset(0);
@@ -279,7 +286,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                   getCtx().nav.open(dateTarget(key));
                 }}
                 className={cn(
-                  "group relative flex w-full scale-100 flex-col items-center gap-0.5 rounded-md border-2 border-transparent px-1 py-1.5 text-xs transition-[color,background-color,border-color,transform] after:pointer-events-none after:absolute after:-inset-1 after:rounded-md after:border-[3px] after:border-transparent after:content-[''] data-[external-drop-active]:scale-[1.03] data-[external-drop-active]:border-primary data-[external-drop-active]:bg-muted! data-[external-drop-active]:text-foreground! data-[external-drop-active]:after:border-primary/20",
+                  "group relative flex min-h-11 w-full scale-100 flex-col items-center gap-0.5 rounded-2xl border-2 border-transparent px-1 py-1.5 text-xs transition-[color,background-color,border-color,transform] after:pointer-events-none after:absolute after:-inset-1 after:rounded-2xl after:border-[3px] after:border-transparent after:content-[''] data-[external-drop-active]:scale-[1.03] data-[external-drop-active]:border-primary data-[external-drop-active]:bg-muted! data-[external-drop-active]:text-foreground! data-[external-drop-active]:after:border-primary/20",
                   selected
                     ? "text-primary-foreground"
                     : isToday
@@ -300,7 +307,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                     data-week-calendar-selection=""
                     style={selectionStyle}
                     className={cn(
-                      "absolute inset-0 rounded-md bg-primary group-data-[external-drop-active]:hidden",
+                      "absolute inset-0 rounded-2xl bg-primary group-data-[external-drop-active]:hidden",
                       !reduceMotion &&
                         selectionInitialX !== 0 &&
                         "week-calendar-selection-slide",

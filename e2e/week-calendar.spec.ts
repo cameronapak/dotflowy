@@ -279,6 +279,14 @@ test("clicking a day with no note opens it empty, writes nothing, and typing cre
   expect(writes).toEqual([]);
 
   // The first keystroke creates the day, and every keystroke lands in it.
+  const view = page.getByRole("button", { name: "View options" });
+  const actions = page.getByRole("menuitem", { name: "Node actions" });
+  await view.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Collapse all" }),
+  ).toBeVisible();
+  await expect(actions).toHaveCount(0);
+  await view.click();
   await page.locator(`[data-stream-entry="${NEW}"]`).click();
   await page.keyboard.type("Gym at 7 #work");
   await expect(
@@ -294,6 +302,9 @@ test("clicking a day with no note opens it empty, writes nothing, and typing cre
   // A filter needs a real root: the date resolves to the new note.
   // Writing hides the chrome until the pointer moves or Escape.
   await page.keyboard.press("Escape");
+  await view.click();
+  await expect(actions).toBeVisible();
+  await view.click();
   await page.locator("[data-tag]", { hasText: "work" }).first().click();
   await expect(page).not.toHaveURL(new RegExp(`/${NEW}`));
   await expect(page).toHaveURL(/[?&]q=/);

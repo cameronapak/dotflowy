@@ -357,7 +357,7 @@ test("title undo returns to the editing root and Cmd+K can redo it", async ({
   await page.mouse.move(0, 0);
   await page
     .getByRole("navigation", { name: "Breadcrumb", exact: true })
-    .getByRole("button", { name: "", exact: true })
+    .getByRole("button", { name: "Home", exact: true })
     .click();
   await expect(page).toHaveURL(/\/$/);
   const row = page.locator(

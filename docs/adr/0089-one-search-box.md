@@ -27,22 +27,30 @@ to keep working in the filtered view. This amends
    outline order (0083 #2's nearby partition, now visible as headings instead
    of a "here" label). The 50-row cap applies after that partition; when this
    node fills it, a line still counts what is left everywhere else. At Home
-   there is no narrower place, so one **Nodes · n** section lists everything. Commands stay mixed into the same list, in their
+   there is no narrower place, so one **Nodes · n** section lists everything. Literal matches lead so Enter opens a matching note before a similarly named command. Commands follow in their
    own **Commands** section, with no `>` prefix. Cam asked for the robust
    choice; a prefix would hide commands from people who never learn it.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
-   (Everywhere, This node, Commands, each with a live count), **Narrow** (0083
-   #8's six include/exclude shortcuts, stacked), and **Saved**. Phones show
-   scope tabs and the horizontal shortcut row instead; on phones they scroll
+   (Everywhere, This node, Commands, each with a live count), **Filters** (expand
+   for Match and the six include/exclude shortcuts), and **Saved**. On both
+   layouts the four binary filters have inline Yes and No choices. Choosing
+   the pressed answer again clears it. Tags and highlights keep their menus
+   because each can have several values. After opening a result, a core pill
+   in the shared subheader shows the previous query and returns to that result
+   in Find. Empty
+   Find on both layouts starts with compact focused actions and bookmarks, or four
+   quick actions when neither is present. Commands still browses the full
+   list. Typing restores descriptions. Phones show
+   scope tabs and expandable vertical filters with a count and collapsed summary. They scroll
    away with the results so a short keyboard viewport keeps room for rows.
-   Rail, tab, saved, and footer controls keep Enter and Tab for themselves
+   Rail, tab, saved, and outline controls keep Enter and Tab for themselves
    instead of running the highlighted row. Choosing a scope never
    changes the layout, which keeps 0083 #9's rejection of a mode toggle that
    swaps pages. The scope label is the generic "This node", not the node's
    name: Cam found the node's name harder to read at a glance.
 3. **Show in outline replaces the resident filter input.** Shift+Enter, or the
-   **Show in outline** button (the desktop footer, or beside the phone scope
-   tabs, whenever there is a query), writes `?q=` for the current route, closes
+   **Show in outline** button (inside the desktop search field or below the
+   phone shortcuts, for nonempty node searches), writes `?q=` for the current route, closes
    Find, and focuses the pill. The filter semantics, recovery, retention,
    and mirror rules in 0047 and 0083 #4 are unchanged. An emptied query clears
    `?q=`.

@@ -156,17 +156,17 @@ export function FeedbackDialog() {
       }}
     >
       <DialogContent
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
-        showCloseButton={!busy}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg"
+        showCloseButton={stage === "review" && !busy}
       >
         <DialogHeader>
           <DialogTitle>
             {stage === "review" ? "Review feedback" : "Send feedback"}
           </DialogTitle>
           <DialogDescription>
-            {paid
-              ? "Send a bug, idea, or question straight to Cam. Ideas help shape Dotflowy, but aren't a promise of delivery."
-              : "Report a problem straight to Cam. Bug reports are free on every plan."}
+            {kind === "bug"
+              ? "Report a problem directly to Cam on any plan."
+              : "Send feedback directly to Cam."}
           </DialogDescription>
         </DialogHeader>
 
@@ -199,10 +199,12 @@ export function FeedbackDialog() {
             )}
 
             {stage === "edit" ? (
-              <form onSubmit={review} className="flex flex-col gap-5">
+              <form onSubmit={review} className="flex flex-col gap-4">
                 <FieldGroup>
                   <FieldSet>
-                    <FieldLegend variant="label">Feedback type</FieldLegend>
+                    <FieldLegend variant="label" className="sr-only">
+                      Feedback type
+                    </FieldLegend>
                     <ToggleGroup
                       value={[kind]}
                       onValueChange={(values) => {
@@ -215,8 +217,8 @@ export function FeedbackDialog() {
                           setKind(next);
                       }}
                       aria-label="Feedback type"
-                      variant="outline"
-                      className="[&_[aria-pressed=true]]:border-foreground [&_[aria-pressed=true]]:bg-foreground [&_[aria-pressed=true]]:text-background"
+                      spacing={1}
+                      className="rounded-full bg-muted p-1 [&_[aria-pressed=true]]:bg-foreground [&_[aria-pressed=true]]:text-background [&_button]:rounded-full [&_button]:px-4 [&_button]:max-md:min-h-11"
                     >
                       <ToggleGroupItem value="bug">Bug</ToggleGroupItem>
                       <ToggleGroupItem value="idea">Idea</ToggleGroupItem>
@@ -259,13 +261,12 @@ export function FeedbackDialog() {
                           value={message}
                           maxLength={5000}
                           required
-                          rows={5}
+                          rows={4}
+                          className="min-h-24 rounded-2xl p-3"
                           onChange={(event) => setMessage(event.target.value)}
                         />
                         <FieldDescription>
-                          {message.length}/5000 characters. Only include text
-                          you want to share; no outline content is collected
-                          automatically.
+                          {message.length}/5000 characters
                         </FieldDescription>
                       </Field>
                       <Collapsible.Root>
@@ -336,34 +337,33 @@ export function FeedbackDialog() {
                     </>
                   )}
                 </FieldGroup>
-                {membership.state === "ready" && membership.plan === "free" && (
+                {kind === "idea" &&
+                  membership.state === "ready" &&
+                  membership.plan === "free" && (
+                    <p className="text-sm text-muted-foreground">
+                      <Link
+                        to="/settings"
+                        hash="billing"
+                        onClick={() => setOpen(false)}
+                        className="font-medium text-foreground underline underline-offset-4"
+                      >
+                        Subscribe to Dotflowy
+                      </Link>{" "}
+                      to send a private idea.
+                    </p>
+                  )}
+                {allowed && (
                   <p className="text-sm text-muted-foreground">
-                    <Link
-                      to="/settings"
-                      hash="billing"
-                      onClick={() => setOpen(false)}
-                      className="font-medium text-foreground underline underline-offset-4"
-                    >
-                      Subscribe to Dotflowy
-                    </Link>{" "}
-                    to share ideas directly with Cam. Subscriber ideas get extra
-                    weight; urgent bugs come first on every plan.
+                    We attach your account, plan
+                    {membership.state === "ready" && membership.plan
+                      ? ` (${PLAN_LABELS[membership.plan]})`
+                      : ""}
+                    , and app version privately. We never collect notes or
+                    screenshots automatically. Your email receipt omits your
+                    message.
                   </p>
                 )}
-                <p className="text-sm text-muted-foreground">
-                  {paid && "Thank you for supporting Dotflowy. "}
-                  Your account, plan
-                  {membership.state === "ready" && membership.plan
-                    ? ` (${PLAN_LABELS[membership.plan]})`
-                    : ""}
-                  , and app version are attached privately. No notes or
-                  screenshots are collected automatically.
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  We'll send a receipt to your account email, without your
-                  feedback text.
-                </p>
-                <DialogFooter>
+                <DialogFooter className="sticky -bottom-4 flex-row justify-end rounded-b-3xl bg-popover [&_button]:max-md:min-h-11">
                   <Button
                     type="button"
                     variant="outline"
@@ -381,7 +381,7 @@ export function FeedbackDialog() {
                 <>
                   <p className="text-sm capitalize">{attempt.kind}</p>
                   <p
-                    className="max-h-[35dvh] overflow-auto rounded-md bg-muted p-3 break-words whitespace-pre-wrap"
+                    className="max-h-[35dvh] overflow-auto rounded-2xl bg-muted p-3 break-words whitespace-pre-wrap"
                     data-testid="feedback-review"
                   >
                     {attempt.message}
@@ -407,7 +407,7 @@ export function FeedbackDialog() {
                       back and choose Bug.
                     </FieldError>
                   )}
-                  <DialogFooter>
+                  <DialogFooter className="sticky -bottom-4 flex-row justify-end rounded-b-3xl bg-popover [&_button]:max-md:min-h-11">
                     <Button
                       variant="outline"
                       disabled={busy}

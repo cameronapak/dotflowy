@@ -1,23 +1,25 @@
-import { Sheet } from "@onlymoein/liquidglass";
 import {
   useContext,
-  useEffect,
-  useLayoutEffect,
   useRef,
+  useState,
+  type CSSProperties,
   type ReactNode,
-  type ComponentProps,
 } from "react";
 import { OverlayTriggerStateContext } from "react-aria-components/Dialog";
 
-import { useTheme } from "./theme-provider";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 
+import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
+
+/** A narrow-screen bottom sheet (ADR 0066): the shadcn Drawer in the Soft
+ *  style, sized to its content up to nearly the full screen. */
 export default function MenuSheetContent({
   title,
   children,
   isOpen,
   onOpenChange,
   onAfterClose,
-  detents,
+  fullHeight,
 }: {
   title: string;
   children: ReactNode;
@@ -25,87 +27,105 @@ export default function MenuSheetContent({
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   onAfterClose?: () => void;
-  detents?: ComponentProps<typeof Sheet>["detents"];
+  /** Open at full height, for content that grows while open (search). */
+  fullHeight?: boolean;
 }) {
   const trigger = useContext(OverlayTriggerStateContext);
-  const { theme } = useTheme();
   const open = isOpen ?? trigger?.isOpen ?? false;
   const setOpen = onOpenChange ?? trigger?.setOpen;
-  const host = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  // The sheet rests on the visible viewport, which iOS shrinks for a docked
+  // keyboard and pans to reveal a field, not on the layout viewport.
+  const { height, offsetTop } = useKeyboardViewport();
+  const below = Math.max(
+    0,
+    document.documentElement.clientHeight - offsetTop - height,
+  );
   const input = useRef<"pointer" | "keyboard" | null>(null);
-  const keyboardOpen = useRef(false);
-  const afterClose = useRef(onAfterClose);
-  useLayoutEffect(() => {
-    afterClose.current = onAfterClose;
-  }, [onAfterClose]);
-
-  useEffect(() => {
-    const dialog = host.current?.querySelector("dialog");
-    if (!dialog) return;
-    // Native close, not the start of exit: link edits and dialog handoffs must
-    // wait until the top layer releases focus and makes the page interactive.
-    const closed = () => {
-      const focused = document.activeElement;
-      if (
-        focused instanceof HTMLElement &&
-        focused.hasAttribute("data-sheet-trigger")
-      ) {
-        focused.toggleAttribute(
-          "data-sheet-pointer-dismissed",
-          input.current === "pointer",
-        );
-      }
-      input.current = null;
-      keyboardOpen.current = false;
-      afterClose.current?.();
-    };
-    dialog.addEventListener("close", closed);
-    return () => dialog.removeEventListener("close", closed);
-  }, []);
+  // Read the opener as the sheet starts opening, before focus moves into it.
+  const [wasOpen, setWasOpen] = useState(open);
+  // Lazy content can first mount already open: read the trigger then too.
+  const [keyboardOpen, setKeyboardOpen] = useState(() => {
+    const opener = document.activeElement;
+    return (
+      open &&
+      opener instanceof HTMLElement &&
+      opener.hasAttribute("data-sheet-keyboard-open")
+    );
+  });
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    const opener = document.activeElement;
+    if (open)
+      setKeyboardOpen(
+        opener instanceof HTMLElement &&
+          opener.hasAttribute("data-sheet-keyboard-open"),
+      );
+  }
 
   return (
     <div
-      ref={host}
       className="contents"
-      data-theme={theme === "system" ? undefined : theme}
       onPointerDownCapture={() => {
         input.current = "pointer";
       }}
-      onKeyDownCapture={(event) => {
+      onKeyDownCapture={() => {
         input.current = "keyboard";
-        // Base UI's parent dialog must not also handle this child's Escape.
-        if (event.key === "Escape") event.stopPropagation();
-      }}
-      onFocusCapture={(event) => {
-        if (
-          event.relatedTarget instanceof HTMLElement &&
-          event.relatedTarget.hasAttribute("data-sheet-trigger")
-        ) {
-          keyboardOpen.current = event.relatedTarget.hasAttribute(
-            "data-sheet-keyboard-open",
-          );
-        }
-        if (!(event.target instanceof HTMLDialogElement)) return;
-        // Touch/mouse openings keep focus on the named dialog, not a menu row.
-        // Requested form fields and keyboard/assistive openings still get a
-        // useful initial control, without panning the native modal viewport.
-        event.target
-          .querySelector<HTMLElement>(
-            keyboardOpen.current
-              ? '[data-sheet-autofocus], [autofocus], button[role^="menuitem"]:not(:disabled)'
-              : "[data-sheet-autofocus], [autofocus]",
-          )
-          ?.focus({ preventScroll: true });
       }}
     >
-      <Sheet
-        aria-label={title}
+      <Drawer
         open={open}
-        onOpenChange={setOpen}
-        detents={detents}
+        onOpenChange={(next) => setOpen?.(next)}
+        showSwipeHandle
+        // After the exit and Base UI's focus return (a microtask on unmount):
+        // link edits and dialog handoffs must not have their focus taken back.
+        onOpenChangeComplete={(next) => {
+          if (next) return;
+          setTimeout(() => {
+            const focused = document.activeElement;
+            if (
+              focused instanceof HTMLElement &&
+              focused.hasAttribute("data-sheet-trigger")
+            ) {
+              focused.toggleAttribute(
+                "data-sheet-pointer-dismissed",
+                input.current === "pointer",
+              );
+            }
+            input.current = null;
+            onAfterClose?.();
+          });
+        }}
       >
-        {children}
-      </Sheet>
+        <DrawerContent
+          ref={popup}
+          className="menu-sheet"
+          data-full-height={fullHeight || undefined}
+          // SAFETY: CSSProperties has no index for custom properties; both keys
+          // are CSS variables with string values, which React passes through.
+          style={
+            {
+              "--sheet-top": `${offsetTop}px`,
+              "--sheet-below": `${below}px`,
+            } as CSSProperties
+          }
+          // Touch/mouse openings keep focus on the named sheet, not a menu
+          // row. Requested form fields and keyboard openings still get a
+          // useful first control, without scrolling the page.
+          initialFocus={() => {
+            return (
+              popup.current?.querySelector<HTMLElement>(
+                keyboardOpen
+                  ? '[data-sheet-autofocus], [autofocus], button[role^="menuitem"]:not(:disabled)'
+                  : "[data-sheet-autofocus], [autofocus]",
+              ) ?? popup.current
+            );
+          }}
+        >
+          <DrawerTitle className="sr-only">{title}</DrawerTitle>
+          <div className="menu-sheet-content">{children}</div>
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 }

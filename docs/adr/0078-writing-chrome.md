@@ -7,8 +7,8 @@ status: accepted
 Cam tested the prototype and approved shipping and deployment. Native phone
 keyboard and VoiceOver behavior remain outside the browser-emulation evidence.
 
-Typing in a node fades the header, contextual subheaders, mobile navigation
-dock, and Add node button to zero opacity. It works with or without Spotlight,
+Typing in a node fades the header, contextual subheaders and Add node
+button to zero opacity. It works with or without Spotlight,
 including zoomed titles. Focus alone does not hide navigation.
 Mouse or pen movement, a pointer press, scrolling, Escape, Tab, leaving the
 editor, or leaving the window restores it. On touch screens, tap or scroll to

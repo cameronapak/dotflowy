@@ -560,21 +560,6 @@
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
-.themed,
-.themed [data-theme] {
-  --lg-sheet-opaque: var(--popover);
-  --lg-surface: color-mix(in srgb, var(--popover) 86%, transparent);
-  --lg-separator: var(--border);
-  --lg-foreground: var(--foreground);
-  --lg-muted: var(--muted-foreground);
-}
-
-:root.themed .mobile-glass-header,
-:root.themed .mobile-actions-bar,
-:root.themed .mobile-navigation {
-  --lg-glass-tinted: color-mix(in srgb, var(--background) 96%, transparent);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -633,6 +618,23 @@
 
   .outline-header-desktop button {
     max-height: env(titlebar-area-height, 100%);
+  }
+
+  /* The full-window presentation covers the outline's draggable header. */
+  .presentation-toolbar {
+    padding-top: calc(
+      env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px) + 12px
+    );
+  }
+
+  .presentation-toolbar::before {
+    content: "";
+    position: absolute;
+    top: env(titlebar-area-y, 0px);
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 0px);
+    -webkit-app-region: drag;
   }
 }
 
@@ -697,10 +699,9 @@ body:has(.outline-shell) {
 }
 
 .theme-mountain-lake .theme-preview::before {
-  background-position: left center;
-  background-size: auto 100%;
-  transform: scaleX(-1);
-  mask-image: linear-gradient(to right, black, transparent 45%);
+  background-size: cover;
+  mask-image: none;
+  opacity: 0.28;
 }
 
 @media print, (forced-colors: active), (prefers-contrast: more) {
@@ -754,187 +755,153 @@ body:has(.outline-shell) {
   scroll-padding-block: 8px;
 }
 
-/* ADR 0076: navigation below, actions above. Package selectors stay scoped. */
-.mobile-navigation {
-  --lg-foreground: var(--foreground);
-  --lg-tab-accent: var(--foreground);
-  --lg-ring: var(--foreground);
-  --lg-dark: initial;
-  --lg-contrast-small: 0.314;
-  --lg-brightness-small: 1.511;
-  --lg-saturate-small: 2;
-  --dock-tab-width: clamp(100px, calc((100vw - 64px) / 2), 132px);
-  position: absolute;
-  z-index: 20;
-  /* The shell is already inside body's safe-area padding. */
-  bottom: 16px;
-  left: 16px;
-  right: 16px;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-  /* It mounts once its tabs are known, so rise in rather than pop. No forwards
-     fill: once in, the entrance must not pin opacity or transform over later
-     transitions such as scrolling away. */
-  animation: mobile-navigation-enter 300ms cubic-bezier(0.23, 1, 0.32, 1)
-    backwards;
-}
-
-@keyframes mobile-navigation-enter {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.96);
+@media (pointer: coarse) {
+  /* Together with the 50vh bottom margin, keep a viewport of scrollable
+     content even on short lists so the selection bar can anchor rows (ADR 0099). */
+  .outline-scroll > [role="region"] {
+    min-height: 50vh;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mobile-navigation {
-    animation: none;
-  }
+/* Issue #581: chrome is opaque, with a soft shadow in place of
+   hairline borders, so no surface blurs what scrolls beneath it. */
+:root {
+  --chrome-surface: var(--background);
+  --chrome-selected: color-mix(
+    in oklab,
+    var(--foreground) 8%,
+    var(--background)
+  );
+  --chrome-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 7%, transparent),
+    0 6px 20px rgb(0 0 0 / 0.1);
 }
 
-.dark .mobile-navigation {
-  --lg-dark: opacity(1);
-  --lg-contrast-small: 0.68;
-  --lg-brightness-small: 0.98;
-  --lg-saturate-small: 1.6;
+.dark {
+  /* A shadow alone can't separate controls from a near-black page. Mix in
+     sRGB so even pure black gets a visible step at each level. */
+  --chrome-surface: color-mix(
+    in srgb,
+    var(--foreground) 10%,
+    var(--background)
+  );
+  --chrome-selected: color-mix(
+    in srgb,
+    var(--foreground) 12%,
+    var(--chrome-surface)
+  );
+  --chrome-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent),
+    0 6px 20px rgb(0 0 0 / 0.32);
 }
 
-.mobile-navigation[hidden] {
-  display: none;
+.desktop-tools,
+.desktop-menu,
+.desktop-find > [aria-hidden="true"],
+.quick-add-popup {
+  background: var(--chrome-surface);
+  box-shadow: var(--chrome-shadow);
 }
 
-/* Issue #610: the dock slides below the screen while the reader scrolls down,
-   and steps aside for sheets, capture, and the selection actions. `translate` leaves
-   `transform` to the dock's entrance. Keyboard focus brings it back. */
-.mobile-navigation {
-  transition:
-    translate 300ms cubic-bezier(0.23, 1, 0.32, 1),
-    opacity 200ms ease;
+.desktop-find > div {
+  border-radius: 1.5rem;
 }
 
-.mobile-navigation[data-away]:not(:focus-within),
-body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
-  .mobile-navigation {
-  translate: 0 calc(100% + 24px);
+.desktop-find [cmdk-item] {
+  border-radius: 0.875rem;
+  min-height: 2.25rem;
 }
 
-.mobile-navigation[data-away]:not(:focus-within) > *,
-body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
-  .mobile-navigation
-  > * {
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mobile-navigation[data-away]:not(:focus-within),
-  body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
-    .mobile-navigation {
-    translate: none;
-    opacity: 0;
-  }
-}
-
-.mobile-navigation > * {
-  pointer-events: auto;
-}
-
-.mobile-navigation .lg-tab-bar {
-  --lg-tab-width: var(--dock-tab-width);
-}
-
-.mobile-navigation .lg-tab-bar[data-icons] :is(.lg-tab-face, .lg-tab-copy) {
-  font-size: 0.75rem;
-}
-
-.mobile-navigation-solid {
-  display: flex;
+.desktop-tools {
+  border-radius: 999px;
   padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 36px;
-  background: var(--background);
+}
+
+.desktop-tools .breadcrumb:has(.crumb) {
+  padding-inline-end: 12px;
+}
+
+.desktop-tools > button,
+.desktop-tools .breadcrumb > button {
+  border-radius: 999px;
+}
+
+.glass-header-solid-group > [aria-current="page"],
+.desktop-tools > :is([aria-current="page"], [aria-expanded="true"]) {
+  background: var(--chrome-selected);
   color: var(--foreground);
 }
 
-.mobile-navigation-solid a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: var(--dock-tab-width);
-  min-height: 54px;
-  border-radius: 30px;
-  font-size: 0.75rem;
+@media (min-width: 768px) and (not (display-mode: window-controls-overlay)) {
+  .desktop-tools > button {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* Landscape phones use the wide header. Leave room for a full line
+     between it and the keyboard toolbar without shrinking tap targets. */
+  @media (pointer: coarse) and (orientation: landscape) {
+    .outline-header-row {
+      padding-block: 6px;
+    }
+  }
 }
 
-.mobile-navigation-solid svg {
-  width: 28px;
-  height: 28px;
+.desktop-menu {
+  border-radius: 18px;
+  padding: 6px;
 }
 
-.mobile-navigation-solid a[aria-current="page"] {
-  background: var(--accent);
-  font-weight: var(--font-weight-semibold, 600);
-  outline: 1px solid var(--foreground);
-  outline-offset: -2px;
+.desktop-menu :is([role^="menuitem"], [role="option"]) {
+  border-radius: 12px;
+  min-height: 36px;
 }
 
-.mobile-navigation-solid a:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: -2px;
+/* Increased contrast and forced colors keep a visible edge, not a shadow.
+   Forced colors drop box-shadow entirely, so they get a real outline. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root,
+  .dark {
+    --chrome-shadow: 0 0 0 1px var(--foreground);
+  }
 }
 
-/* ADR 0076: the narrow-screen glass toolbar. Theme values only, as the dock
-   does; the package draws its own glass, lens and scroll edge. */
-.mobile-glass-header,
-.mobile-actions-bar {
-  --lg-foreground: var(--foreground);
-  --lg-ring: var(--foreground);
-  --lg-fill: var(--primary);
-  --lg-dark: initial;
-  --lg-glass-tinted: #f7f7f9f5;
-  --lg-glass-active: #ffffff57;
-  /* The package's light values, so an OS dark preference cannot override
-     Dotflowy's light theme. */
-  --lg-contrast: 0.307;
-  --lg-brightness: 1.554;
-  --lg-saturate: 2.081;
-  --lg-contrast-small: 0.314;
-  --lg-brightness-small: 1.511;
-  --lg-saturate-small: 2;
-  --lg-drop-strength: 1;
-  --lg-fill-shade: 11%;
-  --lg-fill-alpha: 100%;
+@media (forced-colors: active) {
+  .desktop-tools,
+  .desktop-menu,
+  .glass-header-solid-group,
+  .mobile-actions-solid,
+  .menu-sheet {
+    outline: 1px solid CanvasText;
+  }
 }
 
+@media (prefers-contrast: more), (forced-colors: active) {
+  .outline-header [aria-current="page"] {
+    outline: 1px solid var(--foreground);
+    outline-offset: -2px;
+  }
+}
+
+/* ADR 0076: the narrow-screen toolbar. */
 .mobile-glass-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
   min-height: 60px;
   padding: 8px max(12px, env(safe-area-inset-right)) 8px
     max(12px, env(safe-area-inset-left));
+  background: var(--background);
   color: var(--foreground);
 }
 
-.dark .mobile-glass-header,
-.dark .mobile-actions-bar {
-  --lg-dark: opacity(1);
-  --lg-glass-tinted: #1e1e20f2;
-  --lg-glass-active: #ffffff4d;
-  --lg-contrast: 0.66;
-  --lg-brightness: 0.83;
-  --lg-saturate: 1.7;
-  --lg-contrast-small: 0.68;
-  --lg-brightness-small: 0.98;
-  --lg-saturate-small: 1.6;
-  --lg-drop-strength: 1.6;
-  --lg-fill-shade: 0%;
-  --lg-fill-alpha: 95%;
-}
-
-/* Keep glass outside the horizontal scroller so its rim stays intact and the
-   material does not move with overflowing formatting controls. */
-.mobile-actions-bar > :is(.lg-glass, .mobile-actions-solid) {
+/* Keep the surface outside the horizontal scroller so its edge stays intact
+   and does not move with overflowing formatting controls. */
+.mobile-actions-bar > .mobile-actions-solid {
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -942,8 +909,8 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
 }
 
 .mobile-actions-solid {
-  background: var(--background);
-  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--chrome-surface);
+  box-shadow: var(--chrome-shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -966,33 +933,14 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   gap: 8px;
 }
 
-.mobile-glass-header :is(.lg-toolbar-group, .glass-header-solid-group) {
+.mobile-glass-header .glass-header-solid-group {
   min-width: 0;
   max-width: 100%;
 }
 
-.mobile-glass-header .lg-toolbar-group > .lg-button[data-icon="only"] {
-  width: 44px;
-  flex: none;
-}
-
 .mobile-glass-header-trailing > [data-slot="button"],
-.mobile-glass-header
-  :is(.lg-toolbar-group, .glass-header-solid-group)
-  > [data-slot="button"] {
+.mobile-glass-header .glass-header-solid-group > [data-slot="button"] {
   border-radius: 50%;
-}
-
-.mobile-glass-header .lg-button[data-variant="filled"] {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
-  color: var(--primary-foreground);
-}
-
-.mobile-glass-header .lg-button > :is(svg, .glass-header-badge-host) {
-  width: 22px;
-  height: 22px;
 }
 
 .mobile-glass-header .glass-crumb {
@@ -1031,29 +979,13 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   box-shadow: 0 0 0 2px var(--background);
 }
 
-/* The package's scroll-edge band reaches 24px below the toolbar to fade content
-   that scrolls under it. An open subheader sits right there and is opaque, so
-   stop the band at the toolbar instead of washing over the subheader. */
-.outline-chrome:has([data-subheader-open]) .mobile-glass-header::before {
-  bottom: 0;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-/* An inset line, not a border: glass and opaque stay the same height, so the
-   switch after first paint never shifts the page. */
-.mobile-glass-header[data-opaque] {
-  background: var(--background);
-  box-shadow: inset 0 -1px var(--border);
-}
-
 .glass-header-solid-group {
   display: flex;
   align-items: center;
   height: 44px;
-  border: 1px solid var(--border);
   border-radius: 22px;
-  background: var(--background);
+  background: var(--chrome-surface);
+  box-shadow: var(--chrome-shadow);
 }
 
 .glass-header-solid-button {
@@ -1072,15 +1004,11 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   flex: 0 1 auto;
 }
 
+.glass-header-solid-group > [data-slot="button"] > svg,
 .glass-header-solid-button > :is(svg, .glass-header-badge-host) {
   width: 22px;
   height: 22px;
   flex: none;
-}
-
-.glass-header-solid-button[data-variant="filled"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
 }
 
 .glass-header-solid-button:focus-visible {
@@ -1093,82 +1021,66 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   outline: none;
 }
 
-/* Keep scrolling content within the package sheet's animated corner radius. */
-.lg-sheet {
-  /* A sheet can live inside a glass toolbar. Its generated, size-specific
-     filters must not inherit that much smaller surface's lens during entry. */
-  --lg-filter: initial;
-  --lg-lens-blur: initial;
-  --lg-size-curve: initial;
-  --lg-mask: initial;
-  overflow: clip;
-  /* The dialog follows the visual viewport, which on iOS Safari ends above the
-     floating address bar and the keyboard's accessory bar. A full-height sheet
-     continues its opaque surface below that edge, so the page does not show
-     between the sheet and the keyboard. Partial detents keep their rounded,
-     floating bottom: the strip fades with the sheet's opaque fill. */
-  border: 0 solid transparent;
-  border-image: linear-gradient(var(--lg-sheet-floor), var(--lg-sheet-floor)) 0
-    0 1 0 / 0 0 100vh 0 / 0 0 100vh 0;
-  --lg-sheet-floor: color-mix(
-    in srgb,
-    var(--lg-sheet-opaque) calc(var(--lg-sheet-full, 0) * 100%),
-    transparent
+/* ADR 0066: the narrow-screen sheet floats 8px above the visible viewport's
+   bottom edge with every corner rounded, and only its content scrolls.
+   menu-sheet-content.tsx sets the space a docked keyboard covers below it and
+   the visible top, so a panned or shrunken viewport keeps the whole sheet in
+   view. */
+.menu-sheet {
+  --drawer-inset: 8px;
+  --sheet-room: calc(
+    100dvh - var(--sheet-below, 0px) -
+      max(var(--sheet-top, 0px), env(safe-area-inset-top)) - 16px
   );
-}
-
-.lg-sheet-dialog {
-  /* Only the content scrolls. Safari focus panning must not scroll the whole
-     modal while its sheet is entering from below the viewport. The bottom stays
-     unclipped for the sheet's surface below the visual viewport. */
-  overflow: clip visible;
   left: env(safe-area-inset-left);
   right: env(safe-area-inset-right);
-  width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+  bottom: var(--sheet-below, 0px);
+  border: 0;
+  border-radius: 28px;
+  box-shadow: var(--chrome-shadow);
+  max-height: var(--sheet-room);
 }
 
-.lg-sheet-content {
-  padding-bottom: env(safe-area-inset-bottom);
+.dark .menu-sheet {
+  background: var(--chrome-surface);
 }
 
-/* Use the package's opaque surface for accessibility and unsupported browsers. */
-@media (prefers-reduced-transparency: reduce),
-  (prefers-contrast: more),
-  (forced-colors: active) {
-  .lg-sheet {
-    background: var(--lg-sheet-opaque);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+.menu-sheet[data-full-height] {
+  height: var(--sheet-room);
 }
 
-@supports not
-((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .lg-sheet {
-    background: var(--lg-sheet-opaque);
-  }
+.menu-sheet::after {
+  display: none;
 }
 
-/* Use the package menu's separator spacing and theme-aware color on glass. */
-.lg-sheet [data-slot="separator"] {
+/* A taller grab area, and a handle that reads on every theme's popover. */
+.menu-sheet [data-slot="drawer-swipe-handle"] {
+  height: 20px;
+  align-items: center;
+}
+
+.menu-sheet [data-slot="drawer-swipe-handle"]::after {
+  width: 36px;
+  height: 5px;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+/* Inline padding keeps section labels clear of the rounded corners. */
+.menu-sheet-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 6px env(safe-area-inset-bottom);
+}
+
+.menu-sheet [data-slot="separator"] {
   width: auto;
   margin: 10px 16px;
-  background-color: var(--lg-separator);
+  background-color: var(--border);
 }
 
 @media (width < 768px) {
-  .outline-shell:has(.mobile-navigation) .outline-scroll {
-    scroll-padding-bottom: 100px;
-  }
-
-  .outline-shell:has(.mobile-navigation) .outline-scroll > [role="region"] {
-    padding-bottom: 100px;
-  }
-
-  body:has(.outline-header) [data-quick-add-fab] {
-    display: none;
-  }
-
   .outline-header [data-slot="button"] {
     min-width: 44px;
     min-height: 44px;
@@ -1770,7 +1682,7 @@ h2 span.protection-indicator {
   margin-top: calc(var(--reading-line-box) / 2 - 9px);
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 50%;
   background: transparent;
   @apply text-muted-foreground;
   display: flex;
@@ -2685,7 +2597,8 @@ body.dragging-active * {
 
 /* The "…" control: a small pill that reads as the collapsed middle. */
 .breadcrumb .crumb-ellipsis {
-  @apply inline-flex bg-secondary text-muted-foreground;
+  @apply inline-flex text-foreground;
+  background: var(--chrome-selected);
   align-items: center;
   justify-content: center;
   padding: 1px 5px;
@@ -2814,6 +2727,29 @@ h2.zoomed-title .row-body > .title-number {
   animation-duration: 0.2s;
 }
 
+@media (width < 768px) {
+  .zoomed-title:has([data-daily-date]) .zoomed-title-text {
+    font-size: calc(var(--reading-font-size) * 1.15);
+    text-wrap: balance;
+  }
+
+  .zoomed-title [data-daily-date] {
+    margin-top: 4px;
+  }
+
+  /* Collapse before the keyboard bar measures the caret. Animating the old
+     height here scrolls the date title under the toolbar on short screens. */
+  body:has([data-mobile-bar]) [data-subheader-open]:has([data-week-calendar]) {
+    height: auto !important;
+  }
+
+  body:has([data-mobile-bar]) [data-week-calendar],
+  body:has([data-mobile-bar])
+    [data-subheader-shared]:has(> [data-week-calendar]:only-child) {
+    display: none;
+  }
+}
+
 /* Only the selection pill moves across a day switch; sticky chrome must not
    inherit the outgoing page's vertical scroll or scale (ADR 0054). */
 .week-calendar-selection-slide {
@@ -2844,8 +2780,9 @@ h2.zoomed-title .row-body > .title-number {
     transition: none !important;
   }
 
-  /* Shared overlays must snap on entry AND exit, including caller overrides.
-     React Aria's mobile sheets keep their own reduced-motion handling. */
+  /* Shared overlays must snap on entry AND exit, including caller overrides. */
+  [data-slot="drawer-overlay"],
+  [data-slot="drawer-popup"],
   [data-slot="dialog-overlay"],
   [data-slot="dialog-content"],
   [data-slot="dropdown-menu-content"],
@@ -3195,10 +3132,11 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   width: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--popover);
-  color: var(--popover-foreground);
-  border-top: 1px solid var(--border);
-  box-shadow: 0 -4px 16px rgb(0 0 0 / 6%);
+  background: var(--chrome-surface);
+  color: var(--foreground);
+  border-radius: 24px 24px 0 0;
+  overflow: hidden;
+  box-shadow: var(--chrome-shadow);
   pointer-events: auto;
 }
 

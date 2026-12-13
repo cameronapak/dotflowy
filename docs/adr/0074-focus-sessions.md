@@ -12,6 +12,10 @@ a session never dims the outline.
 
 ## Product contract
 
+On narrow screens the running timer shares a rounded row with the task and
+controls. The task title returns to the focused node, replacing the duplicate
+Return button. Extra controls and longer timers can wrap.
+
 - **Start.** `/focus` and Cmd+K start a session on the node that holds the
   caret. "Focus on this page…" in the View menu starts one on the current zoom
   root and is hidden at Home. The picker offers 15, 25, 45, or 60 minutes,

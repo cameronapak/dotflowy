@@ -5,7 +5,7 @@ export function setQuickAddOpener(fn: typeof opener) {
 }
 
 /** Open the quick-add capture overlay from anywhere (Opt+Cmd+N, the Cmd+K
- *  action, the mobile FAB). No-op until the overlay mounts. See ADR 0049. */
+ *  action, the phone More menu). No-op until the overlay mounts. See ADR 0049. */
 export function openQuickAdd() {
   opener?.();
 }

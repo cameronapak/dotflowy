@@ -1,13 +1,16 @@
 import { Menu } from "@base-ui/react/menu";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
-import { MoreIcon } from "@/lib/icons";
+import { CalendarIcon, ClockIcon, MoreIcon } from "@/lib/icons";
+import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 
 import type { CommandCenterAction } from "../data/command-center-types";
 
 import { getNodeActionBridge } from "../data/command-bridge";
 import { buildNodeActions } from "../data/command-center";
 import { getTreeIndex } from "../data/tree-store";
+import { instanceIdForKey } from "../data/visible-order";
 import { Kbd, KbdGroup } from "./ui/kbd";
 
 /**
@@ -34,6 +37,20 @@ export function openNodeActionsMenu(request: Request) {
   opener?.(request);
 }
 
+export function openRowActions(
+  key: string,
+  anchor: HTMLElement,
+  keyboard: boolean,
+) {
+  const focused = document.activeElement;
+  openNodeActionsMenu({
+    key,
+    anchor,
+    keyboard,
+    returnFocus: focused instanceof HTMLElement ? focused : null,
+  });
+}
+
 /** The More button OutlineRow renders. Pointer opens keep the caret where it is. */
 export function NodeActionsButton({
   rowKey,
@@ -53,25 +70,33 @@ export function NodeActionsButton({
       title="More actions (⌘⇧.)"
       tabIndex={-1}
       onPointerDown={(e) => e.preventDefault()}
-      onClick={(e) => {
-        const focused = document.activeElement;
-        openNodeActionsMenu({
-          key: rowKey,
-          anchor: e.currentTarget,
-          keyboard: e.detail === 0,
-          returnFocus: focused instanceof HTMLElement ? focused : null,
-        });
-      }}
+      onClick={(e) => openRowActions(rowKey, e.currentTarget, e.detail === 0)}
     >
       <MoreIcon size={18} />
     </button>
   );
 }
 
+export function useNodeActionSelection() {
+  const pending = useRef<(() => void) | null>(null);
+  // Clipboard writes need the selecting gesture. Dialogs and caret handoffs
+  // must wait for the outermost menu to release focus.
+  function choose(action: CommandCenterAction) {
+    if (action.executionPhase === "user-activation") action.run();
+    else pending.current = action.run;
+  }
+  function afterClose(restoreFocus?: () => void) {
+    const run = pending.current ?? restoreFocus;
+    pending.current = null;
+    run?.();
+  }
+  return { choose, afterClose };
+}
+
 export function NodeActionsMenu() {
   const [request, setRequest] = useState<Request | null>(null);
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState<(() => void) | null>(null);
+  const { choose, afterClose } = useNodeActionSelection();
   const firstItem = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
@@ -84,35 +109,10 @@ export function NodeActionsMenu() {
     };
   }, []);
 
-  // Keep the occurrence for view commands. Position verbs still use the instance.
-  // Cmd+K's order, except Delete, which a menu ends with behind a separator.
-  const all = request
-    ? buildNodeActions(request.key, getTreeIndex(), getNodeActionBridge())
-    : [];
-  const actions = all.filter((a) => a.id !== DELETE_ID);
-  const remove = all.find((a) => a.id === DELETE_ID);
-
-  // Run after the overlay releases focus, so dialogs (Move, Mirror) and the
-  // caret handoff in each action are not undone by focus restoration.
-  const choose = (action: CommandCenterAction) => {
-    // Clipboard writes must start in the selecting gesture, not after animation.
-    if (action.executionPhase === "user-activation") action.run();
-    else setPending(() => action.run);
-    setOpen(false);
-  };
-  const afterClose = () => {
-    const run = pending;
-    setPending(null);
-    if (run) run();
-    else if (request?.returnFocus?.isConnected)
-      request.returnFocus.focus({ preventScroll: true });
-    setRequest(null);
-  };
-
   // A plain trigger, not a Base UI one, so keep its expanded state here.
   useLayoutEffect(() => {
     const trigger = request?.anchor;
-    if (!trigger?.matches(".node-actions-trigger") || !open) return;
+    if (!trigger?.matches(".node-actions-trigger, .bullet") || !open) return;
     trigger.setAttribute("aria-expanded", "true");
     return () => trigger.setAttribute("aria-expanded", "false");
   }, [request, open]);
@@ -128,14 +128,20 @@ export function NodeActionsMenu() {
         // menu, so the first arrow key lands on the first item either way.
         if (next && request.keyboard)
           firstItem.current?.focus({ preventScroll: true });
-        if (!next) afterClose();
+        if (!next) {
+          afterClose(() => {
+            if (request.returnFocus?.isConnected)
+              request.returnFocus.focus({ preventScroll: true });
+          });
+          setRequest(null);
+        }
       }}
     >
       <Menu.Portal>
         <Menu.Positioner
           anchor={request.anchor}
           side="bottom"
-          align="end"
+          align={request.anchor?.matches(".bullet") ? "start" : "end"}
           sideOffset={4}
           collisionPadding={8}
           className="z-50"
@@ -144,28 +150,100 @@ export function NodeActionsMenu() {
             data-node-actions-menu
             aria-label="Bullet actions"
             finalFocus={false}
-            className="w-64 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md outline-none"
+            className="desktop-menu w-64 overflow-hidden text-foreground outline-none"
           >
-            <Menu.Group className="max-h-80 scroll-fade overflow-y-auto p-1">
-              {actions.map((action, i) => (
-                <MenuItem
-                  key={action.id}
-                  ref={i === 0 ? firstItem : undefined}
-                  action={action}
-                  onChoose={choose}
-                />
-              ))}
-              {remove && (
-                <>
-                  <Menu.Separator className="my-1 h-px bg-border" />
-                  <MenuItem action={remove} onChoose={choose} destructive />
-                </>
-              )}
-            </Menu.Group>
+            <NodeActionItems
+              rowKey={request.key}
+              firstItem={firstItem}
+              onChoose={choose}
+            />
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+export function NodeActionItems({
+  rowKey,
+  firstItem,
+  onChoose,
+  zoomed = false,
+}: {
+  rowKey: string;
+  firstItem?: RefObject<HTMLElement | null>;
+  onChoose: (action: CommandCenterAction) => void;
+  zoomed?: boolean;
+}) {
+  const index = getTreeIndex();
+  const node = index.byId.get(instanceIdForKey(rowKey));
+  const all = buildNodeActions(rowKey, index, getNodeActionBridge());
+  const actions = all.filter(
+    ({ id }) => id !== DELETE_ID && !(zoomed && id === "node:zoom"),
+  );
+  const remove = all.find((a) => a.id === DELETE_ID);
+  return (
+    <Menu.Group
+      className={cn(
+        "scroll-fade overflow-y-auto",
+        zoomed
+          ? "max-h-[min(28rem,calc(var(--available-height)-12px))]"
+          : "max-h-80",
+      )}
+    >
+      {node && (
+        <Menu.GroupLabel className="mb-1 grid grid-cols-2 gap-y-2 border-b py-2 text-xs text-muted-foreground">
+          <NodeTime label="Created" timestamp={node.createdAt} />
+          <NodeTime label="Updated" timestamp={node.updatedAt} />
+          {node.origin && (
+            <span className="col-span-2 px-3 wrap-anywhere">
+              Created via <span className="text-foreground">{node.origin}</span>
+            </span>
+          )}
+        </Menu.GroupLabel>
+      )}
+      {actions.map((action, i) => (
+        <MenuItem
+          key={action.id}
+          ref={i === 0 ? firstItem : undefined}
+          action={action}
+          onChoose={onChoose}
+        />
+      ))}
+      {remove && (
+        <>
+          <Menu.Separator className="my-1 h-px bg-border" />
+          <MenuItem action={remove} onChoose={onChoose} destructive />
+        </>
+      )}
+    </Menu.Group>
+  );
+}
+
+function NodeTime({
+  label,
+  timestamp,
+}: {
+  label: "Created" | "Updated";
+  timestamp: number;
+}) {
+  const date = new Date(timestamp);
+  const Icon = label === "Created" ? CalendarIcon : ClockIcon;
+  return (
+    <time
+      className="flex flex-col gap-1 px-3 first:border-r"
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
+    >
+      <span className="flex items-center gap-1.5">
+        <Icon className="size-3.5" />
+        {label}
+      </span>
+      <span className="text-sm font-medium text-foreground tabular-nums">
+        {relativeTime(timestamp)}
+      </span>
+      <span className="sr-only">{date.toLocaleString()}</span>
+    </time>
   );
 }
 

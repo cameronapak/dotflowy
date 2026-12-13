@@ -45,8 +45,9 @@ operators) and chose operators. This amends
    repeated group that holds a quantifier or `|`. A refused or invalid pattern
    matches as literal text, like an unknown operator, so no caller ever gets a
    parse error.
-5. **Chips write the syntax.** Find's Narrow section gains a **Match** menu
-   (Any words, Exact phrase, Whole word, Match case, Pattern) that rewrites the
+5. **Chips write the syntax.** Find's Filters section shows **Match text**
+   once there are words to match on both phones and desktop. Its menu
+   (Any words, Exact phrase, Whole word, Match case, Pattern) rewrites the
    query's free-text terms and leaves tags, operators, and `OR` alone. Exact
    phrase joins the included words into one phrase unless `OR` needs them apart.
 

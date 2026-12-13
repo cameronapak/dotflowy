@@ -7,7 +7,21 @@ Cmd+K on narrow screens; breadcrumbs
 truncate before controls disappear. Both triggers stay ghost-only, following
 [ADR 0050](./0050-header-toggle-button-states.md).
 
-The View menu groups Bookmark this page, Collapse all, Expand all, and Copy as Markdown above a
+On desktop, reserve the left group for Home and the current path. Today is
+a shortcut, not an ancestor. Keep its calendar icon with Search, View and
+Account on the right, even when zoomed into another page. The two
+groups share the phone dock's opaque surface and shadow. Anchor short menus
+to their buttons so the pointer stays near the action. Search and Quick add
+keep centered dialogs for keyboard input. At Home, omit the whole left group
+and keep the action group right-aligned. Desktop typing suggestions (`/`, `#`, `[[`) and bullet actions
+share the header menus' rounded surface and row highlights. Typing suggestions
+still leave keyboard focus in the editor.
+
+On desktop, View opens a Node actions submenu for the zoomed node (ADR 0094).
+Home and dates without a node have no such target. The submenu keeps the long
+list of node commands out of the way of the display toggles.
+
+The View menu groups Bookmark this page, Copy as Markdown, Collapse all, and Expand all above a
 separator, then Show completed, Spotlight mode, and plugin display toggles.
 Bookmark this page replaces the header bookmark star and its trailing separator.
 It toggles the current page's bookmark, shows a check mark when bookmarked, and
@@ -15,14 +29,14 @@ is hidden at Home, where there is no page node. Losing the header's at-a-glance
 bookmark signal is accepted for a lighter narrow-screen header: bookmark state
 does not alter the view and is low stakes ([ADR 0050](./0050-header-toggle-button-states.md)).
 Actions keep their current zoom-root scope. On a zoomed page, a ghost Play
-button beside Search starts Present this page on desktop. Narrow screens keep
+button beside Search starts Present this page on desktop, so View omits it. Narrow screens keep
 it in More to leave room for the breadcrumb. Home and empty date routes have
 no page node to present, so they keep the shorter toolbar.
-The App menu contains Settings,
-Install Dotflowy (in a browser tab, also in the mobile More sheet),
-What's new (with unread count), Report a bug, GitHub, Terms, Privacy Policy,
-then Sign out. The unread dot moves to the avatar. Legal links remain normal
-menu rows, not small footer links, for keyboard navigation and touch targets.
+The App menu groups Settings, Membership and Install Dotflowy above What's new
+(with unread count) and feedback. On desktop, About Dotflowy groups GitHub,
+Terms and Privacy Policy in a submenu. On phones these stay full-size rows in
+More so they need no second sheet. Sign out has its own row below a divider.
+The unread dot moves to the avatar.
 Both menus use anchored desktop menus and sheets below 768px, as specified in
 [ADR 0066](./0066-narrow-screen-menu-drawers.md).
 
@@ -58,12 +72,9 @@ email, including after a different-email explicit link. Signup and linking
 eligibility remain unchanged; the name update on linking is accepted.
 
 **Mobile navigation amendment ([ADR 0076](./0076-mobile-navigation-dock.md)).**
-Below 768px, the View and App menus share one **More** menu in a glass toolbar,
-View items first, then an Account and help section. The unread dot moves to the
-More trigger. Search opens the command center, Quick-add is the trailing
-prominent action, and Search this view (Filter this view before [ADR 0089](./0089-one-search-box.md)) is the View section's first row. Home
-and Today are labelled dock destinations. Desktop keeps the two menus and the
-controls described above.
+Below 768px, More starts with Quick add, then View and Account and help.
+The unread dot moves to More. Today and Search share the same toolbar group.
+Desktop keeps the two menus and the controls described above.
 
 **Admin amendment ([ADR 0090](./0090-admin-navigation.md)).** When the server
 says the session is an admin, the App menu shows **Admin** below Settings, on

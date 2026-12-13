@@ -79,14 +79,14 @@ function PresentationSettings({
         aria-label="Presentation settings"
         className={cn(
           buttonVariants({ variant: "ghost", size: "icon" }),
-          "ml-auto size-11",
+          "ml-auto size-11 rounded-full",
         )}
       >
         <SettingsIcon />
       </ResponsivePopoverTrigger>
       <ResponsivePopoverContent
         align="end"
-        className="md:w-80"
+        className="md:w-80 md:rounded-2xl"
         aria-label="Presentation settings"
       >
         <div className="px-5 py-1 md:px-2">
@@ -166,6 +166,12 @@ function SlideNode({
       null,
       false,
     );
+    // Slides are inert. Keep the formatted link without its pencil or spacing.
+    for (const link of draft.querySelectorAll(
+      ".link-with-editor > .node-link",
+    )) {
+      link.parentElement!.replaceWith(link);
+    }
     for (const chip of draft.querySelectorAll<HTMLElement>(
       "[data-node-link]",
     )) {
@@ -414,7 +420,7 @@ function Presentation({
           e.stopPropagation();
         }}
       >
-        <div className="flex items-center justify-between gap-1 px-3 pt-[max(env(safe-area-inset-top),12px)] text-muted-foreground sm:gap-3 sm:px-7">
+        <div className="presentation-toolbar flex items-center justify-between gap-1 px-3 pt-[max(env(safe-area-inset-top),12px)] text-muted-foreground sm:gap-3 sm:px-7">
           {display.brand && (
             <div className="group/brand flex shrink-0 items-center pl-2">
               <a
@@ -431,7 +437,7 @@ function Presentation({
               </a>
               <Button
                 variant="ghost"
-                className="pointer-events-none size-11 opacity-0 group-hover/brand:pointer-events-auto group-hover/brand:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity"
+                className="pointer-events-none size-11 rounded-full opacity-0 group-hover/brand:pointer-events-auto group-hover/brand:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity"
                 aria-label="Hide Dotflowy logo"
                 onClick={() => {
                   setDisplay("brand", false);
@@ -448,7 +454,11 @@ function Presentation({
             open={settingsOpen}
             onOpenChange={setSettingsOpen}
           />
-          <Button variant="ghost" className="h-11" onClick={close}>
+          <Button
+            variant="ghost"
+            className="h-11 rounded-full px-4"
+            onClick={close}
+          >
             Exit <CloseIcon />
           </Button>
         </div>
@@ -627,7 +637,7 @@ export default definePlugin({
     {
       ...action,
       label: "Present this page",
-      menuLabel: "Present this page",
+      mobileMenuLabel: "Present this page",
       available: (id) => id !== null,
       run: (id) => {
         const bridge = getNodeActionBridge();
