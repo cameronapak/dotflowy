@@ -672,6 +672,7 @@ body:has(.outline-shell) {
 @media (forced-colors: active) {
   .mobile-navigation-solid,
   .glass-header-solid-group,
+  .glass-header-solid-button[data-variant="filled"],
   .mobile-actions-solid,
   .menu-sheet {
     outline: 1px solid CanvasText;
@@ -928,6 +929,7 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
 .glass-header-solid-button[data-variant="filled"] {
   background: var(--primary);
   color: var(--primary-foreground);
+  box-shadow: var(--chrome-shadow);
 }
 
 .glass-header-solid-button:focus-visible {
