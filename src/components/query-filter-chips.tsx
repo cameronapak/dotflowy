@@ -165,33 +165,44 @@ function currentTextMode(query: string): TextMode | "mixed" | null {
   return modes.size === 1 ? [...modes][0]! : "mixed";
 }
 
-/** Find's query controls: a chip row on phones, and a
- *  vertical list in the desktop rail's Filters section. */
+function matchesShortcut(token: string, shortcut: (typeof shortcuts)[number]) {
+  const term = token.replace(/^-/, "");
+  return shortcut.prefix
+    ? term.startsWith(shortcut.term)
+    : term === shortcut.term;
+}
+
+export function activeFilterLabels(query: string) {
+  const labels = tokenizeQuery(query)
+    .filter((token) =>
+      shortcuts.some((shortcut) => matchesShortcut(token, shortcut)),
+    )
+    .map(filterTermLabel);
+  const mode = currentTextMode(query);
+  if (mode && mode !== "plain") {
+    labels.unshift(
+      textModes.find((item) => item.mode === mode)?.label ?? "Mixed match",
+    );
+  }
+  return labels;
+}
+
 export function QueryFilterChips({
   query,
   onChange,
-  vertical = false,
 }: {
   query: string;
   onChange: (query: string) => void;
-  vertical?: boolean;
 }) {
   return (
     <div
       role="group"
       aria-label="Query shortcuts"
       data-query-shortcuts
-      className={cn(
-        "flex gap-1",
-        vertical ? "flex-col gap-0.5 pt-1" : "overflow-x-auto px-1 py-2",
-      )}
+      className="flex flex-col gap-0.5 pt-1 max-md:p-2"
     >
-      {(!vertical || currentTextMode(query) !== null) && (
-        <TextMatchShortcut
-          query={query}
-          onChange={onChange}
-          vertical={vertical}
-        />
+      {currentTextMode(query) !== null && (
+        <TextMatchShortcut query={query} onChange={onChange} />
       )}
       {shortcuts.map((shortcut) => (
         <QueryShortcut
@@ -199,7 +210,6 @@ export function QueryFilterChips({
           shortcut={shortcut}
           query={query}
           onChange={onChange}
-          vertical={vertical}
         />
       ))}
     </div>
@@ -210,23 +220,16 @@ function QueryShortcut({
   shortcut,
   query,
   onChange,
-  vertical,
 }: {
   shortcut: (typeof shortcuts)[number];
   query: string;
   onChange: (query: string) => void;
-  vertical: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const tokens = tokenizeQuery(query);
-  const active = tokens.filter((token) => {
-    const term = token.replace(/^-/, "");
-    return shortcut.prefix
-      ? term.startsWith(shortcut.term)
-      : term === shortcut.term;
-  });
+  const active = tokens.filter((token) => matchesShortcut(token, shortcut));
   const terms =
     shortcut.prefix && active.length
       ? [...new Set(active.map((token) => token.replace(/^-/, "")))]
@@ -257,16 +260,9 @@ function QueryShortcut({
   const selected = active[0];
   if (!shortcut.prefix) {
     return (
-      <div
-        className={cn(
-          "flex shrink-0 items-center justify-between gap-1 rounded-full text-xs",
-          vertical ? "py-0.5 pr-1 pl-3" : "border pr-1 pl-3",
-        )}
-      >
+      <div className="flex shrink-0 items-center justify-between gap-1 rounded-full py-0.5 pr-1 pl-3 text-xs max-md:text-sm">
         <span className="flex items-center gap-1.5 whitespace-nowrap">
-          {vertical && (
-            <shortcut.icon className="size-3.5 text-muted-foreground" />
-          )}
+          <shortcut.icon className="size-3.5 text-muted-foreground" />
           {shortcut.label}
         </span>
         <ToggleGroup
@@ -298,13 +294,13 @@ function QueryShortcut({
       ? `${shortcut.label} (${active.length})`
       : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`;
 
-  const clearable = vertical && active.length === 1;
+  const clearable = active.length === 1;
   return (
     <div
       className={cn(
-        vertical ? "flex items-center rounded-full" : "contents",
-        vertical && selected && "bg-(--chrome-selected)",
-        vertical && shortcut.term === "#" && "mt-2",
+        "flex items-center rounded-full",
+        selected && "bg-(--chrome-selected)",
+        shortcut.term === "#" && "mt-2",
       )}
     >
       <DropdownMenu
@@ -323,38 +319,27 @@ function QueryShortcut({
           render={
             <Button
               type="button"
-              variant={
-                vertical ? "ghost" : active.length ? "secondary" : "outline"
-              }
+              variant="ghost"
               size="xs"
-              className={cn(
-                "[@media(pointer:coarse)]:min-h-11",
-                vertical &&
-                  "group h-8 min-w-0 flex-1 justify-start gap-2 rounded-full px-3 font-normal",
-              )}
+              className="group h-8 min-w-0 flex-1 justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11"
             />
           }
         >
-          {vertical &&
-            (shortcut.icon ? (
-              <shortcut.icon className="text-muted-foreground" />
-            ) : (
-              <span
-                aria-hidden
-                className="w-4 text-center text-base text-muted-foreground"
-              >
-                #
-              </span>
-            ))}
+          {shortcut.icon ? (
+            <shortcut.icon className="text-muted-foreground" />
+          ) : (
+            <span
+              aria-hidden
+              className="w-4 text-center text-base text-muted-foreground"
+            >
+              #
+            </span>
+          )}
           <span className="truncate">{label}</span>
           {!clearable && (
             <ChevronDownIcon
               data-icon="inline-end"
-              className={
-                vertical
-                  ? "ml-auto opacity-0 group-hover:opacity-70 group-focus-visible:opacity-70"
-                  : undefined
-              }
+              className="ml-auto opacity-70 group-hover:opacity-70 group-focus-visible:opacity-70 md:opacity-0"
             />
           )}
         </DropdownMenuTrigger>
@@ -363,10 +348,7 @@ function QueryShortcut({
           data-query-shortcut-menu
           finalFocus={() => (edited.current ? false : trigger.current)}
           onKeyDown={(event) => event.stopPropagation()}
-          className={cn(
-            "w-auto min-w-44 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11",
-            vertical && "desktop-menu",
-          )}
+          className="desktop-menu w-auto min-w-44 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
         >
           {terms.map((term) => (
             <DropdownMenuGroup key={term}>
@@ -430,7 +412,7 @@ function QueryShortcut({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="rounded-full"
+          className="rounded-full [@media(pointer:coarse)]:size-11"
           aria-label={`Remove ${label} filter`}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => choose(terms[0]!, "")}
@@ -447,11 +429,9 @@ function QueryShortcut({
 function TextMatchShortcut({
   query,
   onChange,
-  vertical,
 }: {
   query: string;
   onChange: (query: string) => void;
-  vertical: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
@@ -481,22 +461,20 @@ function TextMatchShortcut({
         render={
           <Button
             type="button"
-            variant={active ? "secondary" : vertical ? "ghost" : "outline"}
+            variant={active ? "secondary" : "ghost"}
             size="xs"
             className={cn(
-              "[@media(pointer:coarse)]:min-h-11",
-              vertical &&
-                "h-8 w-full justify-start gap-2 rounded-full px-3 font-normal",
-              vertical && active && "bg-(--chrome-selected) text-foreground",
+              "h-8 w-full justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11",
+              active && "bg-(--chrome-selected) text-foreground",
             )}
           />
         }
       >
-        {vertical && <TextIcon className="text-muted-foreground" />}
-        {vertical && !active ? "Match text" : label}
+        <TextIcon className="text-muted-foreground" />
+        {!active ? "Match text" : label}
         <ChevronDownIcon
           data-icon="inline-end"
-          className={vertical ? "ml-auto opacity-70" : undefined}
+          className="ml-auto opacity-70"
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -504,10 +482,7 @@ function TextMatchShortcut({
         data-query-shortcut-menu
         finalFocus={() => (edited.current ? false : trigger.current)}
         onKeyDown={(event) => event.stopPropagation()}
-        className={cn(
-          "w-auto min-w-52 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11",
-          vertical && "desktop-menu",
-        )}
+        className="desktop-menu w-auto min-w-52 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
       >
         {current === null ? (
           <DropdownMenuLabel>Type words to match first</DropdownMenuLabel>

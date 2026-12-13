@@ -27,7 +27,7 @@ to keep working in the filtered view. This amends
    outline order (0083 #2's nearby partition, now visible as headings instead
    of a "here" label). The 50-row cap applies after that partition; when this
    node fills it, a line still counts what is left everywhere else. At Home
-   there is no narrower place, so one **Nodes · n** section lists everything. Commands stay mixed into the same list, in their
+   there is no narrower place, so one **Nodes · n** section lists everything. Literal matches lead so Enter opens a matching note before a similarly named command. Commands follow in their
    own **Commands** section, with no `>` prefix. Cam asked for the robust
    choice; a prefix would hide commands from people who never learn it.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
@@ -38,10 +38,10 @@ to keep working in the filtered view. This amends
    because each can have several values. After opening a result, a core pill
    in the shared subheader shows the previous query and returns to that result
    in Find. Empty
-   desktop Find starts with compact focused actions and bookmarks, or four
+   Find on both layouts starts with compact focused actions and bookmarks, or four
    quick actions when neither is present. Commands still browses the full
    list. Typing restores descriptions. Phones show
-   scope tabs and the horizontal shortcut row instead; on phones they scroll
+   scope tabs and expandable vertical filters with a count and collapsed summary. They scroll
    away with the results so a short keyboard viewport keeps room for rows.
    Rail, tab, saved, and outline controls keep Enter and Tab for themselves
    instead of running the highlighted row. Choosing a scope never

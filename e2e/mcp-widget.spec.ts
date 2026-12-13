@@ -136,16 +136,16 @@ test("a view renews its ticket when reopened and before its session ends, keepin
         "*",
       );
     }, displayMode);
-  const dock = app.locator(".mobile-navigation");
+  const today = app.getByRole("button", { name: "Today's daily note" });
   await resizeView("inline");
   await expect(
     app.getByRole("button", { name: "Search", exact: true }),
   ).toBeVisible();
-  await expect(dock).toHaveCount(0);
+  await expect(today).toHaveCount(0);
   await resizeView("fullscreen");
-  await expect(dock).toBeVisible();
+  await expect(today).toBeVisible();
   await resizeView("inline");
-  await expect(dock).toHaveCount(0);
+  await expect(today).toHaveCount(0);
   expect(tickets).toHaveLength(3);
   const save = page.waitForRequest("**/api/embed/*/nodes");
   await page.route("**/api/embed/*/nodes", (r) =>

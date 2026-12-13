@@ -87,7 +87,7 @@ import {
   setNodeSwitcherOpener,
   openNodeSwitcher,
 } from "./node-switcher-opener";
-import { QueryFilterChips } from "./query-filter-chips";
+import { activeFilterLabels, QueryFilterChips } from "./query-filter-chips";
 import { writeQuery } from "./query-filter-nav";
 import { readFormatTarget } from "./selection-format";
 import { Button } from "./ui/button";
@@ -646,7 +646,7 @@ function SwitcherDialog({
     : q
       ? ambientActions.filter((a) => matchAction(q, a))
       : ambientActions;
-  const browsing = !mobile && !q && requestedScope !== "commands";
+  const browsing = !q && requestedScope !== "commands";
   // Give bookmarks and focused-node actions priority over generic shortcuts.
   const matchingGlobals = exact
     ? []
@@ -709,6 +709,7 @@ function SwitcherDialog({
         : closeMatches
   ).slice(0, CLOSE_LIMIT);
   const showCommands = scope !== "here";
+  const filters = activeFilterLabels(query);
   const canShowInOutline = q !== "" && scope !== "commands";
   const commandCount = q
     ? shownAmbient.length + actions.length + matchingGlobals.length
@@ -731,6 +732,18 @@ function SwitcherDialog({
     setSelection("");
     requestAnimationFrame(focusInputNow);
   }
+
+  const filterButton = (
+    <Button
+      variant="ghost"
+      className="justify-start font-normal max-md:min-h-11 md:w-full"
+      aria-expanded={filtersOpen}
+      onClick={() => setFiltersOpen(!filtersOpen)}
+    >
+      <FilterIcon /> Filters{filters.length > 0 && ` (${filters.length})`}
+      <ChevronRightIcon className={cn("ml-auto", filtersOpen && "rotate-90")} />
+    </Button>
+  );
 
   const showInOutline = (
     <Button
@@ -858,7 +871,7 @@ function SwitcherDialog({
       }}
     >
       <Command
-        className="[@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11"
+        className="bg-transparent [@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11"
         shouldFilter={false}
         label={actionNodeId ? "Filter actions" : "Find nodes and actions"}
         value={selection}
@@ -967,23 +980,9 @@ function SwitcherDialog({
                 </RailSection>
                 {scope !== "commands" && (
                   <div>
-                    <Button
-                      variant="ghost"
-                      className="w-full justify-start rounded-full font-normal"
-                      aria-expanded={filtersOpen}
-                      onClick={() => setFiltersOpen(!filtersOpen)}
-                    >
-                      <FilterIcon /> Filters{" "}
-                      <ChevronRightIcon
-                        className={cn("ml-auto", filtersOpen && "rotate-90")}
-                      />
-                    </Button>
+                    {filterButton}
                     {filtersOpen && (
-                      <QueryFilterChips
-                        vertical
-                        query={query}
-                        onChange={insertQuery}
-                      />
+                      <QueryFilterChips query={query} onChange={insertQuery} />
                     )}
                   </div>
                 )}
@@ -1008,11 +1007,11 @@ function SwitcherDialog({
               )}
             >
               {mobile && (
-                <div onKeyDown={keepKeysHere}>
+                <div className="shrink-0" onKeyDown={keepKeysHere}>
                   <div
                     role="group"
                     aria-label="Search in"
-                    className="flex gap-1.5 overflow-x-auto px-1 pt-2"
+                    className="flex flex-wrap gap-1.5 px-1 pt-2"
                   >
                     {scopeOptions.map((option) => (
                       <Button
@@ -1033,9 +1032,25 @@ function SwitcherDialog({
                       </Button>
                     ))}
                   </div>
-                  <QueryFilterChips query={query} onChange={insertQuery} />
-                  {canShowInOutline && (
-                    <div className="px-1 pb-1">{showInOutline}</div>
+                  {scope !== "commands" && (
+                    <div className="flex flex-col gap-1 px-1 py-1">
+                      <div className="flex flex-wrap items-center justify-between">
+                        {filterButton}
+                        {canShowInOutline && showInOutline}
+                      </div>
+                      {filtersOpen ? (
+                        <QueryFilterChips
+                          query={query}
+                          onChange={insertQuery}
+                        />
+                      ) : (
+                        filters.length > 0 && (
+                          <p className="px-3 pb-1 text-sm break-words text-muted-foreground">
+                            {filters.join(" · ")}
+                          </p>
+                        )
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -1073,6 +1088,26 @@ function SwitcherDialog({
                       </CommandItem>
                     ))}
                   </CommandGroup>
+                )}
+                {shownHere.length > 0 && (
+                  <CommandGroup heading={`In this node · ${hereCount}`}>
+                    {nodeRows(shownHere)}
+                  </CommandGroup>
+                )}
+                {shownAway.length > 0 ? (
+                  <CommandGroup
+                    heading={`${rootId === null ? "Nodes" : "Everywhere else"} · ${awayCount}`}
+                  >
+                    {nodeRows(shownAway)}
+                  </CommandGroup>
+                ) : (
+                  scope === "all" &&
+                  awayCount > 0 && (
+                    <p className="px-3 py-2 text-xs text-muted-foreground">
+                      Everywhere else · {awayCount} more. Narrow the search to
+                      see them.
+                    </p>
+                  )
                 )}
                 {showCommands && shownAmbient.length > 0 && (
                   <CommandGroup heading={`Acting on: ${ambientLabel}`}>
@@ -1135,10 +1170,6 @@ function SwitcherDialog({
                         />
                       ))}
                     </CommandGroup>
-                  ) : mobile && scope === "all" && shownSaved.length === 0 ? (
-                    <Hint>
-                      No bookmarks yet. Type to search nodes and commands.
-                    </Hint>
                   ) : null
                 ) : scope === "commands" ? (
                   commandCount === 0 && <Hint>No matching commands.</Hint>
@@ -1157,36 +1188,13 @@ function SwitcherDialog({
                     </Hint>
                   )
                 ) : (
-                  <>
-                    {shownHere.length > 0 && (
-                      <CommandGroup heading={`In this node · ${hereCount}`}>
-                        {nodeRows(shownHere)}
-                      </CommandGroup>
-                    )}
-                    {shownAway.length > 0 ? (
-                      <CommandGroup
-                        heading={`${rootId === null ? "Nodes" : "Everywhere else"} · ${awayCount}`}
-                      >
-                        {nodeRows(shownAway)}
-                      </CommandGroup>
-                    ) : (
-                      scope === "all" &&
-                      awayCount > 0 && (
-                        // The first 50 rows all matched here; say what is left.
-                        <p className="px-3 py-2 text-xs text-muted-foreground">
-                          Everywhere else · {awayCount} more. Narrow the search
-                          to see them.
-                        </p>
-                      )
-                    )}
-                    {shownClose.length > 0 && (
-                      <CommandGroup
-                        heading={`Close matches · ${shownClose.length}`}
-                      >
-                        {nodeRows(shownClose)}
-                      </CommandGroup>
-                    )}
-                  </>
+                  shownClose.length > 0 && (
+                    <CommandGroup
+                      heading={`Close matches · ${shownClose.length}`}
+                    >
+                      {nodeRows(shownClose)}
+                    </CommandGroup>
+                  )
                 )}
                 {scope === "all" &&
                   results &&

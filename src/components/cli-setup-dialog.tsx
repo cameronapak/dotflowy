@@ -69,8 +69,8 @@ export function CliSetupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto rounded-3xl max-md:h-dvh max-md:max-h-dvh max-md:max-w-full max-md:rounded-none max-md:pt-[max(1rem,env(safe-area-inset-top))] max-md:pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-xl max-md:[&_[data-slot=dialog-close]]:top-[max(0.5rem,env(safe-area-inset-top))] max-md:[&_[data-slot=dialog-close]]:size-11">
+        <DialogHeader className="pr-10">
           <DialogTitle>Use Dotflowy from your terminal</DialogTitle>
           <DialogDescription>
             Install, sign in, and try your first command.
@@ -87,16 +87,17 @@ export function CliSetupDialog({
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <h3 className="font-medium">{step.title}</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="text-sm leading-relaxed text-muted-foreground">
                   {step.description}
                 </p>
-                <div className="flex items-start gap-2 rounded-lg bg-muted p-3">
-                  <code className="min-w-0 flex-1 text-xs leading-relaxed break-words select-all">
+                <div className="flex items-center gap-2 rounded-2xl bg-muted py-1 pr-1 pl-3">
+                  <code className="min-w-0 flex-1 py-2 text-sm leading-relaxed break-words select-all">
                     {step.command}
                   </code>
                   <Button
                     variant="ghost"
-                    size="xs"
+                    size="sm"
+                    className="max-md:min-h-11"
                     aria-label={step.copyLabel}
                     onClick={() => {
                       void Effect.runPromise(
@@ -121,15 +122,21 @@ export function CliSetupDialog({
             </li>
           ))}
         </ol>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          For scripts, set DOTFLOWY_TOKEN to a personal API key from Dotflowy
-          Settings → Connections → API keys, or an existing OAuth bearer token.
-          Choose Read-only for reads, search, and exports, or Read and write for
-          changes. Capture-only keys cannot run CLI commands. API keys expire
-          after 30 or 90 days; replace the key and update DOTFLOWY_TOKEN before
-          it expires. Browser sign-in with OAuth remains available above.
-        </p>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <details className="rounded-2xl bg-muted px-4 py-3">
+          <summary className="cursor-pointer font-medium">
+            Using the CLI in scripts
+          </summary>
+          <p className="pt-2 text-sm leading-relaxed text-muted-foreground">
+            For scripts, set DOTFLOWY_TOKEN to a personal API key from Dotflowy
+            Settings → Connections → API keys, or an existing OAuth bearer
+            token. Choose Read-only for reads, search, and exports, or Read and
+            write for changes. Capture-only keys cannot run CLI commands. API
+            keys expire after 30 or 90 days; replace the key and update
+            DOTFLOWY_TOKEN before it expires. Browser sign-in with OAuth remains
+            available above.
+          </p>
+        </details>
+        <p className="text-sm leading-relaxed text-muted-foreground">
           Outline access requires Pro or Founding. You can report bugs and read
           your feedback history on any plan. Spoiler text stays redacted,
           including in CLI exports. For a full backup, use the app’s Data

@@ -2,7 +2,26 @@
 status: accepted
 ---
 
-# Mobile navigation dock
+# Mobile outline navigation
+
+## Header-only navigation (December 2026)
+
+Below 768px, the solid toolbar now groups Today, Search and More. Today uses
+Daily's existing header action and shows the current page with a quiet fill.
+Higher contrast adds a ring. Daily off and narrow inline embeds omit Today.
+Back leads to Home at the top level. From deeper pages the breadcrumb menu
+lists Home first. At Home there is no leading control.
+
+Quick add is the first action in More. It opens within the tap so a phone
+can focus the draft. The + in the outline still adds a row in place.
+Home from a deep page and Quick add each cost an extra tap. In exchange the
+bottom stays free for writing, selection and suggestions. No dock, scroll
+listener, extra bottom spacing or header divider is needed. The keyboard
+editing bar stays independent.
+
+## Previous decision (superseded)
+
+The original dock design, performance measurements and tradeoffs follow.
 
 The [embedded editor](./0101-embedded-outline.md) omits the dock and its bottom padding in an inline card. Expanding to fullscreen restores normal navigation without replacing the editor or its session. The keyboard editing toolbar is independent.
 

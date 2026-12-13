@@ -16,6 +16,7 @@ import {
   LogoutIcon,
   MessageWarningIcon,
   MoreIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -46,6 +47,7 @@ import { useInstallApp } from "./install-app";
 import { openMembership } from "./membership-opener";
 import { NodeActionItems, useNodeActionSelection } from "./node-actions-menu";
 import { openFilterInput } from "./query-filter-nav";
+import { openQuickAdd } from "./quick-add-opener";
 import { useShowCompleted } from "./show-completed-provider";
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { Button } from "./ui/button";
@@ -448,6 +450,11 @@ export function HeaderMoreMenu({
     <DropdownMenu title="More">
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="end" className="min-w-52">
+        <DropdownMenuItem onClick={openQuickAdd}>
+          <PlusIcon />
+          Quick add
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <ViewMenuItems />
         {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
         {!embedded && (

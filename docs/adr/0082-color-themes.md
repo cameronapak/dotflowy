@@ -4,6 +4,9 @@ status: accepted
 
 # Color themes and blended accents
 
+Settings shows a temporary theme on a sample outline with nested bullets.
+End preview sits beside the theme name. The sample uses no private notes.
+
 Dotflowy offers color themes beside the light/dark Mode: Dotflowy (the
 default), Mountain Lake, Claude-ish, Catppuccin, Twitter-ish, Modern Minimal,
 and Leaf. Themes recolor the shadcn tokens. Fonts, radius, and shadows stay

@@ -72,12 +72,9 @@ email, including after a different-email explicit link. Signup and linking
 eligibility remain unchanged; the name update on linking is accepted.
 
 **Mobile navigation amendment ([ADR 0076](./0076-mobile-navigation-dock.md)).**
-Below 768px, the View and App menus share one **More** menu in a glass toolbar,
-View items first, then an Account and help section. The unread dot moves to the
-More trigger. Search opens the command center, Quick-add is the trailing
-prominent action, and Search this view (Filter this view before [ADR 0089](./0089-one-search-box.md)) is the View section's first row. Home
-and Today are labelled dock destinations. Desktop keeps the two menus and the
-controls described above.
+Below 768px, More starts with Quick add, then View and Account and help.
+The unread dot moves to More. Today and Search share the same toolbar group.
+Desktop keeps the two menus and the controls described above.
 
 **Admin amendment ([ADR 0090](./0090-admin-navigation.md)).** When the server
 says the session is an admin, the App menu shows **Admin** below Settings, on

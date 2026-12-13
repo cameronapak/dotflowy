@@ -51,7 +51,7 @@ export function MenuList({
       style={style}
     >
       {/* Mask only the scrolling rows so they fade into the menu surface. */}
-      <div className={inDock ? "p-1" : "max-h-72 scroll-fade overflow-y-auto"}>
+      <div className={inDock ? "p-2" : "max-h-72 scroll-fade overflow-y-auto"}>
         {entries.length === 0 ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
             {emptyLabel ?? "No results"}
@@ -67,7 +67,7 @@ export function MenuList({
               className={cn(
                 // Clear the scroll-fade mask when scrolling the active option.
                 "flex w-full scroll-my-10 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm",
-                inDock && "h-11 py-2",
+                inDock && "h-11 rounded-2xl px-3 py-2",
                 i === activeIndex && "bg-accent text-accent-foreground",
               )}
               // mousedown (not click) so the contentEditable keeps focus.

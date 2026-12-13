@@ -228,7 +228,7 @@ function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+      className="inline-flex items-center gap-0.5 rounded-full bg-muted p-1"
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -242,7 +242,7 @@ function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-3 text-[0.8rem] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5",
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11 [&_svg]:size-4",
               active
                 ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/10"
                 : "text-muted-foreground hover:text-foreground",
@@ -1226,7 +1226,7 @@ function AppearanceSection() {
                 <ResponsiveMenuTrigger
                   aria-label={`Theme, ${colorThemeLabel(colorTheme)}`}
                   disabled={membership.state !== "ready"}
-                  className="inline-flex h-8 max-w-48 shrink-0 items-center gap-2 rounded-lg bg-muted pr-2 pl-3 text-[0.8rem] font-medium text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+                  className="inline-flex h-10 max-w-48 shrink-0 items-center gap-2 rounded-full bg-muted px-3 text-sm font-medium text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 max-md:max-w-[55%] [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
                 >
                   <ThemeSwatch id={colorTheme} />
                   <span className="truncate">
@@ -1283,30 +1283,47 @@ function AppearanceSection() {
             )}
             {preview ? (
               <div
-                className="flex flex-col gap-3 rounded-lg bg-muted p-3"
+                className="flex flex-col gap-3 rounded-3xl bg-muted p-3"
                 role="status"
               >
-                <p className="text-sm font-medium">
-                  Previewing {colorThemeLabel(preview)}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Try it here. Unlock themes to keep your choice on every
-                  device.
-                </p>
-                <ul className="theme-preview list-inside list-disc rounded-lg bg-background p-3 text-sm">
-                  <li>Room for your next idea</li>
-                  <li>A little more space to think</li>
-                </ul>
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => openMembership("themes")}>
-                    Unlock themes
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="pl-1 text-sm font-medium">
+                    Previewing {colorThemeLabel(preview)}
+                  </p>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
+                    className="max-md:min-h-11"
                     onClick={endColorThemePreview}
                   >
                     End preview
+                  </Button>
+                </div>
+                <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-[17px] leading-relaxed text-foreground">
+                  <p className="mb-3 text-xl font-semibold tracking-tight">
+                    Weekend at the lake
+                  </p>
+                  <ul className="list-disc pl-5 marker:text-muted-foreground">
+                    <li>
+                      Plan the hike
+                      <ul className="my-1 list-disc border-l pl-6">
+                        <li>Pick a trail</li>
+                        <li>Pack binoculars</li>
+                      </ul>
+                    </li>
+                    <li>Watch the sunset</li>
+                  </ul>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                  <p className="text-sm text-muted-foreground">
+                    This preview won’t change your saved theme.
+                  </p>
+                  <Button
+                    size="sm"
+                    className="max-md:min-h-11"
+                    onClick={() => openMembership("themes")}
+                  >
+                    Unlock themes
                   </Button>
                 </div>
               </div>

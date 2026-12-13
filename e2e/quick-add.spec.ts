@@ -618,7 +618,7 @@ test("rapid-fire Cmd+Enter preserves order under a slow resolve (bug 6)", async 
 test.describe("quick-add on touch (coarse pointer)", () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test("a header tap focuses the draft synchronously, and no floating button renders", async ({
+  test("More → Quick add focuses the draft synchronously without a floating button", async ({
     page,
   }) => {
     await load(page);
@@ -633,12 +633,13 @@ test.describe("quick-add on touch (coarse pointer)", () => {
     {
       const width = 390;
       await page.setViewportSize({ width, height: 900 });
-      const trigger = page
-        .locator(".outline-header")
-        .getByRole("button", { name: "Quick add", exact: true });
+      await expect(quickAdd).toHaveCount(0);
+      await page.getByRole("button", { name: /^More/ }).tap();
+      const trigger = page.getByRole("menuitem", {
+        name: "Quick add",
+        exact: true,
+      });
       await expect(trigger).toBeVisible();
-      // The header's button is the only one.
-      await expect(quickAdd).toHaveCount(1);
       // Observe at the end of the same click dispatch, before promises or rAF.
       // Eventual DOM focus alone cannot catch iOS's keyboard activation boundary.
       await page.evaluate(() => {
@@ -672,10 +673,8 @@ test.describe("quick-add on touch (coarse pointer)", () => {
   }) => {
     await page.setViewportSize({ width: 412, height: 900 });
     await load(page);
-    await page
-      .locator(".outline-header")
-      .getByRole("button", { name: "Quick add", exact: true })
-      .tap();
+    await page.getByRole("button", { name: /^More/ }).tap();
+    await page.getByRole("menuitem", { name: "Quick add", exact: true }).tap();
     await expect(dialog(page)).toBeVisible();
 
     await page.evaluate(() => {

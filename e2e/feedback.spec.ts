@@ -474,11 +474,16 @@ test("narrow-screen bug reports work without membership; Free ideas only link to
   expect(sent).toHaveLength(1);
   await dialog.getByRole("button", { name: "Bug", exact: true }).click();
   await dialog.getByRole("textbox").fill("Keep this draft while I view plans.");
+  await expect(
+    dialog.getByRole("link", { name: "Subscribe to Dotflowy" }),
+  ).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Idea", exact: true }).click();
   await dialog.getByRole("link", { name: "Subscribe to Dotflowy" }).click();
   await expect(page).toHaveURL(/\/settings#billing$/);
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: "Back to outline" }).click();
   await openFeedback(page);
+  await dialog.getByRole("button", { name: "Bug", exact: true }).click();
   await expect(dialog.getByRole("textbox")).toHaveValue(
     "Keep this draft while I view plans.",
   );

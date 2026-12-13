@@ -180,9 +180,7 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
   await expect(bookmark).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Escape");
   await openPalette(page);
-  await expect(
-    page.getByText("No bookmarks yet.", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByRole("option", { name: /Alpha/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await page.goto("/");
@@ -190,6 +188,26 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
   await more.click();
   await expect(page.getByRole("dialog", { name: "More" })).toBeVisible();
   await expect(bookmark).toHaveCount(0);
+});
+
+test("Enter opens a matching note before a theme command", async ({ page }) => {
+  await seedOutline(page, [
+    {
+      id: "trip",
+      text: "Weekend at the lake",
+      parentId: null,
+      prevSiblingId: null,
+    },
+  ]);
+  await openSeededOutline(page, { anchorId: "trip" });
+  await openPalette(page);
+  const input = page.getByRole("combobox");
+  await input.fill("lake");
+  await expect(
+    page.getByRole("option", { name: /Mountain Lake/ }),
+  ).toBeVisible();
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/trip$/);
 });
 
 test.describe("mobile", () => {

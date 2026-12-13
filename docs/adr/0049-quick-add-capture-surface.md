@@ -31,7 +31,7 @@ The overlay is rendered in the shared shadcn `Dialog` frame (the same one the Cm
 ## Reach
 
 - **Desktop:** the bare **`q`** hotkey (Todoist parity) + a Cmd+K action. `q` fires only when you're not typing (no modifier, focus not in a contentEditable/input, no dialog open), so it can't misfire mid-edit. It **superseded `Opt+Cmd+N`** (Workflowy parity): that chord is swallowed by browsers and macOS — including the in-app browser — so it never reliably fired, while single-key capture is the established web-app idiom (Todoist/Linear/Gmail) and needs no chord the browser can claim. **No new desktop header button** — Cmd+K already has one and quick-add is a Cmd+K action, so the header stays exactly as it is.
-- **Mobile:** below 768px, a trailing Quick-add button in the outline header replaces the floating capture button ([ADR 0076](./0076-mobile-navigation-dock.md)). There is no floating capture button anywhere: Cameron removed it in December 2026 because it appeared on pages without the outline header and on wider touch screens, where it read as stray chrome. Those surfaces reach capture through the header, Cmd+K, or `q`. Full rapid-fire parity, keyboard-anchored like the mobile actions bar (ADR 0030).
+- **Mobile:** below 768px, More → Quick add opens capture in the same tap ([ADR 0076](./0076-mobile-navigation-dock.md)). Cmd+K and `q` remain available. Capture stays anchored above the keyboard like the mobile actions bar (ADR 0030).
 
 ## Opening focus on touch
 
@@ -54,7 +54,6 @@ observe focus before the opening click finishes on the mobile header button. Emu
 
 - **In-app only.** A web SPA can't do OS-global capture the way Workflowy's Electron app does (`Opt+Cmd+N` fires app-unfocused there). The stated pain is in-app anyway. True from-anywhere capture (desktop shell / browser extension) is a separate, much larger effort.
 - **No clipboard magic** (auto-insert clipboard text, HTML→Markdown, page-title grab on open). Pasting a URL still unfurls its title via the links plugin; you just paste manually.
-- **The mobile bottom tab bar** is separate navigation, now specified in [ADR 0076](./0076-mobile-navigation-dock.md). Quick-add remains an action, not a tab.
 
 ## Amendment (2026-07): Enter commits & closes, Cmd+Enter is the burst key, an off-page toast, inline before-text slots
 

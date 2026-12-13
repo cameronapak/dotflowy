@@ -19,7 +19,7 @@ const DAY = "2030-06-12";
 const PREV = "2030-06-11";
 const NEXT = "2030-06-13";
 
-/** The dock yields to the software keyboard. Model Done before navigation,
+/** Model Done before navigation,
  * then restore the synthetic keyboard used by these caret-reveal journeys. */
 async function tapToday(page: Page) {
   await page.evaluate(() => {
@@ -29,7 +29,7 @@ async function tapToday(page: Page) {
     });
     visualViewport!.dispatchEvent(new Event("resize"));
   });
-  await page.getByRole("link", { name: "Today", exact: true }).tap();
+  await page.getByRole("button", { name: "Today's daily note" }).tap();
   await page.evaluate(() => {
     Object.defineProperty(visualViewport, "height", {
       configurable: true,

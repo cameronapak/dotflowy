@@ -10,7 +10,6 @@ import {
   ChevronLeftIcon,
   HomeIcon,
   MoreIcon,
-  PlusIcon,
   SearchIcon,
 } from "@/lib/icons";
 
@@ -23,7 +22,6 @@ import {
   type MobileBreadcrumbProps,
 } from "./mobile-breadcrumb";
 import { openNodeSwitcher } from "./node-switcher-opener";
-import { openQuickAdd } from "./quick-add-opener";
 import { SpotlightIndicator } from "./spotlight-indicator";
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
@@ -36,17 +34,15 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 function Btn({
   icon,
-  variant,
   className,
   children,
   ...props
-}: ComponentProps<"button"> & { icon?: ReactNode; variant?: "filled" }) {
+}: ComponentProps<"button"> & { icon?: ReactNode }) {
   return (
     <button
       type="button"
       {...props}
       className={`glass-header-solid-button ${className ?? ""}`}
-      data-variant={variant}
     >
       {icon}
       {children}
@@ -85,10 +81,8 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
- * Narrow-screen header (ADR 0076): the zoomed page's way back on the leading
- * edge, then Search and More sharing one piece of glass, then Quick add as the
- * one prominent action. Solid controls with a soft shadow (issue #581); the
- * breadcrumb arrives as `leading`.
+ * The breadcrumb leads back to Home. Today shares the action group with
+ * Search and More, leaving the bottom of the outline clear for editing.
  */
 export default function MobileGlassHeader({
   leading,
@@ -120,11 +114,9 @@ export default function MobileGlassHeader({
           <SpotlightIndicator />
           <Group label="Actions">
             {getCtx &&
-              slots
-                .filter((slot) => !slot.mobileTab)
-                .map((slot) => (
-                  <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
-                ))}
+              slots.map((slot) => (
+                <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
+              ))}
             <Btn
               icon={<SearchIcon />}
               aria-label="Search"
@@ -148,12 +140,6 @@ export default function MobileGlassHeader({
               }
             />
           </Group>
-          <Btn
-            variant="filled"
-            icon={<PlusIcon />}
-            aria-label="Quick add"
-            onClick={openQuickAdd}
-          />
         </div>
       </div>
     </header>

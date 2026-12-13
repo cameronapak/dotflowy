@@ -356,13 +356,29 @@ export function useGlobalActions(opts: {
         run: () => openChangelog(),
       },
       {
-        id: "g:feedback",
-        label: paid ? "Send feedback" : "Report a bug",
-        description: "Send a private note to Cam without leaving Dotflowy",
+        id: "g:report-bug",
+        label: "Report a bug",
+        description: "Tell Cam what went wrong",
         icon: MessageWarningIcon,
         scope: "global",
-        keywords: ["feedback", "bug", "report", "issue", "problem", "github"],
-        run: () => openFeedbackReport(),
+        keywords: ["feedback", "bug", "report", "issue", "problem"],
+        run: () => openFeedbackReport("bug"),
+      },
+      {
+        id: "g:feedback",
+        label: "Suggest an idea",
+        description: can?.("feedback.submit", { kind: "idea" })
+          ? "Send a private suggestion to Cam"
+          : "Draft a public suggestion on GitHub or send it privately with Pro",
+        icon: SparklesIcon,
+        scope: "global",
+        keywords: [
+          "submit feedback",
+          "send feedback",
+          "feature request",
+          "github",
+        ],
+        run: () => openFeedbackReport("idea"),
       },
       {
         id: "g:github",

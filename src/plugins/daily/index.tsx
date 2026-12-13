@@ -400,13 +400,7 @@ export default definePlugin({
     {
       id: "daily-today",
       render: (getCtx) => <TodayButton getCtx={getCtx} />,
-      mobileTab: {
-        label: "Today",
-        href: "/today",
-        icon: <CalendarIcon aria-hidden="true" />,
-        onSelect: openToday,
-        isActive: isTodayActive,
-      },
+      hideInInlineEmbed: true,
     },
   ],
 
