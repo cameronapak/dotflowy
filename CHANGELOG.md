@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.27.0
+
+### Minor Changes
+
+- fe468e1: Present an outline one point at a time. Each branch zooms into its own heading, even when the notes are locked.
+
 ## 3.26.1
 
 ### Patch Changes
