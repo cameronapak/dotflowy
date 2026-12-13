@@ -197,13 +197,12 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
   });
   await searchButton.tap();
   const find = page.getByRole("combobox", { name: "Find nodes and actions" });
-  await page.getByRole("button", { name: "Completed", exact: true }).tap();
-  await page
-    .getByRole("menuitemradio", { name: "Not completed", exact: true })
-    .tap();
+  const incomplete = page
+    .getByRole("group", { name: "Completed" })
+    .getByRole("button", { name: "No" });
+  await incomplete.tap();
   await expect(find).toHaveValue("-is:complete");
-  await page.getByRole("button", { name: "Not completed", exact: true }).tap();
-  await page.getByRole("menuitemradio", { name: "Any", exact: true }).tap();
+  await incomplete.tap();
   await expect(find).toHaveValue("");
   await find.fill("quick add");
   await page.getByRole("option", { name: /Quick add/ }).tap();

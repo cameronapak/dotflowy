@@ -921,7 +921,7 @@ function SwitcherDialog({
             {!mobile && (
               <div
                 onKeyDown={keepKeysHere}
-                className="no-scrollbar flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r p-1 pt-2"
+                className="no-scrollbar flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r p-1 pt-2 [@media(pointer:coarse)]:w-60"
               >
                 <RailSection title="Search in">
                   {scopeOptions.map((option) => (
@@ -1288,19 +1288,24 @@ export function BackToFind() {
   const router = useRouter();
   if (!previous) return null;
   return (
-    <div className="mx-auto w-full max-w-180 px-6 pt-3 max-sm:px-4">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          router.history.back();
-          openNodeSwitcher(previous);
-        }}
-      >
-        <ChevronLeftIcon />
-        Back to search
-      </Button>
-    </div>
+    <Button
+      variant="outline"
+      size="sm"
+      className="max-w-full rounded-full shadow-xs [@media(pointer:coarse)]:min-h-11"
+      data-subheader-snap-open
+      onClick={() => {
+        router.history.back();
+        openNodeSwitcher(previous);
+      }}
+    >
+      <ChevronLeftIcon data-icon="inline-start" />
+      Back to search
+      {previous.query && (
+        <span className="ml-1 max-w-60 truncate border-l pl-2 font-normal text-muted-foreground">
+          {previous.query}
+        </span>
+      )}
+    </Button>
   );
 }
 

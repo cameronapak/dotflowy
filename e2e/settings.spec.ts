@@ -334,6 +334,12 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   await seedOutline(page, TREE);
   await mockFreePlan(page);
   await openSettings(page);
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(
+    sections.getByRole("button", { name: "Appearance" }),
+  ).toHaveAttribute("aria-current", "location");
+  await sections.getByRole("button", { name: "Connections" }).click();
+  await expect(page.locator("#connections h2")).toBeInViewport();
   await page.getByRole("button", { name: "Set up connections" }).click();
 
   await expect(
@@ -345,10 +351,8 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   for (const name of ["Connections", "Plugins", "Appearance"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
-  await expect(
-    page.getByRole("heading", { name: "Plan & billing" }),
-  ).toBeVisible();
-  await page.locator("summary", { hasText: "Other settings" }).click();
+  await sections.getByRole("button", { name: "Plan & billing" }).click();
+  await expect(page.locator("#billing h2")).toBeInViewport();
   for (const name of ["Plan & billing", "Account", "Data"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
@@ -849,7 +853,9 @@ test("Data → Export downloads the whole outline as OPML", async ({ page }) => 
     page.getByRole("heading", { name: "Settings", level: 1 }),
   ).toBeVisible();
 
-  await page.locator("summary", { hasText: "Other settings" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Jump to section").selectOption("data");
+  await expect(page.locator("#data h2")).toBeInViewport();
   await page.getByRole("button", { name: "Export" }).click();
   await expect
     .poll(() => page.evaluate(() => window.__downloads!.length))

@@ -24,27 +24,34 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 const shortcuts = [
   {
     icon: SquareCheckIcon,
     label: "To-do",
     term: "is:todo",
-    include: "To-do",
-    exclude: "Not a to-do",
   },
   {
     icon: CircleCheckIcon,
     label: "Completed",
     term: "is:complete",
-    include: "Completed",
-    exclude: "Not completed",
+  },
+  {
+    icon: LinkIcon,
+    label: "Has link",
+    term: "has:link",
+  },
+  {
+    icon: IndentIcon,
+    label: "Has children",
+    term: "has:children",
   },
   {
     icon: null,
     label: "Tag",
     term: "#",
-    prefix: true,
+    prefix: true as const,
     include: "Include tag…",
     exclude: "Exclude tag…",
   },
@@ -52,23 +59,9 @@ const shortcuts = [
     icon: HighlighterIcon,
     label: "Highlight",
     term: "highlight:",
-    prefix: true,
+    prefix: true as const,
     include: "Highlighted",
     exclude: "Not highlighted",
-  },
-  {
-    icon: LinkIcon,
-    label: "Has link",
-    term: "has:link",
-    include: "Has link",
-    exclude: "No links",
-  },
-  {
-    icon: IndentIcon,
-    label: "Has children",
-    term: "has:children",
-    include: "Has children",
-    exclude: "No children",
   },
 ];
 
@@ -163,7 +156,7 @@ function currentTextMode(query: string): TextMode | "mixed" | null {
   return modes.size === 1 ? [...modes][0]! : "mixed";
 }
 
-/** Find's text-producing include/exclude menus: a chip row on phones, and a
+/** Find's query controls: a chip row on phones, and a
  *  vertical list in the desktop rail's Filters section. */
 export function QueryFilterChips({
   query,
@@ -253,15 +246,48 @@ function QueryShortcut({
   }
 
   const selected = active[0];
+  if (!shortcut.prefix) {
+    return (
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-1 rounded-full text-xs",
+          vertical ? "py-0.5 pr-1 pl-3" : "border pr-1 pl-3",
+        )}
+      >
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          {vertical && (
+            <shortcut.icon className="size-3.5 text-muted-foreground" />
+          )}
+          {shortcut.label}
+        </span>
+        <ToggleGroup
+          aria-label={shortcut.label}
+          spacing={0}
+          size="sm"
+          value={selected ? [selected] : []}
+          onValueChange={([next]) => choose(shortcut.term, next ?? "")}
+          onMouseDown={(event) => event.preventDefault()}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="rounded-full bg-muted/60 p-0.5"
+        >
+          {["Yes", "No"].map((answer) => (
+            <ToggleGroupItem
+              key={answer}
+              value={answer === "Yes" ? shortcut.term : `-${shortcut.term}`}
+              className="h-6 min-w-8 rounded-full px-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background [@media(pointer:coarse)]:size-11"
+            >
+              {answer}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+    );
+  }
   const label = !selected
     ? shortcut.label
-    : shortcut.prefix
-      ? active.length > 1
-        ? `${shortcut.label} (${active.length})`
-        : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`
-      : selected.startsWith("-")
-        ? shortcut.exclude
-        : shortcut.include;
+    : active.length > 1
+      ? `${shortcut.label} (${active.length})`
+      : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`;
 
   const clearable = vertical && active.length === 1;
   return (
@@ -335,7 +361,7 @@ function QueryShortcut({
         >
           {terms.map((term) => (
             <DropdownMenuGroup key={term}>
-              {shortcut.prefix && active.length > 0 && (
+              {active.length > 0 && (
                 <DropdownMenuLabel>{term}</DropdownMenuLabel>
               )}
               <DropdownMenuRadioGroup
@@ -347,13 +373,13 @@ function QueryShortcut({
                       : ""
                 }
               >
-                {(!vertical || active.length > 0) && (
+                {active.length > 0 && (
                   <DropdownMenuRadioItem
                     closeOnClick
                     value=""
                     onClick={() => choose(term, "")}
                   >
-                    {vertical || shortcut.prefix ? "Remove filter" : "Any"}
+                    Remove filter
                   </DropdownMenuRadioItem>
                 )}
                 <DropdownMenuRadioItem
@@ -361,40 +387,34 @@ function QueryShortcut({
                   value={term}
                   onClick={() => choose(term, term)}
                 >
-                  {shortcut.prefix && active.length
-                    ? `Include ${term}`
-                    : shortcut.include}
+                  {active.length ? `Include ${term}` : shortcut.include}
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem
                   closeOnClick
                   value={`-${term}`}
                   onClick={() => choose(term, `-${term}`)}
                 >
-                  {shortcut.prefix && active.length
-                    ? `Exclude ${term}`
-                    : shortcut.exclude}
+                  {active.length ? `Exclude ${term}` : shortcut.exclude}
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
           ))}
-          {shortcut.prefix && (
-            <DropdownMenuGroup>
-              {active.length > 0 && (
-                <DropdownMenuItem
-                  onClick={() => choose(shortcut.term, shortcut.term)}
-                >
-                  {shortcut.term === "#" ? "Add tag…" : "Choose color…"}
-                </DropdownMenuItem>
-              )}
-              {active.length === 0 && shortcut.term === "highlight:" && (
-                <DropdownMenuItem
-                  onClick={() => choose(shortcut.term, shortcut.term)}
-                >
-                  Choose color…
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-          )}
+          <DropdownMenuGroup>
+            {active.length > 0 && (
+              <DropdownMenuItem
+                onClick={() => choose(shortcut.term, shortcut.term)}
+              >
+                {shortcut.term === "#" ? "Add tag…" : "Choose color…"}
+              </DropdownMenuItem>
+            )}
+            {active.length === 0 && shortcut.term === "highlight:" && (
+              <DropdownMenuItem
+                onClick={() => choose(shortcut.term, shortcut.term)}
+              >
+                Choose color…
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       {clearable && (

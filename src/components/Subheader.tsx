@@ -13,6 +13,7 @@ import type { PluginContext } from "../plugins/types";
 
 import { getOutlineScroller } from "../data/outline-scroll";
 import { usePluginChrome } from "../plugins/registry";
+import { BackToFind } from "./node-switcher";
 import { QueryFilterBar } from "./query-filter";
 import { SelectionStatus } from "./selection-mode";
 
@@ -169,6 +170,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
             aria-label="Active filters"
             className="mx-auto flex max-w-[720px] flex-wrap items-center gap-2 px-6 py-2 empty:hidden max-sm:px-4"
           >
+            <BackToFind />
             {/* The `?q=` filter is CORE chrome (ADR 0047 §6); it sits beside the
               plugin subheader slots the way core commands sit beside plugin
               commands. Renders nothing when idle, so the band still collapses. */}

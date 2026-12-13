@@ -398,27 +398,14 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   const filters = dialog.getByRole("button", { name: "Filters", exact: true });
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await filters.click();
-  const todoShortcut = dialog.getByRole("button", {
-    name: "To-do",
-    exact: true,
-  });
-  await todoShortcut.focus();
-  await todoShortcut.press("Enter");
-  await expect(
-    page.getByRole("menuitemradio", { name: "To-do", exact: true }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(todoShortcut).toBeFocused();
-  await todoShortcut.press("Enter");
-  await page
-    .getByRole("menuitemradio", { name: "To-do", exact: true })
-    .press("Enter");
+  const answer = (name: string, choice: string) =>
+    dialog
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: choice });
+  await answer("To-do", "Yes").press("Enter");
   await expect(find).toHaveValue("is:todo");
   await expect(find).toBeFocused();
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Not completed", exact: true })
-    .click();
+  await answer("Completed", "No").click();
   await expect(find).toHaveValue("is:todo -is:complete");
   await dialog.getByRole("button", { name: "Tag", exact: true }).click();
   await page
@@ -427,24 +414,17 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await dialog.getByRole("option", { name: "#launch", exact: true }).click();
   await expect(find).toHaveValue("is:todo -is:complete #launch ");
   await find.fill("#launch");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "done");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Not completed", exact: true })
-    .click();
+  await answer("Completed", "No").click();
   await expect(find).toHaveValue("#launch -is:complete");
-  await dialog
-    .getByRole("button", { name: "Not completed", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await expect(answer("Completed", "No")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   // Home has no narrower place, so Cmd+F inside Find stays on Everywhere.
   await find.press("ControlOrMeta+f");
@@ -460,10 +440,7 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(results).toHaveCount(1);
   await expect(results.first()).toHaveAttribute("data-result-id", "done");
   await find.fill("#launch");
-  await dialog.getByRole("button", { name: "Completed", exact: true }).click();
-  await page
-    .getByRole("menuitemradio", { name: "Completed", exact: true })
-    .click();
+  await answer("Completed", "Yes").click();
   await expect(find).toHaveValue("#launch is:complete");
   await dialog.getByRole("button", { name: "#launch", exact: true }).click();
   await page
@@ -478,12 +455,7 @@ test("Find searches here and everywhere at once, returns to selection, and shows
     .click();
   await expect(find).toHaveValue("is:complete");
   await find.fill("");
-  await dialog
-    .getByRole("button", { name: "Has children", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Has children", exact: true })
-    .click();
+  await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("has:children");
   // Shift+Enter shows this node's matches in the outline, behind a pill.
   await find.press("Shift+Enter");
@@ -495,21 +467,14 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await find.fill("");
   await filters.click();
-  await dialog
-    .getByRole("button", { name: "Has children", exact: true })
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: "Has children", exact: true })
-    .click();
+  await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("has:children");
   await expect(results).toHaveCount(3);
   await expect(results.nth(0)).toHaveAttribute("data-result-id", "alpha");
   await expect(results.nth(1)).toHaveAttribute("data-result-id", "alpha-1");
   await expect(results.nth(2)).toHaveAttribute("data-result-id", "bravo");
   await find.fill("Alpha has:children");
-  await dialog
-    .getByRole("button", { name: "Remove Has children filter" })
-    .click();
+  await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("Alpha");
   await expect(find).toBeFocused();
 });

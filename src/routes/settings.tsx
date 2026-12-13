@@ -20,11 +20,16 @@ import {
   LogoutIcon,
   MonitorIcon,
   MoonIcon,
+  PaletteIcon,
   PlugIcon,
+  PuzzleIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
+  SparklesIcon,
   SunIcon,
   TerminalIcon,
   TrashIcon,
+  UserIcon,
 } from "@/lib/icons";
 
 import { openAppleShortcut } from "../components/apple-shortcut-opener";
@@ -68,6 +73,10 @@ import {
 } from "../components/ui/accordion";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "../components/ui/native-select";
 import {
   ResponsiveMenu,
   ResponsiveMenuContent,
@@ -146,9 +155,9 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-sm font-medium text-foreground">{title}</h2>
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
         {description && (
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
@@ -161,7 +170,7 @@ function Section({
 /** A bordered container that stacks {@link SettingRow}s with divider lines. */
 function RowGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-xl ring-1 ring-foreground/10">
+    <div className="divide-y divide-border overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10">
       {children}
     </div>
   );
@@ -180,7 +189,7 @@ function SettingRow({
   action: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 bg-card px-4 py-3 sm:flex-nowrap">
+    <div className="flex flex-wrap items-center justify-between gap-4 bg-card px-4 py-3 has-[[data-slot=switch]]:flex-nowrap sm:flex-nowrap">
       <div className="flex min-w-0 items-start gap-3">
         {icon && (
           <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">
@@ -744,10 +753,7 @@ function ConnectionsSection() {
 
 function DataSection() {
   return (
-    <Section
-      title="Data"
-      description="Your whole outline — export it or bring one in. These act on everything, not just the current view."
-    >
+    <Section title="Data" description="Import or export your entire outline.">
       <RowGroup>
         <SettingRow
           icon={<FileUploadIcon />}
@@ -1041,12 +1047,12 @@ function PluginsSection() {
   return (
     <Section
       title="Plugins"
-      description="Turning one off never deletes your notes. These settings follow your account across devices."
+      description="Choose which tools appear on all your devices. Turning one off keeps your notes."
     >
       <Accordion
         value={open}
         onValueChange={(value) => setOpen(value.map(String))}
-        className="overflow-hidden rounded-xl ring-1 ring-foreground/10"
+        className="overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10"
       >
         {PLUGINS.map(({ id, anchor, name, description, off, Options }) => {
           const enabled = preferences[id];
@@ -1201,7 +1207,7 @@ function AppearanceSection() {
     );
   };
   return (
-    <div id="appearance" className="scroll-mt-20">
+    <div id="appearance">
       <Section title="Appearance">
         <RowGroup>
           {/* The color theme (ADR 0082): one row like Mode, with the choices
@@ -1471,10 +1477,10 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   };
 
   return (
-    <div id="experiments" className="scroll-mt-20">
+    <div id="experiments">
       <Section
         title="Experiments"
-        description="Opt in to features that are still being tested. These follow your account across devices."
+        description="Try features in development across all your devices."
       >
         <RowGroup>
           <SettingRow
@@ -1570,52 +1576,121 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   );
 }
 
+const sections = [
+  { id: "appearance", title: "Appearance", icon: PaletteIcon },
+  { id: "plugins", title: "Plugins", icon: PuzzleIcon },
+  { id: "connections", title: "Connections", icon: PlugIcon },
+  { id: "experiments", title: "Experiments", icon: SparklesIcon },
+  { id: "account", title: "Account", icon: UserIcon },
+  { id: "billing", title: "Plan & billing", icon: ShieldCheckIcon },
+  { id: "data", title: "Data", icon: DownloadIcon },
+];
+
 function SettingsPage() {
   const subscriptions = useMembership();
-  const plan = subscriptions.plan;
+  const navigate = Route.useNavigate();
+  const [current, setCurrent] = useState("appearance");
+
+  useEffect(() => {
+    const items = sections
+      .map(({ id }) => document.getElementById(id)!)
+      .reverse();
+    function updateSection() {
+      const atEnd =
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 1;
+      const active = atEnd
+        ? items[0]
+        : items.find(
+            (item) =>
+              item.getBoundingClientRect().top <= window.innerHeight / 3,
+          );
+      setCurrent(active?.id ?? "appearance");
+    }
+    updateSection();
+    window.addEventListener("scroll", updateSection);
+    window.addEventListener("resize", updateSection);
+    return () => {
+      window.removeEventListener("scroll", updateSection);
+      window.removeEventListener("resize", updateSection);
+    };
+  }, []);
 
   return (
     <main className="min-h-dvh bg-background">
-      {/* Minimal page header: back to the outline + title. The outline's own
-          header (Header.tsx) doesn't render on this route, so /settings carries
-          its own chrome. */}
-      <header className="sticky top-[env(titlebar-area-height,0px)] z-10 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-3 sm:px-6">
+      <header className="sticky top-[env(titlebar-area-height,0px)] z-10 bg-background">
+        <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-3 sm:px-6">
           <Button
-            variant="ghost"
-            size="icon-sm"
+            variant="outline"
+            size="icon"
+            className="rounded-full shadow-xs [@media(pointer:coarse)]:size-11"
             nativeButton={false}
             render={<Link to="/" />}
             aria-label="Back to outline"
           >
             <ArrowLeftIcon />
           </Button>
-          <h1 className="text-base font-semibold text-foreground">Settings</h1>
+          <h1 className="text-base font-semibold">Settings</h1>
+          <NativeSelect
+            aria-label="Jump to section"
+            value={current}
+            onChange={(event) => void navigate({ hash: event.target.value })}
+            className="ml-auto md:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:pl-4"
+          >
+            {sections.map(({ id, title }) => (
+              <NativeSelectOption key={id} value={id}>
+                {title}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-2xl flex-col gap-10 px-4 py-8 sm:px-6">
-        <div id="billing" className="scroll-mt-20">
-          <Section
-            title="Plan & billing"
-            description="Your plan, usage, and payment."
-          >
-            <PlanBilling {...subscriptions} />
-          </Section>
-        </div>
-        <ConnectionsSection />
-        <PluginsSection />
-        <AppearanceSection />
-        <ExperimentsSection plan={plan} />
-        <details className="border-t pt-4">
-          <summary className="cursor-pointer text-sm text-muted-foreground">
-            Other settings
-          </summary>
-          <div className="mt-6 flex flex-col gap-10">
+      <div className="mx-auto flex max-w-4xl items-start gap-10 px-4 pt-4 pb-20 sm:px-6 md:pt-6">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-[calc(5rem+env(titlebar-area-height,0px))] hidden max-h-[calc(100dvh-6rem)] w-44 shrink-0 flex-col gap-1 overflow-y-auto md:flex"
+        >
+          {sections.map(({ id, title, icon: Icon }) => (
+            <Button
+              key={id}
+              variant="ghost"
+              onClick={() => void navigate({ hash: id })}
+              aria-current={current === id ? "location" : undefined}
+              className={cn(
+                "h-10 justify-start gap-3 rounded-full px-3 [@media(pointer:coarse)]:min-h-11",
+                current === id
+                  ? "bg-(--chrome-selected)"
+                  : "font-normal text-muted-foreground",
+                id === "account" && "mt-4",
+              )}
+            >
+              <Icon />
+              {title}
+            </Button>
+          ))}
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col gap-12 [&>div]:scroll-mt-[calc(5rem+env(titlebar-area-height,0px))]">
+          <AppearanceSection />
+          <div id="plugins">
+            <PluginsSection />
+          </div>
+          <div id="connections">
+            <ConnectionsSection />
+          </div>
+          <ExperimentsSection plan={subscriptions.plan} />
+          <div id="account">
             <AccountSection />
+          </div>
+          <div id="billing">
+            <Section title="Plan & billing">
+              <PlanBilling {...subscriptions} />
+            </Section>
+          </div>
+          <div id="data">
             <DataSection />
           </div>
-        </details>
+        </div>
       </div>
     </main>
   );

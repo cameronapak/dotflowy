@@ -32,7 +32,12 @@ to keep working in the filtered view. This amends
    choice; a prefix would hide commands from people who never learn it.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
    (Everywhere, This node, Commands, each with a live count), **Filters** (expand
-   for Match and the six include/exclude shortcuts), and **Saved**. Empty
+   for Match and the six include/exclude shortcuts), and **Saved**. On both
+   layouts the four binary filters have inline Yes and No choices. Choosing
+   the pressed answer again clears it. Tags and highlights keep their menus
+   because each can have several values. After opening a result, a core pill
+   in the shared subheader shows the previous query and returns to that result
+   in Find. Empty
    desktop Find starts with compact focused actions and bookmarks, or four
    quick actions when neither is present. Commands still browses the full
    list. Typing restores descriptions and the keyboard footer. Phones show

@@ -214,7 +214,6 @@ import { MobileActionsBar, type MobileBarActions } from "./MobileActionsBar";
 import { openMoveDialog } from "./move-dialog-opener";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeBody } from "./node-body";
-import { BackToFind } from "./node-switcher";
 import { NodeDecorations } from "./NodeDecorations";
 import { OutlineLoading } from "./OutlineLoading";
 import { INDENT_PX, OutlineRow } from "./OutlineRow";
@@ -2113,7 +2112,6 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         <Subheader getCtx={pluginCtx} />
         <DailyNavigationProgress />
       </div>
-      <BackToFind />
       {!embedded && presentationReady && !spotlight && <InstallInvitation />}
       <div className="outline-scroll" ref={scrollRef}>
         {/* Tag chips live inside the bullets' contentEditable, so the click that
