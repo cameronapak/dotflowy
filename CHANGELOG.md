@@ -1,5 +1,33 @@
 # dotflowy
 
+## 3.29.0
+
+### Minor Changes
+
+- c070a00: On phones, Today sits beside Search and More. Use the breadcrumb to return Home and More → Quick add to capture a thought. The bottom tab bar is gone. Solid controls and soft shadows replace glass to keep menus responsive on older phones.
+
+  Search lists matching notes before commands. Phone filters expand into rows and show your choices when collapsed. The week calendar steps aside for the keyboard, and the Focus timer takes less space.
+
+  Try themes on a larger sample outline in Settings. CLI setup fills the phone screen, and bug reports keep Review visible without a subscription prompt.
+
+### Patch Changes
+
+- c070a00: Desktop navigation shows your current path on the left and keeps Today, Search, View and account controls on the right. Slash commands, typing suggestions and bullet actions share the rounded look of the header menus.
+
+  When zoomed in on desktop, open View options → Node actions to copy, move or edit the current node without leaving the page. The Home button appears only when there’s a path back.
+
+  The account menu puts Settings first and groups GitHub, Terms and Privacy Policy under About Dotflowy on desktop. Compare Pro and Founding side by side in Membership and Plan & billing.
+
+  Desktop Search opens with a shorter list. Choose Filters to narrow results or Commands to browse every action. Node menus show creation and update times and the original source app when available. Presentations hide link pencils and leave space for installed window controls.
+
+  Pick Yes or No directly in Search filters. Tap the same answer again to clear it. Back to search shows your query below the toolbar.
+
+  Desktop Search puts Show in outline beside your query. Highlight suggestions show their colors, and empty filters show how many matches a change would reveal. Right-click a bullet for node actions without zooming in.
+
+  Settings opens on Appearance. Jump to any section from the sidebar on desktop or the section picker on phones.
+
+- c070a00: Phone controls stand out more in dark mode, with a lighter fill for Today when selected. Opening a menu now dims the outline without blurring it.
+
 ## 3.28.0
 
 ### Minor Changes
