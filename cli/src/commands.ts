@@ -273,6 +273,9 @@ export const parse = Effect.fn("CLI.parse")(function* (
       ),
       Command.make("logout", {}, () => capture("logout")),
       Command.make("status", {}, () => capture("status")),
+      Command.make("upgrade", {}, () => capture("upgrade")).pipe(
+        Command.withDescription("Print how to update the Dotflowy CLI."),
+      ),
     ]),
   );
   yield* Command.runWith(cli, { version: VERSION, renderErrors: false })(

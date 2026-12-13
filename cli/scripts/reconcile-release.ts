@@ -44,6 +44,10 @@ if (!introducedCommit) {
     `cannot find the commit that introduced dotflowy ${manifest.version}`,
   );
 }
+if (process.argv[2] === "--source") {
+  console.log(introducedCommit);
+  process.exit(0);
+}
 
 function publishedVersion(): string | undefined {
   const result = run(["npm", "view", spec, "version", "--json"], {

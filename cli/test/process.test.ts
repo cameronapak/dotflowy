@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { resolve } from "node:path";
+import { FetchHttpClient } from "effect/http";
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import type { JsonObject } from "../src/core.js";
 
 import { connect, rpc } from "../src/mcp.js";
+import { updateNotice } from "../src/update.js";
 
 const executable = resolve(import.meta.dir, "../dist/main.js");
 const cli = async (
@@ -122,6 +126,59 @@ test("Node executable supports JSON/stdin, future tools, and distinct refusal/pl
       expect(rejected.stderr).toContain("--yes");
     }
     expect(calls).toBe(1);
+    // Node sees a terminal while the parent can still assert on both streams.
+    const directory = mkdtempSync(join(tmpdir(), "dotflowy-terminal-"));
+    try {
+      const terminal = async (args: string[], stdout: boolean) => {
+        const preload = `process.stdout.isTTY=${stdout}; process.stderr.isTTY=true;
+          const send = globalThis.fetch;
+          globalThis.fetch = async (url, options) => String(url) === 'https://registry.npmjs.org/dotflowy/latest'
+            ? Response.json({version:'99.0.0'}) : send(url, options);`;
+        const child = Bun.spawn(
+          [
+            "node",
+            "--import",
+            `data:text/javascript,${encodeURIComponent(preload)}`,
+            executable,
+            ...args,
+          ],
+          {
+            env: {
+              ...process.env,
+              CI: "",
+              DOTFLOWY_NO_UPDATE_NOTIFIER: "",
+              DOTFLOWY_TOKEN: "test-token",
+              DOTFLOWY_SERVER: server.url.origin,
+              DOTFLOWY_CONFIG_DIR: directory,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        );
+        return {
+          code: await child.exited,
+          stderr: await new Response(child.stderr).text(),
+        };
+      };
+      expect(await terminal(["status"], false)).toEqual({
+        code: 0,
+        stderr: "",
+      });
+      expect(await terminal(["status", "--json"], true)).toEqual({
+        code: 0,
+        stderr: "",
+      });
+      const refusal = await terminal(["call", "refuse"], true);
+      expect(refusal.code).toBe(4);
+      expect(refusal.stderr).not.toContain("is available");
+      expect(readdirSync(directory)).toEqual([]);
+      expect((await terminal(["status"], true)).stderr).toContain(
+        "dotflowy 99.0.0 is available",
+      );
+      expect(await terminal(["status"], true)).toEqual({ code: 0, stderr: "" });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
     expect(
       (await cli(server.url.origin, ["delete", "node", "--yes"])).code,
     ).toBe(0);
@@ -487,3 +544,61 @@ test("search --all validates and buffers real pages while raw search stays singl
     server.stop(true);
   }
 }, 30_000);
+
+test("upgrade prints the npm command without a server or credentials", async () => {
+  const human = await cli("http://127.0.0.1:9", ["upgrade"], undefined, "");
+  expect(human.code).toBe(0);
+  expect(human.stdout).toContain("npm install --global dotflowy@latest");
+  const json = await cli("http://127.0.0.1:9", ["upgrade", "--json"]);
+  expect(JSON.parse(json.stdout)).toEqual({
+    version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+    command: "npm install --global dotflowy@latest",
+  });
+});
+
+test("update notice checks npm once a day, compares versions numerically, and survives outages", async () => {
+  let requests = 0;
+  let available = true;
+  const registry = Object.assign(
+    async () => {
+      requests++;
+      return available
+        ? Response.json({ version: "0.10.0" })
+        : new Response("down", { status: 503 });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const directory = mkdtempSync(join(tmpdir(), "dotflowy-update-"));
+  const check = (current = "0.9.1") =>
+    Effect.runPromise(
+      updateNotice(directory, current).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, registry),
+      ),
+    );
+  const age = (hours: number) => {
+    const cache = join(directory, "update-check");
+    const date = new Date(Date.now() - hours * 3600000);
+    for (const file of readdirSync(cache))
+      utimesSync(join(cache, file), date, date);
+  };
+  try {
+    const notices = await Promise.all([check(), check()]);
+    expect(notices.filter(Boolean)).toEqual([
+      expect.stringContaining("dotflowy 0.10.0 is available"),
+    ]);
+    age(23);
+    expect(await check()).toBeUndefined();
+    expect(requests).toBe(1);
+    age(25);
+    expect(await check()).toContain("0.10.0");
+    age(25);
+    expect(await check("0.11.0")).toBeUndefined();
+    age(25);
+    available = false;
+    expect(await check()).toBeUndefined();
+    expect(await check()).toBeUndefined();
+    expect(requests).toBe(4);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

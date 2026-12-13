@@ -687,11 +687,12 @@ Rules of thumb:
 - **The CLI has a second, independent Changesets project.** A change to packaged
   CLI behavior also runs `cd cli && bun run changeset`. This includes `cli/src/**`,
   the packaged `cli/README.md` and `cli/LICENSE`, and meaningful published package
-  metadata. The release PR's version bump and development-only scripts,
+  metadata. The generated version bump and development-only scripts,
   devDependencies, tests, and release machinery are exempt. The root fragment
   describes the app/repository change; the CLI fragment chooses the public npm
-  package's semver and feeds `cli/CHANGELOG.md`. The `CLI Release` workflow
-  maintains the release PR; merging that PR approves publication. See
+  package's semver and feeds `cli/CHANGELOG.md`. Merging the source PR
+  approves publication. The production workflow promotes the checked version
+  and starts `CLI Release` without a second PR. See
   [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
 
 - **react-doctor is an occasional manual audit, not a gate** — its accepted
@@ -709,41 +710,28 @@ Rules of thumb:
 
 ## CLI release handoff
 
-An app deploy does not publish the CLI. After packaged CLI changes merge, inspect
-that merge's `CLI Release` run and its summary. A successful `release-pr` job
-means the version PR was prepared, not that npm was updated.
+After merging packaged CLI changes:
 
-1. Follow the summary's release PR link. Report that URL as **awaiting publish
-   approval**. If the workflow failed or produced no PR, report the failure
-   instead of calling the CLI released. Development-only changes can correctly
-   select `none` and need no publication.
-2. Ask for explicit approval before merging the release PR. Approval to merge
-   the source change or deploy the app is not approval to publish npm. Review
-   all changes accumulated in the release PR, not just the latest source PR.
-3. After an approved release PR merges, follow its `CLI Release` publish job.
-   Verify the exact version from the merged `cli/package.json` with
+1. Follow `App Release and Deploy` through promotion. Its summary identifies
+   the CLI version and commit dispatched for publication. If a newer merge
+   supersedes this run, follow the queued run on current `main` instead.
+2. Follow `CLI Release` on `main` through its publish job. Verify the exact
+   version from the promoted `cli/package.json` with
    `npm view dotflowy@<version> version` and verify the matching
    `dotflowy@<version>` GitHub Release. Report **published** only after those
    checks succeed; otherwise report the failed or pending stage. For partial
    release recovery, use [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
 
-This keeps the existing human publication approval and removes the need to
-rediscover the separate release PR after an otherwise successful app deploy.
-
 ## CLI release setup
 
 The repository contains the whole pipeline, but these account-level settings
-must be configured before it can maintain release PRs or publish. Do not store a
+must be configured before it can publish. Do not store a
 PAT or npm token as a workaround.
 
-1. Create a GitHub App for CLI release PRs. Disable webhooks. Grant repository
-   **Contents: Read and write**, **Pull requests: Read and write**, and the
-   implicit **Metadata: Read-only** permission. Install it only on
-   `cameronapak/dotflowy`. Add its client ID as the repository variable
-   `CLI_RELEASE_APP_CLIENT_ID` and its private key as the repository secret
-   `CLI_RELEASE_APP_PRIVATE_KEY`.
+1. Allow the production workflow to dispatch `CLI Release` with `GITHUB_TOKEN`
+   (`actions: write`). No separate GitHub App is required.
 2. Create a GitHub Environment named exactly `npm`. Restrict deployment branches
-   to `main`, but add no required reviewers or wait timer. The merged release PR
+   to `main`, but add no required reviewers or wait timer. The merged source PR
    is the human approval, so the environment must not add a second approval.
 3. Before enforcing main protection, land universal PR checks and verify hosted
    candidate validation and protected promotion as described in
@@ -754,10 +742,8 @@ PAT or npm token as a workaround.
    bound to the GitHub Actions producer (App ID 15368). Enable strict up-to-date
    checks and administrator enforcement, with no bypass, force pushes, or main
    deletion. Do not add a PR-required rule to this direct-promotion design.
-   Every PR runs the real checks; the version-only release PR passes the
-   content-based changeset exemption rather than skipping the job. Allow the
-   installed GitHub App to create and update its release branch and PR, not to
-   bypass main protection.
+   Both PRs and generated candidates run the real checks. A version-only
+   candidate passes the content-based changeset exemption.
 4. After this pipeline is on `main`, bootstrap the unclaimed npm package once
    from a clean, current `main` checkout. Use Node 24 and npm 11.5.1+ with an npm
    owner account protected by 2FA. Record `git rev-parse HEAD` as the bootstrap

@@ -168,7 +168,8 @@ at `/releases.atom`). The in-app dialog stays the primary surface for signed-in 
 
 The app now releases automatically on `main`. This replaces the original manual
 release choice below. A merge approves publication and deployment without a
-second release PR. The CLI keeps its independent release-PR approval model.
+second release PR. The CLI publishes the same way: merging a CLI change approves
+its release ([ADR 0062](./0062-automated-cli-releases.md)).
 
 The production workflow validates current `main`, prepares the version through
 the existing archive-before-consume script, and builds both sites. It pushes a
@@ -209,7 +210,7 @@ approved operations. Setup and recovery are in
 - **Parsing `CHANGELOG.md` at build time.** Product data hostage to prose formatting.
 - **A second release PR for the app.** Originally rejected in favor of manual releases.
   Automatic deployment now treats the ordinary merge as release approval and keeps the
-  archive invariant. The independently published CLI uses a release PR;
+  archive invariant. The independently versioned CLI shares that candidate;
   see [ADR 0062](./0062-automated-cli-releases.md).
 - **A branded page fed by fetching the app's `changelog.json` at runtime.** Cross-origin fetch +
   deploy-ordering hazard; rejected in favor of compiling `changelog/**` into the landing bundle
