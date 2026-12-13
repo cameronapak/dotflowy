@@ -223,7 +223,8 @@ test("editing the last match keeps the row until blur outside the outline", asyn
   await expect(row(page, "milk")).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "No filter matches" }),
-  ).toContainText('"milk"');
+  ).toBeVisible();
+  await expect(filterPill(page)).toContainText("milk");
 });
 
 test("a row that still matches after editing stays visible on blur", async ({
@@ -558,7 +559,8 @@ test("editing a mirrored descendant keeps only the focused path and its context 
   await expect(row(page, "mirror")).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "No filter matches" }),
-  ).toContainText('"#child"');
+  ).toBeVisible();
+  await expect(filterPill(page)).toContainText("#child");
 });
 
 test("a retained row in a mirror stays visible after Tab", async ({ page }) => {

@@ -829,6 +829,14 @@ body:has(.outline-shell) {
     min-width: 32px;
     min-height: 32px;
   }
+
+  /* Landscape phones use the wide header. Leave room for a full line
+     between it and the keyboard toolbar without shrinking tap targets. */
+  @media (pointer: coarse) and (orientation: landscape) {
+    .outline-header-row {
+      padding-block: 6px;
+    }
+  }
 }
 
 .desktop-menu {
