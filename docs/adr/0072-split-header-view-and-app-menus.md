@@ -7,8 +7,9 @@ Cmd+K on narrow screens; breadcrumbs
 truncate before controls disappear. Both triggers stay ghost-only, following
 [ADR 0050](./0050-header-toggle-button-states.md).
 
-On desktop, group Home, breadcrumbs and destinations that have a dock tab
-on the left. Keep actions, Search, View and Account on the right. The two
+On desktop, reserve the left group for Home and the current path. Today is
+a shortcut, not an ancestor. Keep its calendar icon with Search, View and
+Account on the right, even when zoomed into another page. The two
 groups share the phone dock's opaque surface and shadow. Anchor short menus
 to their buttons so the pointer stays near the action. Search and Quick add
 keep centered dialogs for keyboard input. In the integrated title bar, omit

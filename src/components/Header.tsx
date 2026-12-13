@@ -38,13 +38,6 @@ export function Header({
   const mobile = useIsMobile();
   const inline = useContext(InlineEmbed);
   const { headerSlots } = usePluginChrome();
-  const renderSlots = (destinations: boolean) =>
-    getCtx &&
-    headerSlots.map((slot) =>
-      Boolean(slot.mobileTab) === destinations ? (
-        <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
-      ) : null,
-    );
   return (
     <>
       {mobile ? (
@@ -67,11 +60,13 @@ export function Header({
           <div className="outline-header-row mx-auto flex max-w-[720px] items-center justify-between gap-3 px-6 py-3">
             <div className="desktop-tools flex min-w-0 items-center gap-1">
               {children}
-              {renderSlots(true)}
             </div>
             <div className="desktop-tools flex shrink-0 items-center gap-1">
               <SpotlightIndicator />
-              {renderSlots(false)}
+              {getCtx &&
+                headerSlots.map((slot) => (
+                  <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
+                ))}
               <FindButton />
               <HeaderViewMenu />
               {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}

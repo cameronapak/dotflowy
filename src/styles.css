@@ -673,6 +673,10 @@ body:has(.outline-header-desktop) .quick-add-popup {
   padding: 4px;
 }
 
+.desktop-tools .breadcrumb:has(.crumb) {
+  padding-inline-end: 12px;
+}
+
 .desktop-tools > button,
 .desktop-tools .breadcrumb > button {
   border-radius: 999px;

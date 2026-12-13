@@ -249,14 +249,12 @@ function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
       size="icon-sm"
       disabled={pending}
       aria-busy={pending}
+      title="Go to Today"
       aria-current={isTodayActive(nodeId ?? null, day) ? "page" : undefined}
       data-daily-nav-pending={pending ? "" : undefined}
       onClick={() => openToday(getCtx, navigate)}
     >
       {pending ? <LoaderIcon className="animate-spin" /> : <CalendarIcon />}
-      <span aria-hidden="true" className="desktop-label">
-        Today
-      </span>
       <span className="sr-only">Today&apos;s daily note</span>
     </Button>
   );

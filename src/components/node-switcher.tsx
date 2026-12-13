@@ -1237,7 +1237,6 @@ export function FindButton() {
         }
       >
         <SearchIcon />
-        <span className="desktop-label">Search</span>
       </TooltipTrigger>
       <TooltipContent>
         Find everywhere <Kbd>⌘K</Kbd>
