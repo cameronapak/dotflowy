@@ -755,6 +755,14 @@ body:has(.outline-shell) {
   scroll-padding-block: 8px;
 }
 
+@media (pointer: coarse) {
+  /* Together with the 50vh bottom margin, keep a viewport of scrollable
+     content even on short lists so the selection bar can anchor rows (ADR 0099). */
+  .outline-scroll > [role="region"] {
+    min-height: 50vh;
+  }
+}
+
 /* Issue #581: chrome is opaque, with a soft shadow in place of
    hairline borders, so no surface blurs what scrolls beneath it. */
 :root {
