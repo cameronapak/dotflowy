@@ -68,24 +68,21 @@ to hide or reorder the system keyboard accessory bar (the floating pill with the
 "Done" check). That control belongs to WebKit; a native app suppresses it via `inputAccessoryView`, the web
 has no equivalent, and standalone/PWA mode does not change this. So our bar cannot own that space — a second
 full-width bar just _fights_ the system one and reads as two competing strips. Instead the bar is styled as a
-**floating frosted-glass capsule** that adopts the accessory pill's shape _grammar_ — inset from the edges,
-large radius, translucent + blurred, soft shadow — so the two read as one two-tier system: our app-action tier
-above iOS's system tier. We deliberately match the **family, not iOS's exact tokens** (radius/blur/inset drift
+**floating capsule** that adopts the accessory pill's shape _grammar_ — inset from the edges,
+large radius, soft shadow — so the two read as one two-tier system: our app-action tier
+above iOS's system tier. We deliberately match the **family, not iOS's exact tokens** (radius/inset drift
 per OS version; chasing them would rot). Two de-duplications keep it from reading as redundant chrome:
 **there is no dismiss button** (iOS's own "Done" and Android's back gesture already dismiss the keyboard), and
 **complete uses a boxed check (`☑`), not a bare `✓`**, so it can't be mistaken for the "Done" check sitting
 right below it. On platforms without an accessory bar (Android, desktop-touch) the same floating capsule still
 reads well — it assumes no system bar beneath it, unlike a flat full-width edge bar.
 
-**Liquid Glass material.** The capsule uses the pinned `@onlymoein/liquidglass`
-`Glass` surface and the header's app-theme palette (ADR 0076), loaded only while
-editing on a coarse pointer. Keep the material separate from the horizontally
-scrolling controls so the rim stays intact. Native buttons retain their existing
-tap, selection, focus, and history behavior. The shared `useOpaqueChrome` check
-unmounts glass for reduced motion or transparency, increased contrast, forced
-colors, or missing backdrop-filter support. Its bordered opaque fallback has
-the same geometry, including while the glass chunk loads. Reduced motion also
-disables button transitions. The editing toolbar stays visible while navigation
+**Solid surface.** The capsule is opaque in the theme's background with the
+shared soft chrome shadow (ADR 0076, issue #581); nothing behind it is blurred.
+Keep the surface separate from the horizontally scrolling controls so its edge
+stays intact. Native buttons retain their existing tap, selection, focus, and
+history behavior. Increased contrast and forced colors replace the shadow with
+a foreground edge. Reduced motion disables button transitions. The editing toolbar stays visible while navigation
 fades during writing (ADR 0078).
 
 **Why the `/` button inserts a literal `/` instead of toggling a menu.** The button runs
@@ -141,7 +138,7 @@ API first.
 bullet. It drops the caret, so the bar hides; the selection count moves to the subheader and its actions dock at the bottom edge.
 
 **Manual iPhone checklist in the PR:** real keyboard animation, iOS contentEditable focus-preservation under
-`preventDefault`, and how the glass capsule reads stacked above the system accessory pill. Playwright can't
+`preventDefault`, and how the capsule reads stacked above the system accessory pill. Playwright can't
 drive a real software keyboard or render the iOS accessory bar. The e2e suite (`e2e/mobile-actions-bar.spec.ts`)
 checks geometry with synthetic visual-viewport resize/scroll events in Chromium and WebKit, including
 keyboard close/reopen without blur, pinch zoom, and the no-API fallback. It also checks virtualized input

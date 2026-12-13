@@ -965,7 +965,7 @@ for (const width of [1168, 320]) {
     await pencil.click();
     const editor = page.getByRole("dialog", { name: "Edit link" });
     await expect(editor).toBeVisible();
-    if (width < 768) await expect(editor.locator(".lg-sheet")).toBeVisible();
+    if (width < 768) await expect(editor).toBeVisible();
     await expect(viewport).toHaveJSProperty("clientWidth", viewportWidth);
     await expect(viewport).toHaveJSProperty("scrollLeft", scrollLeft);
     await page.keyboard.press("Escape");
@@ -1049,7 +1049,7 @@ for (const width of [1280, 390]) {
     });
     const editor = page.getByRole("dialog", { name: "Edit link" });
     const settleEditor = async () => {
-      if (width < 768) await expect(editor.locator(".lg-sheet")).toBeVisible();
+      if (width < 768) await expect(editor).toBeVisible();
     };
     const saved = () =>
       page.evaluate(
@@ -1405,7 +1405,7 @@ test.describe("mobile link editor sheet", () => {
       .poll(() =>
         editor.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
       )
-      .toBe(await page.evaluate(() => innerHeight));
+      .toBe(await page.evaluate(() => innerHeight - 8));
     await editor.getByRole("button", { name: "Cancel", exact: true }).tap();
     await expect(pencil).toBeFocused();
 
@@ -1444,9 +1444,9 @@ test.describe("mobile link editor sheet", () => {
       await expect(editor).toBeVisible();
       await expect
         .poll(() =>
-          editor
-            .locator(".lg-sheet")
-            .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
+          editor.evaluate((el) =>
+            Math.round(el.getBoundingClientRect().bottom),
+          ),
         )
         .toBe(await page.evaluate(() => innerHeight - 8));
       // Opening the choices should not summon the keyboard before a field is tapped.
@@ -1456,7 +1456,9 @@ test.describe("mobile link editor sheet", () => {
       if (dismiss === "Escape") await page.keyboard.press("Escape");
       else if (dismiss === "backdrop") await page.touchscreen.tap(4, 4);
       else if (dismiss === "swipe") {
-        const handle = await page.locator(".lg-sheet-handle").boundingBox();
+        const handle = await page
+          .locator('[data-slot="drawer-swipe-handle"]')
+          .boundingBox();
         const x = handle!.x + handle!.width / 2;
         const y = handle!.y + handle!.height / 2;
         // Native snap positions are a viewport apart. A short partial pull is
@@ -1511,12 +1513,12 @@ test.describe("mobile link editor sheet", () => {
     await editor.getByLabel("Link text").fill("Keep my draft");
     await editor.getByRole("button", { name: "Plain URL", exact: true }).tap();
     await page.setViewportSize({ width: 768, height: 844 });
-    await expect(page.locator(".lg-sheet")).toHaveCount(0);
+    await expect(page.locator(".menu-sheet")).toHaveCount(0);
     await expect(editor.getByLabel("Link text")).toHaveValue("Keep my draft");
     await expect(editor.getByLabel("Link text")).toBeDisabled();
     await expect(editor.getByLabel("Link URL")).toBeFocused();
     await page.setViewportSize({ width: 320, height: 640 });
-    await expect(editor.locator(".lg-sheet")).toBeVisible();
+    await expect(editor).toBeVisible();
     await expect(editor.getByLabel("Link text")).toHaveValue("Keep my draft");
     await expect(
       editor.getByRole("button", { name: "Embed", exact: true }),
@@ -1526,15 +1528,13 @@ test.describe("mobile link editor sheet", () => {
     ).toBeVisible();
     await expect
       .poll(() =>
-        editor
-          .locator(".lg-sheet")
-          .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
+        editor.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
       )
       .toBe(632);
-    const box = await editor.locator(".lg-sheet").boundingBox();
+    const box = await editor.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(8);
     expect(box!.x + box!.width).toBeLessThanOrEqual(312);
-    // The package sheet has no content inset; the form keeps every field and
+    // The form keeps every field and
     // action off its edges, and Done clear of the rounded bottom corner.
     const done = editor.getByRole("button", { name: "Done", exact: true });
     for (const control of [
@@ -1549,7 +1549,7 @@ test.describe("mobile link editor sheet", () => {
       expect(box!.x + box!.width - (inner.x + inner.width)).toBeGreaterThan(8);
     }
     await editor
-      .locator(".lg-sheet-content")
+      .locator(".menu-sheet-content")
       .evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     const action = (await done.boundingBox())!;
     expect(box!.y + box!.height - (action.y + action.height)).toBeGreaterThan(

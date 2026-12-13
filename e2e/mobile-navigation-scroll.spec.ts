@@ -147,7 +147,7 @@ test("the dock steps aside for quick add, sheets, and selection actions", async 
   await expect
     .poll(() =>
       page
-        .locator(".lg-sheet")
+        .locator(".menu-sheet")
         .evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
     .toBe(836);

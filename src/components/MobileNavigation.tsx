@@ -1,4 +1,3 @@
-import { TabBar } from "@onlymoein/liquidglass";
 import {
   Link,
   useNavigate,
@@ -21,14 +20,13 @@ import type { HeaderSlotSpec, PluginContext } from "../plugins/types";
 import { useEditorFeatures } from "../data/editor-features";
 import { useDockAway } from "../hooks/use-dock-away";
 import { softwareKeyboardOpen } from "../hooks/use-keyboard-viewport";
-import { useOpaqueChrome } from "../hooks/use-opaque-chrome";
 
 const NavigationContext = createContext<{
   slots: HeaderSlotSpec[];
   getCtx: () => PluginContext;
 } | null>(null);
 
-/** The package uses href; TanStack owns SPA navigation and modified clicks. */
+/** Tabs pass an href; TanStack owns SPA navigation and modified clicks. */
 function NavigationLink({ href, ...props }: ComponentProps<"a">) {
   const context = useContext(NavigationContext);
   const navigate = useNavigate();
@@ -69,7 +67,6 @@ export default function MobileNavigation({
 }) {
   const rootId = useParams({ strict: false }).nodeId ?? null;
   const { day } = useSearch({ strict: false });
-  const opaque = useOpaqueChrome();
   // Plugin tabs such as Today register once the account's preferences settle.
   // Until then the dock would paint Home alone and then grow a second tab.
   const { ready, error } = useEditorFeatures();
@@ -128,30 +125,21 @@ export default function MobileNavigation({
         hidden={keyboard}
         data-away={away || undefined}
       >
-        {opaque ? (
-          <nav
-            className="mobile-navigation-solid"
-            aria-label="Outline navigation"
-          >
-            {items.map((item) => (
-              <NavigationLink
-                key={item.value}
-                href={item.href}
-                aria-current={selected === item.value ? "page" : undefined}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </NavigationLink>
-            ))}
-          </nav>
-        ) : (
-          <TabBar
-            aria-label="Outline navigation"
-            items={items}
-            value={selected}
-            link={NavigationLink}
-          />
-        )}
+        <nav
+          className="mobile-navigation-solid"
+          aria-label="Outline navigation"
+        >
+          {items.map((item) => (
+            <NavigationLink
+              key={item.value}
+              href={item.href}
+              aria-current={selected === item.value ? "page" : undefined}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </NavigationLink>
+          ))}
+        </nav>
       </div>
     </NavigationContext>
   );

@@ -14,9 +14,9 @@ export type MobileBreadcrumbProps = {
 };
 
 /**
- * The narrow-screen glass toolbar provides its breadcrumb component here, so
- * the editor's trail can render it without importing the glass package or
- * adding a second lazy Suspense boundary (ADR 0076).
+ * The narrow-screen toolbar provides its breadcrumb component here, so the
+ * editor's trail can render it without importing the toolbar chunk or adding
+ * a second lazy Suspense boundary (ADR 0076).
  */
 export const MobileBreadcrumb = createContext<
   ((props: MobileBreadcrumbProps) => ReactNode) | null

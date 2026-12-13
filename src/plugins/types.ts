@@ -696,7 +696,7 @@ export interface SearchAction {
 
 // --- Seam: default capture destination (ADR 0049) ---------------------------
 //
-// Quick-add is CORE chrome (its own overlay + hotkey + FAB + Cmd+K action), but
+// Quick-add is CORE chrome (its own overlay + hotkey + header button + Cmd+K action), but
 // "capture defaults to Today" is a daily-plugin concept, and the clean-core rule
 // (ADR 0001) forbids core importing a plugin. So the default destination is
 // resolved through this seam. Core never imports `daily`; with no provider

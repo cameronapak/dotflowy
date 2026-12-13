@@ -56,7 +56,7 @@ See [ADR 0071](./adr/0071-plugin-global-actions-and-editor-font.md).
 **Mobile destinations (ADR 0076).** `HeaderSlotSpec.mobileTab` projects a header
 destination into the dock below 768px. The plugin supplies `label`, `icon`,
 `href`, and `isActive(rootId, sectionKey)`; core renders SPA links and owns the
-glass/opaque presentation. The predicate reads identity without creating nodes.
+presentation. The predicate reads identity without creating nodes.
 Optional `onSelect(getCtx, navigate)` handles same-tab activation; modified clicks
 still follow the href. Daily shares its header action for in-stream Today scrolling
 and uses `/today` for new tabs; disabling Daily removes the tab.
