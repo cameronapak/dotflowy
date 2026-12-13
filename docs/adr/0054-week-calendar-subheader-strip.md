@@ -12,7 +12,7 @@ Amended by [ADR 0070](./0070-day-stream.md): the strip now scrolls the day strea
 ## Decisions
 
 **Phone amendment:** The breadcrumb already names the current week, so the
-range only appears when paging away. The strip collapses while the keyboard
+range only appears when paging away and the viewport is at least 420px wide. The strip collapses while the keyboard
 editing bar is mounted. Other subheader controls and the date title remain.
 
 1. **The strip is a daily-plugin subheader slot (Seam F) — the seam's first

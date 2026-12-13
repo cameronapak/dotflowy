@@ -67,9 +67,7 @@ type SelectionHandoff = {
 
 let pendingSelectionHandoff: SelectionHandoff | null = null;
 
-export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
-  const { weekStart, weekStrip } = useEditorFeatures();
-  useDateRouteAlias();
+export function useVisibleDay() {
   const params = useParams({ strict: false });
   const rootId = params.nodeId ?? null;
   // Reactive: the zoom root's scaffold key (null unless it maps to a scaffold
@@ -86,7 +84,13 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   // in view, not the route's anchor day.
   const streamView = useStreamView();
   const inStream = routeDay !== null && streamView?.anchor === routeDay;
-  const dayKey = inStream ? streamView.inView : routeDay;
+  return { dayKey: inStream ? streamView.inView : routeDay, inStream };
+}
+
+export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
+  const { weekStart, weekStrip } = useEditorFeatures();
+  useDateRouteAlias();
+  const { dayKey, inStream } = useVisibleDay();
 
   const reduceMotion = useReducedMotion();
   // Ephemeral paging offset from the zoomed day's week (ADR 0054, decision 5):

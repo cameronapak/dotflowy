@@ -280,8 +280,8 @@ service. `POST /api/feedback` attaches the unmodified session user ID and curren
 plan server-side. Bugs are open to all accounts, ideas/questions to paid plans;
 free ideas can still be drafted publicly on GitHub. This keeps paid ideas easy
 to identify without promising delivery or ranking them above security and
-data-loss issues. A free account's feedback form links to Plan & billing for a
-subscription and explains the extra weight given to subscriber ideas. Opening
+data-loss issues. A free account's Idea tab links to plans for a private
+submission. Bug reports never require a subscription. Opening
 plans keeps the unsent draft in memory; it does not submit feedback. App version
 is included; browser details and a coarse route
 category are opt-in. Never automatically attach outline content, screenshots,

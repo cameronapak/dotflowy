@@ -159,7 +159,9 @@ function Section({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+        <h2 tabIndex={-1} className="text-xl font-semibold tracking-tight">
+          {title}
+        </h2>
         {description && (
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
@@ -431,7 +433,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     setBusy(true);
     try {
       const { error } = await subscription.billingPortal({
-        returnUrl: "/settings",
+        returnUrl: "/settings#billing",
       });
       if (error) {
         toast.error("Couldn't open the billing portal. Please try again.");
@@ -448,7 +450,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     setBusy(true);
     try {
       const { error } = await subscription.cancel({
-        returnUrl: "/settings",
+        returnUrl: "/settings#billing",
         subscriptionId: activeSub(subs)?.stripeSubscriptionId ?? undefined,
       });
       if (error) {
@@ -1701,6 +1703,23 @@ function SettingsPage() {
   const navigate = Route.useNavigate();
   const [current, setCurrent] = useState("appearance");
 
+  function jumpToSection(id: string) {
+    document
+      .getElementById(id)
+      ?.querySelector("h2")
+      ?.focus({ preventScroll: true });
+    void navigate({ hash: id });
+  }
+
+  useEffect(() => {
+    if (
+      !window.location.hash &&
+      new URLSearchParams(window.location.search).has("checkout")
+    ) {
+      void navigate({ hash: "billing", search: true, replace: true });
+    }
+  }, [navigate]);
+
   useEffect(() => {
     const items = sections
       .map(({ id }) => document.getElementById(id)!)
@@ -1744,7 +1763,7 @@ function SettingsPage() {
           <NativeSelect
             aria-label="Jump to section"
             value={current}
-            onChange={(event) => void navigate({ hash: event.target.value })}
+            onChange={(event) => jumpToSection(event.target.value)}
             className="ml-auto md:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:pl-4"
           >
             {sections.map(({ id, title }) => (
@@ -1765,7 +1784,7 @@ function SettingsPage() {
             <Button
               key={id}
               variant="ghost"
-              onClick={() => void navigate({ hash: id })}
+              onClick={() => jumpToSection(id)}
               aria-current={current === id ? "location" : undefined}
               className={cn(
                 "h-10 justify-start gap-3 rounded-full px-3 [@media(pointer:coarse)]:min-h-11",

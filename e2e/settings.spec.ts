@@ -340,6 +340,7 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   ).toHaveAttribute("aria-current", "location");
   await sections.getByRole("button", { name: "Connections" }).click();
   await expect(page.locator("#connections h2")).toBeInViewport();
+  await expect(page.locator("#connections h2")).toBeFocused();
   await page.getByRole("button", { name: "Set up connections" }).click();
 
   await expect(
@@ -661,6 +662,7 @@ test("a checkout return waits for server confirmation and the thank-you stays di
   await expect(thanks).toHaveCount(0);
   await page.goto("/settings?checkout=canceled");
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
+  await expect(page.locator("#billing h2")).toBeInViewport();
   await expect(
     page.getByRole("status").filter({ hasText: "Checkout canceled" }),
   ).toBeVisible();

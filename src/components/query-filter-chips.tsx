@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   ChevronDownIcon,
@@ -67,7 +67,7 @@ const shortcuts = [
 
 export function filterTermLabel(term: string) {
   const shortcut = shortcuts.find(
-    (item) => !item.prefix && item.term === term.replace(/^-/, ""),
+    (item) => !item.prefix && matchesShortcut(term, item),
   );
   if (shortcut)
     return `${shortcut.label}: ${term.startsWith("-") ? "No" : "Yes"}`;
@@ -166,7 +166,7 @@ function currentTextMode(query: string): TextMode | "mixed" | null {
 }
 
 function matchesShortcut(token: string, shortcut: (typeof shortcuts)[number]) {
-  const term = token.replace(/^-/, "");
+  const term = token.replace(/^-/, "").toLowerCase();
   return shortcut.prefix
     ? term.startsWith(shortcut.term)
     : term === shortcut.term;
@@ -227,7 +227,6 @@ function QueryShortcut({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
   const tokens = tokenizeQuery(query);
   const active = tokens.filter((token) => matchesShortcut(token, shortcut));
   const terms =
@@ -241,7 +240,8 @@ function QueryShortcut({
     let replaced = false;
     const updated = tokens
       .map((token, i) => {
-        if (token !== term && token !== `-${term}`) return token;
+        if (token.replace(/^-/, "").toLowerCase() !== term.toLowerCase())
+          return token;
         if (next && !replaced) {
           replaced = true;
           return next;
@@ -269,11 +269,10 @@ function QueryShortcut({
           aria-label={shortcut.label}
           spacing={0}
           size="sm"
-          value={selected ? [selected] : []}
+          value={selected ? [selected.toLowerCase()] : []}
           onValueChange={([next]) => choose(shortcut.term, next ?? "")}
           onMouseDown={(event) => event.preventDefault()}
-          onKeyDown={(event) => event.stopPropagation()}
-          className="rounded-full bg-muted/60 p-0.5"
+          className="rounded-full bg-muted/60 p-0.5 forced-colors:[&_[aria-pressed=true]]:outline forced-colors:[&_button:focus-visible]:outline-double"
         >
           {["Yes", "No"].map((answer) => (
             <ToggleGroupItem
@@ -306,11 +305,7 @@ function QueryShortcut({
       <DropdownMenu
         modal={false}
         onOpenChange={(open) => {
-          // A body portal is inert while Find's native phone sheet owns the top layer.
-          if (open) {
-            edited.current = false;
-            setContainer(trigger.current?.closest("dialog") ?? null);
-          }
+          if (open) edited.current = false;
         }}
       >
         <DropdownMenuTrigger
@@ -344,7 +339,6 @@ function QueryShortcut({
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          portalContainer={container ?? undefined}
           data-query-shortcut-menu
           finalFocus={() => (edited.current ? false : trigger.current)}
           onKeyDown={(event) => event.stopPropagation()}
@@ -435,7 +429,6 @@ function TextMatchShortcut({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const edited = useRef(false);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
   const current = currentTextMode(query);
   const active = current !== null && current !== "plain";
   const label =
@@ -449,10 +442,7 @@ function TextMatchShortcut({
     <DropdownMenu
       modal={false}
       onOpenChange={(open) => {
-        if (open) {
-          edited.current = false;
-          setContainer(trigger.current?.closest("dialog") ?? null);
-        }
+        if (open) edited.current = false;
       }}
     >
       <DropdownMenuTrigger
@@ -478,7 +468,6 @@ function TextMatchShortcut({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        portalContainer={container ?? undefined}
         data-query-shortcut-menu
         finalFocus={() => (edited.current ? false : trigger.current)}
         onKeyDown={(event) => event.stopPropagation()}

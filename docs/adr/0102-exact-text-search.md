@@ -46,7 +46,7 @@ operators) and chose operators. This amends
    matches as literal text, like an unknown operator, so no caller ever gets a
    parse error.
 5. **Chips write the syntax.** Find's Filters section shows **Match text**
-   once there are words to match (phones keep the **Match** chip). Its menu
+   once there are words to match on both phones and desktop. Its menu
    (Any words, Exact phrase, Whole word, Match case, Pattern) rewrites the
    query's free-text terms and leaves tags, operators, and `OR` alone. Exact
    phrase joins the included words into one phrase unless `OR` needs them apart.

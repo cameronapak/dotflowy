@@ -491,10 +491,16 @@ test("Find searches here and everywhere at once, returns to selection, and shows
   await expect(results.nth(0)).toHaveAttribute("data-result-id", "alpha");
   await expect(results.nth(1)).toHaveAttribute("data-result-id", "alpha-1");
   await expect(results.nth(2)).toHaveAttribute("data-result-id", "bravo");
-  await find.fill("Alpha has:children");
+  await find.fill("Alpha HAS:CHILDREN");
+  await expect(answer("Has children", "Yes")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await answer("Has children", "Yes").click();
   await expect(find).toHaveValue("Alpha");
   await expect(find).toBeFocused();
+  await answer("Has children", "Yes").press("Escape");
+  await expect(dialog).toHaveCount(0);
 });
 
 test("Enter on a focused rail control works the control, not the highlighted row", async ({
@@ -721,7 +727,14 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
   });
   await placeCaret(text(page, "target"), "start");
   await page.keyboard.type("/bottom");
+  const moved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/nodes") &&
+      response.request().method() === "POST" &&
+      response.ok(),
+  );
   await page.getByRole("option", { name: /^Move to bottom/ }).click();
+  await moved;
   await openSeededOutline(page, { path: "/parent", anchorId: "target" });
   await expect(rows).toHaveText(["First", "Last", "Target", "Child", "Deep"]);
 });

@@ -87,8 +87,10 @@ function GitHubIcon() {
 /** Current-view actions and display toggles, separate from account/help (ADR 0072). */
 function ViewMenuItems({
   onNodeAction,
+  actionNodeId,
 }: {
   onNodeAction?: ComponentProps<typeof NodeActionItems>["onChoose"];
+  actionNodeId?: string | null;
 }) {
   const mobile = useIsMobile();
   const { globalActions } = usePluginChrome();
@@ -96,7 +98,8 @@ function ViewMenuItems({
   const spotlight = useSpotlightEnabled();
   const { index } = useTree();
   const rootId = useParams({ strict: false }).nodeId ?? null;
-  const current = rootId ? index.byId.get(rootId) : null;
+  const pageId = actionNodeId === undefined ? rootId : actionNodeId;
+  const current = pageId ? index.byId.get(pageId) : null;
 
   return (
     <>
@@ -213,7 +216,11 @@ function ViewMenuItems({
   );
 }
 
-export function HeaderViewMenu() {
+export function HeaderViewMenu({
+  actionNodeId,
+}: {
+  actionNodeId: string | null;
+}) {
   const { choose, afterClose } = useNodeActionSelection();
   return (
     <DesktopMenu
@@ -234,7 +241,7 @@ export function HeaderViewMenu() {
         sideOffset={12}
         className="desktop-menu min-w-60"
       >
-        <ViewMenuItems onNodeAction={choose} />
+        <ViewMenuItems actionNodeId={actionNodeId} onNodeAction={choose} />
       </DropdownMenuContent>
     </DesktopMenu>
   );
@@ -450,11 +457,15 @@ export function HeaderMoreMenu({
     <DropdownMenu title="More">
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="end" className="min-w-52">
-        <DropdownMenuItem onClick={openQuickAdd}>
-          <PlusIcon />
-          Quick add
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {!embedded && (
+          <>
+            <DropdownMenuItem onClick={openQuickAdd}>
+              <PlusIcon />
+              Quick add
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <ViewMenuItems />
         {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
         {!embedded && (

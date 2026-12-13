@@ -853,12 +853,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const streamView = useStreamView();
   const inViewSection =
     stream && streamView?.anchor === stream.anchor ? streamView.inView : null;
+  const section = inViewSection ?? stream?.anchor;
+  const actionNodeId = stream && section ? stream.resolve(section) : rootId;
   const trailRoot =
-    stream && inViewSection
-      ? (stream.resolve(inViewSection) ??
-        stream.trailFor(inViewSection) ??
-        rootId)
-      : rootId;
+    actionNodeId ??
+    (stream && section ? stream.trailFor(section) : null) ??
+    rootId;
   const trail = useTrail(trailRoot);
   // Select the one boolean, so other account preferences never re-render the
   // whole editor (the snapshot also changes on focus refetches).
@@ -2100,7 +2100,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <SelectionActionsMenu ops={selection.ops} getCtx={pluginCtx} />
       <NodeActionsMenu />
       <div className="outline-chrome" ref={headerRef}>
-        <Header getCtx={pluginCtx}>
+        <Header getCtx={pluginCtx} actionNodeId={actionNodeId}>
           {trailRoot && (
             <BreadcrumbTrail
               trail={trail}

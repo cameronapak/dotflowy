@@ -29,9 +29,11 @@ const MobileGlassHeader = lazy(() => import("./MobileGlassHeader"));
 export function Header({
   children,
   getCtx,
+  actionNodeId,
 }: {
   children?: ReactNode;
   getCtx?: () => PluginContext;
+  actionNodeId: string | null;
 }) {
   const mobile = useIsMobile();
   const inline = useContext(InlineEmbed);
@@ -66,7 +68,7 @@ export function Header({
                   <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
                 ))}
               <FindButton />
-              <HeaderViewMenu />
+              <HeaderViewMenu actionNodeId={actionNodeId} />
               {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
               {!embedded && <HeaderAppMenu />}
             </div>
