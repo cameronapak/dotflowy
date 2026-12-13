@@ -302,6 +302,19 @@ async function contrastFailures(
       4.5,
     );
     check("menu text", "var(--popover-foreground)", ["var(--popover)"], 4.5);
+    const chrome = "var(--chrome-surface)";
+    const selected = "var(--chrome-selected)";
+    check("selected dock label", "var(--foreground)", [selected], 4.5);
+    if (document.documentElement.classList.contains("dark")) {
+      check("sheet action", "var(--destructive)", [chrome], 4.5);
+      if (
+        luminance(paint([page])) >= luminance(paint([chrome])) ||
+        luminance(paint([chrome])) >= luminance(paint([selected]))
+      )
+        failures.push(
+          "dark dock and selected tab must each be lighter than their background",
+        );
+    }
     check("destructive text", "var(--destructive)", [page], 4.5);
     check(
       "destructive menu item",

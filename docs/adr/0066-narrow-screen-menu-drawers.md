@@ -22,9 +22,10 @@ an external editor.
 `src/components/ui/drawer.tsx` is shadcn's `base-nova` Drawer, on Base UI's
 Drawer, which the app already depended on. `menu-sheet-content.tsx` is the one
 owner every narrow-screen sheet goes through. The sheet floats 8px above the
-screen's bottom edge with all corners rounded, opaque in the theme's popover
-color with the soft chrome shadow; nothing blurs behind it except Base UI's
-backdrop. It sizes to its content, up to the screen height less the top safe
+screen's bottom edge with all corners rounded. It uses the theme's popover
+color in light mode and the dock's raised surface in dark mode. The backdrop
+dims the page without blurring it during the slide. The sheet sizes to its
+content, up to the screen height less the top safe
 area. Find opens at that full height because its results grow while typing.
 There are no medium and large detents: the accepted cost against the
 Liquidglass Sheet is that a long menu, such as More, opens at full height

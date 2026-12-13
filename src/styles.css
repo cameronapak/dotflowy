@@ -631,15 +631,33 @@ body:has(.outline-shell) {
 /* Issue #581: narrow-screen chrome is opaque, with a soft shadow in place of
    hairline borders, so no surface blurs what scrolls beneath it. */
 :root {
+  --chrome-surface: var(--background);
+  --chrome-selected: color-mix(
+    in oklab,
+    var(--foreground) 8%,
+    var(--background)
+  );
   --chrome-shadow:
     0 0 0 1px color-mix(in oklab, var(--foreground) 7%, transparent),
     0 6px 20px rgb(0 0 0 / 0.1);
 }
 
 .dark {
+  /* A shadow alone can't separate controls from a near-black page. Mix in
+     sRGB so even pure black gets a visible step at each level. */
+  --chrome-surface: color-mix(
+    in srgb,
+    var(--foreground) 10%,
+    var(--background)
+  );
+  --chrome-selected: color-mix(
+    in srgb,
+    var(--foreground) 12%,
+    var(--chrome-surface)
+  );
   --chrome-shadow:
-    0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent),
-    0 6px 20px rgb(0 0 0 / 0.5);
+    0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent),
+    0 6px 20px rgb(0 0 0 / 0.32);
 }
 
 /* Increased contrast and forced colors keep a visible edge, not a shadow.
@@ -735,7 +753,7 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   display: flex;
   padding: 4px;
   border-radius: 36px;
-  background: var(--background);
+  background: var(--chrome-surface);
   box-shadow: var(--chrome-shadow);
   color: var(--foreground);
 }
@@ -759,7 +777,7 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
 
 /* The current tab is a quiet fill; increased contrast adds a ring. */
 .mobile-navigation-solid a[aria-current="page"] {
-  background: color-mix(in oklab, var(--foreground) 8%, var(--background));
+  background: var(--chrome-selected);
   font-weight: 600;
 }
 
@@ -800,7 +818,7 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
 }
 
 .mobile-actions-solid {
-  background: var(--background);
+  background: var(--chrome-surface);
   box-shadow: var(--chrome-shadow);
 }
 
@@ -881,7 +899,7 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   align-items: center;
   height: 44px;
   border-radius: 22px;
-  background: var(--background);
+  background: var(--chrome-surface);
   box-shadow: var(--chrome-shadow);
 }
 
@@ -940,6 +958,10 @@ body:has(dialog[open], [role="dialog"], .typing-suggestions-viewport)
   border-radius: 28px;
   box-shadow: var(--chrome-shadow);
   max-height: var(--sheet-room);
+}
+
+.dark .menu-sheet {
+  background: var(--chrome-surface);
 }
 
 .menu-sheet[data-full-height] {

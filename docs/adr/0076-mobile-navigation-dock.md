@@ -76,9 +76,12 @@ Other zoomed pages select neither tab. No invented destinations or Node fields.
 
 ## Solid chrome, no glass
 
-The header, dock, and editing toolbar are opaque controls in the theme's own
-background, with a soft shadow in place of hairline borders (`--chrome-shadow`
-in `styles.css`). No narrow-screen chrome uses `backdrop-filter`. This replaces
+The header controls, dock, and editing toolbar use an opaque `--chrome-surface`
+with a soft shadow (`--chrome-shadow` in `styles.css`). Light mode uses the
+page background. In dark mode a shadow can disappear against the page, so we
+mix in 10% foreground, then another 12% for the current dock tab. Mixing in
+sRGB keeps both steps visible even on a pure black theme. No narrow-screen
+chrome uses `backdrop-filter`. This replaces
 the `@onlymoein/liquidglass` TabBar, Toolbar, and Button the dock and header
 first used, and the shared check that swapped them for bordered controls.
 
@@ -89,8 +92,9 @@ missed frames on glass against 46 fps with 6 missed solid. Following the OS
 alone could not reach iPhone users, because Safari never reports reduced
 transparency. Cameron compared glass, frost, the bordered fallback, and this
 soft style live on his phone and chose the soft style for everyone, removing
-the package rather than offering it as a setting. A different glass library
-(such as Glisse) is a separate, later decision.
+the package rather than offering it as a setting. A follow-up experiment with
+Glisse in the editor still dropped frames opening More, even with a solid
+sheet over a glass dock. We kept Soft as the only style.
 
 The current dock tab is a quiet fill. Increased contrast and forced colors add
 a 1px foreground ring to it and replace the soft shadow with a foreground edge.
