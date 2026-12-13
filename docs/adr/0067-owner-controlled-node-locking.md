@@ -9,6 +9,7 @@ A node may be **Locked** by its owner in the editor. Locking protects authored c
 ## Product contract
 
 - The editor exposes **Lock** and **Unlock** through `/` commands, Cmd+K, and multi-select actions. Rows and zoomed titles show a lock indicator. There is no new bullet-dot menu or keyboard shortcut.
+- **Present** works on locked nodes. Slides are read-only, so they omit the editor's lock indicators. Exiting leaves direct and inherited locks intact.
 - Only the human editor may create or remove a lock. MCP and CLI callers can observe effective locks and receive useful rejection errors, but cannot lock or unlock nodes.
 - A lock covers the node and every descendant at every depth. Text, Kind, Completed, insertion, deletion, and structural changes inside that subtree are blocked.
 - Collapse/expand and bookmark/unbookmark remain allowed because they are view state, not authored content.

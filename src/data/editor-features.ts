@@ -28,6 +28,7 @@ const KEYS = {
   weekStrip: "daily:week-strip",
   emptyDays: "daily:empty-days",
   focus: "focus:settings",
+  presentation: "presentation:display",
   colorTheme: "appearance:color-theme",
   aiAppIcons: "appearance:ai-app-icons",
   indentGuides: "appearance:indent-guides",
@@ -43,6 +44,15 @@ export type DailyToggle = "dayStream" | "weekStrip";
 export const EMPTY_DAYS_MODES = ["show", "fold", "skip"] as const;
 /** How the Day stream presents Empty days (ADR 0070). */
 export type EmptyDaysMode = (typeof EMPTY_DAYS_MODES)[number];
+
+const presentationSchema = Schema.Struct({
+  origins: Schema.Boolean,
+  mirrors: Schema.Boolean,
+  parent: Schema.Boolean,
+  progress: Schema.Boolean,
+  brand: Schema.Boolean,
+});
+export type PresentationDisplay = Schema.Schema.Type<typeof presentationSchema>;
 
 const featureRowSchema = Schema.Struct({
   key: Schema.Literals([
@@ -74,6 +84,10 @@ const rowSchema = Schema.Union([
     key: Schema.Literal(KEYS.focus),
     settings: focusSettingsSchema,
   }),
+  Schema.Struct({
+    key: Schema.Literal(KEYS.presentation),
+    display: presentationSchema,
+  }),
   // Any string: an id from a newer client must not fail the whole decode.
   // color-theme.ts maps an unknown id to the default theme (ADR 0082).
   Schema.Struct({
@@ -98,6 +112,7 @@ const isPreferenceKey = Schema.is(
       KEYS.weekStrip,
       KEYS.emptyDays,
       KEYS.focus,
+      KEYS.presentation,
       KEYS.colorTheme,
     ]),
   }),
@@ -145,6 +160,7 @@ interface FeatureSnapshot {
   weekStrip: boolean;
   emptyDays: EmptyDaysMode;
   focus: FocusSettings;
+  presentation: PresentationDisplay;
   /** The synced color theme id, or null when the account has none (ADR 0082). */
   colorTheme: string | null;
   aiAppIcons: boolean;
@@ -166,6 +182,13 @@ const INITIAL: FeatureSnapshot = {
   weekStrip: true,
   emptyDays: "show",
   focus: DEFAULT_FOCUS_SETTINGS,
+  presentation: {
+    origins: false,
+    mirrors: true,
+    parent: true,
+    progress: true,
+    brand: true,
+  },
   colorTheme: null,
   aiAppIcons: true,
   indentGuides: true,
@@ -194,6 +217,9 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const weekStripRow = rows.find((r) => r.key === KEYS.weekStrip);
   const emptyDaysRow = rows.find((r) => r.key === KEYS.emptyDays);
   const focusRow = rows.find((r) => r.key === KEYS.focus);
+  const presentation =
+    rows.find((r) => r.key === KEYS.presentation)?.display ??
+    INITIAL.presentation;
   const colorThemeRow = rows.find((r) => r.key === KEYS.colorTheme);
   const colorTheme =
     colorThemeRow?.key === KEYS.colorTheme ? colorThemeRow.theme : null;
@@ -251,6 +277,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     snapshot.weekStrip === weekStrip &&
     snapshot.emptyDays === emptyDays &&
     snapshot.focus === focus &&
+    snapshot.presentation === presentation &&
     snapshot.colorTheme === colorTheme &&
     snapshot.aiAppIcons === aiAppIcons &&
     snapshot.indentGuides === indentGuides &&
@@ -272,6 +299,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     weekStrip,
     emptyDays,
     focus,
+    presentation,
     colorTheme,
     aiAppIcons,
     indentGuides,
@@ -428,6 +456,29 @@ export async function setFocusSettings(settings: FocusSettings): Promise<void> {
       })
     : collection.insert({ key, settings });
   await transaction.isPersisted.promise;
+}
+
+// All switches share one row. Apply rapid changes in order, even across talks.
+let presentationSave = Promise.resolve();
+export function setPresentationOption(
+  option: keyof PresentationDisplay,
+  enabled: boolean,
+): Promise<void> {
+  const save = presentationSave.then(async () => {
+    await loadEditorFeatures();
+    const key = KEYS.presentation;
+    const transaction = collection.has(key)
+      ? collection.update(key, (draft) => {
+          if (draft.key === key) draft.display[option] = enabled;
+        })
+      : collection.insert({
+          key,
+          display: { ...INITIAL.presentation, [option]: enabled },
+        });
+    await transaction.isPersisted.promise;
+  });
+  presentationSave = save.catch(() => undefined);
+  return save;
 }
 
 /** Persist the account's color theme (ADR 0082). Optimistic: a failed save

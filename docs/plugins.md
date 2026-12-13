@@ -5,7 +5,7 @@ The editor is a clean core extended by **plugins**: modules compiled into the bu
 Read [ADR 0001](./adr/0001-plugin-architecture.md) before adding a seam, and [ADR 0031](./adr/0031-two-lane-plugin-trust.md) before giving a plugin new privileges. Widget-mode tokens: [ADR 0006](./adr/0006-react-token-widgets.md).
 
 - **`types.ts`** — the typed contract (`definePlugin`, `El`/`WidgetEl`, `TokenSpec`, `InteractionSpec`, `CommandSpec`, `KeymapSpec`, `SlotSpec`, `HeaderSlotSpec`, `SubheaderSlotSpec`, `ExternalDropTargetSpec`, `NodeProtection`, `ViewTransform`, `MenuSpec`, `InputSpec`, the Seam-J `Search*` types, `PluginContext`).
-- **`index.ts`** — the one explicit ordered array `plugins = [todos, provenance, code, links, embeds, nodeLinks, routeBible, tags, emphasis, highlight, spoiler, quote, daily, scribble, focus]`. Add a plugin = add a folder + one line. Array order is the precedence tiebreak and dispatch order. `editorFeaturePlugins` maps the three reviewed optional plugins to their account preference keys.
+- **`index.ts`** — the one explicit ordered array `plugins = [todos, provenance, code, links, embeds, nodeLinks, routeBible, tags, emphasis, highlight, spoiler, quote, daily, scribble, presentation, focus]`. Add a plugin = add a folder + one line. Array order is the precedence tiebreak and dispatch order. `editorFeaturePlugins` maps the reviewed optional plugins to their account preference keys.
 - **`registry.ts`** — derives the token regex, dispatch, transforms, menus, commands, keymaps, slots, protection, search providers, and input chain from that array. Optional Bible, Daily, and Embeds editor seams refresh when account preferences change; widget registration, protection, and preloads remain unconditional. React consumers read dynamic slots and commands through `usePluginChrome`. The core consumes these and stays generic.
 
 Seams wired today (each row: the contract, who owns it):
@@ -31,6 +31,27 @@ Seams wired today (each row: the contract, who owns it):
 | —                           | **overlay host** `ctx.openOverlay(node\|null)` (self-positioning popover) + **Tier-3 panel host** `ctx.openPanel(node\|null)` (a `Sheet` slide-in with backdrop + dismiss, mounted in `OutlineEditor` — the contained home for rich UI, the node-decoration overflow target, and the only surface a future Lane-B MCP App may render into — ADR 0031); **protected nodes** `protects(id) → boolean \| NodeProtection` — the plugin only _declares which_ nodes; the **core enforces all four rules** (no delete / blank / to-do / complete) in `components/protection.tsx` (`guardProtected` on the command funnels, `signalRejection` on the blur heal) with a shake (`rejectRow`) + toast. A bare `true` is enough (core supplies default copy and a shield); the descriptor is **all overrides** (`reason`, `blankReason`/`taskReason`/`completeReason`, `canonicalText`, optional plugin-owned `indicator`). Reactive `<ProtectionIndicator>` via `useIsProtected` tracks async protection like the daily index. [ADR 0015](./adr/0015-protected-nodes.md). | tags (picker), daily (container)                                                                                                        |
 
 Feature → seams: **code** A · **links** A+B+C+D+I+K · **node-links** A(widget)+B+H · **route-bible** A(widget)+B · **tags** A+B+E+H (plus a `#tag` term into the CORE `?q=` filter on chip click) · **provenance** F+K · **emphasis** A(folding)+C+D · **highlight** A(folding)+B+C+D+K · **spoiler** A(folding)+C+D · **quote** A(folding)+C+K · **todos** C+D+F(row+title)+G+I+K · **daily** A(widget)+B+C+F(header)+F(subheader)+F(row+title)+J+L+M+N+protected. The `?q=` filter grammar itself is CORE (Seam K operators + `buildQueryFilter`), not a plugin. Seam **L** feeds the CORE quick-add surface (ADR 0049), not a plugin render path.
+
+**Presentations** use a whole-node command (`Present` in `/`, row actions and Find)
+and a page action (`Present this page` in the desktop header, View, mobile More
+and Find). Both open a read-only overlay. It snapshots nodes, linked labels,
+numbering and mirror counts, including folded branches, through the visible
+row walk with mirrors, visibility preferences and the current filter. The optional
+third argument to `CommandSpec.run` preserves the selected render key so a
+filtered mirror branch shows only that occurrence's points. A heading
+appears alone before its points. Each branch becomes a heading in turn, with a
+clickable parent breadcrumb above it. Navigating slides never changes editor
+zoom, folds or locks. Slides reuse editor text decorations, glyphs and permitted embeds.
+Editing controls stay inert, lock indicators are omitted and spoilers stay redacted.
+Presentation settings hide AI and app icons by default. Presenters can show
+them or hide mirror counts, the parent breadcrumb, the step counter or the
+Dotflowy wordmark. The account remembers all five choices, including dismissing
+the logo, in `account-prefs` under `presentation:display`. They never edit the outline.
+Hover over the wordmark or tab to its close button to dismiss it. Arrow keys
+and Page Up/Down fade the navigation buttons until pointer movement, touch
+or focus returns to the controls.
+Reveals move the group together. Zoom uses the editor's native `zoom-target`
+transition between row and title. Reduced motion skips both movements.
 
 The links keymap uses `Mod+K` only for a formattable text selection in a focused
 node editor. Otherwise, the command center keeps the shortcut. Quick-add hosts

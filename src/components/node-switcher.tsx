@@ -65,6 +65,7 @@ import {
   type TreeIndex,
 } from "../data/tree";
 import { useTree } from "../data/useTree";
+import { instanceIdForKey } from "../data/visible-order";
 import { useIsMobile } from "../hooks/use-mobile";
 import {
   usePluginChrome,
@@ -191,15 +192,15 @@ function matchAction(q: string, action: CommandCenterAction): boolean {
     .every((tok) => hay.includes(tok));
 }
 
-/** The focused bullet's node id, read from the DOM. Called in the capture-phase
- *  keydown BEFORE the dialog steals focus -- the only moment `activeElement` is
- *  still the bullet (ADR 0034). The `<li data-node-id>` carries the real node id
- *  (unlike the focus registry's row key, which is a path address inside a
- *  mirror), so this targets the underlying node directly. */
-function readFocusedNodeId(): string | null {
+/** Capture the occurrence before Find takes focus (ADR 0034). */
+function readFocusedRowKey(): string | null {
   // SAFETY: document.activeElement is an Element or null, elements here are HTMLElements
   const active = document.activeElement as HTMLElement | null;
-  return active?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? null;
+  return (
+    active?.dataset.historyKey ??
+    active?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ??
+    null
+  );
 }
 
 /** Keep focus in the search field while a result is pressed: a blur would drop
@@ -239,7 +240,7 @@ export function NodeSwitcher() {
     setQuery(request?.query ?? "");
     setSelection(request?.selection ?? "");
     setScope(request?.scope ?? "all");
-    setTargetFocusedId(readFocusedNodeId());
+    setTargetFocusedId(readFocusedRowKey());
     const el = document.activeElement;
     restoreEditor.current = null;
     if (el instanceof HTMLElement && el.matches(".node-text")) {
@@ -502,7 +503,7 @@ function SwitcherDialog({
   const ambientLabel = ambientTargetId
     ? flattenNodeText(
         index,
-        index.byId.get(ambientTargetId)?.text ?? "",
+        index.byId.get(instanceIdForKey(ambientTargetId))?.text ?? "",
       ).trim() || "Untitled"
     : "";
 

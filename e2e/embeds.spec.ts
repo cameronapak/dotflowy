@@ -166,6 +166,11 @@ test("disabled plugin keeps source links and children without provider requests"
     page.locator(".zoomed-title-text").getByRole("link"),
   ).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
+  await page.getByRole("button", { name: "Present this page" }).click();
+  const slide = page.locator("[role=dialog] article");
+  await expect(slide.locator(".node-text a")).toHaveAttribute("href", URL);
+  await expect(slide.locator("[data-embed-body], iframe")).toHaveCount(0);
+  expect(requests()).toBe(0);
 });
 
 test("provider failure keeps notes and falls back to Link", async ({
