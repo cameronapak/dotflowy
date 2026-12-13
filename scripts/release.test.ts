@@ -55,6 +55,7 @@ function fixture(fragments: Record<string, string> = {}) {
     "scripts",
     "src/data",
     ".changeset",
+    "cli/.changeset",
     "changelog/1.2.3",
     "chatgpt",
     ".test-bin",
@@ -129,48 +130,123 @@ function workflowStep(file: string, job: string, name: string) {
   return step.run;
 }
 
-test("CLI version success hands off the release PR without claiming publication", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dotflowy-cli-handoff-"));
-  fixtures.push(dir);
-  const summary = join(dir, "summary.md");
-  const script = workflowStep(
-    "cli-release.yml",
-    "release-pr",
-    "Report pending publish approval",
-  );
-  for (const number of ["179", "", "pr/179"]) {
-    writeFileSync(summary, "");
-    const result = run(dir, ["bash", "-e", "-o", "pipefail", "-c", script], {
-      PR_NUMBER: number,
-      GITHUB_SERVER_URL: "https://github.com",
-      GITHUB_REPOSITORY: "owner/outline",
-      GITHUB_STEP_SUMMARY: summary,
-    });
-    const output = readFileSync(summary, "utf8");
-    if (number === "179") {
-      expect(result.code).toBe(0);
-      expect(result.out).toContain("::warning title=CLI not published::");
-      expect(result.out).toContain("https://github.com/owner/outline/pull/179");
-      expect(output).toContain("CLI not published: approval pending");
-      expect(output).toContain(
-        "[Review the CLI release PR](https://github.com/owner/outline/pull/179)",
-      );
-      expect(output).toContain("Merging it approves npm publication.");
-      expect(output).toContain(
-        "verify the publish job and the exact npm version",
-      );
-    } else {
-      expect(result.code).not.toBe(0);
-      expect(result.out).toContain("::error::");
-      expect(output).toBe("");
+test("CLI-only and combined bumps publish the checked commit even if another merge lands", () => {
+  for (const news of [false, true]) {
+    const { dir, base, sha, env } = candidateFixture(news, true);
+    expect(git(dir, "show", "-s", "--format=%P", sha)).toBe(base);
+    expect(git(dir, "tag", "--points-at", sha)).toBe(news ? "v1.3.0" : "");
+    expect(git(dir, "show", "HEAD:cli/CHANGELOG.md")).toContain("## 0.5.0");
+    const promoted = promote(dir, env);
+    expect(promoted.code, promoted.err).toBe(0);
+    expect(git(dir, "rev-parse", "origin/main")).toBe(sha);
+    writeFileSync(
+      join(dir, ".test-bin/gh"),
+      `#!/bin/sh
+echo "$*" >> .test-bin/calls
+`,
+    );
+    const dispatch = workflowStep(
+      "deploy.yml",
+      "deploy",
+      "Publish promoted CLI version",
+    );
+    for (const from of [base, sha]) {
+      expect(
+        run(dir, ["bash", "-eo", "pipefail", "-c", dispatch], {
+          ...env,
+          RELEASE_BASE: from,
+          CANDIDATE_SHA: sha,
+        }).code,
+      ).toBe(0);
     }
+    expect(readFileSync(join(dir, ".test-bin/calls"), "utf8").trim()).toBe(
+      `workflow run cli-release.yml --ref main -f candidate_sha=${sha}`,
+    );
+    writeFileSync(
+      join(dir, "cli/.changeset/next.md"),
+      '---\n"dotflowy": patch\n---\n\nAnother change.\n',
+    );
+    git(dir, "add", "cli");
+    git(dir, "commit", "-m", "Next CLI change");
+    const checkout = workflowStep(
+      "cli-release.yml",
+      "publish",
+      "Check out the commit that introduced the CLI version",
+    );
+    const select = (candidate: string) =>
+      run(join(dir, "cli"), ["bash", "-e", "-c", checkout], {
+        CANDIDATE_SHA: candidate,
+      });
+    expect(select(base).code).not.toBe(0);
+    const result = select(sha);
+    expect(result.code, result.err).toBe(0);
+    expect(git(dir, "rev-parse", "HEAD")).toBe(sha);
+  }
+}, 30000);
+
+test("a missing CLI release must finish before another bump", () => {
+  const dir = fixture();
+  writeFileSync(
+    join(dir, "cli/.changeset/next.md"),
+    '---\n"dotflowy": patch\n---\n\nNext CLI change.\n',
+  );
+  git(dir, "add", "cli/.changeset/next.md");
+  writeFileSync(join(dir, "cli/package.json"), '{"version":"0.5.0"}');
+  writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\n");
+  chmodSync(join(dir, ".test-bin/sleep"), 0o755);
+  writeFileSync(
+    join(dir, ".test-bin/gh"),
+    `#!/bin/sh
+if [ "$*" = 'workflow run cli-release.yml --ref main' ]; then touch .test-bin/dispatched; exit 0; fi
+test "$*" = 'api repos/owner/repo/releases/tags/dotflowy@0.5.0' || exit 2
+if [ "$STATE" = forbidden ]; then exit 1; fi
+if [ "$STATE" = published ] || { [ "$STATE" = recover ] && [ -f .test-bin/dispatched ]; }; then echo '{"draft":false}'; exit 0; fi
+echo 'gh: Not Found (HTTP 404)' >&2; exit 1
+`,
+  );
+  const step = workflowStep(
+    "deploy.yml",
+    "deploy",
+    "Finish any interrupted CLI publication before versioning",
+  );
+  for (const state of ["published", "forbidden", "recover", "stuck"]) {
+    const flag = join(dir, ".test-bin/dispatched");
+    rmSync(flag, { force: true });
+    const result = run(dir, ["bash", "-eo", "pipefail", "-c", step], {
+      GITHUB_REPOSITORY: "owner/repo",
+      STATE: state,
+    });
+    expect(result.code === 0, state).toBe(
+      state === "published" || state === "recover",
+    );
+    expect(existsSync(flag), state).toBe(
+      state === "recover" || state === "stuck",
+    );
   }
 });
 
-function candidateFixture(news = true) {
+function candidateFixture(news = true, cliNews = false) {
   const dir = fixture(
     news ? { "news.md": '---\n"dotflowy": minor\n---\n\nNews.\n' } : {},
   );
+  if (cliNews) {
+    mkdirSync(join(dir, "cli/scripts"));
+    for (const file of [
+      "cli/.changeset/config.json",
+      "cli/scripts/reconcile-release.ts",
+    ])
+      copyFileSync(join(ROOT, file), join(dir, file));
+    writeFileSync(
+      join(dir, "cli/package.json"),
+      '{"name":"dotflowy", "version": "0.4.0"}\n',
+    );
+    writeFileSync(
+      join(dir, "cli/.changeset/news.md"),
+      '---\n"dotflowy": minor\n---\n\nNew CLI command.\n',
+    );
+    git(dir, "add", "cli");
+    git(dir, "commit", "-m", "CLI news");
+  }
   const remote = join(dir, ".test-bin/origin.git");
   git(dir, "init", "--bare", remote);
   git(dir, "remote", "add", "origin", remote);
@@ -417,6 +493,18 @@ test("deployment builds validated main before atomic push, publishing, and deplo
   expect(workflow.jobs.deploy.steps[0]?.with?.ref).toBe(
     "${{ needs.select.outputs.ref }}",
   );
+  const releaseSteps = [
+    "Finish any interrupted CLI publication before versioning",
+    "Prepare release",
+    "Validate exact release candidate",
+    "Push release commit and tag atomically",
+    "Publish promoted CLI version",
+  ];
+  expect(
+    workflow.jobs.deploy.steps
+      .map((step) => step.name)
+      .filter((name) => name && releaseSteps.includes(name)),
+  ).toEqual(releaseSteps);
   const expected = [
     "Build app",
     "Build landing",

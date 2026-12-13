@@ -65,6 +65,8 @@ import {
 import { StreamSetupDialog } from "../components/stream-setup-dialog";
 import { useTextSize, type TextSize } from "../components/text-size-provider";
 import { useTheme } from "../components/theme-provider";
+import { useTypeface } from "../components/typeface";
+import { TypefacePicker } from "../components/typeface-picker";
 import {
   Accordion,
   AccordionContent,
@@ -173,6 +175,87 @@ function RowGroup({ children }: { children: ReactNode }) {
     <div className="divide-y divide-border overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10">
       {children}
     </div>
+  );
+}
+
+/** A switch row whose options open in place under a chevron, as plugins and
+ *  experiments do. `expandable` says when there are options to show. Use
+ *  inside an Accordion. */
+function CollapsibleSettingRow({
+  id,
+  icon,
+  title,
+  description,
+  switchLabel,
+  optionsLabel,
+  checked,
+  expandable,
+  disabled,
+  onCheckedChange,
+  children,
+}: {
+  id: string;
+  icon?: ReactNode;
+  title: ReactNode;
+  description: ReactNode;
+  switchLabel: string;
+  optionsLabel: string;
+  checked: boolean;
+  expandable: boolean;
+  disabled: boolean;
+  onCheckedChange: (on: boolean) => void;
+  children?: ReactNode;
+}) {
+  const summary = (
+    <span className="flex min-w-0 items-start gap-3 text-left">
+      {icon && (
+        <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">
+          {icon}
+        </span>
+      )}
+      <span id={`${id}-description`} className="flex min-w-0 flex-col">
+        <span className="text-sm font-medium text-foreground">{title}</span>
+        <span className="mt-0.5 text-sm font-normal text-muted-foreground">
+          {description}
+        </span>
+      </span>
+    </span>
+  );
+  return (
+    <AccordionItem value={id} id={id} className="scroll-mt-20">
+      <div className="flex items-center gap-1 bg-card pr-4 [&>h3]:min-w-0 [&>h3]:flex-1">
+        {expandable ? (
+          <AccordionTrigger
+            aria-label={optionsLabel}
+            className="items-center gap-3 rounded-none border-0 py-3 pl-4 hover:no-underline focus-visible:ring-inset"
+          >
+            {summary}
+          </AccordionTrigger>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4">
+            {summary}
+            {/* Keeps the switch aligned with the open state's chevron. */}
+            <span aria-hidden="true" className="size-4 shrink-0" />
+          </div>
+        )}
+        <SettingsSwitchTarget>
+          <Switch
+            aria-label={switchLabel}
+            aria-describedby={`${id}-description`}
+            checked={checked}
+            disabled={disabled}
+            onCheckedChange={onCheckedChange}
+          />
+        </SettingsSwitchTarget>
+      </div>
+      {expandable && (
+        <AccordionContent className="pb-0">
+          <div className="divide-y divide-border border-t bg-muted/30">
+            {children}
+          </div>
+        </AccordionContent>
+      )}
+    </AccordionItem>
   );
 }
 
@@ -1056,61 +1139,28 @@ function PluginsSection() {
       >
         {PLUGINS.map(({ id, anchor, name, description, off, Options }) => {
           const enabled = preferences[id];
-          const summary = (
-            <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-medium text-foreground">
-                {name}
-              </span>
-              <span className="mt-0.5 text-sm font-normal text-muted-foreground">
-                {description}
-                {!enabled && (
-                  <span className="mt-1 block text-xs">Off. {off}</span>
-                )}
-              </span>
-            </span>
-          );
-          const header = (
-            <div className="flex items-center gap-1 bg-card pr-4 [&>h3]:min-w-0 [&>h3]:flex-1">
-              {Options ? (
-                <AccordionTrigger
-                  aria-label={`${name} options`}
-                  className="items-center gap-3 rounded-none border-0 py-3 pl-4 hover:no-underline focus-visible:ring-inset"
-                >
-                  {summary}
-                </AccordionTrigger>
-              ) : (
-                <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4">
-                  {summary}
-                  {/* Keeps switches aligned with rows that have a chevron. */}
-                  <span aria-hidden="true" className="size-4 shrink-0" />
-                </div>
-              )}
-              <SettingsSwitchTarget>
-                <Switch
-                  aria-label={name}
-                  checked={enabled}
-                  disabled={!preferences.ready || saving !== null}
-                  onCheckedChange={(next) => toggle(id, name, next)}
-                />
-              </SettingsSwitchTarget>
-            </div>
-          );
           return (
-            <AccordionItem
+            <CollapsibleSettingRow
               key={id}
-              value={anchor}
               id={anchor}
-              className="scroll-mt-20"
+              title={name}
+              description={
+                <>
+                  {description}
+                  {!enabled && (
+                    <span className="mt-1 block text-xs">Off. {off}</span>
+                  )}
+                </>
+              }
+              switchLabel={name}
+              optionsLabel={`${name} options`}
+              checked={enabled}
+              expandable={!!Options}
+              disabled={!preferences.ready || saving !== null}
+              onCheckedChange={(next) => toggle(id, name, next)}
             >
-              {header}
-              {Options && (
-                <AccordionContent className="pb-0">
-                  <div className="divide-y divide-border border-t bg-muted/30">
-                    <Options />
-                  </div>
-                </AccordionContent>
-              )}
-            </AccordionItem>
+              {Options && <Options />}
+            </CollapsibleSettingRow>
           );
         })}
       </Accordion>
@@ -1435,15 +1485,43 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   >(null);
   const free = plan === "free";
   const enabled = preferences.sandbarStream;
+  const typeface = useTypeface();
+  const [savingFont, setSavingFont] = useState(false);
+  // Which experiment rows show their options. A link to one opens it.
+  const [open, setOpen] = useState<string[]>(
+    hash === "sandbar-stream" || hash === "allo-font" ? [hash] : [],
+  );
+  const setRowOpen = (id: string, on: boolean) =>
+    setOpen((current) =>
+      on ? [...new Set([...current, id])] : current.filter((v) => v !== id),
+    );
+  const toggleFont = (on: boolean) => {
+    setSavingFont(true);
+    // Turning Allo on opens its options, so the knobs are one step away. The
+    // save is optimistic, and TypefaceSync paints the account's switch.
+    setRowOpen("allo-font", on);
+    void Effect.runPromise(
+      Effect.tryPromise(() => setAppearanceToggle("alloFont", on)).pipe(
+        Effect.catch(() =>
+          Effect.sync(() =>
+            toast.error(
+              "Couldn't save the Allo font. Your previous setting was restored.",
+            ),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => setSavingFont(false))),
+      ),
+    );
+  };
   const router = useRouter();
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-        if (
-          toLocation.pathname === "/settings" &&
-          toLocation.hash === "sandbar-stream"
-        )
-          setStreamOpen(true);
+        if (toLocation.pathname !== "/settings") return;
+        const { hash } = toLocation;
+        if (hash === "sandbar-stream") setStreamOpen(true);
+        if (hash === "sandbar-stream" || hash === "allo-font")
+          setRowOpen(hash, true);
       }),
     [router],
   );
@@ -1479,6 +1557,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
 
   const toggle = (on: boolean) => {
     setSaving(true);
+    setRowOpen("sandbar-stream", on);
     void Effect.runPromise(
       Effect.tryPromise(() => setAppearanceToggle("sandbarStream", on)).pipe(
         Effect.catch(() =>
@@ -1499,8 +1578,14 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         title="Experiments"
         description="Try features in development across all your devices."
       >
-        <RowGroup>
-          <SettingRow
+        <Accordion
+          multiple
+          value={open}
+          onValueChange={(value) => setOpen(value.map(String))}
+          className="overflow-hidden rounded-xl ring-1 ring-foreground/10"
+        >
+          <CollapsibleSettingRow
+            id="sandbar-stream"
             icon={
               <span
                 aria-hidden="true"
@@ -1521,68 +1606,76 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
               </span>
             }
             description={
-              <span id="sandbar-stream-description">
+              <>
                 Send what you save in Stream to today's Daily note.
-              </span>
+                <span className="mt-1 block text-xs">
+                  Turning this off hides setup. A connection keeps working until
+                  you disconnect it here or revoke its key under Connections →
+                  Access.
+                </span>
+              </>
             }
-            action={
-              <SettingsSwitchTarget>
-                <Switch
-                  aria-label="Try Sandbar Stream"
-                  aria-describedby="sandbar-stream-description"
-                  checked={enabled}
-                  disabled={!preferences.ready || saving}
-                  onCheckedChange={toggle}
-                />
-              </SettingsSwitchTarget>
-            }
-          />
-          {enabled && (
-            <div id="sandbar-stream" className="scroll-mt-20">
-              <SettingRow
-                title="Connection"
-                description={
-                  !stream
-                    ? free
-                      ? "Available with Pro and Founding."
-                      : "Not set up yet."
-                    : free
-                      ? "Captures paused. Subscription required."
-                      : stream.expired
-                        ? "Key expired. Captures are missed until you replace it."
-                        : stream.lastCaptureAt
-                          ? `Last capture ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(stream.lastCaptureAt)}`
-                          : "Waiting for your first capture"
-                }
-                action={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={
-                      stream
-                        ? "Manage Sandbar Stream"
-                        : free
-                          ? "Unlock Sandbar Stream"
-                          : "Set up Sandbar Stream"
-                    }
-                    disabled={plan === null}
-                    onClick={() =>
-                      free && !stream
-                        ? openMembership("connections")
-                        : setStreamOpen(true)
-                    }
-                  >
-                    {stream ? "Manage" : free ? "See plans" : "Set up"}
-                  </Button>
-                }
-              />
+            switchLabel="Try Sandbar Stream"
+            optionsLabel="Sandbar Stream options"
+            checked={enabled}
+            expandable={enabled}
+            disabled={!preferences.ready || saving}
+            onCheckedChange={toggle}
+          >
+            <SettingRow
+              title="Connection"
+              description={
+                !stream
+                  ? free
+                    ? "Available with Pro and Founding."
+                    : "Not set up yet."
+                  : free
+                    ? "Captures paused. Subscription required."
+                    : stream.expired
+                      ? "Key expired. Captures are missed until you replace it."
+                      : stream.lastCaptureAt
+                        ? `Last capture ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(stream.lastCaptureAt)}`
+                        : "Waiting for your first capture"
+              }
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    stream
+                      ? "Manage Sandbar Stream"
+                      : free
+                        ? "Unlock Sandbar Stream"
+                        : "Set up Sandbar Stream"
+                  }
+                  disabled={plan === null}
+                  onClick={() =>
+                    free && !stream
+                      ? openMembership("connections")
+                      : setStreamOpen(true)
+                  }
+                >
+                  {stream ? "Manage" : free ? "See plans" : "Set up"}
+                </Button>
+              }
+            />
+          </CollapsibleSettingRow>
+          <CollapsibleSettingRow
+            id="allo-font"
+            title="Allo font"
+            description="Swap Geist for Allo, a friendly variable font, and tune its weight, roundness, and letter styles. Downloads about 200 KB on first load."
+            switchLabel="Try the Allo font"
+            optionsLabel="Allo font options"
+            checked={preferences.alloFont}
+            expandable={preferences.alloFont}
+            disabled={!preferences.ready || savingFont}
+            onCheckedChange={toggleFont}
+          >
+            <div className="p-4">
+              <TypefacePicker value={typeface} />
             </div>
-          )}
-        </RowGroup>
-        <p className="text-xs text-muted-foreground">
-          Turning this off hides setup. A connection keeps working until you
-          disconnect it here or revoke its key under Connections → Access.
-        </p>
+          </CollapsibleSettingRow>
+        </Accordion>
       </Section>
       <StreamSetupDialog
         open={streamOpen}

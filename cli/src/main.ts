@@ -3,7 +3,7 @@ import { Effect, Predicate } from "effect";
 import { createReadStream } from "node:fs";
 
 import { accessToken, login } from "./auth.js";
-import { parse, mergeInput } from "./commands.js";
+import { parse, mergeInput, type Parsed } from "./commands.js";
 import {
   CliError,
   configuration,
@@ -14,9 +14,11 @@ import {
   normalizeServer,
   parseJson,
   terminalText,
+  VERSION,
 } from "./core.js";
 import { credentialStore } from "./credentials.js";
 import { connect, invokeAllSearch } from "./mcp.js";
+import { UPGRADE_COMMAND, updateNotice } from "./update.js";
 
 const readInput = (path: string) =>
   io("Cannot read input file or stdin.", async () => {
@@ -52,9 +54,38 @@ const redactJson = (
 const program = Effect.gen(function* () {
   const parsed = yield* parse(process.argv.slice(2));
   if (!parsed) return 0;
-  const out = (value: JsonObject, text: string) =>
-    console.log(parsed.json ? JSON.stringify(value) : terminalText(text));
+  if (parsed.command === "upgrade") {
+    print(
+      parsed,
+      { version: VERSION, command: UPGRADE_COMMAND },
+      `dotflowy ${VERSION} is installed. To update, run:\n  ${UPGRADE_COMMAND}`,
+    );
+    return 0;
+  }
   const config = yield* configuration;
+  const code = yield* run(parsed, config);
+  if (
+    code === 0 &&
+    !parsed.json &&
+    process.stdout.isTTY &&
+    process.stderr.isTTY &&
+    !process.env.CI &&
+    !process.env.DOTFLOWY_NO_UPDATE_NOTIFIER
+  ) {
+    const notice = yield* updateNotice(config.directory, VERSION);
+    if (notice) console.error(notice);
+  }
+  return code;
+});
+
+const print = (parsed: Parsed, value: JsonObject, text: string) =>
+  console.log(parsed.json ? JSON.stringify(value) : terminalText(text));
+
+const run = Effect.fn("CLI.run")(function* (
+  parsed: Parsed,
+  config: Effect.Success<typeof configuration>,
+) {
+  const out = (value: JsonObject, text: string) => print(parsed, value, text);
   const server = yield* normalizeServer(parsed.server ?? config.server);
   if (parsed.command === "login") {
     if (config.token !== undefined)

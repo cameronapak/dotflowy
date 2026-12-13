@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.28.0
+
+### Minor Changes
+
+- 16b0788: Try Allo, a friendly variable font, from Settings → Experiments. Pick a preset or tune its weight, roundness, and letter styles while a sample outline updates. Your choices follow your account, so every device looks the same.
+
 ## 3.27.0
 
 ### Minor Changes

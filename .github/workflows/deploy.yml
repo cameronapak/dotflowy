@@ -66,6 +66,33 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
       - run: bun install --frozen-lockfile
       - run: bun install --cwd landing --frozen-lockfile
+      - run: bun install --cwd cli --frozen-lockfile
+      - name: Finish any interrupted CLI publication before versioning
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The reconciler creates the GitHub Release last, after npm and the tag.
+          tag="dotflowy@$(jq -r .version cli/package.json)"
+          if release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
+            jq -e '.draft == false' <<< "$release"
+          elif [[ "$release" == *'(HTTP 404)'* ]]; then
+            gh workflow run cli-release.yml --ref main
+            # App-only releases need not wait for npm recovery.
+            if ! git ls-files 'cli/.changeset/*.md' | grep -v '^cli/.changeset/README.md$'; then
+              exit 0
+            fi
+            for _ in {1..40}; do
+              sleep 15
+              if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e '.draft == false'; then
+                exit 0
+              fi
+            done
+            echo "::error::CLI Release did not finish $tag. Inspect the publish job before retrying."
+            exit 1
+          else
+            echo "$release" >&2
+            exit 1
+          fi
       - name: Prepare release
         run: |
           git config user.name "github-actions[bot]"
@@ -194,6 +221,16 @@ jobs:
           # A concurrent merge rejects this push. Never force or rebase a built
           # release: the waiting run will validate and build the newer main.
           git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag:refs/tags/$tag"
+      - name: Publish promoted CLI version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(git show "$RELEASE_BASE:cli/package.json" | jq -er .version)
+          after=$(git show "$CANDIDATE_SHA:cli/package.json" | jq -er .version)
+          if [ "$before" != "$after" ]; then
+            gh workflow run cli-release.yml --ref main -f candidate_sha="$CANDIDATE_SHA"
+            echo "Dispatched CLI Release for dotflowy@$after ($CANDIDATE_SHA)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Publish GitHub Release
         run: bun run release:publish
         env:

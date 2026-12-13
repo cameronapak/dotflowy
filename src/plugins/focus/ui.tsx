@@ -85,8 +85,17 @@ async function popOut() {
     if (!popup) return;
     pipWindow = popup;
     popup.document.title = "Focus session";
-    popup.document.documentElement.className =
-      document.documentElement.className;
+    // The page's root carries the theme as classes and settings such as the
+    // Allo font's knobs as CSS variables; mirror both.
+    const mirrorRoot = () => {
+      const from = document.documentElement;
+      const to = popup.document.documentElement;
+      to.className = from.className;
+      for (const name of Array.from(from.style))
+        if (name.startsWith("--"))
+          to.style.setProperty(name, from.style.getPropertyValue(name));
+    };
+    mirrorRoot();
     // The page's root reserves a scrollbar gutter. The card never scrolls, so
     // with classic scrollbars that gutter is an empty strip down the window.
     popup.document.documentElement.style.scrollbarGutter = "auto";
@@ -103,13 +112,10 @@ async function popOut() {
     root.render(<FocusSurface card />);
     publishPip();
     // Keep theme changes in step without inventing a second theme provider.
-    const observer = new MutationObserver(() => {
-      popup.document.documentElement.className =
-        document.documentElement.className;
-    });
+    const observer = new MutationObserver(mirrorRoot);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "style"],
     });
     popup.addEventListener(
       "pagehide",

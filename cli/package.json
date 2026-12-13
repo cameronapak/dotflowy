@@ -1,6 +1,6 @@
 {
   "name": "dotflowy",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Dotflowy for your terminal and scripts, with full MCP tool access.",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -22,7 +22,6 @@
     "check:changeset": "bun scripts/require-changeset.ts",
     "check:package": "bun scripts/check-package.ts",
     "changeset": "changeset",
-    "version": "changeset version && printf '%s\n' '---' '---' > ../.changeset/cli-release.md",
     "typecheck": "tsrs -p tsconfig.test.json --noEmit",
     "test": "bun test test",
     "prepack": "npm run build"

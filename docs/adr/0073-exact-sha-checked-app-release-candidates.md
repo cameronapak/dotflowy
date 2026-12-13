@@ -27,7 +27,8 @@ holds remain in place.
 A release candidate is the exact commit prepared and built for app deployment,
 not a branch name or an npm package version. Its base is the immutable main SHA
 selected before quality checks. The candidate is either that base, when there
-is no app news, or the app release commit directly atop it.
+is no app or CLI news, or a single release commit directly atop it. CLI and app
+versions advance independently within that commit.
 
 1. Keep the existing production concurrency group and current-main selection.
    Run the existing full app quality workflow against the selected base.
@@ -83,10 +84,9 @@ Remove PR path filtering from `cli.yml`. Every PR runs the six real OS/Node jobs
 and the real changeset checker. Keep the narrower main-push filters; candidate
 validation uses an explicit dispatch and is not dependent on push events.
 
-Run the changeset checker on release PRs too. Its existing published-manifest
-comparison excludes version-only and development-only changes, so those PRs
-succeed without inventing a CLI fragment. This replaces the branch-name skip
-with the existing content-based exemption; it does not remove that exemption.
+The changeset checker's published-manifest comparison excludes version-only
+and development-only changes. Generated candidates pass that same check without
+inventing another CLI fragment or skipping a job by branch name.
 An app candidate compares against its captured base, not moving `origin/main`.
 The dispatched workflow verifies that base is in main's history and that the
 event SHA equals the base or is its direct child. It must reject an arbitrary
@@ -109,10 +109,10 @@ repository permissions, does not persist checkout credentials, receives no
 release secrets, and never enters the `npm` environment or requests OIDC.
 Cloudflare authentication remains unchanged.
 
-The CLI release App remains limited to maintaining its release PR. npm remains
-Trusted Publishing from `cli-release.yml`, environment `npm`, branch `main`.
-Candidate validation does not dispatch CLI publication. App token-generated
-pushes remain nonrecursive; only the explicit validation dispatch creates a run.
+The production workflow explicitly dispatches `cli-release.yml` after promoting
+a CLI version and to recover an incomplete publication. Only that workflow uses
+npm Trusted Publishing, environment `npm`, branch `main`. Candidate validation
+never publishes. No separate release App or release PR is needed.
 
 Require these existing check contexts on main, bound to the verified GitHub
 Actions producer (App ID 15368):
@@ -150,7 +150,7 @@ requiring it on generated release commits needs its own compatible design.
   SHA and contexts. Verify enforced promotion and rejection on an explicitly
   authorized disposable protected branch before relying on main enforcement.
   Do not experiment with a bypass or temporarily weaken main's requirements.
-- Cover unrelated PRs, version-only CLI release PRs, app news, no news, stale
+- Cover unrelated PRs, CLI-only and combined candidates, app news, no news, stale
   main, failed/missing/skipped validation, cancellation, and partial-release
   retries. Local Git fixtures can establish atomicity and race rejection;
   hosted evidence is necessary for GitHub check attribution and enforcement.

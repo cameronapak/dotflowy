@@ -1,5 +1,17 @@
 # dotflowy
 
+## 0.5.0
+
+### Minor Changes
+
+- ad06292: Add `update --bookmarked` and `update --no-bookmarked` for MCP bookmark support. Repeated pin requests preserve bookmark order, including on mirror instances.
+- 3633e92: Show an update notice after a successful terminal command at most once every 24 hours. Redirected output, `--json`, CI, and `DOTFLOWY_NO_UPDATE_NOTIFIER=1` skip the check. `dotflowy upgrade` prints how to update without installing anything.
+
+### Patch Changes
+
+- 468081a: Document `site:` and link-domain matching for `dotflowy search`, which the server's search now supports.
+- c3ba82d: Document the new search options: `word:` for whole words, `case:` for exact case, and `/pattern/` for regular expressions. `dotflowy search` gets them through the server's search.
+
 ## 0.4.0
 
 ### Minor Changes
