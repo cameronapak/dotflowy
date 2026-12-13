@@ -1,7 +1,7 @@
 import type { VariantProps } from "class-variance-authority";
 
-import { Star } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Download, Star } from "lucide-react";
+import { createElement, useEffect, useState, type ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -14,6 +14,24 @@ export const MCP_PROMPT = `Add Dotflowy as a remote MCP server at ${MCP_URL} usi
 export const GITHUB_URL = "https://github.com/cameronapak/dotflowy";
 const GITHUB_API = "https://api.github.com/repos/cameronapak/dotflowy";
 const X_URL = "https://x.com/cameronpak";
+
+const installHelp = `${APP_URL}/#install`;
+
+export function InstallDotflowy() {
+  // The browser-owned control skips the extra cross-origin permission prompt.
+  // Older browsers render its link on the page that owns the manifest.
+  return createElement(
+    "install",
+    { manifest: `${APP_URL}/manifest.webmanifest` },
+    <a
+      href={installHelp}
+      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline"
+    >
+      <Download aria-hidden className="size-4" />
+      Install Dotflowy
+    </a>,
+  );
+}
 
 function useGithubStars() {
   const [stars, setStars] = useState<number | null>(null);
@@ -140,6 +158,7 @@ export function Footer() {
               >
                 Open app
               </a>
+              <a href={installHelp}>Install Dotflowy</a>
               <a
                 href="/changelog"
                 className="transition-colors hover:text-foreground"

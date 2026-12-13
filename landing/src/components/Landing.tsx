@@ -23,6 +23,7 @@ import {
   MCP_PROMPT,
   Footer,
   GITHUB_URL,
+  InstallDotflowy,
   LinkButton,
   Nav,
 } from "@/components/SiteChrome";
@@ -129,6 +130,9 @@ function Hero() {
         <p className="mt-3 text-sm text-muted-foreground">
           10,000 bullets free. No credit card required.
         </p>
+        <div className="mt-2 flex justify-center">
+          <InstallDotflowy />
+        </div>
       </div>
       <HeroGraphic />
       {demo && (

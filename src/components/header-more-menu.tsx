@@ -8,6 +8,7 @@ import {
   CircleCheckIcon,
   CollapseIcon,
   CopyIcon,
+  DownloadIcon,
   ExpandIcon,
   FileIcon,
   FocusIcon,
@@ -39,6 +40,7 @@ import { useIsMobile } from "../hooks/use-mobile";
 import { signOutAndReload, useSession } from "../lib/auth-client";
 import { usePluginChrome } from "../plugins/registry";
 import { openChangelog } from "./changelog-opener";
+import { useInstallApp } from "./install-app";
 import { openMembership } from "./membership-opener";
 import { openFilterInput } from "./query-filter-nav";
 import { useShowCompleted } from "./show-completed-provider";
@@ -220,6 +222,7 @@ function AccountAvatar() {
 
 function AppMenuItems() {
   const navigate = useNavigate();
+  const install = useInstallApp();
   const unseen = useUnseenReleaseCount();
   const { plan } = useMembership();
   const { access } = useAdminAccess();
@@ -244,6 +247,15 @@ function AppMenuItems() {
         <SettingsIcon />
         Settings
       </DropdownMenuItem>
+      {install && (
+        <DropdownMenuItem
+          onClick={install.prompt}
+          onAfterClose={install.prompt ? undefined : install.open}
+        >
+          <DownloadIcon />
+          Install Dotflowy
+        </DropdownMenuItem>
+      )}
 
       {/* Only when the server says this session is an admin (ADR 0090). */}
       {access === "admin" && (

@@ -8,6 +8,80 @@ test.use({
   isMobile: true,
 });
 
+test("the install invitation waits for three distinct days, an edit and a quiet editor, then stays dismissed", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(2026, 3, 1, 12) });
+  await seedOutline(page, STANDARD_TREE);
+  const invite = page.getByRole("region", { name: "Install Dotflowy" });
+  for (const day of [1, 1, 4]) {
+    await page.clock.setSystemTime(new Date(2026, 3, day, 12));
+    await openSeededOutline(page, { anchorId: "alpha" });
+    await page.clock.fastForward(8000);
+    await expect(invite).toHaveCount(0);
+  }
+  const row = page.locator(
+    'li[data-node-id="alpha"] > .outline-row .node-text',
+  );
+  await row.tap();
+  await page.keyboard.insertText("edited");
+  await row.blur();
+  await page.clock.fastForward(8000);
+  await expect(invite).toHaveCount(0);
+  await page.clock.setSystemTime(new Date(2026, 3, 7, 12));
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await row.tap();
+  await page.clock.fastForward(8000);
+  await expect(invite).toHaveCount(0);
+  await row.blur();
+  await page.clock.fastForward(8000);
+  await expect(invite).toBeVisible();
+  await invite.getByRole("button", { name: "Not now" }).tap();
+  await expect(invite).toHaveCount(0);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await page.clock.fastForward(8000);
+  await expect(invite).toHaveCount(0);
+});
+
+test("More uses a deferred install prompt once, then opens help after the sheet closes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "install", { value: undefined });
+  });
+  await seedOutline(page, STANDARD_TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const more = page.getByRole("button", { name: "More", exact: true });
+  const install = page.getByRole("menuitem", { name: "Install Dotflowy" });
+  const help = page.getByRole("dialog", { name: "Install Dotflowy" });
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      Object.assign(new Event("beforeinstallprompt"), {
+        prompt() {
+          console.log("install prompt");
+          return Promise.resolve({ outcome: "dismissed" });
+        },
+      }),
+    );
+  });
+  const prompted = page.waitForEvent(
+    "console",
+    (msg) => msg.text() === "install prompt",
+  );
+  await more.tap();
+  await install.tap();
+  await prompted;
+  await expect(help).toBeHidden();
+  await more.tap();
+  await install.tap();
+  await expect(help).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+  await expect(help).toBeHidden();
+  await more.tap();
+  await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+  await expect(install).toHaveCount(0);
+});
+
 test("mobile destinations, search, capture, and filter use existing app behavior", async ({
   page,
 }) => {

@@ -15,11 +15,28 @@ is hidden at Home, where there is no page node. Losing the header's at-a-glance
 bookmark signal is accepted for a lighter narrow-screen header: bookmark state
 does not alter the view and is low stakes ([ADR 0050](./0050-header-toggle-button-states.md)).
 Actions keep their current zoom-root scope. The App menu contains Settings,
+Install Dotflowy (in a browser tab, also in the mobile More sheet),
 What's new (with unread count), Report a bug, GitHub, Terms, Privacy Policy,
 then Sign out. The unread dot moves to the avatar. Legal links remain normal
 menu rows, not small footer links, for keyboard navigation and touch targets.
 Both menus use anchored desktop menus and sheets below 768px, as specified in
 [ADR 0066](./0066-narrow-screen-menu-drawers.md).
+
+Keep installation user-initiated. The homepage's browser-owned `<install>`
+targets the app manifest directly to avoid an extra cross-origin permission
+prompt. Its fallback and the footer link open `app.dotflowy.com/#install`
+before sign-in so Safari saves the app, not the marketing page. In the app,
+call `navigator.install()` or a deferred `beforeinstallprompt` during the tap.
+Only the instructions wait for the mobile sheet to close. Hide the action in
+installed windows, including [the desktop overlay](./0092-integrated-pwa-title-bar.md).
+
+Offer installation once in the signed-in outline after three distinct local
+days and at least one undoable edit. Wait for six seconds without typing and
+stay out of Focus sessions, Spotlight, and touch editing. Remember the offer
+when it appears, so ignoring it works just like choosing Not now. Keep the
+visit dates and edit flag per account in this browser, and the seen flag per
+browser. An installed window or manual install request also retires the offer.
+Browsers don't reliably disclose installations in other tabs or profiles.
 
 Undo and Redo stay in Cmd+K, keyboard shortcuts, and the mobile editing bar,
 not either menu. Apple Shortcut setup stays in Settings > Experimental.
