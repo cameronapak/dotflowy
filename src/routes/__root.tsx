@@ -23,6 +23,7 @@ import { DeleteConfirmDialog } from "../components/delete-confirm-dialog";
 import { EmbedGate } from "../components/embed-gate";
 import { FeedbackDialog } from "../components/feedback-dialog";
 import { HistoryRestoreDialog } from "../components/history-restore";
+import { InstallProvider } from "../components/install-app";
 import { MembershipDialog } from "../components/membership-dialog";
 import { MembershipWelcome } from "../components/membership-welcome";
 import { MirrorPlaces } from "../components/mirror-places";
@@ -233,41 +234,43 @@ function RootComponent() {
           <Outlet />
         ) : (
           <TextSizeProvider>
-            <AuthGate>
-              <ShowCompletedProvider>
-                <Outlet />
-                {isBrowser() &&
-                  "modelContext" in document &&
-                  window.top === window && (
-                    <Suspense fallback={null}>
-                      <WebMcp />
-                    </Suspense>
-                  )}
-                <NodeSwitcher />
-                <QuickAdd />
-                {/* Registers openSettings() so the node-limit toast's "Upgrade"
+            <InstallProvider>
+              <AuthGate>
+                <ShowCompletedProvider>
+                  <Outlet />
+                  {isBrowser() &&
+                    "modelContext" in document &&
+                    window.top === window && (
+                      <Suspense fallback={null}>
+                        <WebMcp />
+                      </Suspense>
+                    )}
+                  <NodeSwitcher />
+                  <QuickAdd />
+                  {/* Registers openSettings() so the node-limit toast's "Upgrade"
                     action can SPA-navigate to /settings from non-React code. */}
-                <SettingsNavRegistrar />
-                <MoveDialog />
-                <OpmlImportDialog />
-                <DeleteConfirmDialog />
-                <HistoryRestoreDialog />
-                <ChangelogDialog />
-                <AppleShortcutDialog />
-                <MirrorPlaces />
-                <TagColorStyles />
-                <ColorThemeSync />
-                <SpotlightController />
-                <PluginEditorAppearance />
-                {/* A distinct mechanism from the changelog (ADR 0046): the
+                  <SettingsNavRegistrar />
+                  <MoveDialog />
+                  <OpmlImportDialog />
+                  <DeleteConfirmDialog />
+                  <HistoryRestoreDialog />
+                  <ChangelogDialog />
+                  <AppleShortcutDialog />
+                  <MirrorPlaces />
+                  <TagColorStyles />
+                  <ColorThemeSync />
+                  <SpotlightController />
+                  <PluginEditorAppearance />
+                  {/* A distinct mechanism from the changelog (ADR 0046): the
                     changelog says WHAT changed; this says THIS TAB is stale. */}
-                <UpdateAvailableToast />
-                {/* Inside the gate: surfaces a failed "Connect Google" round
+                  <UpdateAvailableToast />
+                  {/* Inside the gate: surfaces a failed "Connect Google" round
                     trip (signed-in). Signed-out failures render inline in
                     AuthScreen via the same consume helper. */}
-                <OAuthCallbackErrorToast />
-              </ShowCompletedProvider>
-            </AuthGate>
+                  <OAuthCallbackErrorToast />
+                </ShowCompletedProvider>
+              </AuthGate>
+            </InstallProvider>
           </TextSizeProvider>
         )}
         {/* Outside the gate so auth-screen errors can still toast. */}

@@ -204,6 +204,7 @@ import {
   readSource,
   setCaretOffset,
 } from "./inline-code";
+import { InstallInvitation } from "./install-invitation";
 import { signalJoinRefusal } from "./join-refusal";
 import { openInlineTargetAtCaret } from "./link-keymap";
 import { useMenus } from "./menu-engine";
@@ -2111,6 +2112,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         <DailyNavigationProgress />
       </div>
       <BackToFind />
+      {!embedded && presentationReady && !spotlight && <InstallInvitation />}
       <div className="outline-scroll" ref={scrollRef}>
         {/* Tag chips live inside the bullets' contentEditable, so the click that
           filters is captured here (mousedown blocks the editing caret). */}

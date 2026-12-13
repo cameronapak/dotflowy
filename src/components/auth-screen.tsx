@@ -15,7 +15,9 @@ import {
   signIn,
   signUp,
 } from "../lib/auth-client";
+import { DownloadIcon } from "../lib/icons";
 import { cn } from "../lib/utils";
+import { useInstallApp } from "./install-app";
 import { consumeOAuthCallbackError } from "./oauth-callback-error";
 import { Turnstile, type TurnstileHandle } from "./turnstile";
 import { Button } from "./ui/button";
@@ -718,6 +720,7 @@ function StackedForm(p: AuthParts) {
 // --- Layout: a quiet centred card -------------------------------------------
 
 function AuthLayout(p: AuthParts) {
+  const install = useInstallApp();
   const card = (
     <div className="w-full max-w-[400px]">
       <div className="mb-8 flex flex-col items-center text-center">
@@ -744,6 +747,16 @@ function AuthLayout(p: AuthParts) {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center bg-background px-5 py-12 [-webkit-tap-highlight-color:transparent]">
       {card}
+      {install && !pendingOAuthQuery() && (
+        <Button
+          variant="ghost"
+          className="mt-4 min-h-11"
+          onClick={install.prompt ?? install.open}
+        >
+          <DownloadIcon data-icon="inline-start" />
+          Install Dotflowy
+        </Button>
+      )}
     </main>
   );
 }
