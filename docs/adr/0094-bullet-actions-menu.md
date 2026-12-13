@@ -12,8 +12,11 @@ chose the ⋯ button.
 
 ## Decisions
 
-1. **One menu, two ways in.** A ⋯ button at the row's end and `Mod+Shift+.`
+1. **One action list.** A ⋯ button at the row's end and `Mod+Shift+.`
    while a bullet holds the caret open the same per-editor `NodeActionsMenu`.
+   On desktop, View → Node actions shares those items for the zoomed node,
+   even when a child holds the caret. Omit Zoom in because the node is already
+   open. Wait for the outer menu to close before opening a picker.
 2. **Cmd+K's action list, not a new registry.** The menu renders
    `buildNodeActions`, the "Acting on" list, for the row's render key. As in
    Cmd+K, position verbs use the instance id and view commands can retain the

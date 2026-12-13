@@ -14,6 +14,7 @@ import {
   FocusIcon,
   LogoutIcon,
   MessageWarningIcon,
+  MoreIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -42,10 +43,17 @@ import { usePluginChrome } from "../plugins/registry";
 import { openChangelog } from "./changelog-opener";
 import { useInstallApp } from "./install-app";
 import { openMembership } from "./membership-opener";
+import { NodeActionItems, useNodeActionSelection } from "./node-actions-menu";
 import { openFilterInput } from "./query-filter-nav";
 import { useShowCompleted } from "./show-completed-provider";
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu as DesktopMenu,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "./ui/dropdown-menu";
 import {
   ResponsiveMenu as DropdownMenu,
   ResponsiveMenuCheckboxItem as DropdownMenuCheckboxItem,
@@ -74,7 +82,11 @@ function GitHubIcon() {
 }
 
 /** Current-view actions and display toggles, separate from account/help (ADR 0072). */
-function ViewMenuItems() {
+function ViewMenuItems({
+  onNodeAction,
+}: {
+  onNodeAction?: ComponentProps<typeof NodeActionItems>["onChoose"];
+}) {
   const mobile = useIsMobile();
   const { globalActions } = usePluginChrome();
   const { showCompleted, setShowCompleted } = useShowCompleted();
@@ -91,6 +103,25 @@ function ViewMenuItems() {
       >
         This view
       </div>
+      {current && onNodeAction && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <MoreIcon />
+            Node actions
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent
+            aria-label="Node actions"
+            sideOffset={14}
+            className="desktop-menu w-64"
+          >
+            <NodeActionItems
+              rowKey={current.id}
+              zoomed
+              onChoose={onNodeAction}
+            />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
       {mobile && (
         <DropdownMenuItem onAfterClose={openFilterInput}>
           <SearchIcon />
@@ -181,8 +212,13 @@ function ViewMenuItems() {
 }
 
 export function HeaderViewMenu() {
+  const { choose, afterClose } = useNodeActionSelection();
   return (
-    <DropdownMenu title="View options">
+    <DesktopMenu
+      onOpenChangeComplete={(open) => {
+        if (!open) afterClose();
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button variant="ghost" size="icon-sm" title="View options">
@@ -196,9 +232,9 @@ export function HeaderViewMenu() {
         sideOffset={12}
         className="desktop-menu min-w-60"
       >
-        <ViewMenuItems />
+        <ViewMenuItems onNodeAction={choose} />
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DesktopMenu>
   );
 }
 

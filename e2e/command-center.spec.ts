@@ -142,7 +142,13 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
     name: "Bookmark this page",
     exact: true,
   });
+  await expect(
+    page.getByRole("button", { name: "Home", exact: true }),
+  ).toHaveCount(0);
   await view.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Node actions" }),
+  ).toHaveCount(0);
   await expect(bookmark).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -720,6 +726,37 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
   await page.getByRole("option", { name: /^Move to bottom/ }).click();
   await openSeededOutline(page, { path: "/parent", anchorId: "target" });
   await expect(rows).toHaveText(["First", "Last", "Target", "Child", "Deep"]);
+});
+
+test("View targets the zoomed node even when a descendant holds the caret", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { path: "/alpha", anchorId: "alpha-1" });
+  await text(page, "alpha-1-a").click();
+  const before = page.url();
+  await page.getByRole("button", { name: "View options" }).click();
+  await page.getByRole("menuitem", { name: "Node actions" }).hover();
+  const nodeMenu = page.getByRole("menu", { name: "Node actions" });
+  await expect(nodeMenu).toBeVisible();
+  await expect(nodeMenu.getByRole("menuitem", { name: "Zoom in" })).toHaveCount(
+    0,
+  );
+  await nodeMenu.getByRole("menuitem", { name: "Copy link to node" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(new URL("/alpha", before).href);
+  await expect(nodeMenu).toBeHidden();
+  await page.getByRole("button", { name: "View options" }).click();
+  await page
+    .getByRole("menuitem", { name: "Node actions" })
+    .press("ArrowRight");
+  await nodeMenu
+    .getByRole("menuitem", { name: "Move to…", exact: true })
+    .click();
+  await expect(page.getByPlaceholder("Move under...")).toBeFocused();
 });
 
 test("Copy link targets the row, preserves the view, and opens that node", async ({

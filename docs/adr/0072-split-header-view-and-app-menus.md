@@ -12,10 +12,14 @@ a shortcut, not an ancestor. Keep its calendar icon with Search, View and
 Account on the right, even when zoomed into another page. The two
 groups share the phone dock's opaque surface and shadow. Anchor short menus
 to their buttons so the pointer stays near the action. Search and Quick add
-keep centered dialogs for keyboard input. At the outline root, show just the
-Home icon. Desktop typing suggestions (`/`, `#`, `[[`) and bullet actions
+keep centered dialogs for keyboard input. At Home, omit the whole left group
+and keep the action group right-aligned. Desktop typing suggestions (`/`, `#`, `[[`) and bullet actions
 share the header menus' rounded surface and row highlights. Typing suggestions
 still leave keyboard focus in the editor.
+
+On desktop, View opens a Node actions submenu for the zoomed node (ADR 0094).
+Home and dates without a node have no such target. The submenu keeps the long
+list of node commands out of the way of the display toggles.
 
 The View menu groups Bookmark this page, Collapse all, Expand all, and Copy as Markdown above a
 separator, then Show completed, Spotlight mode, and plugin display toggles.

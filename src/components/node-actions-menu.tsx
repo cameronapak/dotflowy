@@ -2,6 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { MoreIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
 import type { CommandCenterAction } from "../data/command-center-types";
 
@@ -68,10 +69,26 @@ export function NodeActionsButton({
   );
 }
 
+export function useNodeActionSelection() {
+  const pending = useRef<(() => void) | null>(null);
+  // Clipboard writes need the selecting gesture. Dialogs and caret handoffs
+  // must wait for the outermost menu to release focus.
+  function choose(action: CommandCenterAction) {
+    if (action.executionPhase === "user-activation") action.run();
+    else pending.current = action.run;
+  }
+  function afterClose(restoreFocus?: () => void) {
+    const run = pending.current ?? restoreFocus;
+    pending.current = null;
+    run?.();
+  }
+  return { choose, afterClose };
+}
+
 export function NodeActionsMenu() {
   const [request, setRequest] = useState<Request | null>(null);
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState<(() => void) | null>(null);
+  const { choose, afterClose } = useNodeActionSelection();
   const firstItem = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
@@ -83,31 +100,6 @@ export function NodeActionsMenu() {
       opener = null;
     };
   }, []);
-
-  // Keep the occurrence for view commands. Position verbs still use the instance.
-  // Cmd+K's order, except Delete, which a menu ends with behind a separator.
-  const all = request
-    ? buildNodeActions(request.key, getTreeIndex(), getNodeActionBridge())
-    : [];
-  const actions = all.filter((a) => a.id !== DELETE_ID);
-  const remove = all.find((a) => a.id === DELETE_ID);
-
-  // Run after the overlay releases focus, so dialogs (Move, Mirror) and the
-  // caret handoff in each action are not undone by focus restoration.
-  const choose = (action: CommandCenterAction) => {
-    // Clipboard writes must start in the selecting gesture, not after animation.
-    if (action.executionPhase === "user-activation") action.run();
-    else setPending(() => action.run);
-    setOpen(false);
-  };
-  const afterClose = () => {
-    const run = pending;
-    setPending(null);
-    if (run) run();
-    else if (request?.returnFocus?.isConnected)
-      request.returnFocus.focus({ preventScroll: true });
-    setRequest(null);
-  };
 
   // A plain trigger, not a Base UI one, so keep its expanded state here.
   useLayoutEffect(() => {
@@ -128,7 +120,13 @@ export function NodeActionsMenu() {
         // menu, so the first arrow key lands on the first item either way.
         if (next && request.keyboard)
           firstItem.current?.focus({ preventScroll: true });
-        if (!next) afterClose();
+        if (!next) {
+          afterClose(() => {
+            if (request.returnFocus?.isConnected)
+              request.returnFocus.focus({ preventScroll: true });
+          });
+          setRequest(null);
+        }
       }}
     >
       <Menu.Portal>
@@ -146,26 +144,58 @@ export function NodeActionsMenu() {
             finalFocus={false}
             className="desktop-menu w-64 overflow-hidden text-foreground outline-none"
           >
-            <Menu.Group className="max-h-80 scroll-fade overflow-y-auto">
-              {actions.map((action, i) => (
-                <MenuItem
-                  key={action.id}
-                  ref={i === 0 ? firstItem : undefined}
-                  action={action}
-                  onChoose={choose}
-                />
-              ))}
-              {remove && (
-                <>
-                  <Menu.Separator className="my-1 h-px bg-border" />
-                  <MenuItem action={remove} onChoose={choose} destructive />
-                </>
-              )}
-            </Menu.Group>
+            <NodeActionItems
+              rowKey={request.key}
+              firstItem={firstItem}
+              onChoose={choose}
+            />
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+export function NodeActionItems({
+  rowKey,
+  firstItem,
+  onChoose,
+  zoomed = false,
+}: {
+  rowKey: string;
+  firstItem?: RefObject<HTMLElement | null>;
+  onChoose: (action: CommandCenterAction) => void;
+  zoomed?: boolean;
+}) {
+  const all = buildNodeActions(rowKey, getTreeIndex(), getNodeActionBridge());
+  const actions = all.filter(
+    ({ id }) => id !== DELETE_ID && !(zoomed && id === "node:zoom"),
+  );
+  const remove = all.find((a) => a.id === DELETE_ID);
+  return (
+    <Menu.Group
+      className={cn(
+        "scroll-fade overflow-y-auto",
+        zoomed
+          ? "max-h-[min(28rem,calc(var(--available-height)-12px))]"
+          : "max-h-80",
+      )}
+    >
+      {actions.map((action, i) => (
+        <MenuItem
+          key={action.id}
+          ref={i === 0 ? firstItem : undefined}
+          action={action}
+          onChoose={onChoose}
+        />
+      ))}
+      {remove && (
+        <>
+          <Menu.Separator className="my-1 h-px bg-border" />
+          <MenuItem action={remove} onChoose={onChoose} destructive />
+        </>
+      )}
+    </Menu.Group>
   );
 }
 

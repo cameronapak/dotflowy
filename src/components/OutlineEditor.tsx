@@ -2102,11 +2102,13 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <NodeActionsMenu />
       <div className="outline-chrome" ref={headerRef}>
         <Header getCtx={pluginCtx}>
-          <BreadcrumbTrail
-            trail={trail}
-            rootId={trailRoot || null}
-            onNavigate={navigateZoom}
-          />
+          {trailRoot && (
+            <BreadcrumbTrail
+              trail={trail}
+              rootId={trailRoot}
+              onNavigate={navigateZoom}
+            />
+          )}
         </Header>
         <Subheader getCtx={pluginCtx} />
         <DailyNavigationProgress />
@@ -4064,7 +4066,7 @@ function BreadcrumbTrail({
   onNavigate,
 }: {
   trail: Node[];
-  rootId: string | null;
+  rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
 }) {
   const isMobile = useIsMobile();
@@ -4076,11 +4078,10 @@ function BreadcrumbTrail({
   const hidden = collapse ? trail.slice(LEADING, trail.length - TRAILING) : [];
   const tail = collapse ? trail.slice(trail.length - TRAILING) : [];
 
-  // Narrow screens (ADR 0076): nothing at Home, where the dock owns navigation;
-  // otherwise Back to the direct parent plus a menu of every other ancestor.
+  // Narrow screens (ADR 0076): Back to the direct parent plus an ancestor menu.
   // The focused node itself is the page title right below, so it is dropped.
   if (isMobile) {
-    if (rootId === null || !renderGlassBreadcrumb) return null;
+    if (!renderGlassBreadcrumb) return null;
     const ancestors = trail.slice(0, -1);
     return renderGlassBreadcrumb({
       ancestors: ancestors.map((node) => ({
@@ -4107,39 +4108,33 @@ function BreadcrumbTrail({
         size="icon"
         variant="ghost"
         aria-label="Home"
-        aria-current={rootId === null ? "page" : undefined}
-        onClick={() => {
-          if (rootId === null) return;
-          onNavigate(null, rootId);
-        }}
+        onClick={() => onNavigate(null, rootId)}
       >
         <HomeIcon />
       </Button>
-      {rootId &&
-        lead.map((ancestor) => (
-          <Crumb
-            key={ancestor.id}
-            ancestor={ancestor}
-            rootId={rootId}
-            onNavigate={onNavigate}
-          />
-        ))}
-      {rootId && hidden.length > 0 && (
+      {lead.map((ancestor) => (
+        <Crumb
+          key={ancestor.id}
+          ancestor={ancestor}
+          rootId={rootId}
+          onNavigate={onNavigate}
+        />
+      ))}
+      {hidden.length > 0 && (
         <CollapsedCrumbs
           hidden={hidden}
           rootId={rootId}
           onNavigate={onNavigate}
         />
       )}
-      {rootId &&
-        tail.map((ancestor) => (
-          <Crumb
-            key={ancestor.id}
-            ancestor={ancestor}
-            rootId={rootId}
-            onNavigate={onNavigate}
-          />
-        ))}
+      {tail.map((ancestor) => (
+        <Crumb
+          key={ancestor.id}
+          ancestor={ancestor}
+          rootId={rootId}
+          onNavigate={onNavigate}
+        />
+      ))}
     </nav>
   );
 }
