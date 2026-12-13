@@ -10,34 +10,51 @@ remain governed by [ADR 0046](./0046-changelog-and-release-versioning.md). The
 CLI's package and compatibility contract remain governed by
 [ADR 0061](./0061-cli-mcp-compatibility.md).
 
-## A release PR is the publish approval
+## Merging a CLI change approves its release
 
 Packaged CLI behavior changes add a fragment under `cli/.changeset/`. Changes to
 `cli/src/**`, the packaged `cli/README.md` or `cli/LICENSE`, or meaningful
-published `cli/package.json` metadata fail CLI CI without one. The release PR's
+published `cli/package.json` metadata fail CLI CI without one. The generated
 version bump and development-only scripts/devDependencies are exempt, as are
 tests and release machinery. Other repository docs do not invent a release. The
 root app changeset remains a separate PR requirement.
 
-On `main`, Changesets maintains one CLI release PR using a repository-scoped
-GitHub App installation token. The app has only Contents and Pull requests
-write access to this repository. The default `GITHUB_TOKEN` cannot maintain the
-PR, and no personal access token is accepted. Changesets consumes CLI fragments,
-bumps `cli/package.json`, and generates `cli/CHANGELOG.md` in that PR.
+Merging the source PR approves npm publication. The separate release PR used to
+sit unpublished behind stale checks. Automatically merging it would still let
+two workflows race to change `main`, and a newer fragment could trigger another
+bump before the previous version reached npm.
 
-Merging the release PR is the human publish approval. There is no second approval
-on the npm GitHub Environment. Branch protection must require all six CLI matrix
-jobs: macOS, Linux, and Windows on Node 22 and 24. It must also require the
-separate `CLI / changeset` check on ordinary PRs so the packaged-behavior gate
-cannot be merged around. That check runs on the bot's release branch too; its
-content-based version-only exemption succeeds without a new fragment.
+Instead, the serialized production workflow prepares one candidate from current
+`main`. In CI, `scripts/release.ts` runs Changesets in `cli/` for pending CLI
+fragments. It commits the CLI version, changelog and consumed fragments together
+with any app release. CLI-only releases leave the app version and tag alone.
+The same seven checks and stale-base protections apply to every candidate.
 
-The version job reports the release PR URL in a warning and workflow summary,
-explicitly marking the CLI as not published. Source-change delivery follows the
-[CLI release handoff](../../CONTRIBUTING.md#cli-release-handoff): report the
-pending approval or verify publication, rather than treating a green version
-job or an app deployment as an npm release. The PR merge remains the approval;
-this visibility change adds no automatic merge or publication authority.
+After promotion, a CLI bump explicitly dispatches `CLI Release` on `main` with
+the checked SHA. A `GITHUB_TOKEN` push alone would not trigger another workflow.
+Publication can proceed independently of the subsequent Cloudflare deployment.
+The publisher derives the version's first-parent commit from main history, checks
+it against the dispatch when supplied and builds from that commit. A concurrent
+source merge cannot slip unversioned code into the package.
+
+Before another CLI bump, the production workflow checks the current version's
+GitHub Release, the final record the publisher writes. A confirmed 404 triggers
+reconciliation on `main`. A new CLI bump waits up to ten minutes for completion
+and fails closed if recovery stalls. App-only runs can proceed after dispatch.
+To recover manually, run `CLI Release` on `main` without inputs, verify the
+[release handoff](../../CONTRIBUTING.md#cli-release-handoff), then rerun the
+production workflow if a newer bump was blocked.
+
+## Installed CLIs announce new releases
+
+After a successful command, the CLI checks `registry.npmjs.org/dotflowy/latest`
+and prints an upgrade notice to stderr at most once every 24 hours. It claims
+the check in its configuration directory before requesting npm, so concurrent
+commands and outages do not cause repeated checks. The timeout is 1.5 seconds.
+It requires terminal stdout and stderr, and never checks with `--json`, `CI`,
+or `DOTFLOWY_NO_UPDATE_NOTIFIER`, so scripts and agents see no new output.
+`dotflowy upgrade` prints the update command. It does not install anything,
+because the right command depends on how the CLI was installed.
 
 ## Compatibility CI is wider than the package directory
 
@@ -59,14 +76,12 @@ does not enter the npm environment or publish a package.
 
 ## Publishing rebuilds and reconciles three durable records
 
-After a release PR merge, a Linux Node 24 job installs from the frozen CLI lock,
+A Linux Node 24 job installs from the frozen CLI lock,
 then reruns build, typecheck, tests, and package inspection. npm authentication
 uses Trusted Publishing bound to the exact `cli-release.yml` workflow and the
 `npm` GitHub Environment. There is no long-lived npm publish token. Trusted
-Publishing supplies provenance for this public package. The privileged job runs
-only when Changesets selects `publish`, or for the explicit initial
-`workflow_dispatch` reconciliation with a nonempty `bootstrap_commit`. A normal
-`none` result never enters the npm Environment or receives write/OIDC permissions.
+Publishing supplies provenance for this public package. Only a dispatch on
+`main` can enter the npm environment and receive write/OIDC permissions.
 
 The job reconciles, in order:
 
@@ -94,6 +109,6 @@ to test the pipeline.
 ## Don't
 
 Tie the CLI version to the app version; put CLI fragments in the root changeset
-inbox; publish from a feature PR; use a PAT, npm token, or default `GITHUB_TOKEN`
-for release-PR updates; add a second environment approval; move an existing CLI
+inbox; publish from a feature PR; use a PAT or npm token;
+add a second environment approval; move an existing CLI
 tag; or create an empty CLI release to exercise automation.

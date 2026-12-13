@@ -1,13 +1,12 @@
 name: CLI Release
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "cli/**"
-      - ".github/workflows/cli-release.yml"
   workflow_dispatch:
     inputs:
+      candidate_sha:
+        description: "Checked CLI release commit (omit to recover the current version)"
+        required: false
+        type: string
       bootstrap_commit:
         description: "Commit manually published as dotflowy@0.1.0 (first reconciliation only)"
         required: false
@@ -21,74 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  select:
-    runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.mode.outputs.mode }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --cwd cli --frozen-lockfile
-      - id: mode
-        uses: changesets/action/select-mode@v2.1.1
-        with:
-          cwd: cli
-
-  release-pr:
-    needs: select
-    if: needs.select.outputs.mode == 'version'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/create-github-app-token@v3
-        id: app-token
-        with:
-          client-id: ${{ vars.CLI_RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CLI_RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --cwd cli --frozen-lockfile
-      - uses: changesets/action/version@v2.1.1
-        id: version
-        with:
-          cwd: cli
-          github-token: ${{ steps.app-token.outputs.token }}
-          script: bun run version
-          commit-message: "chore(cli): release"
-          pr-title: "chore(cli): release"
-      - name: Report pending publish approval
-        env:
-          PR_NUMBER: ${{ steps.version.outputs.pr-number }}
-        run: |
-          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
-            echo "::error::Changesets did not return a release PR number; inspect the version step before retrying."
-            exit 1
-          }
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER"
-          echo "::warning title=CLI not published::Release PR awaits publish approval: $url"
-          {
-            echo '## CLI not published: approval pending'
-            echo
-            echo "[Review the CLI release PR]($url). Merging it approves npm publication."
-            echo 'After approval, verify the publish job and the exact npm version before reporting the CLI released.'
-          } >> "$GITHUB_STEP_SUMMARY"
-
   publish:
-    needs: select
-    if: >-
-      needs.select.outputs.mode == 'publish' ||
-      (needs.select.outputs.mode == 'none' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.bootstrap_commit != '')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -109,6 +42,15 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
+      # A later source merge may already be on main. Never package that
+      # unversioned code under the previous candidate's version.
+      - name: Check out the commit that introduced the CLI version
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          source_sha=$(bun scripts/reconcile-release.ts --source)
+          test -z "$CANDIDATE_SHA" || test "$source_sha" = "$CANDIDATE_SHA"
+          git checkout --detach "$source_sha"
       - run: npm install --global npm@11
       - run: bun install --frozen-lockfile
       - name: Build

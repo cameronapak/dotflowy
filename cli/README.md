@@ -14,6 +14,17 @@ npm install --global dotflowy
 dotflowy --help
 ```
 
+### Update
+
+```sh
+npm install --global dotflowy@latest
+```
+
+`dotflowy upgrade` prints this command without installing anything. After a
+successful command, the CLI checks npm and shows an update notice at most once
+every 24 hours. Redirecting stdout or stderr, `--json`, and CI skip the check. Set
+`DOTFLOWY_NO_UPDATE_NOTIFIER=1` to turn it off.
+
 ### Install from this checkout
 
 From the repository root:

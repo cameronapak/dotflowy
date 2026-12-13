@@ -43,8 +43,9 @@ function die(message: string) {
   process.exit(1);
 }
 
-function packageVersion(): string {
-  return JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+function packageVersion(directory = ROOT): string {
+  return JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
+    .version;
 }
 
 /** The local calendar day. Never `toISOString` — that is UTC, and a release cut
@@ -55,14 +56,14 @@ function today(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-async function version(allowNoRelease = false) {
-  if ((await $`git status --porcelain`.text()).trim()) {
-    die("the working tree is dirty. Commit or stash first.");
-  }
-
-  const files = readdirSync(CHANGESET_DIR)
+function changesets(directory: string) {
+  return readdirSync(directory)
     .filter((f) => f.endsWith(".md") && f !== "README.md")
     .sort();
+}
+
+async function prepareApp(allowNoRelease: boolean) {
+  const files = changesets(CHANGESET_DIR);
   if (files.length === 0) {
     if (allowNoRelease) {
       console.log("release: no changesets; deploy the current version.");
@@ -137,7 +138,35 @@ async function version(allowNoRelease = false) {
   // commit, rather than in CI on a branch that already claims to be a release.
   const loaded = loadChangelog(CHANGELOG_DIR, after);
   if (loaded instanceof Error) die(loaded.message);
+  return { before, after, entries };
+}
 
+async function version(ci = false) {
+  if ((await $`git status --porcelain`.text()).trim()) {
+    die("the working tree is dirty. Commit or stash first.");
+  }
+  const app = await prepareApp(ci);
+  const cli = join(ROOT, "cli");
+  const inbox = join(cli, ".changeset");
+  if (
+    ci &&
+    changesets(inbox).some(
+      (name) => parseFragment(readFileSync(join(inbox, name), "utf8")) !== null,
+    )
+  ) {
+    const previous = packageVersion(cli);
+    await $`bunx --no-install changeset version`.cwd(cli);
+    if (packageVersion(cli) === previous)
+      die("CLI changesets did not bump the package version.");
+    if (!app) {
+      await $`git add cli`;
+      await $`git commit -m ${`chore(cli): release dotflowy@${packageVersion(cli)}`}`;
+    }
+  }
+  if (!app) return;
+
+  // Both version bumps must share one direct child of the checked main base.
+  const { before, after, entries } = app;
   await $`git add -A`;
   await $`git commit -m ${`chore(release): v${after}`}`;
   // Annotated (`-a`), not lightweight, so `git push --follow-tags` actually
