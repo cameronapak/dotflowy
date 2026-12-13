@@ -682,30 +682,15 @@ body:has(.outline-header-desktop) .quick-add-popup {
   border-radius: 999px;
 }
 
-.desktop-tools :is([aria-current="page"], [aria-expanded="true"]) {
+.desktop-tools > :is([aria-current="page"], [aria-expanded="true"]) {
   background: var(--chrome-selected);
   color: var(--foreground);
-}
-
-.desktop-label {
-  display: none;
 }
 
 @media (min-width: 768px) and (not (display-mode: window-controls-overlay)) {
   .desktop-tools > button {
     min-width: 32px;
     min-height: 32px;
-  }
-
-  .desktop-tools .desktop-label {
-    display: inline;
-    font-size: 13px;
-  }
-
-  .desktop-tools button:has(.desktop-label) {
-    width: auto;
-    padding-inline: 12px;
-    gap: 6px;
   }
 }
 
@@ -714,7 +699,7 @@ body:has(.outline-header-desktop) .quick-add-popup {
   padding: 6px;
 }
 
-.desktop-menu [role^="menuitem"] {
+.desktop-menu :is([role^="menuitem"], [role="option"]) {
   border-radius: 12px;
   min-height: 36px;
 }

@@ -12,8 +12,10 @@ a shortcut, not an ancestor. Keep its calendar icon with Search, View and
 Account on the right, even when zoomed into another page. The two
 groups share the phone dock's opaque surface and shadow. Anchor short menus
 to their buttons so the pointer stays near the action. Search and Quick add
-keep centered dialogs for keyboard input. In the integrated title bar, omit
-labels to preserve draggable space.
+keep centered dialogs for keyboard input. At the outline root, show just the
+Home icon. Desktop typing suggestions (`/`, `#`, `[[`) and bullet actions
+share the header menus' rounded surface and row highlights. Typing suggestions
+still leave keyboard focus in the editor.
 
 The View menu groups Bookmark this page, Collapse all, Expand all, and Copy as Markdown above a
 separator, then Show completed, Spotlight mode, and plugin display toggles.

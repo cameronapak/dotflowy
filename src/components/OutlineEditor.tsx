@@ -4114,7 +4114,6 @@ function BreadcrumbTrail({
         }}
       >
         <HomeIcon />
-        {!rootId && <span className="desktop-label">Home</span>}
       </Button>
       {rootId &&
         lead.map((ancestor) => (

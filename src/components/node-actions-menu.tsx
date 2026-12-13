@@ -144,9 +144,9 @@ export function NodeActionsMenu() {
             data-node-actions-menu
             aria-label="Bullet actions"
             finalFocus={false}
-            className="w-64 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md outline-none"
+            className="desktop-menu w-64 overflow-hidden text-foreground outline-none"
           >
-            <Menu.Group className="max-h-80 scroll-fade overflow-y-auto p-1">
+            <Menu.Group className="max-h-80 scroll-fade overflow-y-auto">
               {actions.map((action, i) => (
                 <MenuItem
                   key={action.id}
