@@ -29,11 +29,31 @@ function clamp(label: string): string {
     : label;
 }
 
-export function NodeLinkChip({ source }: WidgetProps) {
+export function NodeLinkChip({
+  source,
+  snapshotLabel,
+}: WidgetProps & { snapshotLabel?: string | null }) {
+  if (snapshotLabel !== undefined) return <Chip label={snapshotLabel} />;
+  return <LiveChip source={source} />;
+}
+
+function LiveChip({ source }: { source: string }) {
   const targetId = linkTargetId(source);
   const target = useNode(targetId);
+  if (!target) return <Chip label={null} />;
+  const crumbs = buildTrail(getTreeIndex(), targetId)
+    .slice(0, -1)
+    .map((n) => flattenInline(n.text).trim() || "Untitled");
+  return (
+    <Chip
+      label={linkedNodeLabel(target.text).trim() || "Untitled"}
+      title={crumbs.length ? crumbs.join(" › ") : "Home"}
+    />
+  );
+}
 
-  if (!target) {
+function Chip({ label, title }: { label: string | null; title?: string }) {
+  if (label === null) {
     return (
       <span
         className="inline-flex max-w-full items-center gap-1 align-baseline text-[0.95em] text-muted-foreground line-through decoration-muted-foreground/50 select-none"
@@ -45,17 +65,6 @@ export function NodeLinkChip({ source }: WidgetProps) {
     );
   }
 
-  const label = clamp(linkedNodeLabel(target.text).trim()) || "Untitled";
-  // The only way to see where a link points without navigating (the chip is an
-  // atom, no reveal state): a hover tooltip with the target's breadcrumb.
-  // Computed at render from the shared index; re-renders ride the target's own
-  // useNode subscription, so an ancestor rename may lag until then -- a
-  // low-stakes tooltip staleness, accepted (ADR 0032).
-  const crumbs = buildTrail(getTreeIndex(), targetId)
-    .slice(0, -1)
-    .map((n) => flattenInline(n.text).trim() || "Untitled");
-  const title = crumbs.length > 0 ? crumbs.join(" › ") : "Home";
-
   return (
     <span
       className="inline-flex max-w-full cursor-pointer items-center gap-1 align-baseline text-[0.95em] font-medium text-primary-ink underline decoration-primary-ink/35 underline-offset-2 select-none hover:decoration-primary-ink"
@@ -65,7 +74,7 @@ export function NodeLinkChip({ source }: WidgetProps) {
         className="size-[0.85em] shrink-0 opacity-80"
         aria-hidden="true"
       />
-      {label}
+      {clamp(label)}
     </span>
   );
 }

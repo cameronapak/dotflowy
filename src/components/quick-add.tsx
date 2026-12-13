@@ -182,6 +182,7 @@ const STRUCTURAL_COMMAND_IDS = new Set([
   "collapse",
   "expand",
   "zoom",
+  "present",
   "delete",
   "send-to-today",
   "mirror-to-today",

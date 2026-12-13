@@ -14,7 +14,11 @@ It toggles the current page's bookmark, shows a check mark when bookmarked, and
 is hidden at Home, where there is no page node. Losing the header's at-a-glance
 bookmark signal is accepted for a lighter narrow-screen header: bookmark state
 does not alter the view and is low stakes ([ADR 0050](./0050-header-toggle-button-states.md)).
-Actions keep their current zoom-root scope. The App menu contains Settings,
+Actions keep their current zoom-root scope. On a zoomed page, a ghost Play
+button beside Search starts Present this page on desktop. Narrow screens keep
+it in More to leave room for the breadcrumb. Home and empty date routes have
+no page node to present, so they keep the shorter toolbar.
+The App menu contains Settings,
 Install Dotflowy (in a browser tab, also in the mobile More sheet),
 What's new (with unread count), Report a bug, GitHub, Terms, Privacy Policy,
 then Sign out. The unread dot moves to the avatar. Legal links remain normal

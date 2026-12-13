@@ -33,6 +33,7 @@ import { isMirrorsEnabled } from "./flags";
 import { outlineToMarkdown } from "./markdown";
 import { childrenOf } from "./tree";
 import { getViewRootId } from "./view-state";
+import { instanceIdForKey } from "./visible-order";
 
 export type { ActionScope, CommandCenterAction } from "./command-center-types";
 
@@ -295,6 +296,7 @@ export function buildNodeVerbActions(
 export function buildCommandSpecActions(
   node: Node,
   bridge: NodeActionBridge,
+  rowKey?: string,
 ): CommandCenterAction[] {
   const { getCtx } = bridge;
   const out: CommandCenterAction[] = [];
@@ -314,7 +316,7 @@ export function buildCommandSpecActions(
       icon: spec.icon,
       scope: "node",
       keywords: spec.keywords,
-      run: () => spec.run(node.id, getCtx()),
+      run: () => spec.run(node.id, getCtx(), rowKey),
     });
   }
   return out;
@@ -327,15 +329,15 @@ export function buildCommandSpecActions(
  * "no bridge" the same.
  */
 export function buildNodeActions(
-  nodeId: string,
+  rowKey: string,
   index: TreeIndex,
   bridge: NodeActionBridge | null,
 ): CommandCenterAction[] {
   if (!bridge) return [];
-  const node = index.byId.get(nodeId);
+  const node = index.byId.get(instanceIdForKey(rowKey));
   if (!node) return [];
   return [
     ...buildNodeVerbActions(node, index, bridge),
-    ...buildCommandSpecActions(node, bridge),
+    ...buildCommandSpecActions(node, bridge, rowKey),
   ];
 }

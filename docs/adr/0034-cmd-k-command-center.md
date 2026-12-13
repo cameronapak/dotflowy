@@ -31,8 +31,9 @@ underlying models are untouched. An action may live in several surfaces (Cmd+K +
 
 **Why targeting is captured-then-frozen at open.** The palette is a Radix dialog; the instant it opens it
 steals the caret, so `document.activeElement` is no longer the bullet. The ambient target is therefore
-resolved ONCE — in the capture-phase `keydown`, before focus moves, reading the focused row's `data-node-id`
-straight off the DOM — and frozen for the overlay's lifetime (never re-read while open). Resolution order:
+resolved once in the capture-phase `keydown`, before focus moves, from the focused text's `data-history-key`
+or the row's `data-node-id`. The render key preserves a filtered mirror occurrence for presentation;
+position verbs resolve the instance id. The target stays frozen for the overlay's lifetime. Resolution order:
 focused bullet → the zoom root when zoomed → none (home view). Multi-select ambient (`runMany`) is
 deferred: the node-selection actions menu (ADR 0018) already covers an active selection on-screen, so
 Cmd+K-during-selection would be redundant chrome for v1.

@@ -15,8 +15,9 @@ chose the ⋯ button.
 1. **One menu, two ways in.** A ⋯ button at the row's end and `Mod+Shift+.`
    while a bullet holds the caret open the same per-editor `NodeActionsMenu`.
 2. **Cmd+K's action list, not a new registry.** The menu renders
-   `buildNodeActions`, the "Acting on" list, for the row's instance id, the
-   id Cmd+K's ambient target reads from `data-node-id`. Plugin `CommandSpec`s
+   `buildNodeActions`, the "Acting on" list, for the row's render key. As in
+   Cmd+K, position verbs use the instance id and view commands can retain the
+   full mirror path for filtered subtrees. Plugin `CommandSpec`s
    appear without new opt-ins (0034's bridge). The only change is order:
    Delete moves to the end behind a separator.
 3. **Row end, not the left gutter.** The issue proposed a button left of the

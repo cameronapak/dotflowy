@@ -151,7 +151,7 @@ export function useSlashMenu({
       setCaretOffset(el, state.slashIndex);
     }
     setState(null);
-    item.run(node.id, ctx());
+    item.run(node.id, ctx(), el.dataset.historyKey);
   };
 
   // Intercept navigation keys while open. Returns true if it consumed the
