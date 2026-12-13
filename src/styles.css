@@ -2572,7 +2572,8 @@ body.dragging-active * {
 
 /* The "…" control: a small pill that reads as the collapsed middle. */
 .breadcrumb .crumb-ellipsis {
-  @apply inline-flex bg-secondary text-muted-foreground;
+  @apply inline-flex text-foreground;
+  background: var(--chrome-selected);
   align-items: center;
   justify-content: center;
   padding: 1px 5px;

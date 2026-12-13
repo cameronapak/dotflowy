@@ -60,7 +60,9 @@ DOM when the overlay closes. See [ADR 0034](./adr/0034-cmd-k-command-center.md).
 
 **Global actions and editor font (ADR 0071).** `globalActions()` returns node-less
 Cmd+K commands; IDs are namespaced by plugin. `menuLabel` projects an action into
-the View menu; adding `checked` makes it a toggle. `available(rootId)` gates a
+the View menu; adding `checked` makes it a toggle. Use `mobileMenuLabel` instead
+for a shortcut that belongs only in the phone's More sheet because the desktop
+toolbar already exposes it. `available(rootId)` gates a
 page action in both surfaces, and `run(rootId)` receives the route-owned page
 root, never the Day stream's caret section. These actions remain available when optional
 editor seams are off, so Bible, Daily, and Embeds can be re-enabled. Daily also

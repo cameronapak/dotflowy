@@ -138,6 +138,13 @@ function ViewMenuItems({
         </DropdownMenuCheckboxItem>
       )}
 
+      <DropdownMenuItem
+        onClick={() => void copyOutlineAsMarkdown(getViewRootId())}
+      >
+        <CopyIcon />
+        Copy as Markdown
+      </DropdownMenuItem>
+
       <DropdownMenuItem onClick={() => setViewCollapsed(getViewRootId(), true)}>
         <CollapseIcon />
         Collapse all
@@ -148,13 +155,6 @@ function ViewMenuItems({
       >
         <ExpandIcon />
         Expand all
-      </DropdownMenuItem>
-
-      <DropdownMenuItem
-        onClick={() => void copyOutlineAsMarkdown(getViewRootId())}
-      >
-        <CopyIcon />
-        Copy as Markdown
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />
@@ -181,32 +181,31 @@ function ViewMenuItems({
         Spotlight mode
       </DropdownMenuCheckboxItem>
 
-      {globalActions
-        .filter(
-          (action) => action.menuLabel && (action.available?.(rootId) ?? true),
-        )
-        .map((action) =>
-          action.checked === undefined ? (
-            <DropdownMenuItem
-              key={action.id}
-              disabled={action.disabled}
-              onAfterClose={() => action.run(rootId)}
-            >
-              <action.icon />
-              {action.menuLabel}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuCheckboxItem
-              key={action.id}
-              checked={action.checked}
-              disabled={action.disabled}
-              onCheckedChange={() => action.run(rootId)}
-            >
-              <action.icon />
-              {action.menuLabel}
-            </DropdownMenuCheckboxItem>
-          ),
-        )}
+      {globalActions.map((action) => {
+        const label =
+          action.menuLabel ?? (mobile ? action.mobileMenuLabel : undefined);
+        if (!label || action.available?.(rootId) === false) return null;
+        return action.checked === undefined ? (
+          <DropdownMenuItem
+            key={action.id}
+            disabled={action.disabled}
+            onAfterClose={() => action.run(rootId)}
+          >
+            <action.icon />
+            {label}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuCheckboxItem
+            key={action.id}
+            checked={action.checked}
+            disabled={action.disabled}
+            onCheckedChange={() => action.run(rootId)}
+          >
+            <action.icon />
+            {label}
+          </DropdownMenuCheckboxItem>
+        );
+      })}
     </>
   );
 }

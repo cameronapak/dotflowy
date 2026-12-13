@@ -627,7 +627,7 @@ export default definePlugin({
     {
       ...action,
       label: "Present this page",
-      menuLabel: "Present this page",
+      mobileMenuLabel: "Present this page",
       available: (id) => id !== null,
       run: (id) => {
         const bridge = getNodeActionBridge();

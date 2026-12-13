@@ -146,6 +146,14 @@ test("a presentation zooms from the visible branch and keeps its logo dismissed"
   await expect(page.getByLabel("More actions for Talk")).toBeVisible();
   await expect(play).toHaveCount(0);
   await page.locator('li[data-node-id="root"] > .outline-row .bullet').click();
+  await expect(play).toBeVisible();
+  await page.getByRole("button", { name: "View options" }).click();
+  const view = page.getByRole("menu", { name: "View options" });
+  await expect(view).toBeVisible();
+  await expect(
+    view.getByRole("menuitem", { name: "Present this page" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await play.click();
   const slide = page.getByRole("dialog");
   const logo = slide.getByRole("link", { name: "Dotflowy" });

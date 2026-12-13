@@ -739,6 +739,8 @@ export interface GlobalActionSpec extends Omit<
   "scope" | "run"
 > {
   menuLabel?: string;
+  /** More-only fallback when the desktop toolbar already exposes the action. */
+  mobileMenuLabel?: string;
   checked?: boolean;
   /** Gate a page action in both Cmd+K and the View menu. */
   available?(rootId: string | null): boolean;

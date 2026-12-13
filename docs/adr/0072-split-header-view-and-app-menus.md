@@ -21,7 +21,7 @@ On desktop, View opens a Node actions submenu for the zoomed node (ADR 0094).
 Home and dates without a node have no such target. The submenu keeps the long
 list of node commands out of the way of the display toggles.
 
-The View menu groups Bookmark this page, Collapse all, Expand all, and Copy as Markdown above a
+The View menu groups Bookmark this page, Copy as Markdown, Collapse all, and Expand all above a
 separator, then Show completed, Spotlight mode, and plugin display toggles.
 Bookmark this page replaces the header bookmark star and its trailing separator.
 It toggles the current page's bookmark, shows a check mark when bookmarked, and
@@ -29,7 +29,7 @@ is hidden at Home, where there is no page node. Losing the header's at-a-glance
 bookmark signal is accepted for a lighter narrow-screen header: bookmark state
 does not alter the view and is low stakes ([ADR 0050](./0050-header-toggle-button-states.md)).
 Actions keep their current zoom-root scope. On a zoomed page, a ghost Play
-button beside Search starts Present this page on desktop. Narrow screens keep
+button beside Search starts Present this page on desktop, so View omits it. Narrow screens keep
 it in More to leave room for the breadcrumb. Home and empty date routes have
 no page node to present, so they keep the shorter toolbar.
 The App menu contains Settings,
