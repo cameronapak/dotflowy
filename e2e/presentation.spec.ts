@@ -108,13 +108,29 @@ test("source icons are opt-in for slides and stay intact in the editor", async (
   const icons = page.getByRole("switch", { name: "Source icons" });
   await icons.click();
   await expect(marks).toHaveCount(2);
-  await icons.click();
-  await expect(marks).toHaveCount(0);
+  for (const name of ["Mirror counts", "Parent", "Progress"]) {
+    await page.getByRole("switch", { name }).click();
+  }
   await page.keyboard.press("Escape");
   await expect(icons).toBeHidden();
   await expect(slide).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".outline-row [data-origin]")).toHaveCount(2);
+
+  await openSeededOutline(page, { anchorId: "child" });
+  await page.getByLabel("More actions for Topic").click();
+  await page.getByRole("menuitem", { name: "Present", exact: true }).click();
+  await expect(marks).toHaveCount(1);
+  await page.getByRole("button", { name: "Presentation settings" }).click();
+  await expect(icons).toBeChecked();
+  for (const name of ["Mirror counts", "Parent", "Progress"]) {
+    await expect(page.getByRole("switch", { name })).not.toBeChecked();
+  }
+  await expect(
+    page.getByRole("switch", { name: "Dotflowy logo" }),
+  ).toBeChecked();
+  await icons.click();
+  await expect(marks).toHaveCount(0);
 });
 
 test("a presentation zooms from the visible branch and keeps its logo dismissed", async ({
@@ -184,4 +200,5 @@ test("a presentation zooms from the visible branch and keeps its logo dismissed"
   await more.click();
   await page.getByText("Present this page", { exact: true }).click();
   await expect(slide.getByRole("heading")).toHaveAccessibleName("Talk");
+  await expect(logo).toHaveCount(0);
 });

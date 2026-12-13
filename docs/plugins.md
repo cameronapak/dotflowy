@@ -45,7 +45,8 @@ zoom, folds or locks. Slides reuse editor text decorations, glyphs and permitted
 Editing controls stay inert, lock indicators are omitted and spoilers stay redacted.
 Presentation settings hide AI and app icons by default. Presenters can show
 them or hide mirror counts, the parent breadcrumb, the step counter or the
-Dotflowy wordmark. These choices last until exit and never edit the outline.
+Dotflowy wordmark. The account remembers all five choices, including dismissing
+the logo, in `account-prefs` under `presentation:display`. They never edit the outline.
 Hover over the wordmark or tab to its close button to dismiss it. Arrow keys
 and Page Up/Down fade the navigation buttons until pointer movement, touch
 or focus returns to the controls.

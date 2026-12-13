@@ -2,6 +2,7 @@ import { useParams } from "@tanstack/react-router";
 import { useReducedMotion } from "motion/react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { toast } from "sonner";
 
 import {
   ArrowLeftIcon,
@@ -21,6 +22,11 @@ import { decorate } from "../../components/inline-code";
 import { MirrorBadge } from "../../components/mirror-chrome";
 import { NodeDecorations } from "../../components/NodeDecorations";
 import { getNodeActionBridge } from "../../data/command-bridge";
+import {
+  type PresentationDisplay as Display,
+  setPresentationOption,
+  useEditorFeatures,
+} from "../../data/editor-features";
 import { isQuoteText } from "../../data/quote";
 import { SPOILER_PATTERN } from "../../data/spoiler";
 import { useNode } from "../../data/tree-store";
@@ -51,8 +57,6 @@ const displayOptions = [
   ["brand", "Dotflowy logo", "A link to dotflowy.com"],
 ] as const;
 
-type Display = Record<(typeof displayOptions)[number][0], boolean>;
-
 function PresentationSettings({
   display,
   setDisplay,
@@ -60,7 +64,7 @@ function PresentationSettings({
   onOpenChange,
 }: {
   display: Display;
-  setDisplay: (value: Display) => void;
+  setDisplay: (key: keyof Display, checked: boolean) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -86,9 +90,7 @@ function PresentationSettings({
         aria-label="Presentation settings"
       >
         <div className="px-5 py-1 md:px-2">
-          <h3 className="mb-2 text-sm font-semibold">
-            Show in this presentation
-          </h3>
+          <h3 className="mb-2 text-sm font-semibold">Show in presentations</h3>
           {displayOptions.map(([key, label, description]) => (
             <label
               key={key}
@@ -107,9 +109,7 @@ function PresentationSettings({
                 aria-label={label}
                 aria-describedby={`present-${key}`}
                 checked={display[key]}
-                onCheckedChange={(checked) =>
-                  setDisplay({ ...display, [key]: checked })
-                }
+                onCheckedChange={(checked) => setDisplay(key, checked)}
               />
             </label>
           ))}
@@ -259,13 +259,17 @@ function Presentation({
   const [at, setAt] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hideControls, setHideControls] = useState(false);
-  const [display, setDisplay] = useState<Display>({
-    origins: false,
-    mirrors: true,
-    parent: true,
-    progress: true,
-    brand: true,
-  });
+  const prefs = useEditorFeatures();
+  const [selection, setSelection] = useState<Display | null>(null);
+  const display = selection ?? prefs.presentation;
+  function setDisplay(key: keyof Display, checked: boolean) {
+    setSelection({ ...display, [key]: checked });
+    void setPresentationOption(key, checked).catch(() =>
+      toast.error(
+        "Couldn't save this setting. It only applies to this presentation.",
+      ),
+    );
+  }
   const [detours, setDetours] = useState<{ from: number; branch: Point }[]>([]);
   const detour = detours.at(-1);
   const { title, count, parent } = steps[at]!;
@@ -430,7 +434,7 @@ function Presentation({
                 className="pointer-events-none size-11 opacity-0 group-hover/brand:pointer-events-auto group-hover/brand:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity"
                 aria-label="Hide Dotflowy logo"
                 onClick={() => {
-                  setDisplay({ ...display, brand: false });
+                  setDisplay("brand", false);
                   forward.current?.focus();
                 }}
               >
