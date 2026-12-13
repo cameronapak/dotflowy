@@ -235,12 +235,16 @@ test("X uses the official client widget without sending tweet data to the Worker
   );
   // The real left-aligned widget floats and grows after its initial render.
   // Both the body and following rows must accommodate its full outer height.
+  // Layout can land a 1/64px step short when the row sits at a fractional
+  // offset, so compare to the nearest pixel.
   const reveal = body(page).locator("[data-embed-reveal]");
-  await expect(reveal).toHaveCSS("height", "245px");
+  const revealHeight = () =>
+    reveal.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  await expect.poll(revealHeight).toBe(245);
   await page.getByTestId("official-x-widget").evaluate((el) => {
     el.style.height = "310px";
   });
-  await expect(reveal).toHaveCSS("height", "330px");
+  await expect.poll(revealHeight).toBe(330);
   expect(workerRequests).toBe(0);
 });
 
