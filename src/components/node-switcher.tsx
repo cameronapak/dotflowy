@@ -1214,7 +1214,7 @@ function SwitcherDialog({
       title="Find"
       animateResize
       description="Search this node and everywhere at once, run commands, or show matches in the outline."
-      className="sm:max-w-[46rem]"
+      className="desktop-find sm:max-w-[46rem]"
       finalFocus={afterPaletteClose}
     >
       {content}
@@ -1237,6 +1237,7 @@ export function FindButton() {
         }
       >
         <SearchIcon />
+        <span className="desktop-label">Search</span>
       </TooltipTrigger>
       <TooltipContent>
         Find everywhere <Kbd>⌘K</Kbd>

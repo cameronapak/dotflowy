@@ -628,7 +628,7 @@ body:has(.outline-shell) {
   scroll-padding-block: 8px;
 }
 
-/* Issue #581: narrow-screen chrome is opaque, with a soft shadow in place of
+/* Issue #581: chrome is opaque, with a soft shadow in place of
    hairline borders, so no surface blurs what scrolls beneath it. */
 :root {
   --chrome-surface: var(--background);
@@ -660,6 +660,61 @@ body:has(.outline-shell) {
     0 6px 20px rgb(0 0 0 / 0.32);
 }
 
+.desktop-tools,
+.desktop-menu,
+.desktop-find > [aria-hidden="true"],
+body:has(.outline-header-desktop) .quick-add-popup {
+  background: var(--chrome-surface);
+  box-shadow: var(--chrome-shadow);
+}
+
+.desktop-tools {
+  border-radius: 999px;
+  padding: 4px;
+}
+
+.desktop-tools > button,
+.desktop-tools .breadcrumb > button {
+  border-radius: 999px;
+}
+
+.desktop-tools :is([aria-current="page"], [aria-expanded="true"]) {
+  background: var(--chrome-selected);
+  color: var(--foreground);
+}
+
+.desktop-label {
+  display: none;
+}
+
+@media (min-width: 768px) and (not (display-mode: window-controls-overlay)) {
+  .desktop-tools > button {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .desktop-tools .desktop-label {
+    display: inline;
+    font-size: 13px;
+  }
+
+  .desktop-tools button:has(.desktop-label) {
+    width: auto;
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}
+
+.desktop-menu {
+  border-radius: 18px;
+  padding: 6px;
+}
+
+.desktop-menu [role^="menuitem"] {
+  border-radius: 12px;
+  min-height: 36px;
+}
+
 /* Increased contrast and forced colors keep a visible edge, not a shadow.
    Forced colors drop box-shadow entirely, so they get a real outline. */
 @media (prefers-contrast: more), (forced-colors: active) {
@@ -670,6 +725,8 @@ body:has(.outline-shell) {
 }
 
 @media (forced-colors: active) {
+  .desktop-tools,
+  .desktop-menu,
   .mobile-navigation-solid,
   .glass-header-solid-group,
   .glass-header-solid-button[data-variant="filled"],

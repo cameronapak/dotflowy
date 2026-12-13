@@ -7,6 +7,13 @@ Cmd+K on narrow screens; breadcrumbs
 truncate before controls disappear. Both triggers stay ghost-only, following
 [ADR 0050](./0050-header-toggle-button-states.md).
 
+On desktop, group Home, breadcrumbs and destinations that have a dock tab
+on the left. Keep actions, Search, View and Account on the right. The two
+groups share the phone dock's opaque surface and shadow. Anchor short menus
+to their buttons so the pointer stays near the action. Search and Quick add
+keep centered dialogs for keyboard input. In the integrated title bar, omit
+labels to preserve draggable space.
+
 The View menu groups Bookmark this page, Collapse all, Expand all, and Copy as Markdown above a
 separator, then Show completed, Spotlight mode, and plugin display toggles.
 Bookmark this page replaces the header bookmark star and its trailing separator.

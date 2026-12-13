@@ -18,7 +18,7 @@
 // -- NOT routed through `NodeCommands`, whose capture/pending-focus semantics are
 // editor-edit concerns a get-or-create that navigates away doesn't want.
 
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { toast } from "sonner";
 
@@ -229,7 +229,18 @@ function openToday(
   );
 }
 
+function isTodayActive(rootId: string | null, sectionKey?: string) {
+  const rootKey = isDayRoute(rootId)
+    ? rootId
+    : rootId === null
+      ? null
+      : getKeyForNode(rootId);
+  return rootKey?.length === 10 && (sectionKey ?? rootKey) === localDateKey();
+}
+
 function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
+  const { nodeId } = useParams({ strict: false });
+  const { day } = useSearch({ strict: false });
   const pending = useDailyNavigationPending();
   const navigate = useNavigate();
   return (
@@ -238,10 +249,14 @@ function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
       size="icon-sm"
       disabled={pending}
       aria-busy={pending}
+      aria-current={isTodayActive(nodeId ?? null, day) ? "page" : undefined}
       data-daily-nav-pending={pending ? "" : undefined}
       onClick={() => openToday(getCtx, navigate)}
     >
       {pending ? <LoaderIcon className="animate-spin" /> : <CalendarIcon />}
+      <span aria-hidden="true" className="desktop-label">
+        Today
+      </span>
       <span className="sr-only">Today&apos;s daily note</span>
     </Button>
   );
@@ -392,16 +407,7 @@ export default definePlugin({
         href: "/today",
         icon: <CalendarIcon aria-hidden="true" />,
         onSelect: openToday,
-        isActive: (rootId, sectionKey) => {
-          const rootKey = isDayRoute(rootId)
-            ? rootId
-            : rootId === null
-              ? null
-              : getKeyForNode(rootId);
-          return (
-            rootKey?.length === 10 && (sectionKey ?? rootKey) === localDateKey()
-          );
-        },
+        isActive: isTodayActive,
       },
     },
   ],

@@ -4106,12 +4106,15 @@ function BreadcrumbTrail({
         type="button"
         size="icon"
         variant="ghost"
+        aria-label="Home"
+        aria-current={rootId === null ? "page" : undefined}
         onClick={() => {
           if (rootId === null) return;
           onNavigate(null, rootId);
         }}
       >
         <HomeIcon />
+        {!rootId && <span className="desktop-label">Home</span>}
       </Button>
       {rootId &&
         lead.map((ancestor) => (
@@ -4233,7 +4236,8 @@ function CollapsedCrumbs({
             ellipsis-truncates within it. */}
       <DropdownMenuContent
         align="start"
-        className="w-[min(22rem,calc(100vw-1.5rem))]"
+        sideOffset={14}
+        className="desktop-menu w-[min(22rem,calc(100vw-1.5rem))]"
       >
         {trigger && (
           <DropdownMenuItem onAfterClose={() => onNavigate(null, rootId)}>

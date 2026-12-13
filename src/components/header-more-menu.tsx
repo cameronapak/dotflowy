@@ -191,7 +191,11 @@ export function HeaderViewMenu() {
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-52">
+      <DropdownMenuContent
+        align="end"
+        sideOffset={12}
+        className="desktop-menu min-w-60"
+      >
         <ViewMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -364,7 +368,11 @@ export function HeaderAppMenu() {
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-44">
+      <DropdownMenuContent
+        align="end"
+        sideOffset={12}
+        className="desktop-menu min-w-56"
+      >
         <AppMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
