@@ -6,6 +6,9 @@ export const COLOR_THEME_KEY = "dotflowy:color-theme";
 /** This device's custom theme (ADR 0088): its value and derived colors, so
  *  the no-flash script paints it, and so Custom reopens the last one. */
 export const CUSTOM_THEME_KEY = "dotflowy:custom-theme";
+/** Allo experiment: the account's last known typeface and Allo knobs, for
+ *  first paint (ADR 0104). */
+export const TYPEFACE_KEY = "dotflowy:typeface";
 export const SPOTLIGHT_KEY = "dotflowy:spotlight";
 export const SCRIBBLE_KEY = "dotflowy:scribble";
 

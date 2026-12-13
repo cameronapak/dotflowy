@@ -1,9 +1,14 @@
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
 import { createCollection } from "@tanstack/react-db";
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 
 import { hasWindow } from "../env";
+import {
+  DEFAULT_ALLO_SETTINGS,
+  decodeAlloSettings,
+  type AlloSettings,
+} from "./allo-font";
 import { subscribeCalendarSync } from "./calendar-sync";
 import { resyncNodes, waitForSeqStrictE } from "./collection";
 import { DEFAULT_WEEK_START, type WeekStart } from "./date-links";
@@ -33,12 +38,14 @@ const KEYS = {
   aiAppIcons: "appearance:ai-app-icons",
   indentGuides: "appearance:indent-guides",
   sandbarStream: "experiment:sandbar-stream",
+  alloFont: "experiment:allo-font",
+  alloSettings: "experiment:allo-font-settings",
 } as const;
 export type EditorFeature = "bible" | "daily" | "embeds" | "focusSessions";
 /** An Appearance on/off switch; a missing row means on. */
 export type AppearanceToggle = "aiAppIcons" | "indentGuides";
 /** An opt-in Settings experiment; a missing row means off. */
-export type ExperimentToggle = "sandbarStream";
+export type ExperimentToggle = "sandbarStream" | "alloFont";
 /** A Daily notes option that is a plain on/off switch (ADR 0070). */
 export type DailyToggle = "dayStream" | "weekStrip";
 export const EMPTY_DAYS_MODES = ["show", "fold", "skip"] as const;
@@ -64,6 +71,7 @@ const featureRowSchema = Schema.Struct({
     KEYS.aiAppIcons,
     KEYS.indentGuides,
     KEYS.sandbarStream,
+    KEYS.alloFont,
   ]),
   enabled: Schema.Boolean,
 });
@@ -94,6 +102,12 @@ const rowSchema = Schema.Union([
     key: Schema.Literal(KEYS.colorTheme),
     theme: Schema.String,
   }),
+  // Undecoded here, like the theme id: allo-font.ts decodes it, so a value
+  // from a newer client falls back to the default knobs (ADR 0104).
+  Schema.Struct({
+    key: Schema.Literal(KEYS.alloSettings),
+    settings: Schema.Unknown,
+  }),
 ]);
 type PreferenceRow = Schema.Schema.Type<typeof rowSchema>;
 const isPreferenceKey = Schema.is(
@@ -107,6 +121,7 @@ const isPreferenceKey = Schema.is(
       KEYS.aiAppIcons,
       KEYS.indentGuides,
       KEYS.sandbarStream,
+      KEYS.alloFont,
       KEYS.weekStart,
       KEYS.dayStream,
       KEYS.weekStrip,
@@ -114,6 +129,7 @@ const isPreferenceKey = Schema.is(
       KEYS.focus,
       KEYS.presentation,
       KEYS.colorTheme,
+      KEYS.alloSettings,
     ]),
   }),
 );
@@ -166,6 +182,8 @@ interface FeatureSnapshot {
   aiAppIcons: boolean;
   indentGuides: boolean;
   sandbarStream: boolean;
+  alloFont: boolean;
+  alloSettings: AlloSettings;
   ready: boolean;
   error: boolean;
 }
@@ -193,10 +211,13 @@ const INITIAL: FeatureSnapshot = {
   aiAppIcons: true,
   indentGuides: true,
   sandbarStream: false,
+  alloFont: false,
+  alloSettings: DEFAULT_ALLO_SETTINGS,
   ready: false,
   error: false,
 };
 let snapshot = INITIAL;
+let lastAlloSettingsValue: unknown;
 let syncedWeekStart: WeekStart | null = null;
 let started = false;
 let weekStartSaving = false;
@@ -232,6 +253,23 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const sandbarStreamRow = rows.find((r) => r.key === KEYS.sandbarStream);
   const sandbarStream =
     sandbarStreamRow?.key === KEYS.sandbarStream && sandbarStreamRow.enabled;
+  const alloFontRow = rows.find((r) => r.key === KEYS.alloFont);
+  const alloFont = alloFontRow?.key === KEYS.alloFont && alloFontRow.enabled;
+  const alloSettingsRow = rows.find((r) => r.key === KEYS.alloSettings);
+  const alloSettingsValue =
+    alloSettingsRow?.key === KEYS.alloSettings
+      ? alloSettingsRow.settings
+      : undefined;
+  // Keep the decoded object while the stored value is unchanged, so listeners
+  // can compare by identity.
+  const alloSettings =
+    alloSettingsValue === lastAlloSettingsValue
+      ? snapshot.alloSettings
+      : Option.getOrElse(
+          decodeAlloSettings(alloSettingsValue),
+          () => DEFAULT_ALLO_SETTINGS,
+        );
+  lastAlloSettingsValue = alloSettingsValue;
   const focus =
     focusRow?.key === KEYS.focus ? focusRow.settings : DEFAULT_FOCUS_SETTINGS;
   // Temporarily suspend the stream, including saved opt-ins, without changing
@@ -282,6 +320,8 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     snapshot.aiAppIcons === aiAppIcons &&
     snapshot.indentGuides === indentGuides &&
     snapshot.sandbarStream === sandbarStream &&
+    snapshot.alloFont === alloFont &&
+    snapshot.alloSettings === alloSettings &&
     snapshot.ready === ready &&
     snapshot.error === error
   )
@@ -304,6 +344,8 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     aiAppIcons,
     indentGuides,
     sandbarStream,
+    alloFont,
+    alloSettings,
     ready,
     error,
   };
@@ -496,7 +538,7 @@ export async function setColorThemePreference(theme: string): Promise<void> {
 
 /** Persist an Appearance switch, such as source logos (ADR 0081) or indent
  *  guides (ADR 0093), or an opt-in experiment such as Sandbar Stream
- *  (ADR 0097). Optimistic: a failed save rolls back. */
+ *  (ADR 0097) or the Allo font (ADR 0104). Optimistic: a failed save rolls back. */
 export async function setAppearanceToggle(
   toggle: AppearanceToggle | ExperimentToggle,
   enabled: boolean,
@@ -508,6 +550,21 @@ export async function setAppearanceToggle(
         if ("enabled" in draft) draft.enabled = enabled;
       })
     : collection.insert({ key, enabled });
+  await transaction.isPersisted.promise;
+}
+
+/** Persist the Allo font knobs (ADR 0104). Optimistic: a failed save rolls
+ *  back. */
+export async function setAlloSettingsPreference(
+  settings: AlloSettings,
+): Promise<void> {
+  await loadEditorFeatures();
+  const key = KEYS.alloSettings;
+  const transaction = collection.has(key)
+    ? collection.update(key, (draft) => {
+        if ("settings" in draft) draft.settings = settings;
+      })
+    : collection.insert({ key, settings });
   await transaction.isPersisted.promise;
 }
 
