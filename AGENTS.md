@@ -26,6 +26,8 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 ## Design
 
+For app UI changes and reviews, read [DESIGN.md](./DESIGN.md) for tokens, interaction patterns and responsive checks.
+
 New feature or design: `ls docs/adr/` and read the ADRs that match the surface. Filenames name their surface except:
 
 | Surface                                                | ADR                                                    |
