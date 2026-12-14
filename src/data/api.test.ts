@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import type { ChangeOp } from "./realtime";
 
-import { persistBatchE, updateNodes, waitForPendingWrites } from "./api";
+import { createWriteQueue } from "./api";
 import { runPromise } from "./nodes-client-effect";
 import { createNode } from "./tree";
 
@@ -12,52 +12,96 @@ import { createNode } from "./tree";
 // queue. A controllable fetch parks each request until the test resolves it, so
 // we observe send order directly (the unit twin of the e2e `postDelayMs` seam).
 
-const realFetch = globalThis.fetch;
-
 interface Pending {
   body: string;
   resolve: (r: Response) => void;
 }
-let pending: Pending[] = [];
-let arrival = Promise.withResolvers<void>();
-let releaseAll: Response | null = null;
 
-const persistBatch = (ops: ChangeOp[]) => runPromise(persistBatchE(ops));
+function controlledQueue() {
+  const pending: Pending[] = [];
+  let arrival = Promise.withResolvers<void>();
+  const queue = createWriteQueue(
+    (_url, init) =>
+      new Promise<Response>((resolve) => {
+        pending.push({ body: String(init.body), resolve });
+        arrival.resolve();
+        arrival = Promise.withResolvers<void>();
+      }),
+  );
+  const persistBatch = (ops: ChangeOp[]) =>
+    runPromise(queue.persistBatchE(ops));
 
-function installControlledFetch(): void {
-  pending = [];
-  arrival = Promise.withResolvers<void>();
-  releaseAll = null;
-  // SAFETY: test stub, not a real fetch: the code under test only calls it with (url, init) and reads init.body.
-  globalThis.fetch = ((_url: string, init: { body?: unknown }) =>
-    new Promise<Response>((resolve) => {
-      pending.push({ body: String(init.body), resolve });
-      arrival.resolve();
-      arrival = Promise.withResolvers<void>();
-      if (releaseAll) resolve(releaseAll.clone());
-    })) as typeof fetch;
-}
+  /** A pending request, narrowed away from undefined (noUncheckedIndexedAccess). */
+  function at(i: number): Pending {
+    const p = pending[i];
+    if (!p) throw new Error(`expected a pending request at index ${i}`);
+    return p;
+  }
 
-/** A pending request, narrowed away from undefined (noUncheckedIndexedAccess). */
-function at(i: number): Pending {
-  const p = pending[i];
-  if (!p) throw new Error(`expected a pending request at index ${i}`);
-  return p;
+  async function requestsArrived(count: number): Promise<void> {
+    while (pending.length < count) await arrival.promise;
+    await drain();
+  }
+  return { ...queue, persistBatch, pending, at, requestsArrived };
 }
 
 // Cross an event-loop turn before asserting that a queued write stays unsent.
 const drain = (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
-async function requestsArrived(count: number): Promise<void> {
-  while (pending.length < count) await arrival.promise;
-  await drain();
-}
 const ok = (seq: number): Response =>
   new Response(JSON.stringify({ seq }), { status: 200 });
 const op = (key: string): ChangeOp => ({ op: "delete", key });
 
+test("a blocked outline cannot merge, acknowledge or delay another outline's writes", async () => {
+  const a = controlledQueue();
+  const b = controlledQueue();
+  const acksA: number[] = [];
+  const acksB: number[] = [];
+  a.setFieldAckListener((_, seq) => acksA.push(seq));
+  b.setFieldAckListener((_, seq) => acksB.push(seq));
+
+  const first = a.updateNodes([{ id: "x", changes: { text: "left" } }]);
+  const second = b.updateNodes([{ id: "x", changes: { text: "right" } }]);
+  expect(second).not.toBe(first);
+  const batch = b.persistBatch([op("y")]);
+  let drainedA = false;
+  const barrierA = a.waitForPendingWrites().then((seq) => {
+    drainedA = true;
+    return seq;
+  });
+  const barrierB = runPromise(b.waitForPendingWritesE);
+  await Promise.all([a.requestsArrived(1), b.requestsArrived(1)]);
+  expect(JSON.parse(a.at(0).body).updates).toEqual([
+    { id: "x", changes: { text: "left" } },
+  ]);
+  expect(JSON.parse(b.at(0).body).updates).toEqual([
+    { id: "x", changes: { text: "right" } },
+  ]);
+  b.at(0).resolve(ok(40));
+  await b.requestsArrived(2);
+  b.at(1).resolve(ok(41));
+  await Promise.all([second, batch]);
+  expect(await barrierB).toBe(41);
+  expect(drainedA).toBe(false);
+  expect(acksA).toEqual([]);
+  expect(acksB).toEqual([40]);
+
+  a.at(0).resolve(ok(3));
+  await first;
+  expect(await barrierA).toBe(3);
+  expect(acksA).toEqual([3]);
+  expect(acksB).toEqual([40]);
+});
+
 test("history's write barrier waits for coalesced fields and structural sends", async () => {
-  installControlledFetch();
+  const {
+    updateNodes,
+    persistBatch,
+    waitForPendingWrites,
+    requestsArrived,
+    pending,
+    at,
+  } = controlledQueue();
   const field = updateNodes([{ id: "a", changes: { text: "new" } }]);
   const batch = persistBatch([op("b")]);
   let settled = false;
@@ -79,7 +123,8 @@ test("history's write barrier waits for coalesced fields and structural sends", 
 test.each([false, true])(
   "field coalescing cannot cross a structural edit (older request held: %s)",
   async (holdOlder) => {
-    installControlledFetch();
+    const { updateNodes, persistBatch, requestsArrived, pending, at } =
+      controlledQueue();
     const older = holdOlder ? persistBatch([op("unrelated")]) : null;
     if (older) await requestsArrived(1);
     const before = [
@@ -98,55 +143,48 @@ test.each([false, true])(
       updateNodes([{ id: "b", changes: { text: "Yafter" } }]),
     ];
     const writes = [...(older ? [older] : []), ...before, split, ...after];
-    try {
-      await requestsArrived(1);
-      expect(pending.length).toBe(1);
-      if (older) {
-        at(0).resolve(ok(1));
-        await requestsArrived(2);
-      }
-      const offset = older ? 1 : 0;
-      expect(JSON.parse(at(offset).body).updates).toEqual([
-        { id: "a", changes: { text: "Xafter" } },
-      ]);
-      at(offset).resolve(ok(2));
-      await requestsArrived(offset + 2);
-      expect(pending.length).toBe(offset + 2);
-      expect(
-        JSON.parse(at(offset + 1).body).ops.map(
-          ({ value }: { value: { id: string; text: string } }) => [
-            value.id,
-            value.text,
-          ],
-        ),
-      ).toEqual([
-        ["a", "X"],
-        ["b", "after"],
-      ]);
-      at(offset + 1).resolve(ok(3));
-      await requestsArrived(offset + 3);
-      expect(pending.length).toBe(offset + 3);
-      expect(JSON.parse(at(offset + 2).body).updates).toEqual([
-        { id: "a", changes: { text: "Z" } },
-        { id: "b", changes: { text: "Yafter" } },
-      ]);
-      at(offset + 2).resolve(ok(4));
-      await Promise.all(writes);
-    } finally {
-      releaseAll = ok(5);
-      for (const request of pending) request.resolve(releaseAll.clone());
-      await Promise.allSettled(writes);
+    expect(before[0]).toBe(before[1]);
+    expect(after[0]).toBe(after[1]);
+    expect(before[0]).not.toBe(after[0]);
+    await requestsArrived(1);
+    expect(pending.length).toBe(1);
+    if (older) {
+      at(0).resolve(ok(1));
+      await requestsArrived(2);
     }
+    const offset = older ? 1 : 0;
+    expect(JSON.parse(at(offset).body).updates).toEqual([
+      { id: "a", changes: { text: "Xafter" } },
+    ]);
+    at(offset).resolve(ok(2));
+    await requestsArrived(offset + 2);
+    expect(pending.length).toBe(offset + 2);
+    expect(
+      JSON.parse(at(offset + 1).body).ops.map(
+        ({ value }: { value: { id: string; text: string } }) => [
+          value.id,
+          value.text,
+        ],
+      ),
+    ).toEqual([
+      ["a", "X"],
+      ["b", "after"],
+    ]);
+    at(offset + 1).resolve(ok(3));
+    await requestsArrived(offset + 3);
+    expect(pending.length).toBe(offset + 3);
+    expect(JSON.parse(at(offset + 2).body).updates).toEqual([
+      { id: "a", changes: { text: "Z" } },
+      { id: "b", changes: { text: "Yafter" } },
+    ]);
+    at(offset + 2).resolve(ok(4));
+    await Promise.all(writes);
   },
 );
 
-afterEach(() => {
-  globalThis.fetch = realFetch;
-});
-
 describe("persistBatchE serialization", () => {
   test("a second batch stays off the wire until the first responds", async () => {
-    installControlledFetch();
+    const { persistBatch, requestsArrived, pending, at } = controlledQueue();
     const p1 = persistBatch([op("a")]);
     const p2 = persistBatch([op("b")]);
     await requestsArrived(1);
@@ -168,7 +206,7 @@ describe("persistBatchE serialization", () => {
   });
 
   test("a failed batch rejects its caller but does not wedge the next", async () => {
-    installControlledFetch();
+    const { persistBatch, requestsArrived, pending, at } = controlledQueue();
     const p1 = persistBatch([op("a")]);
     const p2 = persistBatch([op("b")]);
     await requestsArrived(1);
@@ -189,13 +227,12 @@ describe("persistBatchE serialization", () => {
 // Pins field coalescing: rapid field
 // edits serialize + coalesce into one PATCH per round trip, and -- the ADR 0010
 // invariant -- every caller that merged into a failed generation rolls back
-// together (shared-fate). A field PATCH is `void`-shaped (no `{seq}` body to
-// read), so a 200 with any body is success and a 5xx rejects without retrying.
+// together (shared-fate).
 const okField = (): Response => ok(10);
 
 describe("updateNodes field coalescer", () => {
   test("shared-fate: both callers of a failed generation reject", async () => {
-    installControlledFetch();
+    const { updateNodes, requestsArrived, pending, at } = controlledQueue();
     // Gen 1 = A, sent alone (nothing in flight when it arms).
     const pA = updateNodes([{ id: "a", changes: { text: "a" } }]);
     await requestsArrived(1);
@@ -204,6 +241,7 @@ describe("updateNodes field coalescer", () => {
     // B and C land while gen 1 is in flight -> they share ONE generation.
     const pB = updateNodes([{ id: "b", changes: { text: "b" } }]);
     const pC = updateNodes([{ id: "c", changes: { text: "c" } }]);
+    expect(pB).toBe(pC);
 
     at(0).resolve(okField()); // gen 1 ok -> releases the permit
     await requestsArrived(2);
@@ -218,7 +256,7 @@ describe("updateNodes field coalescer", () => {
   });
 
   test("coalesces a burst during the in-flight window into one field-wise PATCH", async () => {
-    installControlledFetch();
+    const { updateNodes, requestsArrived, pending, at } = controlledQueue();
     const pA = updateNodes([{ id: "a", changes: { text: "a1" } }]);
     await requestsArrived(1);
     expect(pending.length).toBe(1);
@@ -249,7 +287,7 @@ describe("updateNodes field coalescer", () => {
   });
 
   test("a failed generation does not wedge the next", async () => {
-    installControlledFetch();
+    const { updateNodes, requestsArrived, pending, at } = controlledQueue();
     const pA = updateNodes([{ id: "a", changes: { text: "a" } }]);
     await requestsArrived(1);
     const pB = updateNodes([{ id: "b", changes: { text: "b" } }]); // gen 2

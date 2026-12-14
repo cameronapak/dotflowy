@@ -7,6 +7,7 @@ import {
   createNodesE,
   deleteNodesE,
   type NodesError,
+  NodesFetch,
   runPromise,
   sendBatchE,
   updateNodesE,
@@ -40,199 +41,230 @@ import {
  * sides of a split cannot coalesce or overtake the split on the wire.
  */
 
-let writeTail = Latch.makeUnsafe(true);
+/** One ordered lane per outline. Bind the transport here because field flushes
+ * run in their own fibers, outside the structural caller's Effect context. */
+export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
+  let writeTail = Latch.makeUnsafe(true);
 
-let pendingWrites = 0;
-let acknowledgedSeq = 0;
-const drained = Latch.makeUnsafe(true);
+  let pendingWrites = 0;
+  let acknowledgedSeq = 0;
+  const drained = Latch.makeUnsafe(true);
 
-function trackWrite<A>(
-  effect: Effect.Effect<A, NodesError>,
-): Effect.Effect<A, NodesError> {
-  return Effect.suspend(() => {
-    pendingWrites++;
-    drained.closeUnsafe();
-    return effect.pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          pendingWrites--;
-          if (pendingWrites === 0) drained.openUnsafe();
+  function trackWrite<A>(
+    effect: Effect.Effect<A, NodesError>,
+  ): Effect.Effect<A, NodesError> {
+    return Effect.suspend(() => {
+      pendingWrites++;
+      drained.closeUnsafe();
+      return effect.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            pendingWrites--;
+            if (pendingWrites === 0) drained.openUnsafe();
+          }),
+        ),
+      );
+    });
+  }
+
+  /** Reserve send order before yielding. Only the HTTP request owns the slot,
+   * never its WebSocket echo. Each caller keeps its own failure result. */
+  function enqueueWrite<A>(
+    effect: Effect.Effect<A, NodesError>,
+    closesFields = true,
+  ): Effect.Effect<A, NodesError> {
+    const request = fetch
+      ? Effect.provideService(effect, NodesFetch, fetch)
+      : effect;
+    return trackWrite(
+      Effect.uninterruptibleMask((restore) =>
+        Effect.suspend(() => {
+          if (closesFields) currentGen = null;
+          const previous = writeTail;
+          const finished = Latch.makeUnsafe(false);
+          writeTail = finished;
+          // A canceled queued caller must not release its successor before its
+          // predecessor finishes. The request itself remains interruptible.
+          return previous.await.pipe(
+            Effect.andThen(restore(request)),
+            Effect.ensuring(Effect.sync(() => finished.openUnsafe())),
+          );
         }),
       ),
     );
+  }
+
+  /** Replay waits for older writes before planning against the authoritative cursor. */
+  const waitForPendingWritesE = Effect.gen(function* () {
+    // Let collection mutationFns armed in this tick enter their send lanes.
+    yield* Effect.yieldNow;
+    yield* drained.await;
+    return acknowledgedSeq;
   });
-}
 
-/** Reserve send order before yielding. Only the HTTP request owns the slot,
- * never its WebSocket echo. Each caller keeps its own failure result. */
-function enqueueWrite<A>(
-  effect: Effect.Effect<A, NodesError>,
-  closesFields = true,
-): Effect.Effect<A, NodesError> {
-  return trackWrite(
-    Effect.uninterruptibleMask((restore) =>
-      Effect.suspend(() => {
-        if (closesFields) currentGen = null;
-        const previous = writeTail;
-        const finished = Latch.makeUnsafe(false);
-        writeTail = finished;
-        // A canceled queued caller must not release its successor before its
-        // predecessor finishes. The request itself remains interruptible.
-        return previous.await.pipe(
-          Effect.andThen(restore(effect)),
-          Effect.ensuring(Effect.sync(() => finished.openUnsafe())),
-        );
-      }),
-    ),
-  );
-}
+  function waitForPendingWrites(): Promise<number> {
+    return runPromise(waitForPendingWritesE);
+  }
 
-/** Replay waits for older writes before planning against the authoritative cursor. */
-export const waitForPendingWritesE = Effect.gen(function* () {
-  // Let collection mutationFns armed in this tick enter their send lanes.
-  yield* Effect.yieldNow;
-  yield* drained.await;
-  return acknowledgedSeq;
-});
-
-export function waitForPendingWrites(): Promise<number> {
-  return runPromise(waitForPendingWritesE);
-}
-
-/**
- * Persist a structural mutation as one atomic batch — the Effect core. The DO
- * applies every op and commits a SINGLE change frame, returning its sequence
- * number. The send lane serializes field and structural writes in submission
- * order, releasing on the HTTP response, not the echo. Exposed in
- * Effect shape so `runStructural` can compose the P2 echo-wait (`waitForSeqE`)
- * onto it as ONE program (structural.ts), bridged once at the mutationFn seam.
- */
-export const persistBatchE = (
-  ops: ChangeOp[],
-  expectedSeq?: number,
-): Effect.Effect<{ seq: number }, NodesError> =>
-  enqueueWrite(
-    sendBatchE(ops, expectedSeq).pipe(
-      Effect.tap(({ seq }) =>
-        Effect.sync(() => {
-          acknowledgedSeq = Math.max(acknowledgedSeq, seq);
-        }),
-      ),
-    ),
-  );
-
-export const createNodes = (nodes: Node[]): Promise<void> =>
-  runPromise(enqueueWrite(createNodesE(nodes)));
-
-// --- Field-edit PATCH: serialize + coalesce ---------------------------------
-//
-// FIELD edits (text, completed, collapsed, isTask, bookmark) each open their own
-// optimistic transaction -> onUpdate -> updateNodes. Sending one PATCH per call
-// has two costs on the per-keystroke text path:
-//
-//   1) Races. Nothing pins independent fetches to call order (HTTP/2 muxing,
-//      Worker dispatch), so PATCH("ab") can reach the DO AFTER PATCH("abc").
-//      Last-writer-wins then persists the stale "ab" and broadcasts it as the
-//      newest seq -- the echo overwrites the live row with older text and the
-//      "c" is lost (and survives refresh). The field-edit twin of the structural
-//      fan that `persistBatchE` serializes away.
-//   2) Cost. One Worker + Durable Object invocation (a SQL write + a broadcast)
-//      PER CHARACTER. A 40-character bullet billed 40 round trips.
-//
-// The fix is an ordered send lane plus coalescing into GENERATIONS. A
-// generation is a pending field-merge map (field-wise last-write-wins -- correct
-// because a PATCH carries only changed columns) plus ONE shared promise. While a
-// request is in flight, later field edits MERGE into the open generation until
-// it drains or a structural submission seals it. The next generation drains
-// everything accumulated as ONE ordered PATCH. Structural fences prevent a
-// pre-split field value from overwriting a later split, or a newly created
-// node's text PATCH from arriving before its insertion.
-//
-// Shared-fate (the ADR 0010 invariant): every caller that merges into a
-// generation returns that generation's SINGLE `runPromise(flush)` promise, so if
-// the flush fails they ALL reject together -> all roll back. The naive
-// one-fiber-per-call port breaks this (only the draining fiber would learn of the
-// failure); the shared promise is what preserves it.
-//
-// This deliberately does NOT await the echo (the text path must stay snappy,
-// per docs/adr/0010-field-edits-serialize-coalesce-ignore-echoes.md); the overlay still drops on the PATCH ack. The
-// companion client guard (the focused bullet ignores echo-driven repaints, see
-// collection.ts `echoedText` + OutlineRow) keeps that ack/echo gap from ever
-// touching the DOM you're typing into.
-//
-// See .scratch/effect-tightening issue 02 for the timing proof (why the merge
-// must precede arming the flush, and why `yieldNow` buys exact same-tick parity).
-
-interface FieldGen {
-  /** Field-wise last-write-wins merge accumulated for this generation. */
-  pending: Map<string, Partial<Node>>;
-  /** The one promise every caller of this generation shares (shared-fate). */
-  promise: Promise<void>;
-}
-
-let currentGen: FieldGen | null = null;
-
-type FieldAckListener = (
-  updates: { id: string; changes: Partial<Node> }[],
-  seq: number,
-) => void;
-let onFieldAck: FieldAckListener | null = null;
-
-/** The collection folds each acknowledged field PATCH into its synced rows
- *  until that PATCH echoes (collection.ts `ackedFields`, ADR 0010). */
-export function setFieldAckListener(listener: FieldAckListener | null): void {
-  onFieldAck = listener;
-}
-
-/**
- * Arm a generation's flush: reserve our place, then drain everything
- * that coalesced and PATCH it as one request. `yieldNow` defers the drain past
- * the current synchronous tick so same-tick callers all merge into this
- * generation first, without letting a later structural write overtake it.
- */
-function startFieldFlush(gen: FieldGen): Promise<void> {
-  const flush = Effect.flatMap(Effect.yieldNow, () =>
-    Effect.suspend(() => {
-      // An older fenced generation must not detach a newer open generation.
-      if (currentGen === gen) currentGen = null;
-      if (gen.pending.size === 0) return Effect.void;
-      const updates = [...gen.pending].map(([id, changes]) => ({
-        id,
-        changes,
-      }));
-      return updateNodesE(updates).pipe(
+  /**
+   * Persist a structural mutation as one atomic batch — the Effect core. The DO
+   * applies every op and commits a SINGLE change frame, returning its sequence
+   * number. The send lane serializes field and structural writes in submission
+   * order, releasing on the HTTP response, not the echo. Exposed in
+   * Effect shape so `runStructural` can compose the P2 echo-wait (`waitForSeqE`)
+   * onto it as ONE program (structural.ts), bridged once at the mutationFn seam.
+   */
+  const persistBatchE = (
+    ops: ChangeOp[],
+    expectedSeq?: number,
+  ): Effect.Effect<{ seq: number }, NodesError> =>
+    enqueueWrite(
+      sendBatchE(ops, expectedSeq).pipe(
         Effect.tap(({ seq }) =>
           Effect.sync(() => {
             acknowledgedSeq = Math.max(acknowledgedSeq, seq);
-            onFieldAck?.(updates, seq);
           }),
         ),
-        Effect.asVoid,
+      ),
+    );
+
+  const createNodes = (nodes: Node[]): Promise<void> =>
+    runPromise(enqueueWrite(createNodesE(nodes)));
+
+  // --- Field-edit PATCH: serialize + coalesce ---------------------------------
+  //
+  // FIELD edits (text, completed, collapsed, isTask, bookmark) each open their own
+  // optimistic transaction -> onUpdate -> updateNodes. Sending one PATCH per call
+  // has two costs on the per-keystroke text path:
+  //
+  //   1) Races. Nothing pins independent fetches to call order (HTTP/2 muxing,
+  //      Worker dispatch), so PATCH("ab") can reach the DO AFTER PATCH("abc").
+  //      Last-writer-wins then persists the stale "ab" and broadcasts it as the
+  //      newest seq -- the echo overwrites the live row with older text and the
+  //      "c" is lost (and survives refresh). The field-edit twin of the structural
+  //      fan that `persistBatchE` serializes away.
+  //   2) Cost. One Worker + Durable Object invocation (a SQL write + a broadcast)
+  //      PER CHARACTER. A 40-character bullet billed 40 round trips.
+  //
+  // The fix is an ordered send lane plus coalescing into GENERATIONS. A
+  // generation is a pending field-merge map (field-wise last-write-wins -- correct
+  // because a PATCH carries only changed columns) plus ONE shared promise. While a
+  // request is in flight, later field edits MERGE into the open generation until
+  // it drains or a structural submission seals it. The next generation drains
+  // everything accumulated as ONE ordered PATCH. Structural fences prevent a
+  // pre-split field value from overwriting a later split, or a newly created
+  // node's text PATCH from arriving before its insertion.
+  //
+  // Shared-fate (the ADR 0010 invariant): every caller that merges into a
+  // generation returns that generation's SINGLE `runPromise(flush)` promise, so if
+  // the flush fails they ALL reject together -> all roll back. The naive
+  // one-fiber-per-call port breaks this (only the draining fiber would learn of the
+  // failure); the shared promise is what preserves it.
+  //
+  // This deliberately does NOT await the echo (the text path must stay snappy,
+  // per docs/adr/0010-field-edits-serialize-coalesce-ignore-echoes.md); the overlay still drops on the PATCH ack. The
+  // companion client guard (the focused bullet ignores echo-driven repaints, see
+  // collection.ts `echoedText` + OutlineRow) keeps that ack/echo gap from ever
+  // touching the DOM you're typing into.
+  //
+  // See .scratch/effect-tightening issue 02 for the timing proof (why the merge
+  // must precede arming the flush, and why `yieldNow` buys exact same-tick parity).
+
+  interface FieldGen {
+    /** Field-wise last-write-wins merge accumulated for this generation. */
+    pending: Map<string, Partial<Node>>;
+    /** The one promise every caller of this generation shares (shared-fate). */
+    promise: Promise<void>;
+  }
+
+  let currentGen: FieldGen | null = null;
+
+  type FieldAckListener = (
+    updates: { id: string; changes: Partial<Node> }[],
+    seq: number,
+  ) => void;
+  let onFieldAck: FieldAckListener | null = null;
+
+  /** The collection folds each acknowledged field PATCH into its synced rows
+   *  until that PATCH echoes (collection.ts `ackedFields`, ADR 0010). */
+  function setFieldAckListener(listener: FieldAckListener | null): void {
+    onFieldAck = listener;
+  }
+
+  /**
+   * Arm a generation's flush: reserve our place, then drain everything
+   * that coalesced and PATCH it as one request. `yieldNow` defers the drain past
+   * the current synchronous tick so same-tick callers all merge into this
+   * generation first, without letting a later structural write overtake it.
+   */
+  function startFieldFlush(gen: FieldGen): Promise<void> {
+    const flush = Effect.flatMap(Effect.yieldNow, () =>
+      Effect.suspend(() => {
+        // An older fenced generation must not detach a newer open generation.
+        if (currentGen === gen) currentGen = null;
+        if (gen.pending.size === 0) return Effect.void;
+        const updates = [...gen.pending].map(([id, changes]) => ({
+          id,
+          changes,
+        }));
+        return updateNodesE(updates).pipe(
+          Effect.tap(({ seq }) =>
+            Effect.sync(() => {
+              acknowledgedSeq = Math.max(acknowledgedSeq, seq);
+              onFieldAck?.(updates, seq);
+            }),
+          ),
+          Effect.asVoid,
+        );
+      }),
+    );
+    return runPromise(enqueueWrite(flush, false));
+  }
+
+  function updateNodes(
+    updates: { id: string; changes: Partial<Node> }[],
+  ): Promise<void> {
+    // Join the open generation, or open one. Assign `currentGen` and merge BEFORE
+    // arming the flush, so its reservation follows this field submission and the
+    // eventual drain includes this caller's changes.
+    let gen = currentGen;
+    const fresh = !gen;
+    if (!gen) {
+      gen = { pending: new Map(), promise: Promise.resolve() };
+      currentGen = gen;
+    }
+    for (const u of updates) {
+      const prev = gen.pending.get(u.id);
+      gen.pending.set(
+        u.id,
+        prev ? { ...prev, ...u.changes } : { ...u.changes },
       );
-    }),
-  );
-  return runPromise(enqueueWrite(flush, false));
+    }
+    if (fresh) gen.promise = startFieldFlush(gen);
+    return gen.promise;
+  }
+
+  const deleteNodes = (ids: string[]): Promise<void> =>
+    runPromise(enqueueWrite(deleteNodesE(ids)));
+
+  return {
+    createNodes,
+    updateNodes,
+    deleteNodes,
+    persistBatchE,
+    setFieldAckListener,
+    waitForPendingWrites,
+    waitForPendingWritesE,
+  };
 }
 
-export function updateNodes(
-  updates: { id: string; changes: Partial<Node> }[],
-): Promise<void> {
-  // Join the open generation, or open one. Assign `currentGen` and merge BEFORE
-  // arming the flush, so its reservation follows this field submission and the
-  // eventual drain includes this caller's changes.
-  let gen = currentGen;
-  const fresh = !gen;
-  if (!gen) {
-    gen = { pending: new Map(), promise: Promise.resolve() };
-    currentGen = gen;
-  }
-  for (const u of updates) {
-    const prev = gen.pending.get(u.id);
-    gen.pending.set(u.id, prev ? { ...prev, ...u.changes } : { ...u.changes });
-  }
-  if (fresh) gen.promise = startFieldFlush(gen);
-  return gen.promise;
-}
-
-export const deleteNodes = (ids: string[]): Promise<void> =>
-  runPromise(enqueueWrite(deleteNodesE(ids)));
+// Collection mutations, structural edits and history must share the same lane.
+export const {
+  createNodes,
+  updateNodes,
+  deleteNodes,
+  persistBatchE,
+  setFieldAckListener,
+  waitForPendingWrites,
+  waitForPendingWritesE,
+} = createWriteQueue();

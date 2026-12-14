@@ -27,7 +27,7 @@ corrupted; the damage clustered in create/delete-heavy areas.)
   completion unless its echo has already landed** (`recomputeOptimisticState`, `state.js`). Without
   the wait the view would briefly revert to pre-op, and a fast follow-up edit would re-create a fan.
 - **P3 (serialize on the wire):** `persistBatchE` (`api.ts`) chains every batch POST off the previous
-  one's response (`batchTail`) so the DO receives rapid batches in client-call order. P1/P2 keep the
+  one's response (`writeTail`) so the DO receives rapid batches in client-call order. P1/P2 keep the
   _local_ state consistent, but two quick edits open independent transactions whose `mutationFn`s
   fire **concurrent** fetches — and separate requests have no ordering guarantee (HTTP/2 muxing). The
   DO stamps each frame's `seq` in arrival order, so a later batch landing first would let its repoint
@@ -40,6 +40,12 @@ closes the open field generation before reserving its position. Otherwise an ear
 overwrite a split, or fields from opposite sides of a split could merge into the same PATCH.
 The queue releases on the HTTP response, not the echo; each field generation keeps its shared
 success or failure result.
+
+The named exports in `api.ts` share one queue for the active outline. Keep collection writes,
+structural edits and undo on that same queue. `createWriteQueue(fetch)` binds a separate
+`NodesFetch` transport to an independent lane, including its field flushes. Each lane owns its
+field acknowledgement listener and undo barrier: the barrier waits only for that lane and returns
+its highest acknowledged field or batch sequence (zero before the first acknowledgement).
 
 **The structural-vs-field split is deliberate.** Only tree-shape ops route through `runStructural`
 (insert/indent/outdent/move/reparent/remove, history undo/redo restore, the daily get-or-create).

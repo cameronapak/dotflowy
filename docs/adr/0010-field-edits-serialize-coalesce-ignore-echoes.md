@@ -22,10 +22,10 @@ closes for structural writes (see [ADR 0009: Atomic structural writes](./0009-at
 
 **The cure — two independent halves, both shipped:**
 
-- **Serialize + coalesce the field PATCH (`api.ts`, `updateNodes`).** Mirrors `persistBatchE`'s
-  `batchTail`, plus coalescing: while a PATCH is in flight, every later field change MERGES into a
-  pending map (field-wise last-write-wins — correct because a PATCH carries only changed columns),
-  and when the in-flight request returns the merged latest flushes as ONE ordered PATCH. Order is
+- **Serialize + coalesce the field PATCH (`api.ts`, `updateNodes`).** Field edits share the
+  queue with `persistBatchE`. Until a flush starts or a structural write seals the generation,
+  callers merge into one pending map (last write wins per field) and receive the same promise.
+  One PATCH settles that promise, so all merged transactions succeed or roll back together. Order is
   guaranteed (one request at a time), so the out-of-order race is gone. **This is also the cost
   lever:** a burst of N keystrokes costs ~1 Worker+DO round trip per RTT instead of N — a 40-char
   bullet bills a handful of requests, not 40. There is **no artificial debounce latency**: the
