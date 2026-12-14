@@ -44,7 +44,7 @@ test.each<[string, AnySchema, DecodeInput]>([
   [
     "a snapshot frame",
     ServerMessageSchema,
-    { type: "snapshot", seq: 3, nodes: [a, b] },
+    { type: "snapshot", seq: Number.MAX_SAFE_INTEGER, nodes: [a, b] },
   ],
   [
     "an empty snapshot (fresh outline)",
@@ -106,6 +106,26 @@ test.each<[string, AnySchema, DecodeInput]>([
     { op: "frobnicate", value: a },
   ],
   ["an unknown frame type", ServerMessageSchema, { type: "bogus", seq: 1 }],
+  [
+    "a negative snapshot cursor",
+    ServerMessageSchema,
+    { type: "snapshot", seq: -1, nodes: [] },
+  ],
+  [
+    "an unsafe resume cursor",
+    ServerMessageSchema,
+    { type: "resume", seq: Number.MAX_SAFE_INTEGER + 1, changes: [] },
+  ],
+  [
+    "a resume with one invalid change sequence",
+    ServerMessageSchema,
+    { type: "resume", seq: 2, changes: [{ seq: 1.5, ops: [] }] },
+  ],
+  [
+    "a fractional live sequence",
+    ServerMessageSchema,
+    { type: "change", seq: 0.5, ops: [] },
+  ],
   [
     "a change frame with no seq",
     ServerMessageSchema,

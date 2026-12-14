@@ -8,6 +8,7 @@ import {
   NodesResponseError,
   runPromise,
   sendBatchE,
+  updateNodesE,
 } from "./nodes-client-effect";
 
 function stubResponses(make: () => Response) {
@@ -18,6 +19,11 @@ function stubResponses(make: () => Response) {
   });
   return { requestBodies, withStub };
 }
+
+test("PATCH returns only the sequence from the Worker's acknowledgement", async () => {
+  const { withStub } = stubResponses(() => Response.json({ ok: true, seq: 0 }));
+  expect(await runPromise(withStub(updateNodesE([])))).toEqual({ seq: 0 });
+});
 
 describe("sendBatchE", () => {
   test("returns { seq } on a valid envelope", async () => {
@@ -76,6 +82,11 @@ describe("sendBatchE", () => {
 
   test.each([
     ["a missing seq", JSON.stringify({ ok: true })],
+    ["a numeric string", '{"seq":"1"}'],
+    ["a negative seq", '{"seq":-1}'],
+    ["a fractional seq", '{"seq":1.5}'],
+    ["an unsafe seq", '{"seq":9007199254740992}'],
+    ["an overflowing JSON number", '{"seq":1e400}'],
     ["a non-JSON 200 (proxy HTML)", "<html>nope</html>"],
   ])("fails NodesTransportError on %s", async (_name, body) => {
     const { withStub } = stubResponses(() => new Response(body));

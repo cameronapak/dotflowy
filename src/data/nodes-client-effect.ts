@@ -1,10 +1,11 @@
-import { Context, Data, Effect } from "effect";
+import { Context, Data, Effect, Schema } from "effect";
 
 import type { ChangeOp } from "./realtime";
 import type { Node } from "./schema";
 
 import { outlineApi } from "./outline-api";
 import { withRequestBudget } from "./request-policy";
+import { OutlineSeqSchema } from "./wire-schema";
 import { getWriteClientId } from "./write-origin";
 
 /**
@@ -67,16 +68,12 @@ type NodesRequestBody =
   | { ids: string[]; clientId: string }
   | { ops: ChangeOp[]; clientId: string; expectedSeq?: number };
 
-/** Type-guard predicate for the `{ seq }` batch envelope. */
-const hasSeqField = (data: JsonValue | undefined): data is { seq: JsonValue } =>
-  typeof data === "object" && data !== null && "seq" in data;
-
-/** A DO frame seq is a monotonic non-negative safe integer. */
-const isSeq = (v: JsonValue | undefined): v is number =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const decodeAck = Schema.decodeUnknownEffect(
+  Schema.Struct({ seq: OutlineSeqSchema }),
+);
 
 /** typeof name for a JSON-parsed value (null and array report "object"). */
-const jsonTypeOf = (value: JsonValue | undefined): string => {
+const jsonTypeOf = (value: JsonValue): string => {
   const tag = Object.prototype.toString.call(value).slice(8, -1);
   if (tag === "Null" || tag === "Array") return "object";
   return tag.toLowerCase();
@@ -252,28 +249,21 @@ export const sendBatchE = (
 
 function decodeSeq(res: Response): Effect.Effect<{ seq: number }, NodesError> {
   return Effect.tryPromise({
-    // SAFETY: widening Promise<any> to Promise<JsonValue>; the seq field is validated immediately below.
-    try: () => res.json() as Promise<JsonValue>,
+    try: (): Promise<JsonValue> => res.json(),
     catch: (cause) => new NodesTransportError({ cause }),
   }).pipe(
-    Effect.flatMap((data) => {
-      // A DO frame seq is a monotonic non-negative integer counter, so reject
-      // anything that isn't one — a typeof-string check alone would also admit
-      // NaN/Infinity/negatives/floats, and waitForSeqE does a numeric `>=`
-      // compare on this (a NaN would hang to its timeout, a bogus value resolve
-      // it instantly). JSON can't even carry NaN/Infinity, so this only bites a
-      // server bug, but the guard is free.
-      const seq = hasSeqField(data) ? data.seq : undefined;
-      return isSeq(seq)
-        ? Effect.succeed({ seq })
-        : Effect.fail(
+    Effect.flatMap((data) =>
+      decodeAck(data).pipe(
+        Effect.mapError(
+          () =>
             new NodesTransportError({
               cause: new Error(
                 `expected { seq: non-negative int }, got ${jsonTypeOf(data)}`,
               ),
             }),
-          );
-    }),
+        ),
+      ),
+    ),
   );
 }
 

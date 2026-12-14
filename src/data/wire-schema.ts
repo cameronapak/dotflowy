@@ -40,9 +40,13 @@ const DeleteOp = Schema.Struct({
 export const ChangeOpSchema = Schema.Union([InsertOp, UpdateOp, DeleteOp]);
 export type ChangeOp = Schema.Schema.Type<typeof ChangeOpSchema>;
 
+export const OutlineSeqSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 /** A committed batch of ops at a monotonic sequence number. */
 export const ChangeFrameSchema = Schema.Struct({
-  seq: Schema.Number,
+  seq: OutlineSeqSchema,
   ops: Schema.Array(ChangeOpSchema),
   /** Transport correlation only: absent means an old client or external writer. */
   clientId: Schema.optional(Schema.String),
@@ -87,23 +91,21 @@ const serverVersion = Schema.optional(Schema.String);
 
 const SnapshotMessage = Schema.Struct({
   type: Schema.Literal("snapshot"),
-  seq: Schema.Number,
+  seq: OutlineSeqSchema,
   nodes: Schema.Array(NodeSchema),
   serverVersion,
   calendar,
 });
 const ResumeMessage = Schema.Struct({
   type: Schema.Literal("resume"),
-  seq: Schema.Number,
+  seq: OutlineSeqSchema,
   changes: Schema.Array(ChangeFrameSchema),
   serverVersion,
   calendar,
 });
 const ChangeMessage = Schema.Struct({
   type: Schema.Literal("change"),
-  seq: Schema.Number,
-  ops: Schema.Array(ChangeOpSchema),
-  clientId: Schema.optional(Schema.String),
+  ...ChangeFrameSchema.fields,
   calendar,
 });
 
