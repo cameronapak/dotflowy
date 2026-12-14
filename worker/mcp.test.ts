@@ -10,6 +10,7 @@
 
 import { expect, test } from "bun:test";
 import { Clock, Effect, Schema } from "effect";
+import { McpSchema } from "effect/ai";
 import { TestClock } from "effect/testing";
 
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -461,14 +462,46 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
   const tool = (name: string) =>
     json.result.tools.find((t: any) => t.name === name);
 
-  for (const descriptor of json.result.tools) {
-    expect({
-      name: descriptor.name,
-      type: descriptor.inputSchema.type,
-    }).toEqual({
-      name: descriptor.name,
-      type: "object",
-    });
+  // SDK clients such as Kody reject the whole list when one tool breaks the
+  // MCP schema. OAuth callers also see the app-only tools, so check both.
+  const oauth = await Effect.runPromise(
+    handleMcp(
+      new Request("http://test/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      store,
+      permissionsFor({
+        plan: "unlimited",
+        admin: false,
+        scope: "write",
+        legacyLeaf: false,
+      }),
+      undefined,
+      {
+        issueTicket: async () => "ticket",
+        env: { DB: null!, ADMIN_USER_IDS: "", ADMIN_EMAILS: "" },
+        session: null,
+        executionCtx: { waitUntil() {} },
+      },
+    ),
+  );
+  // SAFETY: parsed from the tools/list response our own handler serializes; validated by Effect's MCP schema below.
+  const oauthList = ((await oauth.json()) as any).result;
+  expect(oauthList.tools.some((t: any) => t.name === "refresh_embed")).toBe(
+    true,
+  );
+  // Effect's schema allows any output root; the 2025-06-18 spec requires an
+  // object, so check outputs as strictly as inputs.
+  for (const list of [json.result, oauthList]) {
+    Schema.decodeUnknownSync(McpSchema.ListToolsResult)(list);
+    for (const { name, outputSchema } of list.tools)
+      if (outputSchema)
+        expect({ name, type: outputSchema.type }).toEqual({
+          name,
+          type: "object",
+        });
   }
   expect(tool("add_node").inputSchema.required).toEqual(["sourceApp", "text"]);
   expect(tool("show_outline").title).toBe("Dotflowy");
