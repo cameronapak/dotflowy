@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.4
+
+### Patch Changes
+
+- 35109b1: Dotflowy now rejects invalid sync sequence numbers before they can interfere with outline updates.
+
 ## 3.29.3
 
 ### Patch Changes
