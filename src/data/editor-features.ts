@@ -20,7 +20,12 @@ import {
 import { kvFetch, kvPut, toKvRows } from "./kv-api";
 import { outlineApi } from "./outline-api";
 import { queryClient } from "./query-client";
-import { WeekStartPreferenceSchema, WeekStartSchema } from "./wire-schema";
+import { withRequestBudget } from "./request-policy";
+import {
+  OutlineSeqSchema,
+  WeekStartPreferenceSchema,
+  WeekStartSchema,
+} from "./wire-schema";
 
 const KEYS = {
   bible: "editor-feature:bible",
@@ -612,7 +617,7 @@ export class WeekStartMigrationError extends Data.TaggedError(
 
 const weekStartResponseSchema = Schema.Struct({
   weekStart: WeekStartSchema,
-  seq: Schema.Number,
+  seq: OutlineSeqSchema,
 });
 
 type WeekStartRequest =
@@ -622,42 +627,41 @@ type WeekStartRequest =
 async function requestWeekStartMigration(
   request: WeekStartRequest,
 ): Promise<WeekStart> {
-  const result = await Effect.runPromise(
-    Effect.tryPromise({
-      try: (signal) =>
-        fetch(`${outlineApi}/daily/week-start`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(request),
-          signal,
-        }),
-      catch: (cause) => new WeekStartMigrationError({ cause }),
+  const receipt = withRequestBudget(
+    Effect.tryPromise(async (signal) => {
+      const response = await fetch(`${outlineApi}/daily/week-start`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(request),
+        signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
     }).pipe(
-      Effect.flatMap((response) =>
-        response.ok
-          ? Effect.tryPromise({
-              try: () => response.json(),
-              catch: (cause) => new WeekStartMigrationError({ cause }),
-            })
-          : Effect.fail(
-              new WeekStartMigrationError({
-                cause: new Error(`HTTP ${response.status}`),
-              }),
-            ),
+      Effect.flatMap(Schema.decodeUnknownEffect(weekStartResponseSchema)),
+      Effect.filterOrFail(
+        ({ weekStart }) =>
+          request.operation === "canonicalize" ||
+          request.weekStart === weekStart,
+        () => new WeekStartMigrationError({ cause: "Unexpected week start" }),
       ),
-      Effect.flatMap((body) =>
-        Schema.decodeUnknownEffect(weekStartResponseSchema)(body).pipe(
-          Effect.mapError((cause) => new WeekStartMigrationError({ cause })),
-        ),
+    ),
+    () =>
+      new WeekStartMigrationError({ cause: "Week start request timed out" }),
+  );
+  // A lost reply need not mean the transaction failed. Recover via sync,
+  // never by resending the change. The echo has its own deadline (ADR 0068).
+  const result = await Effect.runPromise(
+    receipt.pipe(
+      Effect.tap(({ seq }) => waitForSeqStrictE(seq)),
+      Effect.tapError(() => Effect.sync(resyncNodes)),
+      Effect.mapError((cause) =>
+        cause instanceof WeekStartMigrationError
+          ? cause
+          : new WeekStartMigrationError({ cause }),
       ),
     ),
   );
-  try {
-    await Effect.runPromise(waitForSeqStrictE(result.seq));
-  } catch (cause) {
-    resyncNodes();
-    throw new WeekStartMigrationError({ cause });
-  }
   await collection.utils.refetch({ throwOnError: true });
   rebuild(true, false);
   return result.weekStart;

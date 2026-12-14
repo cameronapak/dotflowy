@@ -45,8 +45,12 @@ operation in the per-user Durable Object, where the outline and `account-prefs`
 already share one SQLite database. The preference row and structural migration
 commit in one transaction; other browser tabs and external tools can therefore
 observe the old calendar or the new calendar, never an activated preference over
-a half-migrated hierarchy. The UI shows progress and reports failure while
-retaining the old preference and structure.
+a half-migrated hierarchy. The UI shows progress and never switches optimistically.
+The request has eight seconds to return a complete receipt with a valid outline
+sequence and, for an explicit change, the requested weekday. The client then
+waits separately for that sequence to arrive over sync. If confirmation fails,
+request a resync without replaying the write: a missing reply cannot tell us
+whether the server already changed the calendar.
 
 Automatic legacy-key canonicalization is targetless: the Durable Object reads
 the current preference inside its serialized turn instead of accepting a value

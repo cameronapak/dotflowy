@@ -296,6 +296,21 @@ test("Week start remains available while Daily is off and activates after migrat
   release();
   await expect(sunday).toBeChecked();
   await expect(monday).toBeEnabled();
+  // A negative cursor would pass the sync barrier immediately even though it
+  // cannot identify a committed calendar change.
+  await page.route(
+    "**/api/daily/week-start",
+    (route) => route.fulfill({ json: { weekStart: "monday", seq: -1 } }),
+    { times: 1 },
+  );
+  await monday.click();
+  await expect(
+    page.getByText(
+      "Couldn't confirm the week start. Check your calendar and try again.",
+    ),
+  ).toBeVisible();
+  await expect(sunday).toBeChecked();
+  await expect(monday).toBeEnabled();
   await monday.click();
   await expect(monday).toBeChecked();
   await expect(sunday).toBeEnabled();

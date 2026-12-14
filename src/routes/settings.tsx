@@ -933,7 +933,7 @@ function DailyNotesOptions() {
               )
               .catch(() =>
                 toast.error(
-                  "Couldn't change when weeks start. Nothing was moved.",
+                  "Couldn't confirm the week start. Check your calendar and try again.",
                 ),
               );
           }}
