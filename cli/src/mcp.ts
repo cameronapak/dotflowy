@@ -158,10 +158,12 @@ export const connect = Effect.fn("MCP.connect")(function* (
         };
       }).pipe(
         Effect.mapError((error) =>
-          write && error.exitCode === 1 && !error.message.includes("unknown")
-            ? fail(
-                `${error.message} Write outcome may be unknown; ${name === "submit_feedback" ? "retry feedback with the same id, kind, and message." : "inspect the outline before retrying."} Nothing was retried.`,
-              )
+          write && error.exitCode === 1 && !error.writeOutcomeUnknown
+            ? new CliError({
+                message: `${error.message} Write outcome may be unknown; ${name === "submit_feedback" ? "retry feedback with the same id, kind, and message." : "inspect the outline before retrying."} Nothing was retried.`,
+                exitCode: 1,
+                writeOutcomeUnknown: true,
+              })
             : error,
         ),
       ),

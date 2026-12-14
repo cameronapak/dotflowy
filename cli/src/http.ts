@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { fail } from "./core.js";
+import { CliError, fail } from "./core.js";
 
 export const requestJson = Effect.fn("CLI.requestJson")(
   function* (
@@ -34,15 +34,18 @@ export const requestJson = Effect.fn("CLI.requestJson")(
     const result = yield* Effect.gen(function* () {
       const response = yield* HttpClient.execute(request);
       if (response.status < 200 || response.status >= 300) {
-        const code = response.status === 401 ? 3 : 1;
-        return yield* Effect.fail(
-          fail(
-            response.status === 401
-              ? "Authentication expired or invalid. If using DOTFLOWY_TOKEN, replace it with a new API key from Dotflowy Settings → Connections → API keys or a valid OAuth token. Otherwise run dotflowy login."
-              : `Server returned HTTP ${response.status}.${options.uncertainWrite ? ` Write outcome may be unknown; ${retryAdvice}` : ""}`,
-            code,
-          ),
-        );
+        if (response.status === 401)
+          return yield* fail(
+            "Authentication expired or invalid. If using DOTFLOWY_TOKEN, replace it with a new API key from Dotflowy Settings → Connections → API keys or a valid OAuth token. Otherwise run dotflowy login.",
+            3,
+          );
+        const message = `Server returned HTTP ${response.status}.`;
+        if (!options.uncertainWrite) return yield* fail(message);
+        return yield* new CliError({
+          message: `${message} Write outcome may be unknown; ${retryAdvice}`,
+          exitCode: 1,
+          writeOutcomeUnknown: true,
+        });
       }
       return yield* response.json;
     }).pipe(
@@ -50,11 +53,15 @@ export const requestJson = Effect.fn("CLI.requestJson")(
       Effect.mapError((error) =>
         error._tag === "CliError"
           ? error
-          : fail(
-              options.uncertainWrite
-                ? `Request failed. Write outcome is unknown; ${retryAdvice} Nothing was retried.`
-                : "Request failed or response was invalid. Check your connection and server URL.",
-            ),
+          : options.uncertainWrite
+            ? new CliError({
+                message: `Request failed. Write outcome is unknown; ${retryAdvice} Nothing was retried.`,
+                exitCode: 1,
+                writeOutcomeUnknown: true,
+              })
+            : fail(
+                "Request failed or response was invalid. Check your connection and server URL.",
+              ),
       ),
     );
     return result;
