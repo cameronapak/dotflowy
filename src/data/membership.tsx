@@ -1,7 +1,6 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useState,
@@ -10,6 +9,16 @@ import {
 
 import { subscription } from "../lib/auth-client";
 import { MembershipSchema, type Membership } from "./membership-schema";
+import { useAccountRefresh } from "./use-account-refresh";
+
+const loadMembership = Effect.tryPromise(async (signal) => {
+  const response = await fetch("/api/membership", {
+    signal,
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Membership unavailable");
+  return response.json();
+}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(MembershipSchema)));
 
 export async function startCheckout(
   plan: "unlimited" | "founding",
@@ -49,42 +58,12 @@ export const peekMembership = () => snapshot;
 
 export function MembershipProvider({ children }: { children: ReactNode }) {
   const [membership, setMembership] = useState<Snapshot>(initial);
-  const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => setRevision((value) => value + 1), []);
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    fetch("/api/membership", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Membership unavailable");
-        return Schema.decodeUnknownSync(MembershipSchema)(
-          await response.json(),
-        );
-      })
-      .then((data) => {
-        if (active) {
-          snapshot = { ...data, state: "ready" };
-          setMembership(snapshot);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          snapshot = { ...initial, state: "error" };
-          setMembership(snapshot);
-        }
-      })
-      .finally(() => clearTimeout(timeout));
-    return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(timeout);
-    };
-  }, [revision]);
-  useEffect(() => {
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
-  }, [reload]);
+  const reload = useAccountRefresh(loadMembership, (data) => {
+    snapshot = data
+      ? { ...data, state: "ready" }
+      : { ...initial, state: "error" };
+    setMembership(snapshot);
+  });
   useEffect(() => {
     const trialEnd = membership.subs.find(
       (sub) => sub.status === "trialing",
