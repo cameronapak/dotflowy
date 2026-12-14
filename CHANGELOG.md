@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.6
+
+### Patch Changes
+
+- 6325a25: If a sync response contains invalid data, Dotflowy keeps your last known Daily note links, saved searches, tag colors and place in What’s new.
+
 ## 3.29.5
 
 ### Patch Changes
