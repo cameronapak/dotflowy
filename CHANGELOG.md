@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.7
+
+### Patch Changes
+
+- ac471e8: Changing the first day of the week no longer gets stuck waiting for a stalled server reply. Dotflowy checks the reply before confirming the change.
+
 ## 3.29.6
 
 ### Patch Changes
