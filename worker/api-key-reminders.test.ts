@@ -223,6 +223,62 @@ test("binding failures and missing configuration do not stamp delivered and rema
   }
 });
 
+test("two blocked reminders pause the sweep until one sender fails and drains the queue", async () => {
+  const f = await fixture();
+  for (const id of ["a", "b", "c", "d"]) await f.key(id, NOW + DAY);
+  const release = Promise.withResolvers<void>();
+  const fail = Promise.withResolvers<void>();
+  const bothStarted = Promise.withResolvers<void>();
+  const lastStarted = Promise.withResolvers<void>();
+  f.onSend(async ({ to }) => {
+    if (f.messages.length === 2) bothStarted.resolve();
+    if (to === "a@example.com") await release.promise;
+    if (to === "b@example.com") await fail.promise;
+    if (to === "d@example.com") lastStarted.resolve();
+  });
+
+  let finished = false;
+  const sweep = runApiKeyReminderSweep(f.env, NOW).then(() => {
+    finished = true;
+  });
+  try {
+    await bothStarted.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.messages.map((m) => m.to).sort()).toEqual([
+      "a@example.com",
+      "b@example.com",
+    ]);
+    expect(f.state("c")).toMatchObject({ reminderClaimToken: null });
+
+    fail.reject(new Error("fixture delivery failure"));
+    await lastStarted.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(finished).toBe(false);
+    expect(f.state("a")).toMatchObject({ reminderNotifiedExpiresAt: null });
+    expect(f.state("b")).toEqual({
+      reminderNotifiedExpiresAt: null,
+      reminderClaimToken: null,
+      reminderClaimUntil: null,
+    });
+    for (const id of ["c", "d"]) {
+      expect(f.state(id)).toMatchObject({
+        reminderNotifiedExpiresAt: NOW + DAY,
+      });
+    }
+    release.resolve();
+    await sweep;
+    expect(f.state("a")).toMatchObject({
+      reminderNotifiedExpiresAt: NOW + DAY,
+    });
+    expect(f.messages).toHaveLength(4);
+  } finally {
+    fail.resolve();
+    release.resolve();
+    await sweep;
+    f.sqlite.close();
+  }
+});
+
 test("concurrent sweeps claim once, and rotation during send cannot stamp the new expiry", async () => {
   const f = await fixture();
   try {

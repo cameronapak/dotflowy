@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import { Effect } from "effect";
+
 import { captureDigest, type ApiKeyPermission } from "./capture-input";
 import { sendEmail, type EmailEnv } from "./email";
 
@@ -96,10 +98,16 @@ export async function runApiKeyReminderSweep(
     .bind(now, now + LEAD_MS, now)
     .all<DueKey>();
 
-  for (const key of results) {
+  await Effect.runPromise(
+    Effect.forEach(results, (key) => Effect.promise(() => sendReminder(key)), {
+      concurrency: 2,
+      discard: true,
+    }),
+  );
+
+  async function sendReminder(key: DueKey) {
     try {
-      if (key.credentialVersion !== (await captureDigest(key.password)))
-        continue;
+      if (key.credentialVersion !== (await captureDigest(key.password))) return;
       const claimTime = now + Date.now() - startedAt;
       const token = crypto.randomUUID();
       const claim = await env.DB.prepare(
@@ -123,7 +131,7 @@ export async function runApiKeyReminderSweep(
           key.password,
         )
         .run();
-      if (claim.meta.changes !== 1) continue;
+      if (claim.meta.changes !== 1) return;
 
       // Recheck after claiming: password changes, deletion, revocation, and
       // rotation can race the initial candidate read. No DB transaction can
