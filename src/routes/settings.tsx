@@ -88,6 +88,7 @@ import {
   ResponsiveMenuTrigger,
 } from "../components/ui/responsive-menu";
 import { Switch } from "../components/ui/switch";
+import { UpdateNotifications } from "../components/update-notifications";
 import { formatBillingDate } from "../data/billing";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
@@ -614,6 +615,7 @@ function AccountSection() {
           description={session?.user.email ?? "…"}
           action={null}
         />
+        <UpdateNotifications />
         <SettingRow
           title="Connect Google"
           description="Add Google sign-in to this account."

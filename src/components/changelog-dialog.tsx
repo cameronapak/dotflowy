@@ -4,10 +4,7 @@ import { ExternalLinkIcon } from "@/lib/icons";
 
 import type { Bump, Release } from "../data/changelog-data";
 
-import {
-  markChangelogSeen,
-  useUnseenReleaseCount,
-} from "../data/changelog-cursor";
+import { markChangelogSeen, useChangelog } from "../data/changelog-cursor";
 import { hasBreaking, RELEASES_URL, releases } from "../data/changelog-data";
 import { parseInlineMarkdown } from "../data/changelog-markdown";
 import { setChangelogOpener } from "./changelog-opener";
@@ -21,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+import { UpdateNotifications } from "./update-notifications";
 
 /**
  * "What's new" — the in-app changelog (ADR 0046).
@@ -32,13 +30,11 @@ import {
  * Not a route: SPA mode prerenders only the shell, so an in-app `/changelog`
  * would be neither crawlable nor shareable, and everything under `AuthGate` is
  * authed-only anyway. The branded public page is `dotflowy.com/changelog`;
- * GitHub Releases stay the feed, linked at the bottom. Not the Tier-3 panel
+ * GitHub Releases stay the feed, linked in the header. Not the Tier-3 panel
  * either: `openPanel` is ADR 0031's containment boundary for untrusted Lane-B
  * code, and core chrome must not squat in the room built to hold it.
  *
- * Opening it marks everything read. That is the only write, and it is why the
- * badge can be trusted: the badge and the dialog cannot disagree about what
- * "seen" means.
+ * Opening it marks everything read, regardless of notification frequency.
  */
 
 /** The reader's axis, straight off the bump type — there is no `category` field
@@ -105,18 +101,20 @@ function InlineMarkdown({ source }: { source: string }) {
   );
 }
 
+const days = new Map<string, Release[]>();
+for (const release of releases) {
+  const group = days.get(release.date);
+  if (group) group.push(release);
+  else days.set(release.date, [release]);
+}
+
 function ReleaseSection({ release }: { release: Release }) {
   return (
     <section
       className="flex min-w-0 shrink-0 flex-col gap-3"
       data-testid="changelog-release"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{release.version}</h3>
-        <time className="text-xs text-muted-foreground">
-          {formatDate(release.date)}
-        </time>
-      </div>
+      <h4 className="text-xs text-muted-foreground">v{release.version}</h4>
       {/* Stack badges above full-width summaries on phones. Desktop keeps a
           shared badge column so different label widths do not stagger text. */}
       <ul className="grid grid-cols-1 gap-x-2 gap-y-4 sm:grid-cols-[76px_minmax(0,1fr)] sm:gap-y-2">
@@ -143,29 +141,16 @@ function ReleaseSection({ release }: { release: Release }) {
 
 export function ChangelogDialog() {
   const [open, setOpen] = useState(false);
-  const unseen = useUnseenReleaseCount();
-  /** The unseen count as it was the moment the dialog opened. Read here because
-   *  opening MARKS SEEN, which drives `unseen` to 0 before the first paint —
-   *  the update note must speak about what the reader hadn't read yet,
-   *  not about every major bump in the project's history. */
-  const [unseenAtOpen, setUnseenAtOpen] = useState(0);
+  const { today } = useChangelog();
+  const [breaking, setBreaking] = useState(false);
 
   useEffect(() => {
     setChangelogOpener(() => {
-      setUnseenAtOpen(unseen);
+      markChangelogSeen((unread) => setBreaking(hasBreaking(unread)));
       setOpen(true);
     });
     return () => setChangelogOpener(null);
-  }, [unseen]);
-
-  // Mark read on OPEN, not on close: a reader who opens the dialog and hits
-  // Escape has still been told. Deferring to close would re-badge them.
-  useEffect(() => {
-    if (open) markChangelogSeen();
-  }, [open]);
-
-  const breaking =
-    unseenAtOpen > 0 && hasBreaking(releases.slice(0, unseenAtOpen));
+  }, []);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -176,7 +161,14 @@ export function ChangelogDialog() {
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle>What's new</DialogTitle>
           <DialogDescription>
-            Every change to Dotflowy, newest first.
+            <a
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1"
+            >
+              All releases on GitHub <ExternalLinkIcon className="size-3.5" />
+            </a>
           </DialogDescription>
         </DialogHeader>
 
@@ -197,22 +189,22 @@ export function ChangelogDialog() {
         )}
 
         <div className="flex min-h-0 min-w-0 flex-1 scroll-fade-y flex-col gap-6 overflow-y-auto overscroll-contain sm:max-h-[50vh] sm:pr-1">
-          {releases.map((release) => (
-            <ReleaseSection key={release.version} release={release} />
+          {Array.from(days, ([date, group]) => (
+            <section key={date} className="flex shrink-0 flex-col gap-3">
+              <h3 className="text-sm font-semibold">
+                <time dateTime={date}>
+                  {date === today ? "Today" : formatDate(date)}
+                </time>
+              </h3>
+              {group.map((release) => (
+                <ReleaseSection key={release.version} release={release} />
+              ))}
+            </section>
           ))}
         </div>
 
         <DialogFooter className="shrink-0 flex-row items-center justify-between sm:justify-between">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              window.open(RELEASES_URL, "_blank", "noopener,noreferrer")
-            }
-          >
-            <ExternalLinkIcon />
-            All releases
-          </Button>
+          <UpdateNotifications compact />
           <Button onClick={() => setOpen(false)}>Done</Button>
         </DialogFooter>
       </DialogContent>

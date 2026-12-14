@@ -201,6 +201,34 @@ export function unseenCount(
   return i <= 0 ? 0 : i;
 }
 
+export const cadenceSchema = Schema.Literals(["daily", "every", "off"]);
+export type Cadence = Schema.Schema.Type<typeof cadenceSchema>;
+
+const releaseDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Chicago",
+});
+
+export function chicagoDay(now: Date): string {
+  return releaseDay.format(now);
+}
+
+/** Count releases, not fragments. A completed day's features stay eligible
+ * until read, even if the reader missed several days. */
+export function badgeCount(
+  unread: readonly Release[],
+  cadence: Cadence,
+  today: string,
+): number {
+  if (cadence === "every") return unread.length;
+  return unread.filter(({ date, entries }) =>
+    entries.some(
+      ({ bump }) =>
+        bump === "major" ||
+        (cadence === "daily" && date < today && bump === "minor"),
+    ),
+  ).length;
+}
+
 /** Does any of these releases demand action from the reader? Drives the dialog's
  *  "Breaking" callout — derived from the bump type already in the data, no new
  *  state (ADR 0046). */

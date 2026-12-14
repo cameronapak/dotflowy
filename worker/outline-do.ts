@@ -19,6 +19,7 @@ import type {
 import type { RestorePoint } from "./restore";
 import type { NodesPatchBody } from "./wire";
 
+import manifest from "../changelog/manifest.json" with { type: "json" };
 import {
   DEFAULT_WEEK_START,
   dayKeyToScaffoldChain,
@@ -107,6 +108,15 @@ type FieldChangeValue = PatchUpdate["changes"][keyof PatchUpdate["changes"]];
  *  injected. */
 const BOOL_COLUMNS = new Set(["isTask", "completed", "collapsed", "locked"]);
 const WRITABLE_COLUMNS = new Set(Object.keys(NodeChangesSchema.fields));
+const releaseOrder = new Map(
+  manifest.releases.map(({ version }, index) => [version, index]),
+);
+const isCursor = Schema.is(
+  Schema.Struct({
+    id: Schema.Literal("cursor"),
+    lastSeenVersion: Schema.String,
+  }),
+);
 
 // --- Realtime sync protocol -------------------------------------------------
 // `ChangeFrame` (the unit recordChange returns to broadcastChange — the SQL
@@ -1317,6 +1327,19 @@ export class UserOutlineDO extends DurableObject<Env> {
     this.assertWritable();
     const ts = Date.now();
     for (const r of rows) {
+      // A stale tab can race a newer read even after checking its cached cursor.
+      // Compare inside the DO, with no await between the read and upsert.
+      if (collection === "changelog" && r.key === "cursor") {
+        if (!isCursor(r.value)) continue;
+        const next = releaseOrder.get(r.value.lastSeenVersion);
+        const current = this.getKv(collection).find(isCursor);
+        if (
+          next === undefined ||
+          (current &&
+            next <= (releaseOrder.get(current.lastSeenVersion) ?? Infinity))
+        )
+          continue;
+      }
       this.sql.exec(
         `INSERT INTO kv (collection, key, value, updatedAt)
          VALUES (?, ?, ?, ?)

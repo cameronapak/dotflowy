@@ -1,24 +1,11 @@
 /**
- * "Have I read this?" — one row, synced (ADR 0046).
- *
- * The cursor is a VERSION, not a `seq`: `releases[0].version !== lastSeenVersion`
- * answers "is there news", and a `findIndex` answers "how many did I miss". No
- * integer compare, no semver parser in the client bundle.
+ * Reading and choosing a cadence update independent rows (ADR 0046).
  *
  * It lives in a `/api/kv` side-collection (ADR 0008) rather than localStorage,
  * because "I've read the changelog" is ACCOUNT state, not device state — reading
  * it on your laptop should clear the badge on your phone. Modelled on
  * `tag-colors.ts` down to the reactive-read shape, and passing its CONCRETE
  * Effect Schema inline (ADR 0008 forbids a generic kv-collection factory).
- *
- * The badge is the whole reason this file is careful:
- *
- * | state             | badge                                          |
- * | ----------------- | ---------------------------------------------- |
- * | not ready         | hidden                                         |
- * | ready, no row     | hidden -- seed `lastSeen = latest` silently    |
- * | ready, = latest   | hidden                                         |
- * | ready, < latest   | shown                                          |
  *
  * `null` means BOTH "not loaded" and "no row", which is why readiness is tracked
  * separately (`toArrayWhenReady`, not a row-change subscription -- a collection
@@ -35,30 +22,35 @@ import { Schema } from "effect";
 import { useSyncExternalStore } from "react";
 
 import { hasWindow } from "../env";
+import {
+  badgeCount,
+  cadenceSchema,
+  chicagoDay,
+  type Cadence,
+} from "./changelog";
 import { latestVersion, releases, unseenCount } from "./changelog-data";
 import { kvFetch, kvPut, toKvRows } from "./kv-api";
 import { queryClient } from "./query-client";
 
-const cursorSchema = Schema.Struct({
-  /** Always {@link ROW_ID} -- the collection holds exactly one row. */
-  id: Schema.String,
-  /** The newest release this account has seen. */
-  lastSeenVersion: Schema.String,
-});
-
-export type ChangelogCursorRow = Schema.Schema.Type<typeof cursorSchema>;
+const rowSchema = Schema.Union([
+  Schema.Struct({
+    id: Schema.Literal("cursor"),
+    lastSeenVersion: Schema.String,
+  }),
+  Schema.Struct({ id: Schema.Literal("cadence"), cadence: cadenceSchema }),
+]);
+type Row = Schema.Schema.Type<typeof rowSchema>;
 
 const KV = "changelog";
-const ROW_ID = "cursor";
 
-export const changelogCursorCollection = createCollection(
+const collection = createCollection(
   queryCollectionOptions({
     id: "changelog-cursor",
     queryKey: ["kv", KV],
     queryClient,
-    queryFn: () => kvFetch(KV, cursorSchema),
-    getKey: (row: ChangelogCursorRow) => row.id,
-    schema: Schema.toStandardSchemaV1(cursorSchema),
+    queryFn: () => kvFetch(KV, rowSchema),
+    getKey: (row: Row) => row.id,
+    schema: Schema.toStandardSchemaV1(rowSchema),
     onInsert: async ({ transaction }) => {
       await kvPut(KV, toKvRows(transaction));
       return { refetch: false };
@@ -70,26 +62,34 @@ export const changelogCursorCollection = createCollection(
   }),
 );
 
-/** Write the cursor to the latest release. Insert-or-update, because the row may
- *  not exist yet; a failed write rolls back optimistically and the badge simply
- *  reappears next session. */
-function writeCursor(version: string) {
-  const exists = changelogCursorCollection.toArray.some((r) => r.id === ROW_ID);
-  if (exists) {
-    changelogCursorCollection.update(
-      ROW_ID,
-      (draft) => void (draft.lastSeenVersion = version),
-    );
-  } else {
-    changelogCursorCollection.insert({ id: ROW_ID, lastSeenVersion: version });
-  }
+export async function saveCadence(value: string) {
+  if (!Schema.is(cadenceSchema)(value)) return;
+  const transaction = collection.has("cadence")
+    ? collection.update("cadence", (draft) => {
+        if (draft.id === "cadence") draft.cadence = value;
+      })
+    : collection.insert({ id: "cadence", cadence: value });
+  await transaction.isPersisted.promise;
 }
 
-/** Mark every release as read. Called when the changelog dialog opens. */
-export function markChangelogSeen(): void {
-  if (!latestVersion) return;
-  if (currentVersion() === latestVersion) return;
-  writeCursor(latestVersion);
+/** Snapshot the whole unread range before advancing, even when the reader
+ * opens the dialog while the initial KV request is still in flight. */
+export function markChangelogSeen(
+  onRead: (unread: typeof releases) => void,
+): void {
+  if (!snapshot.ready) {
+    const unsubscribe = subscribe(() => {
+      unsubscribe();
+      markChangelogSeen(onRead);
+    });
+    return;
+  }
+  onRead(snapshot.unread);
+  const latest = snapshot.unread[0];
+  if (!latest) return;
+  collection.update("cursor", (draft) => {
+    if (draft.id === "cursor") draft.lastSeenVersion = latest.version;
+  });
 }
 
 // --- Reactive read -----------------------------------------------------------
@@ -98,11 +98,24 @@ export function markChangelogSeen(): void {
 // Readiness rides `toArrayWhenReady()` because a collection that loads to zero
 // rows emits no change and would leave a row-only subscription waiting forever.
 
-const HIDDEN = { ready: false, version: null } as const;
+const HIDDEN = {
+  ready: false,
+  version: null,
+  cadence: "daily",
+  today: "",
+  unread: [],
+  count: 0,
+} as const;
 
-type CursorSnapshot = { ready: boolean; version: string | null };
-
-let snapshot: CursorSnapshot = HIDDEN;
+type ChangelogSnapshot = {
+  ready: boolean;
+  version: string | null;
+  cadence: Cadence;
+  today: string;
+  unread: typeof releases;
+  count: number;
+};
+let snapshot: ChangelogSnapshot = HIDDEN;
 let collectionReady = false;
 const listeners = new Set<() => void>();
 let started = false;
@@ -110,36 +123,49 @@ let started = false;
  *  become a retry loop against the optimistic rollback. */
 let seeded = false;
 
-function currentVersion(): string | null {
-  return (
-    changelogCursorCollection.toArray.find((r) => r.id === ROW_ID)
-      ?.lastSeenVersion ?? null
-  );
-}
-
 function rebuild() {
-  const version = collectionReady ? currentVersion() : null;
+  if (!collectionReady) return;
+  const cursor = collection.get("cursor");
+  const preference = collection.get("cadence");
+  const version = cursor?.id === "cursor" ? cursor.lastSeenVersion : null;
+  const cadence = preference?.id === "cadence" ? preference.cadence : "daily";
+  const today = chicagoDay(new Date());
   // Referential stability: useSyncExternalStore re-renders on identity change.
-  if (snapshot.ready === collectionReady && snapshot.version === version)
+  if (
+    snapshot.today === today &&
+    snapshot.version === version &&
+    snapshot.cadence === cadence
+  )
     return;
-  snapshot = { ready: collectionReady, version };
+  const unread = releases.slice(0, unseenCount(releases, version));
+  snapshot = {
+    ready: true,
+    version,
+    cadence,
+    today,
+    unread,
+    count: badgeCount(unread, cadence, today),
+  };
   for (const l of listeners) l();
 
   // Ready with no row = a user who has never seen the badge. Adopt the current
   // release as already-read, and say nothing.
-  if (collectionReady && version === null && latestVersion && !seeded) {
+  if (!cursor && latestVersion && !seeded) {
     seeded = true;
-    writeCursor(latestVersion);
+    collection.insert({ id: "cursor", lastSeenVersion: latestVersion });
   }
 }
 
 function ensureStarted() {
   if (started || !hasWindow()) return;
   started = true;
-  changelogCursorCollection.subscribeChanges(() => rebuild(), {
+  // One clock for both headers and the dialog, including tabs left open overnight.
+  window.setInterval(rebuild, 60_000);
+  document.addEventListener("visibilitychange", rebuild);
+  collection.subscribeChanges(() => rebuild(), {
     includeInitialState: true,
   });
-  void changelogCursorCollection
+  void collection
     .toArrayWhenReady()
     .then(() => {
       collectionReady = true;
@@ -158,25 +184,15 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-function getSnapshot(): CursorSnapshot {
+function getSnapshot() {
   ensureStarted();
   return snapshot;
 }
 
-/** How many releases this account hasn't seen. `0` whenever we can't justify a
- *  number — not loaded, no row, already current, or a cursor version this build
- *  has never heard of. */
-export function useUnseenReleaseCount(): number {
-  const { ready, version } = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    () => HIDDEN,
-  );
-  if (!ready) return 0;
-  return unseenCount(releases, version);
+export function useChangelog() {
+  return useSyncExternalStore(subscribe, getSnapshot, () => HIDDEN);
 }
 
-/** The releases the reader hasn't seen, newest first (empty when caught up). */
-export function unseenReleases(count: number) {
-  return releases.slice(0, count);
+export function useUnseenReleaseCount(): number {
+  return useChangelog().count;
 }

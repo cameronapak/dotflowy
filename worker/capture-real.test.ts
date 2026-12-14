@@ -477,6 +477,20 @@ test("membership gates theme writes, keeps the launch exception narrow, and scop
     value: { key: "appearance:color-theme", theme: name },
   });
   const kvPath = "/api/kv?collection=account-prefs";
+  const changelog = "/api/kv?collection=changelog";
+  // The older tab finishes last. Its read must not undo the newer version.
+  for (const lastSeenVersion of ["0.1.0", "3.10.0", "3.9.0"]) {
+    expect(
+      (
+        await request(freeCookie, changelog, {
+          rows: [{ key: "cursor", value: { id: "cursor", lastSeenVersion } }],
+        })
+      ).status,
+    ).toBe(200);
+  }
+  expect(await (await request(freeCookie, changelog)).json()).toEqual([
+    { id: "cursor", lastSeenVersion: "3.10.0" },
+  ]);
   expect(
     (await request(freeCookie, "/api/membership")).headers.get("cache-control"),
   ).toBe("private, no-store");
