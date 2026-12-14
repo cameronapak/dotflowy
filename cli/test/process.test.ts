@@ -396,6 +396,70 @@ test("validates response IDs and paginates tool discovery", async () => {
   }
 });
 
+test("uncertain-write guidance appears exactly once on writes, whatever the server says, and never on reads", async () => {
+  let mode: "rpc" | "http" = "rpc";
+  let calls = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = await request.json();
+      if (body.method === "initialize")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { protocolVersion: "2025-06-18", serverInfo: {} },
+        });
+      calls++;
+      if (mode === "http") return new Response("bad", { status: 503 });
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        error: {
+          code: -32603,
+          message: "Write outcome is unknown: unknown node for test-token",
+        },
+      });
+    },
+  });
+  const guidance = /outcome (may be|is) unknown;/g;
+  try {
+    const client = await Effect.runPromise(
+      connect(server.url.origin, "test-token"),
+    );
+    const failure = (name: string, write: boolean) =>
+      Effect.runPromise(client.invoke(name, {}, write).pipe(Effect.flip));
+
+    const write = await failure("add_node", true);
+    expect(write.exitCode).toBe(1);
+    expect(write.message).not.toContain("test-token");
+    expect(write.message.match(guidance)).toHaveLength(1);
+    expect(write.message).toContain("inspect the outline before retrying.");
+    expect(write.message).toContain("Nothing was retried.");
+
+    const feedback = await failure("submit_feedback", true);
+    expect(feedback.message.match(guidance)).toHaveLength(1);
+    expect(feedback.message).toContain("same id, kind, and message");
+    expect(feedback.message).not.toContain("outline");
+
+    const read = await failure("search_nodes", false);
+    expect(read.exitCode).toBe(1);
+    expect(read.message).toBe(
+      "Write outcome is unknown: unknown node for [redacted]",
+    );
+
+    mode = "http";
+    const httpWrite = await failure("add_node", true);
+    expect(httpWrite.exitCode).toBe(1);
+    expect(httpWrite.message.match(guidance)).toHaveLength(1);
+    const httpRead = await failure("search_nodes", false);
+    expect(httpRead.message).toBe("Server returned HTTP 503.");
+    expect(calls).toBe(5);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("search --all validates and buffers real pages while raw search stays single-page", async () => {
   type Mode =
     | "success"

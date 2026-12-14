@@ -17,6 +17,9 @@ export const DEFAULT_SERVER = "https://app.dotflowy.com";
 export class CliError extends Schema.TaggedError<CliError>()("CliError", {
   message: Schema.String,
   exitCode: Schema.Number,
+  // Set once the message tells the user a write may have landed, so callers
+  // add that guidance exactly once without parsing server-controlled prose.
+  writeOutcomeUnknown: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 export const fail = (message: string, exitCode = 1) =>

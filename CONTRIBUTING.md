@@ -344,12 +344,13 @@ your work; a later pruning pass decides which ones stay. These rules adapt Kent 
 
 ### Pick the lightest flavor that can falsify the behavior
 
-| Flavor                              | Use it for                                                                                                                 | Command            |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| Unit, `*.test.ts` beside its module | Pure logic: `tree.ts`, parsers, tokens, the Worker planners and schemas.                                                   | `bun run test`     |
-| Worker, `worker/*-real.test.ts`     | The bundled Worker and its Durable Objects under Miniflare, with no browser: HTTP, auth, and storage together.             | `bun run test`     |
-| CLI, `cli/test/`                    | The built executable against loopback fixtures.                                                                            | `bun run test:cli` |
-| Playwright, `e2e/*.spec.ts`         | A few user-critical journeys, and behavior only a real browser shows: caret, contentEditable, layout, the collection path. | `bun run test:e2e` |
+| Flavor                              | Use it for                                                                                                                        | Command                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Unit, `*.test.ts` beside its module | Pure logic: `tree.ts`, parsers, tokens, the Worker planners and schemas.                                                          | `bun run test`          |
+| Worker, `worker/*-real.test.ts`     | The bundled Worker and its Durable Objects under Miniflare, with no browser: HTTP, auth, and storage together.                    | `bun run test`          |
+| CLI, `cli/test/`                    | The built executable against loopback fixtures.                                                                                   | `bun run test:cli`      |
+| Contract, `contract/`               | The built CLI against the real Worker MCP handler, for wire contracts such as `search_nodes`. Negative cases stay in `cli/test/`. | `bun run test:contract` |
+| Playwright, `e2e/*.spec.ts`         | A few user-critical journeys, and behavior only a real browser shows: caret, contentEditable, layout, the collection path.        | `bun run test:e2e`      |
 
 Unit tests reach pure functions; the DOM path belongs to Playwright, because a
 mocked DOM proves only the mock. When an e2e case is really exercising a parser

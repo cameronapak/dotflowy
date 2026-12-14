@@ -58,6 +58,10 @@ jobs:
           bun run check:effect
       - name: Unit tests
         run: bun run test
+      # The real Worker search_nodes handler serves the built CLI, so a wire
+      # change on either side fails here. Needs cli/ dependencies from above.
+      - name: Worker and CLI search contract
+        run: bun run test:contract
       - name: Release automation tests
         run: |
           bunx --no-install oxlint scripts/release.ts scripts/release.test.ts scripts/shortcut.ts scripts/shortcut.test.ts scripts/heavy-lane.ts scripts/heavy-lane.test.ts scripts/e2e-shards.ts scripts/e2e-shards.test.ts scripts/cf-dev.ts
