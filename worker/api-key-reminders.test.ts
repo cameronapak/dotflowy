@@ -223,6 +223,40 @@ test("binding failures and missing configuration do not stamp delivered and rema
   }
 });
 
+test("one blocked reminder leaves the second sender free to drain the sweep", async () => {
+  const f = await fixture();
+  for (const id of ["a", "b", "c", "d"]) await f.key(id, NOW + DAY);
+  const release = Promise.withResolvers<void>();
+  const lastStarted = Promise.withResolvers<void>();
+  let active = 0;
+  let peak = 0;
+  f.onSend(async ({ to }) => {
+    peak = Math.max(peak, ++active);
+    if (to === "d@example.com") lastStarted.resolve();
+    if (to === "a@example.com") await release.promise;
+    // Keep other calls open for a turn so unbounded fan-out overlaps.
+    else await new Promise<void>((resolve) => setImmediate(resolve));
+    active--;
+  });
+
+  const sweep = runApiKeyReminderSweep(f.env, NOW);
+  try {
+    await lastStarted.promise;
+    expect(f.state("a")).toMatchObject({ reminderNotifiedExpiresAt: null });
+    for (const id of ["b", "c"]) {
+      expect(f.state(id)).toMatchObject({
+        reminderNotifiedExpiresAt: NOW + DAY,
+      });
+    }
+    expect(peak).toBe(2);
+  } finally {
+    release.resolve();
+    await sweep;
+    f.sqlite.close();
+  }
+  expect(f.messages).toHaveLength(4);
+});
+
 test("concurrent sweeps claim once, and rotation during send cannot stamp the new expiry", async () => {
   const f = await fixture();
   try {
