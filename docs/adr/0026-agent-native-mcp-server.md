@@ -68,7 +68,10 @@ stays — every mainstream client still negotiates the 2025 era today, and `work
 **The tool schema is the validator ([ADR 0014](./0014-validate-the-worker-do-trust-boundary.md)'s rule,
 extended to tools).** Each tool's input contract is an Effect Schema; `tools/list` publishes
 `Schema.toJsonSchemaDocument(input)` and `tools/call` decodes against the same value, so the contract
-an agent reads and the gate its arguments pass can't drift. Tool-level refusals (protected node, mirror
+an agent reads and the gate its arguments pass can't drift. One exception: an input with no fields
+publishes `{"type":"object","properties":{}}`, because Effect exports an empty struct as "any non-null
+value" and MCP requires an object root (strict clients such as Kody reject the whole `tools/list`
+otherwise). Tool-level refusals (protected node, mirror
 cycle, missing id) and store faults surface as `isError` tool results — inside the protocol, where the
 agent can read and react to them, carrying their real reason. (Amended 2026-08-08: store faults
 originally collapsed to a bare `-32603` "so internals never leak", which hid a whole class of shard

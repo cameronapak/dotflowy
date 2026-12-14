@@ -26,6 +26,7 @@ import {
   JsonSchema as EffectJsonSchema,
   Predicate,
   Schema,
+  SchemaAST,
 } from "effect";
 
 import type { Can } from "../src/data/permissions";
@@ -221,7 +222,25 @@ type RpcResult =
   | Record<string, never>;
 
 function publishedSchema(schema: Schema.Top): EffectJsonSchema.JsonSchema {
+  // Effect exports an empty Struct as "any non-null value". MCP requires an
+  // object schema, and SDK clients such as Kody reject the whole tools/list
+  // when one tool lacks it.
+  // Check the encoded side: that is the shape arguments arrive in.
+  const ast = SchemaAST.toEncoded(schema.ast);
   const doc = Schema.toJsonSchemaDocument(schema);
+  if (
+    ast._tag === "Objects" &&
+    !ast.propertySignatures.length &&
+    !ast.indexSignatures.length
+  ) {
+    const { title, description } = doc.schema;
+    return {
+      ...(title !== undefined && { title }),
+      ...(description !== undefined && { description }),
+      type: "object",
+      properties: {},
+    };
+  }
   const jsonSchema = { ...doc.schema };
   if (Object.keys(doc.definitions).length)
     jsonSchema["$defs"] = doc.definitions;
