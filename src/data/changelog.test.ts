@@ -2,7 +2,35 @@ import { expect, test } from "bun:test";
 
 import type { Bump, Release } from "./changelog";
 
-import { buildReleases, parseFragment } from "./changelog";
+import {
+  badgeCount,
+  buildReleases,
+  chicagoDay,
+  parseFragment,
+} from "./changelog";
+
+test("Daily batches features at Chicago midnight and counts mixed releases once", () => {
+  const release = (date: string, ...bumps: Bump[]): Release => ({
+    date,
+    version: date,
+    entries: bumps.map((bump) => ({ bump, summary: bump })),
+  });
+  const unread = [
+    release("2026-07-02", "minor", "minor", "patch"),
+    release("2026-07-01", "patch"),
+    release("2026-06-28", "minor"),
+  ];
+  const before = chicagoDay(new Date("2026-07-03T04:59:59Z"));
+  const after = chicagoDay(new Date("2026-07-03T05:00:00Z"));
+  expect(badgeCount(unread, "daily", before)).toBe(1);
+  expect(badgeCount(unread, "daily", after)).toBe(2);
+  expect(badgeCount(unread, "every", before)).toBe(3);
+  expect(badgeCount(unread, "off", after)).toBe(0);
+  unread.unshift(release("2026-07-03", "major", "minor"));
+  expect(badgeCount(unread, "daily", after)).toBe(3);
+  expect(badgeCount(unread, "off", after)).toBe(1);
+  expect(chicagoDay(new Date("2026-12-14T05:59:59Z"))).toBe("2026-12-13");
+});
 
 /** A changeset fragment as `changeset add` writes it. */
 const fragment = (bump: string, summary: string) =>

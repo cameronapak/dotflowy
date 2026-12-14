@@ -61,9 +61,11 @@ compiles the same archive directly (not by fetching that asset).
 
 ## The cursor is `lastSeenVersion`. There is no `seq`
 
-Releases live in a build-time array, newest first. **Array order is release order.** "Is there
-news" is `releases[0].version !== lastSeenVersion`; "how many did I miss" is a `findIndex`. No
-integer compare, no semver parser in the client bundle.
+Releases live in a build-time array, newest first. **Array order is release order.**
+`findIndex` locates the cursor. Only releases before a known cursor are unread.
+An unknown cursor may belong to a newer bundle, so show no dot and skip the write.
+The Durable Object also checks manifest order before replacing the cursor: a stale
+tab may still hold an old value when another device advances it.
 
 A monotonic `seq` was proposed and rejected: with semver present it is **redundant state that can
 desync**, and two identities for one release is a bug waiting for a bad merge.
@@ -77,16 +79,22 @@ the `/` prerender (see `src/data/tag-colors.ts`). The unread signal rides the he
 (a quiet notification dot on the avatar, and emphasis on the "What's new" item when the menu opens
 — not a standalone header CTA, which read as too loud), and the header renders during that prerender.
 
-**`getServerSnapshot` returns `null`, and `null` is ambiguous** — it means both "the collection
-hasn't loaded" and "this user has no cursor row." Distinguish them via the collection's `status`,
-or ship one of two bugs:
+Wait for the collection to load before marking anything read. The `cadence` row in
+the same collection syncs independently of the cursor, including on tab focus.
 
-| state             | badge                                          |
-| ----------------- | ---------------------------------------------- |
-| not ready         | hidden                                         |
-| ready, **no row** | hidden — **seed `lastSeen = latest` silently** |
-| ready, `= latest` | hidden                                         |
-| ready, `< latest` | shown                                          |
+| state                     | badge                                              |
+| ------------------------- | -------------------------------------------------- |
+| not ready                 | hidden                                             |
+| ready, **no row**         | hidden — **seed `lastSeen = latest` silently**     |
+| ready, `= latest`         | hidden                                             |
+| ready, known older cursor | count qualifying unread releases, once per release |
+
+**Daily** (missing preference) includes minor entries from completed America/Chicago
+days. Open tabs check the day each minute and on visibility changes. A missed day
+stays eligible until read. Today's features and patch-only releases stay quiet.
+**Every update** includes all unread releases immediately. **Off** suppresses
+ordinary updates. **Major entries always qualify immediately**, even under Off.
+The avatar dot and menu pill use the same count and disappear at zero.
 
 **Seeding silently is the load-bearing choice.** The first badge a user ever sees defines what the
 badge means. Firing it for a release they already lived through teaches them, on day one, that it
@@ -100,7 +108,11 @@ module-singleton opener (the `move-dialog-opener.ts` pattern). Entry points: the
 (its "What's new" item, emphasized while unread) and a Cmd+K global action. MAJOR renders a
 neutral "Updates to how things work" note derived from the bump type already in the data,
 without warning colors or an alert icon. It points readers to Changed entries and any steps
-they need to take, not to danger. No louder badge, and **no new state**.
+they need to take, not to danger. Check the entire unread range for that note.
+
+Opening the dialog marks every bundled release read regardless of cadence. Group
+the full feed by Chicago date with versions in small print. The footer links to
+Settings → Account (`/settings#account`) to change the dot frequency.
 
 It is **not** the Tier-3 panel: `openPanel` is the containment boundary
 ([ADR 0031](./0031-two-lane-plugin-trust.md)) for plugin and Lane-B UI, and core chrome must not

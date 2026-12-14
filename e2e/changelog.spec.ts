@@ -57,7 +57,9 @@ async function load(page: Page, kv?: Kv): Promise<string[]> {
           Schema.Struct({
             rows: Schema.Array(
               Schema.Struct({
-                value: Schema.Struct({ lastSeenVersion: Schema.String }),
+                value: Schema.Struct({
+                  lastSeenVersion: Schema.optional(Schema.String),
+                }),
               }),
             ),
           }),
@@ -139,6 +141,29 @@ test("release notes fit narrow screens and keep older releases reachable", async
   await expect(popup).toBeHidden();
 });
 
+test("a stale tab leaves a newer cursor alone and saves cadence independently", async ({
+  page,
+}) => {
+  const writes = await load(page, cursor("999.0.0"));
+  await page.getByRole("button", { name: /Account and help/ }).click();
+  await whatsNewItem(page).click();
+  await dialog(page)
+    .getByRole("link", { name: "Change how often you hear about updates" })
+    .click();
+  const preference = page.getByLabel("What's new dot");
+  await expect(preference).toBeInViewport();
+  await expect(preference).toHaveValue("daily");
+  await preference.selectOption("every");
+  await expect(preference).toBeEnabled();
+  await page.reload();
+  await expect(preference).toHaveValue("every");
+  await preference.selectOption("off");
+  await expect(preference).toBeEnabled();
+  await page.reload();
+  await expect(preference).toHaveValue("off");
+  expect(writes).toEqual([]);
+});
+
 test("a caught-up account shows no badge, and does not re-seed", async ({
   page,
 }) => {
@@ -162,7 +187,12 @@ test("a caught-up account shows no badge, and does not re-seed", async ({
 test("opening What's new clears the avatar's unread signal and advances the cursor", async ({
   page,
 }) => {
-  const writes = await load(page, cursor("0.1.0"));
+  const writes = await load(page, {
+    changelog: [
+      ...cursor("0.1.0").changelog,
+      { key: "cadence", value: { id: "cadence", cadence: "off" } },
+    ],
+  });
   const app = page.getByRole("button", { name: /Account and help/ });
   await expect(app.locator("[data-changelog-dot]")).toHaveCount(1);
   await expect(
@@ -178,6 +208,7 @@ test("opening What's new clears the avatar's unread signal and advances the curs
   await expect(unread).toContainText(/\d+/);
   await unread.click();
   await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page).getByRole("complementary")).toBeVisible();
 
   await expect.poll(() => writes).toEqual([LATEST]);
   await expect(badge(page)).toHaveCount(0);
