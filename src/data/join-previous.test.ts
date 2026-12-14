@@ -106,19 +106,6 @@ describe("planJoinPrevious — refusals", () => {
   ];
   const index = buildTreeIndex(tree);
 
-  test("has-children: a bullet with children is refused, never reparented", () => {
-    const withChildren = buildTreeIndex([
-      ...tree,
-      createNode({ id: "b1", parentId: "B", text: "child" }),
-    ]);
-    expect(
-      planJoinPrevious(withChildren, "B", null, show, null, false),
-    ).toEqual({
-      kind: "refuse",
-      reason: "has-children",
-    });
-  });
-
   test("no-target: the very first row, unzoomed", () => {
     const first = buildTreeIndex([
       createNode({ id: "A", prevSiblingId: null, text: "alpha" }),

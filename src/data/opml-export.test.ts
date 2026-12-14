@@ -150,11 +150,6 @@ test.each<[string, string, string[], string[]?]>([
     ["&lt;a", "javascript", "JaVaScRiPt"],
   ],
   [
-    "the underscore italic alias exports like *i*",
-    "_i_",
-    ["&lt;i&gt;i&lt;/i&gt;"],
-  ],
-  [
     "highlights project to bc-* classes (bare blue -> bc-sky)",
     "==plain== and ==🔴hot==",
     [

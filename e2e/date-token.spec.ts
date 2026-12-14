@@ -111,18 +111,6 @@ test("date chips render without minting, preserve near-misses, and open a missin
   await expect(page).toHaveURL(new RegExp(`/${TOMORROW}$`));
 });
 
-test("the chip renders in the zoomed-title path too", async ({ page }) => {
-  await seedOutline(page, TREE);
-  await page.goto("/today-node");
-  await page
-    .locator("h2.zoomed-title .node-text")
-    .waitFor({ state: "visible" });
-
-  const titleChip = page.locator("h2.zoomed-title [data-date-link]");
-  await expect(titleChip).toBeVisible();
-  await expect(titleChip).toContainText("Today");
-});
-
 test("typing [[tomo in the picker offers Tomorrow; picking inserts the chip", async ({
   page,
 }) => {

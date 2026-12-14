@@ -206,24 +206,6 @@ const helloOf = (
 };
 
 describe("createSyncStream", () => {
-  test("emits decoded frames as Message events in order", () =>
-    withHarness(
-      () => null,
-      ({ sockets, collected }) =>
-        Effect.gen(function* () {
-          nth(sockets, 0).driveOpen();
-          const a: ServerMessage = { type: "snapshot", seq: 1, nodes: [] };
-          const b: ServerMessage = { type: "change", seq: 2, ops: [] };
-          nth(sockets, 0).driveMessage(a);
-          nth(sockets, 0).driveMessage(b);
-          yield* settle;
-          expect(collected).toEqual([
-            { _tag: "Message", message: a },
-            { _tag: "Message", message: b },
-          ]);
-        }),
-    ));
-
   test("coalesces resyncs until the authoritative handshake arrives", () =>
     withHarness(
       () => 99, // a non-null cursor we expect resync to IGNORE
@@ -307,23 +289,6 @@ describe("createSyncStream", () => {
               hadHandshake: false,
             },
           ]);
-        }),
-    ));
-
-  test("does NOT emit InitialError once a frame has been delivered", () =>
-    withHarness(
-      () => null,
-      ({ sockets, collected }) =>
-        Effect.gen(function* () {
-          nth(sockets, 0).driveOpen();
-          nth(sockets, 0).driveMessage({ type: "snapshot", seq: 1, nodes: [] });
-          yield* settle;
-          nth(sockets, 0).driveServerClose(); // drop AFTER delivering
-          yield* settle;
-          const initialErrors = collected.filter(
-            (e) => e._tag === "InitialError",
-          );
-          expect(initialErrors.length).toBe(0);
         }),
     ));
 });

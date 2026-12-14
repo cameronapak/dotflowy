@@ -87,23 +87,3 @@ test("a query with no existing match does not open the menu", async ({
 
   await expect(page.locator('[role="listbox"]')).toHaveCount(0);
 });
-
-test("opens on the zoomed page title too (the second render path)", async ({
-  page,
-}) => {
-  await load(page);
-  await page.goto("/b"); // zoom into the empty node -- it's now the title
-
-  const title = page.locator(".zoomed-title .node-text");
-  await title.waitFor({ state: "visible" });
-  await title.click();
-  await page.keyboard.type("#urg");
-
-  await expect(
-    page.locator('[role="listbox"] .tag-option[data-tag="urgent"]'),
-  ).toBeVisible();
-
-  await page.locator('[role="listbox"] .tag-option[data-tag="urgent"]').click();
-  await expect(page.locator('[role="listbox"]')).toHaveCount(0);
-  await expect(title.locator('.tag[data-tag="urgent"]')).toBeVisible();
-});

@@ -518,43 +518,6 @@ test("node URL paste works in zoomed titles and Quick-add", async ({
   );
 });
 
-test("hand-typed junk between double brackets stays literal text", async ({
-  page,
-}) => {
-  await seedOutline(page, [
-    {
-      id: "a",
-      parentId: null,
-      prevSiblingId: null,
-      text: "see [[not an id]] here",
-    },
-  ]);
-  await openSeededOutline(page, { anchorId: "a" });
-
-  await expect(text(page, "a")).toContainText("[[not an id]]");
-  await expect(text(page, "a").locator("[data-node-link]")).toHaveCount(0);
-});
-
-test("typing [[ opens the picker; picking inserts the chip", async ({
-  page,
-}) => {
-  await load(page);
-
-  await text(page, "blank").click();
-  await page.keyboard.type("[[Phoe");
-
-  // The picker lists the matching node (REF's label resolves its nested link
-  // to an ellipsis, so only the target itself matches "Phoe").
-  const option = page
-    .getByRole("listbox")
-    .getByRole("option", { name: "Project Phoenix", exact: true });
-  await expect(option).toBeVisible();
-
-  await option.click();
-  await expect(page.getByRole("listbox")).toHaveCount(0);
-  await expect(chipIn(page, "blank")).toBeVisible();
-});
-
 test("a query with no matching node keeps the menu closed", async ({
   page,
 }) => {

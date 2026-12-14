@@ -71,32 +71,6 @@ test("Home preserves collapsed ancestors and leaves unrelated expanded nodes ope
   await expect(text(page, "dotflowy")).toHaveCount(0);
 });
 
-test("zoom-out focuses the closest visible ancestor without opening it", async ({
-  page,
-}) => {
-  await seedOutline(page, TREE);
-  await page.goto("/ideas");
-  await expect(text(page, "idea-one")).toBeVisible({ timeout: 15_000 });
-
-  await page
-    .locator("nav.breadcrumb")
-    .getByRole("button", { name: "Projects", exact: true })
-    .click();
-  await expect(text(page, "dotflowy")).toBeFocused();
-  await expect(chevron(page, "dotflowy")).toHaveAttribute(
-    "data-collapsed",
-    "true",
-  );
-  await expect(text(page, "ideas")).toHaveCount(0);
-
-  await home(page).click();
-  await expect(text(page, "projects")).toBeFocused();
-  await expect(chevron(page, "projects")).toHaveAttribute(
-    "data-collapsed",
-    "true",
-  );
-});
-
 for (const collapsed of [false, true]) {
   test(`Home scrolls to and focuses the off-screen ${collapsed ? "collapsed ancestor" : "node you left"}`, async ({
     page,

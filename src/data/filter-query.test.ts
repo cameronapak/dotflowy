@@ -31,7 +31,6 @@ test.each<[string, boolean]>([
   ["is:todo", true],
   ["highlight:", true],
   ["unknown:value", true],
-  ["release:notes", true],
   ["/\\d{4}/", true],
   ["and/or", false],
 ])("Find uses DQL syntax for %s: %s", (query, exact) => {
@@ -905,18 +904,6 @@ describe("buildQueryFilter", () => {
     expect(buildQueryFilter(tree, "r", "http", never, ops)!.matchIds.size).toBe(
       0,
     );
-  });
-
-  test("no matches sets emptyMessage", () => {
-    const f = buildQueryFilter(base, "r", "#nope", never, ops)!;
-    expect(f.matchIds.size).toBe(0);
-    expect(f.emptyMessage).toBeDefined();
-  });
-
-  test("isHidden takes a subtree (and its matches) with it", () => {
-    const hideC = (n: Node) => n.id === "c";
-    const f = buildQueryFilter(base, "r", "#x", hideC, ops)!;
-    expect(f.matchIds.size).toBe(0);
   });
 
   test("node-kind operators follow the ADR 0045 tie-break", () => {

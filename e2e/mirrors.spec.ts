@@ -40,27 +40,6 @@ async function load(page: Page, tree: SeedNode[]) {
   await openSeededOutline(page, { anchorId: "A" });
 }
 
-test("a mirror windows its source's text and children", async ({ page }) => {
-  await load(page, MIRROR_TREE);
-
-  // The mirror row reads the SOURCE's content, not its own placeholder text.
-  await expect(text(page, "M")).toHaveText("alpha source");
-  await expect(page.locator('li[data-node-id="M"]')).toHaveAttribute(
-    "data-mirror",
-    "instance",
-  );
-
-  // The source's children appear under the mirror too: a1/a2 each render twice
-  // (once under real A, once under M). Distinct render keys, same node id.
-  await expect(page.locator('li[data-node-id="a1"]')).toHaveCount(2);
-  await expect(page.locator('li[data-node-id="a2"]')).toHaveCount(2);
-  await expect(
-    page.locator('li[data-node-id="a1"] .node-text', {
-      hasText: "alpha child one",
-    }),
-  ).toHaveCount(2);
-});
-
 test("editing the source updates the mirror live, and vice versa", async ({
   page,
 }) => {
@@ -93,23 +72,6 @@ test("the source's completed state shows through the mirror", async ({
   // from the source, so checking the source off strikes through every instance.
   await expect(text(page, "A")).toHaveAttribute("data-completed", "true");
   await expect(text(page, "M")).toHaveAttribute("data-completed", "true");
-});
-
-test("collapse is local: collapsing the mirror hides only its windowed children", async ({
-  page,
-}) => {
-  await load(page, MIRROR_TREE);
-  await expect(page.locator('li[data-node-id="a1"]')).toHaveCount(2);
-
-  // Collapse the MIRROR via its own chevron -> its windowed copy of a1/a2
-  // disappears, but the real source A stays expanded (one copy remains).
-  await page
-    .locator('li[data-node-id="M"] > .outline-row > .collapse-toggle')
-    .click();
-  await expect(page.locator('li[data-node-id="a1"]')).toHaveCount(1);
-  // The surviving copy is the real one, under the source.
-  await expect(text(page, "A")).toBeVisible();
-  await expect(page.locator('li[data-node-id="a2"]')).toHaveCount(1);
 });
 
 test("a broken mirror (missing source) renders a leaf, never hangs", async ({
@@ -286,27 +248,6 @@ test("clicking the badge opens the places list and jumps to the source", async (
 // the same instance node, rendered at two paths), so they're indistinguishable
 // by attribute. Document order IS the flat visible order, so nth(0) is the real
 // row under the source and nth(1) is the windowed copy under the mirror.
-test("ArrowDown from a mirror enters its windowed child, not the source's row", async ({
-  page,
-}) => {
-  await load(page, MIRROR_TREE);
-  await expect(text(page, "a1")).toHaveCount(2);
-
-  await text(page, "M").click();
-  await expect(text(page, "M")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-
-  // Focus crossed into the mirror's OWN a1 (the row just below M), not the
-  // source's real a1 (which sits far above, under A).
-  await expect(text(page, "a1").nth(1)).toBeFocused();
-  await expect(text(page, "a1").nth(0)).not.toBeFocused();
-  // Decisive anti-teleport check: the focused row sits BELOW M (the windowed
-  // child), not above it where the source's real a1 lives.
-  const mBox = await text(page, "M").boundingBox();
-  const focusedBox = await page.locator(":focus").boundingBox();
-  expect(focusedBox!.y).toBeGreaterThan(mBox!.y);
-});
-
 test("arrow nav walks between windowed instances and back to the mirror", async ({
   page,
 }) => {

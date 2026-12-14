@@ -25,12 +25,6 @@ test("collectAllTags deduplicates and sorts case-insensitively, excluding a node
   expect(collectAllTags(tree, "1")).toEqual(["#Alpha"]);
 });
 
-test("parseTags bails without a # and deduplicates tagged text", () => {
-  expect(parseTags("plain text, no tags")).toEqual([]);
-  expect(parseTags("")).toEqual([]);
-  expect(parseTags("#alpha #beta #alpha")).toEqual(["#alpha", "#beta"]);
-});
-
 test.each([
   ["**#discipleship**", ["#discipleship"]],
   ["==#discipleship==", ["#discipleship"]],

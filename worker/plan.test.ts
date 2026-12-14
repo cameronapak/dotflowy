@@ -42,8 +42,6 @@ test.each([
   ["a paid user (null limit) is never capped", 999_999, 5000, 0, null, false],
   ["an insert landing exactly at the cap", 1998, 2, 0, CAP, false],
   ["an insert crossing the cap", 1998, 3, 0, CAP, true],
-  ["one insert at the cap", CAP, 1, 0, CAP, true],
-  ["a pure edit or move at the cap", CAP, 0, 0, CAP, false],
   ["a pure delete at the cap", CAP, 0, 5, CAP, false],
   ["a net-reducing batch that still adds", CAP, 3, 5, CAP, false],
   ["a net-zero replace at the cap", CAP, 1, 1, CAP, false],

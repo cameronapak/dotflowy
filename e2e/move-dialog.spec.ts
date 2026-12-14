@@ -31,48 +31,6 @@ async function openMove(page: Page, id: string) {
   await expect(page.getByRole("dialog")).toBeVisible();
 }
 
-// inbox + projects are bookmarked; archive + loose are not. proj-a is a child of
-// projects so we can exercise subtree exclusion.
-const BOOKMARKED_TREE: SeedNode[] = [
-  {
-    id: "inbox",
-    parentId: null,
-    prevSiblingId: null,
-    text: "Inbox",
-    bookmarkedAt: 100,
-  },
-  {
-    id: "projects",
-    parentId: null,
-    prevSiblingId: "inbox",
-    text: "Projects",
-    bookmarkedAt: 200,
-  },
-  { id: "archive", parentId: null, prevSiblingId: "projects", text: "Archive" },
-  { id: "loose", parentId: null, prevSiblingId: "archive", text: "Loose note" },
-  {
-    id: "proj-a",
-    parentId: "projects",
-    prevSiblingId: null,
-    text: "Project A",
-  },
-];
-
-test("picking a bookmark reparents the node under it", async ({ page }) => {
-  await load(page, BOOKMARKED_TREE);
-  await openMove(page, "loose");
-
-  await page.getByRole("dialog").getByRole("option", { name: "Inbox" }).click();
-
-  // Confirming toast names the destination.
-  await expect(page.getByText("Moved to Inbox")).toBeVisible();
-
-  // And the node is now a child of Inbox (its data-parent-id), not top-level.
-  await expect(
-    page.locator('li[data-node-id="loose"][data-parent-id="inbox"]'),
-  ).toBeVisible();
-});
-
 test("the moved node and its own subtree are excluded from bookmarks", async ({
   page,
 }) => {

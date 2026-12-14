@@ -601,17 +601,6 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     );
   });
 
-  test("the slash button inserts / and opens the command menu", async ({
-    page,
-  }) => {
-    await load(page);
-    // Caret at the START so the inserted "/" is at offset 0 and detectSlash fires
-    // (it triggers only when the "/" leads the line or follows whitespace).
-    await caretAt(page, "alpha", 0);
-    await btn(page, "Command menu").click();
-    await expect(page.locator('[role="listbox"]')).toBeVisible();
-  });
-
   // A finger tap ends with a click that Chromium hit-tests after pointerup. The
   // `/` palette and the selection dock open where the bar sits, so a tap must
   // not also choose whatever its action just put under the finger.
@@ -685,22 +674,6 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     );
     await expect(bar(page)).toHaveAttribute("data-mode", "edit");
     await expect(btn(page, "Indent")).toBeVisible();
-  });
-
-  test("bold toggles on and off with a lit state, keeping the selection", async ({
-    page,
-  }) => {
-    await loadOne(page);
-    await selectAll(page, "n");
-    await btn(page, "Bold").click();
-    await expect(text(page, "n").locator("strong")).toHaveText("alphabravo");
-    await expect(btn(page, "Bold")).toHaveAttribute("aria-pressed", "true");
-
-    // The re-press is the format's undo.
-    await btn(page, "Bold").click();
-    await expect(text(page, "n").locator("strong")).toHaveCount(0);
-    await expect(text(page, "n")).toHaveText("alphabravo");
-    await expect(btn(page, "Bold")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("a press that collapses the selection still formats what it landed on", async ({

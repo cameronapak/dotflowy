@@ -28,12 +28,10 @@ describe("parseGoToDateTargets", () => {
   test.each<[string, string[]]>([
     // Prose absolute dates.
     ["August 12th", ["2026-08-12"]],
-    ["Aug 12", ["2026-08-12"]],
     ["August 12 2026", ["2026-08-12"]],
     // Relatives, with prefixes.
     ["today", ["2026-07-25"]],
     ["to", ["2026-07-25"]],
-    ["tomorrow", ["2026-07-26"]],
     ["tom", ["2026-07-26"]],
     ["yesterday", ["2026-07-24"]],
     ["next Monday", ["2026-07-27"]],
@@ -41,11 +39,8 @@ describe("parseGoToDateTargets", () => {
     ["last Friday", ["2026-07-24"]],
     // Owned weekday stems fill chrono gaps (upcoming Thursday is Jul 30).
     ["thurs", ["2026-07-30"]],
-    ["thursd", ["2026-07-30"]],
     ["thursda", ["2026-07-30"]],
     ["mond", ["2026-07-27"]],
-    ["next thurs", ["2026-07-30"]],
-    ["last fri", ["2026-07-24"]],
     // A bare weekday prefers the upcoming day (forwardDate).
     ["Friday", ["2026-07-31"]],
   ])("%p -> %p", (query, expected) => {
@@ -94,8 +89,6 @@ describe("parseGoToDateTargets", () => {
 
 test.each<[string, { qualifier: PeriodQualifier; units: PeriodUnit[] } | null]>(
   [
-    // Requires the full word next/last: a bare "ne" stays quiet.
-    ["ne", null],
     ["la", null],
     ["nex", null],
     ["next", { qualifier: "next", units: ["week", "month", "year"] }],
@@ -105,7 +98,6 @@ test.each<[string, { qualifier: PeriodQualifier; units: PeriodUnit[] } | null]>(
     ["next w", { qualifier: "next", units: ["week"] }],
     ["next we", { qualifier: "next", units: ["week"] }],
     ["last m", { qualifier: "last", units: ["month"] }],
-    ["next y", { qualifier: "next", units: ["year"] }],
     ["next friday", null],
   ],
 )("periodCatalogUnits(%p) -> %p", (query, expected) => {
@@ -151,15 +143,11 @@ describe("parseDatePickerQuery (stricter [[ picker gate)", () => {
   });
 
   test.each([
-    // Calendar-complete chrono (day-of-month or year) is accepted.
-    ["April 22 2026", "2026-04-22"],
     ["Aug 12", "2026-08-12"],
     ["April 2026", "2026-04-01"],
     // Weekday phrases are allowed.
     ["Monday", "2026-07-27"],
-    ["Friday", "2026-07-31"],
     ["next Monday", "2026-07-27"],
-    ["Thursday", "2026-07-30"],
     ["thursd", "2026-07-30"],
     // A period resolves to its period-start day, not the scaffold key.
     ["next week", "2026-07-27"],

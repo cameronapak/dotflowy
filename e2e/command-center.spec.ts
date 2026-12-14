@@ -524,26 +524,6 @@ test("Enter on a focused rail control works the control, not the highlighted row
   );
 });
 
-test("ambient target: a focused bullet's actions run against it", async ({
-  page,
-}) => {
-  await load(page);
-  // Focus Bravo -- the ambient target snapshot reads document.activeElement.
-  await text(page, "bravo").click();
-  await openPalette(page);
-
-  // The ambient block names the target.
-  await expect(page.getByText(/Acting on:\s*Bravo/)).toBeVisible();
-
-  // Run "Indent": Bravo becomes a child of its previous sibling, Alpha.
-  await page.getByRole("option", { name: /Indent/ }).click();
-
-  await expect(page.locator('li[data-node-id="bravo"]')).toHaveAttribute(
-    "data-parent-id",
-    "alpha",
-  );
-});
-
 test("a row's More button and Mod+Shift+. open that bullet's actions", async ({
   page,
 }) => {

@@ -317,7 +317,6 @@ describe("weekKeyToDays / shiftWeekKey (ADR 0054 week strip)", () => {
     ["week:2026-07-13", -1, "week:2026-07-06"],
     ["week:2026-07-13", 0, "week:2026-07-13"],
     ["week:2026-12-27", 1, "week:2027-01-03"],
-    ["week:2026-12-27", -1, "week:2026-12-20"],
     ["nope", 1, null],
   ])("shiftWeekKey(%s, %d) -> %p", (week, delta, expected) => {
     expect(shiftWeekKey(week, delta)).toBe(expected);

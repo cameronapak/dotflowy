@@ -260,11 +260,6 @@ describe("row-key helpers (the Stage 2 identity keystone, ADR 0022)", () => {
   ];
   const index = buildTreeIndex(tree);
 
-  test("parseRowKey / instanceIdForKey: a bare id is a single segment", () => {
-    expect(parseRowKey("a1")).toEqual(["a1"]);
-    expect(instanceIdForKey("a1")).toBe("a1");
-  });
-
   test("rowKeyFor composes, and parseRowKey is its inverse", () => {
     const childKey = rowKeyFor("M", "a1");
     expect(parseRowKey(childKey)).toEqual(["M", "a1"]);

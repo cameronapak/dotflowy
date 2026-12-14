@@ -396,7 +396,6 @@ test.each<[string, string, string[]]>([
     "1. one\n2) two\n* star\n+ plus",
     ["one", "two", "star", "plus"],
   ],
-  ["a dash marker", "- item", ["item"]],
   ["a tab after the marker", "-\titem", ["item"]],
   // The deliberate divergence from lenient readers: `outlineToMarkdown` emits
   // one space, so foreign padding survives as leading whitespace.

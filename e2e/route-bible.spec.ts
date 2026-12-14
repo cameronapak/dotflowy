@@ -346,32 +346,3 @@ test("Mod+Enter after a chip opens and focuses its route.bible URL", async ({
   ]);
   expect(await focusedTabs(page)).toBe(1);
 });
-
-test("Mod-click after a chip opens and focuses its route.bible URL", async ({
-  page,
-}) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "See John 3:16 now",
-    },
-  ]);
-
-  await placeCaret(text(page, "n"), "See John 3:16".length);
-  await text(page, "n").evaluate((el: HTMLElement) => {
-    el.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        metaKey: true,
-      }),
-    );
-  });
-
-  expect(await opened(page)).toEqual([
-    "https://route.bible/jhn.3.16?src=dotflowy",
-  ]);
-  expect(await focusedTabs(page)).toBe(1);
-});

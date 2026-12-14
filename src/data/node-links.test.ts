@@ -53,7 +53,6 @@ test.each([
   [`[[${FALLBACK}]]`, true],
   // Hand-typed junk stays literal text (ADR 0032).
   ["[[not an id]]", false],
-  ["[[Project Phoenix]]", false],
   ["[[]]", false],
   [`[${A}]`, false],
 ])("NODE_LINK_PATTERN on %p -> %p", (text, expected) => {

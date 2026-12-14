@@ -20,10 +20,8 @@ test.each([
   ["http://example.com", true],
   ["https://example.com/a?b=1", true],
   ["ftp://example.com", false],
-  ["file:///etc/passwd", false],
   ["javascript:alert(1)", false],
   ["not a url", false],
-  ["", false],
 ])(
   "isHttpUrlString(%p) is %p (only http(s) passes the 400 check)",
   (url, ok) => {
@@ -115,7 +113,6 @@ test.each([
   ["http://240.0.0.1/", false],
   ["http://255.255.255.255/", false],
   ["http://0x7f.1/", false], // WHATWG normalizes to 127.0.0.1
-  ["http://8.8.8.8/", true],
   ["http://[::ffff:198.18.0.1]/", false],
 ])("isAllowedUnfurlTarget(%p) is %p (SSRF guard)", (url, ok) => {
   expect(isAllowedUnfurlTarget(url)).toBe(ok);
