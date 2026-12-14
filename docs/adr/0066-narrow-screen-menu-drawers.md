@@ -82,7 +82,9 @@ titles, and Quick-add. The toolbar still inserts a literal `/`.
 
 The panel follows the visual viewport without moving the outline. Only a
 covered caret requests a minimal smooth page scroll, using the actual panel
-height, not its maximum. Active-option navigation scrolls only the result
+height, not its maximum. If a full line cannot fit above the panel, wait for
+the outline to resize before scrolling. The keyboard can shrink the viewport
+before the daily calendar collapses. Active-option navigation scrolls only the result
 list. Editing space and nonsticky chrome last for the editing session, not
 the menu's lifetime, so filtering and dismissal do not clamp the page's scroll
 position. Quick-add budgets space for suggestions and scrolls its draft

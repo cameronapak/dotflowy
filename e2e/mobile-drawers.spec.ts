@@ -430,19 +430,28 @@ test.describe("narrow-screen drawers", () => {
     // Safari's native outer pan in smaller bands is not modeled here.
     await setVisualViewport(page, 320, 31);
     await expect(suggestions(page)).toBeVisible();
+    await expect(page.getByTestId("week-calendar-month")).toBeHidden();
+    await settleDrawer(page);
     const caretVisible = () =>
       editor(page).evaluate((el) => {
         const range = window.getSelection()!.getRangeAt(0).cloneRange();
         range.collapse(false);
         const caret = range.getBoundingClientRect();
+        const top = el.closest(".outline-scroll")!.getBoundingClientRect().top;
         const bottom =
           document.querySelector(".typing-suggestions")?.getBoundingClientRect()
-            .top ?? 351;
+            .top ??
+          document.querySelector("[data-mobile-bar]")!.getBoundingClientRect()
+            .top;
         const hit = document.elementFromPoint(
           caret.left - 1,
           (caret.top + caret.bottom) / 2,
         );
-        return caret.top >= 31 && caret.bottom < bottom && el.contains(hit);
+        return (
+          caret.top >= Math.max(31, top) &&
+          caret.bottom < bottom &&
+          el.contains(hit)
+        );
       });
     await expect.poll(caretVisible).toBe(true);
     await expect(editor(page)).toBeFocused();
@@ -465,7 +474,10 @@ test.describe("narrow-screen drawers", () => {
     const beforeClose = await page
       .locator(".outline-scroll")
       .evaluate((el) => el.scrollTop);
+    expect(await caretVisible()).toBe(true);
     await page.keyboard.press("Escape");
+    await expect(suggestions(page)).toHaveCount(0);
+    await expect(editor(page)).toBeFocused();
     await expect.poll(caretVisible).toBe(true);
     expect(
       await page.locator(".outline-scroll").evaluate((el) => el.scrollTop),

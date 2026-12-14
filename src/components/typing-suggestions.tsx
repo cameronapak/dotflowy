@@ -32,6 +32,7 @@ export function TypingSuggestions({
   useEffect(() => {
     const body = bodyRef.current;
     if (!present || !editor || !body) return;
+    const scroller = capture ? null : getOutlineScroller();
     let frame = 0;
     const revealCaret = () => {
       if (document.activeElement !== editor) return;
@@ -45,12 +46,19 @@ export function TypingSuggestions({
         else if (y < top) capture.scrollTop += y - top;
         return;
       }
+      if (!scroller) return;
       // Use the resting height and safe-area margin, not an animated rect.
       const margin = parseFloat(getComputedStyle(body).marginBottom);
-      const bottom = offsetTop + height - body.offsetHeight - margin - 8;
-      const delta = y - bottom;
+      const bottom = offsetTop + height - body.offsetHeight - margin;
+      // The keyboard can shrink the viewport before the calendar collapses.
+      // Don't start a smooth scroll that would clip the line above the outline.
+      // The resize observer retries with the new bounds after collapse.
+      const top = Math.max(offsetTop, scroller.getBoundingClientRect().top);
+      const lineBottom = top + parseFloat(getComputedStyle(editor).lineHeight);
+      if (bottom < lineBottom) return;
+      const delta = y - Math.max(bottom - 8, lineBottom);
       if (delta > 1)
-        getOutlineScroller()?.scrollBy({
+        scroller.scrollBy({
           top: delta,
           behavior: reducedMotion ? "instant" : "smooth",
         });
@@ -61,6 +69,7 @@ export function TypingSuggestions({
     };
     const resize = new ResizeObserver(schedule);
     resize.observe(body);
+    if (scroller) resize.observe(scroller);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
