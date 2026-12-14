@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.1
+
+### Patch Changes
+
+- eab43d6: MCP clients that check the tool list strictly, such as Kody, can load Dotflowy's tools again.
+
 ## 3.29.0
 
 ### Minor Changes
