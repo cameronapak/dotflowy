@@ -88,6 +88,21 @@ jobs:
         run: |
           git fetch --no-tags origin "$GITHUB_BASE_REF"
           bun run check:changeset
+      - name: Warn on fixed waits in tests
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          git diff -U0 --no-color "origin/$GITHUB_BASE_REF...HEAD" -- '*.test.ts' '*.test.tsx' '*.spec.ts' '*.spec.tsx' |
+            awk '
+              /^diff --git / { inHunk = 0 }
+              !inHunk && /^\+\+\+ b\// { file = substr($0, 7) }
+              /^@@ / { inHunk = 1; line = substr($3, 2) + 0 }
+              inHunk && /^\+/ {
+                if (/waitForTimeout[[:space:]]*\(|Bun\.sleep[[:space:]]*\(/)
+                  printf "::warning file=%s,line=%d::Wait on state instead of a fixed delay (CONTRIBUTING.md#testing).\n", file, line
+                line++
+              }
+            '
       - name: Floating promises in changed files (report only)
         continue-on-error: true
         timeout-minutes: 1
