@@ -411,8 +411,8 @@ browser.
   shards but cannot drop a test. To refresh them, download a green run's
   reports with `gh run download <run-id> -D <dir>` and run
   `bun scripts/e2e-shards.ts record <dir>`. Per-test JSON timing reports
-  are uploaded on every run. Require `quality` in branch rules before relying
-  on it instead of a full local browser run.
+  are uploaded on every run. Deployment requires `quality` to succeed before
+  preparing a release, even when the source push bypassed local hooks.
   PRs run CI directly; `main` uses deployment's exact-commit call, not a second
   standalone CI run. New PR revisions cancel superseded CI and CLI runs;
   production validation and exact-candidate dispatches are not canceled this way.
@@ -493,12 +493,17 @@ description lists what you deleted, consolidated, and kept (each deletion names
 the rule it broke; each kept test that looks borderline says why it stays), and
 the gates are green. Line reduction is not a completion criterion.
 
-## Before you open a PR
+## Before you ship or open a PR
 
-Run these nonbrowser checks and the affected browser specs locally. CI owns the
-full browser regression once its `quality` job is required and green on the PR.
-Until then, also run `bun run test:e2e:serial` locally. A green required full CI
-run replaces the duplicate full local run, not focused checks or visual review.
+Run the tests and browser specs for the behavior you changed. Inspect visible
+changes. Keep staged formatting and linting on commit. After integrating the
+latest `main`, push from a clean checkout of the exact outgoing commit. Husky
+compares it with the remote tip, checks changesets, and runs relevant typechecks,
+Effect diagnostics and affected tests. A topic push leaves these to PR checks.
+GitHub runs the full suite before deployment. A push can succeed while the
+release fails. Check the production workflow before calling a change live.
+
+Use these commands for focused checks and to reproduce CI failures:
 
 ```sh
 bun run fmt:check       # oxfmt
@@ -509,7 +514,7 @@ bun run typecheck:test  # tsrs over the unit tests (bun types)
 bun run typecheck:e2e   # tsrs over app Playwright specs and fixtures, no browser
 bun run check:effect    # errors-only Effect diagnostics (install CLI deps first)
 bun run test            # bun test — unit tests plus the Miniflare Worker suite (src + worker/)
-bun test scripts/release.test.ts scripts/shortcut.test.ts scripts/heavy-lane.test.ts
+bun test scripts/pre-push.test.ts scripts/release.test.ts scripts/shortcut.test.ts scripts/heavy-lane.test.ts
 bun run check:docs
 bun run check:e2e-lanes # every app browser test runs in exactly one CI lane
 bunx changeset          # describe your change for the changelog (see below)
@@ -676,12 +681,13 @@ discarding the zero-timestamp stress case.
 
 Rules of thumb:
 
-- **Every PR carries a changeset.** `bunx changeset` writes a fragment saying what
+- **Every direct push to main or PR carries a new changeset.** `bunx changeset` writes a fragment saying what
   changed and how loudly — `major` when a reader has to _do_ something, `minor` for
-  a new capability, `patch` for a fix. If the PR isn't news (a `chore:`, a refactor),
+  a new capability, `patch` for a fix. If the change isn't news (a `chore:`, a refactor),
   say so with `bunx changeset --empty`. Commit the fragment, then run
-  `bun run check:changeset`; its comparison reads committed history. CI runs the
-  same command. Releases are cut with `bun run release` — **never
+  `bun run check:changeset` for PRs. Direct pushes and deployment run
+  `bun scripts/check-source-changesets.ts <base-sha> <head-sha>` against committed
+  history. Releases are cut with `bun run release` — **never
   `changeset version` directly**, which would delete the fragments before they're
   archived. See [ADR 0046](./docs/adr/0046-changelog-and-release-versioning.md).
 
@@ -691,7 +697,7 @@ Rules of thumb:
   metadata. The generated version bump and development-only scripts,
   devDependencies, tests, and release machinery are exempt. The root fragment
   describes the app/repository change; the CLI fragment chooses the public npm
-  package's semver and feeds `cli/CHANGELOG.md`. Merging the source PR
+  package's semver and feeds `cli/CHANGELOG.md`. Shipping the source to `main`
   approves publication. The production workflow promotes the checked version
   and starts `CLI Release` without a second PR. See
   [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
@@ -711,7 +717,7 @@ Rules of thumb:
 
 ## CLI release handoff
 
-After merging packaged CLI changes:
+After shipping packaged CLI changes to `main`:
 
 1. Follow `App Release and Deploy` through promotion. Its summary identifies
    the CLI version and commit dispatched for publication. If a newer merge
@@ -732,19 +738,12 @@ PAT or npm token as a workaround.
 1. Allow the production workflow to dispatch `CLI Release` with `GITHUB_TOKEN`
    (`actions: write`). No separate GitHub App is required.
 2. Create a GitHub Environment named exactly `npm`. Restrict deployment branches
-   to `main`, but add no required reviewers or wait timer. The merged source PR
+   to `main`, but add no required reviewers or wait timer. Approval to ship to `main`
    is the human approval, so the environment must not add a second approval.
-3. Before enforcing main protection, land universal PR checks and verify hosted
-   candidate validation and protected promotion as described in
-   [ADR 0073](./docs/adr/0073-exact-sha-checked-app-release-candidates.md). Require
-   `test (ubuntu-latest, 22)`, `test (ubuntu-latest, 24)`,
-   `test (macos-latest, 22)`, `test (macos-latest, 24)`,
-   `test (windows-latest, 22)`, `test (windows-latest, 24)`, and `changeset`,
-   bound to the GitHub Actions producer (App ID 15368). Enable strict up-to-date
-   checks and administrator enforcement, with no bypass, force pushes, or main
-   deletion. Do not add a PR-required rule to this direct-promotion design.
-   Both PRs and generated candidates run the real checks. A version-only
-   candidate passes the content-based changeset exemption.
+3. Verify exact candidate validation and promotion as described in
+   [ADR 0073](./docs/adr/0073-exact-sha-checked-app-release-candidates.md).
+   Requiring hosted checks before source pushes would block direct shipping.
+   Deployment requires the seven CLI results on the prepared candidate instead.
 4. After this pipeline is on `main`, bootstrap the unclaimed npm package once
    from a clean, current `main` checkout. Use Node 24 and npm 11.5.1+ with an npm
    owner account protected by 2FA. Record `git rev-parse HEAD` as the bootstrap
@@ -803,7 +802,7 @@ fails rather than moving a conflicting tag.
 
 ## Deploying
 
-Merging to `main` approves automatic app release and deployment: quality checks,
+Pushing or merging to `main` approves automatic app release and deployment: quality checks,
 both builds, seven real CLI checks on the exact candidate SHA, atomic promotion,
 GitHub Release, landing deploy, D1 migrations, then app deploy. Pending runs use the newest
 `main`; failures stop without automatic rollback. Setup and retry steps:

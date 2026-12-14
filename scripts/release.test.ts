@@ -28,6 +28,11 @@ function run(dir: string, command: string[], env: Record<string, string> = {}) {
       ...process.env,
       PATH: `${dir}/.test-bin:${dirname(process.execPath)}:${process.env.PATH}`,
       HUSKY: "0",
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "commit.gpgSign",
+      GIT_CONFIG_VALUE_0: "false",
+      GIT_CONFIG_KEY_1: "tag.gpgSign",
+      GIT_CONFIG_VALUE_1: "false",
       ...env,
     },
   });
@@ -494,6 +499,7 @@ test("deployment builds validated main before atomic push, publishing, and deplo
     "${{ needs.select.outputs.ref }}",
   );
   const releaseSteps = [
+    "Check source changesets since the last promotion",
     "Finish any interrupted CLI publication before versioning",
     "Prepare release",
     "Validate exact release candidate",
@@ -604,6 +610,7 @@ printf '%s' "$SENTRY_RELEASE" > .test-bin/sentry-release
     rmSync(join(dir, ".test-bin/bun"));
     const result = promote(dir, env);
     expect(result.code, result.err).toBe(0);
+    expect(git(dir, "rev-parse", "origin/deploy/validated-source")).toBe(sha);
     expect(git(dir, "ls-remote", "origin", "refs/heads/main")).toBe(
       `${sha}\trefs/heads/main`,
     );
@@ -700,6 +707,9 @@ done
     }
     const result = promote(dir, env);
     expect(result.code, `${conflict}: ${result.err}`).not.toBe(0);
+    expect(
+      git(dir, "ls-remote", "origin", "refs/heads/deploy/validated-source"),
+    ).toBe("");
     expect(
       git(dir, "ls-remote", "origin", "refs/heads/main"),
       `${conflict}: ${result.err}`,
@@ -972,6 +982,58 @@ test("cleanup cancels known unfinished validation but retains a branch when disp
       ),
     ).toBe(`${sha}\trefs/heads/release-candidate/another-attempt`);
   }
+});
+
+test("queued source pushes need new changesets until the exact candidate is promoted", () => {
+  const { dir } = candidateFixture(false);
+  mkdirSync(join(dir, "cli/scripts"));
+  mkdirSync(join(dir, "cli/src"));
+  for (const file of [
+    "scripts/check-source-changesets.ts",
+    "cli/scripts/require-changeset.ts",
+  ])
+    copyFileSync(join(ROOT, file), join(dir, file));
+  function commit(path: string, contents: string) {
+    writeFileSync(join(dir, path), contents);
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", path);
+    return git(dir, "rev-parse", "HEAD");
+  }
+  const empty = "---\n---\n";
+  const news = '---\n"dotflowy": patch\n---\n\nFix output.\n';
+  commit("cli/.changeset/stale.md", news);
+  const initial = commit(".changeset/old.md", empty);
+  const gate = workflowStep(
+    "deploy.yml",
+    "deploy",
+    "Check source changesets since the last promotion",
+  ).replace(/initial=[0-9a-f]{40}/, `initial=${initial}`);
+  function check() {
+    return run(dir, ["bash", "-eo", "pipefail", "-c", gate], {
+      RELEASE_BASE: git(dir, "rev-parse", "HEAD"),
+    });
+  }
+  expect(check().code).toBe(0);
+  commit("cli/src/main.ts", "export {};\n");
+  rmSync(join(dir, ".changeset/old.md"));
+  commit(".changeset/README.md", empty);
+  expect(check().err).toContain("Add a root changeset");
+  commit(".changeset/new.md", empty);
+  commit("cli/.changeset/empty.md", empty);
+  expect(check().err).toContain("Packaged CLI changes");
+  commit("cli/.changeset/fix.md", news.replace("dotflowy", "other"));
+  expect(check().err).toContain("expected a dotflowy bump");
+  const corrected = commit("cli/.changeset/fix.md", news);
+  const result = check();
+  expect(result.code, result.err).toBe(0);
+  git(dir, "push", "origin", `${corrected}:refs/heads/deploy/validated-source`);
+  expect(check().code).toBe(0);
+  commit("README.md", "More docs.\n");
+  expect(check().err).toContain("Add a root changeset");
+  commit(".changeset/docs.md", empty);
+  expect(check().code).toBe(0);
+  git(dir, "checkout", initial);
+  expect(check().code).not.toBe(0);
 });
 
 test("the CLI changeset gate checks real content on PRs and validates the dispatched comparison base", () => {

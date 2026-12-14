@@ -67,6 +67,26 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --cwd landing --frozen-lockfile
       - run: bun install --cwd cli --frozen-lockfile
+      - name: Check source changesets since the last promotion
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_BASE"
+          dirty=$(git status --porcelain)
+          test -z "$dirty" || { echo "::error::Source checkout is dirty after install"; exit 1; }
+
+          # The last pre-gate promotion (dotflowy@0.5.1). Only an absent
+          # checkpoint bootstraps here, never a failed lookup or stale event.
+          initial=18c71c5a32c2e8608c47fc6a29d68a713bfa0b02
+          checkpoint=$(git ls-remote --heads origin refs/heads/deploy/validated-source)
+          base=$initial
+          if [[ -n "$checkpoint" ]]; then
+            base=${checkpoint%%$'\t'*}
+            [[ "$checkpoint" == "$base"$'\t'refs/heads/deploy/validated-source && "$base" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          git merge-base --is-ancestor "$initial" "$base"
+          git merge-base --is-ancestor "$base" "$RELEASE_BASE"
+          echo "Checking source changesets $base..$RELEASE_BASE"
+          bun scripts/check-source-changesets.ts "$base" "$RELEASE_BASE"
       - name: Finish any interrupted CLI publication before versioning
         env:
           GH_TOKEN: ${{ github.token }}
@@ -220,7 +240,10 @@ jobs:
           tag="v$(bun -p 'require("./package.json").version')"
           # A concurrent merge rejects this push. Never force or rebase a built
           # release: the waiting run will validate and build the newer main.
-          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag:refs/tags/$tag"
+          # Record the checked candidate, including generated changeset
+          # consumption, even when no version changed or a later deploy fails.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag:refs/tags/$tag" \
+            HEAD:refs/heads/deploy/validated-source
       - name: Publish promoted CLI version
         env:
           GH_TOKEN: ${{ github.token }}

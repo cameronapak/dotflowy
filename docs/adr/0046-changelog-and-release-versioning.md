@@ -164,11 +164,11 @@ accepted (do not fetch live from the app origin).
 GitHub Releases remain the **feed + permanent per-version URL** backup (`gh release create`, Atom
 at `/releases.atom`). The in-app dialog stays the primary surface for signed-in users.
 
-## Merging approves app release and deployment
+## Shipping to main approves app release and deployment
 
 The app now releases automatically on `main`. This replaces the original manual
-release choice below. A merge approves publication and deployment without a
-second release PR. The CLI publishes the same way: merging a CLI change approves
+release choice below. A direct push or merge approves publication and deployment without a
+second release PR. The CLI publishes the same way: shipping a CLI change approves
 its release ([ADR 0062](./0062-automated-cli-releases.md)).
 
 The production workflow validates current `main`, prepares the version through
@@ -177,8 +177,9 @@ temporary candidate branch and explicitly dispatches the seven real CLI checks
 on that exact SHA. Only after they succeed does it push the identical release
 commit/tag atomically, publish the GitHub Release, deploy landing, apply pending
 D1 migrations, and deploy
-the app. Empty or absent changesets use the same checks and still deploy without
-a version bump. Release dates use America/Chicago. Candidate identity and
+the app. Every source batch needs a new root fragment. An empty fragment
+declares no news. A retry of an already promoted commit needs no new fragment.
+Release dates use America/Chicago. Candidate identity and
 protection rollout follow
 [ADR 0073](./0073-exact-sha-checked-app-release-candidates.md).
 

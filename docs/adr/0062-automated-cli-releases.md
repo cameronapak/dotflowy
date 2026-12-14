@@ -17,9 +17,9 @@ Packaged CLI behavior changes add a fragment under `cli/.changeset/`. Changes to
 published `cli/package.json` metadata fail CLI CI without one. The generated
 version bump and development-only scripts/devDependencies are exempt, as are
 tests and release machinery. Other repository docs do not invent a release. The
-root app changeset remains a separate PR requirement.
+root app changeset remains a separate requirement for PRs and direct pushes.
 
-Merging the source PR approves npm publication. The separate release PR used to
+Shipping the source to `main` approves npm publication. The separate release PR used to
 sit unpublished behind stale checks. Automatically merging it would still let
 two workflows race to change `main`, and a newer fragment could trigger another
 bump before the previous version reached npm.
@@ -61,8 +61,8 @@ because the right command depends on how the CLI was installed.
 The CLI speaks the Worker's MCP contract and shares concepts with client data
 code. Every PR runs the full six-job compatibility matrix and changeset check,
 without path filtering, so required contexts exist even for unrelated PRs.
-Main pushes retain filters for `cli/**`, `worker/**`, `src/data/**`, the root
-lockfile, and either CLI workflow. Every matrix job builds, typechecks, tests,
+On `main`, deployment checks source changesets before versioning, then runs the
+matrix once on the exact candidate. Every matrix job builds, typechecks, tests,
 and inspects the npm package. This is intentionally broader than the set of
 paths that require a CLI changeset: compatibility can change without changing
 the installed package.

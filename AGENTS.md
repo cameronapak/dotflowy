@@ -72,9 +72,9 @@ Review: `/code-review`. Auth, SSRF, Worker-to-DO trust, or signup gate: `/securi
 
 ## Release
 
-Every PR needs a root changeset, including an empty one for changes that are not news. App version bump or changelog: [ADR 0046](./docs/adr/0046-changelog-and-release-versioning.md). CLI version or npm release: [ADR 0062](./docs/adr/0062-automated-cli-releases.md). Commands: [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+Every direct push to `main` or PR needs a new root changeset, including an empty one for changes that are not news. Follow [local checks and shipping](./CONTRIBUTING.md#before-you-ship-or-open-a-pr). App version bump or changelog: [ADR 0046](./docs/adr/0046-changelog-and-release-versioning.md). CLI version or npm release: [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
 
-- **CLI delivery:** merging packaged CLI changes publishes them to npm automatically. Follow the [CLI release handoff](./CONTRIBUTING.md#cli-release-handoff) and report the verified npm version or the failed stage; an app deploy or green version job is not CLI publication.
+- **CLI delivery:** shipping packaged CLI changes to `main` starts automatic npm publication. Follow the [CLI release handoff](./CONTRIBUTING.md#cli-release-handoff) and report the verified npm version or the failed stage; an app deploy or green version job is not CLI publication.
 
 ## Landing
 

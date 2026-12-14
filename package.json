@@ -109,6 +109,7 @@
   "devDependencies": {
     "@babel/core": "^8.0.5",
     "@changesets/cli": "^3.0.3",
+    "@changesets/parse": "1.0.0",
     "@cloudflare/workers-types": "^5.20260916.1",
     "@oxlint/plugins": "1.83.0",
     "@playwright/test": "^1.63.0",

@@ -81,8 +81,16 @@ diagnosis even after deleting the branch.
 ## One real CLI gate
 
 Remove PR path filtering from `cli.yml`. Every PR runs the six real OS/Node jobs
-and the real changeset checker. Keep the narrower main-push filters; candidate
-validation uses an explicit dispatch and is not dependent on push events.
+and the real changeset checker. Direct pushes use deployment's explicit dispatch
+instead of running the matrix on both the source and the prepared candidate.
+
+The candidate comparison cannot see source already on `main`. Before versioning,
+check the net changes since `deploy/validated-source`, the last promoted SHA.
+GitHub can coalesce pending pushes, so the event's previous SHA is insufficient.
+Promotion advances that checkpoint in the same atomic push as main and the tag,
+including no-news runs. That keeps generated changeset consumption out of the next
+comparison and lets a later push correct a failed batch. This is a release check,
+not proof that each individual commit in a batch carried a fragment.
 
 The changeset checker's published-manifest comparison excludes version-only
 and development-only changes. Generated candidates pass that same check without
@@ -114,8 +122,9 @@ a CLI version and to recover an incomplete publication. Only that workflow uses
 npm Trusted Publishing, environment `npm`, branch `main`. Candidate validation
 never publishes. No separate release App or release PR is needed.
 
-Require these existing check contexts on main, bound to the verified GitHub
-Actions producer (App ID 15368):
+Direct source pushes have no hosted results yet. Enforce these checks during
+promotion. The following branch protection proposal applies only if the project
+returns to validating source branches before updating main (Actions App ID 15368):
 
 - `test (ubuntu-latest, 22)`
 - `test (ubuntu-latest, 24)`

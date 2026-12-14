@@ -8,15 +8,6 @@ on:
         description: "Main commit selected before preparing the app release candidate"
         required: true
         type: string
-  push:
-    branches: [main]
-    paths:
-      - "cli/**"
-      - "worker/**"
-      - "src/data/**"
-      - "bun.lock"
-      - ".github/workflows/cli.yml"
-      - ".github/workflows/cli-release.yml"
 
 permissions:
   contents: read
@@ -71,11 +62,9 @@ jobs:
         shell: bash
         env:
           CANDIDATE_BASE: ${{ inputs.base_sha }}
-          PUSH_BASE: ${{ github.event.before }}
         run: |
           case "$GITHUB_EVENT_NAME" in
             pull_request) base="origin/$GITHUB_BASE_REF" ;;
-            push) base="$PUSH_BASE" ;;
             workflow_dispatch)
               base="$CANDIDATE_BASE"
               [[ "$base" =~ ^[0-9a-f]{40}$ ]]

@@ -40,9 +40,9 @@ existing install can retain an older image. No service worker is involved.
 
 ## Automatic production deployment
 
-The **App Release and Deploy** workflow runs on every push to `main`. Merging
-approves the app release and production deployment. It selects current `main`,
-runs the same quality checks as CI, then:
+The **App Release and Deploy** workflow runs on every push to `main`. A direct
+push or merge approves automatic release. The workflow selects current `main`,
+runs CI including the full browser suite, checks source changesets, then:
 
 1. Runs `bun scripts/release.ts --ci`. Nonempty app changesets produce a version,
    archived changelog, release commit, and annotated tag. No news means no bump.
@@ -61,8 +61,15 @@ runs the same quality checks as CI, then:
 
 Only one production workflow runs at a time. It finishes the active deployment;
 intermediate waiting runs can be replaced by the newest run. The next run selects
-current `main` and releases all pending app changesets together. The CLI's npm
-release workflow remains independent.
+current `main` and releases all pending app changesets together.
+
+Reserve `deploy/validated-source` for the deployment workflow. It tracks the
+last candidate promoted with the release tag, not the last healthy deployment.
+Only an absent branch starts from `18c71c5a` (the last release before this gate).
+Do not move or delete it: a writer could skip changes or replay old releases.
+If a batch lacks a root or packaged CLI fragment, add the missing fragment on
+`main` and let the next run check the whole range. For retries start a fresh
+workflow on `main`; older workflow definitions can lack this check.
 
 ### GitHub configuration
 
@@ -83,8 +90,8 @@ is explicit. Validation has read-only repository permissions, no persisted Git
 credentials, and no release secrets, npm environment, or OIDC permission.
 
 The seven required CLI checks must be earned on the generated SHA, not its
-parent. Configure main protection only after the hosted protocol is verified,
-following [ADR 0073](./adr/0073-exact-sha-checked-app-release-candidates.md).
+parent. Requiring those results before accepting a source push would prevent
+direct shipping. See [ADR 0073](./adr/0073-exact-sha-checked-app-release-candidates.md).
 PR-required protection needs a different release approval flow. Never add a
 bypass or force push. Runtime secrets such as `BETTER_AUTH_SECRET` and `SENTRY_DSN` stay in
 Cloudflare; deployment authentication is unchanged.
