@@ -133,6 +133,14 @@ describe("orphanedMirrorsBy (delete-source guard, ADR 0022)", () => {
     const index = buildTreeIndex(together);
     expect(orphanedMirrorsBy(index, ["top"])).toEqual([]);
   });
+
+  test("a mirror-free deletion is always safe", () => {
+    const index = buildTreeIndex([
+      createNode({ id: "a" }),
+      createNode({ id: "b", parentId: "a", prevSiblingId: null }),
+    ]);
+    expect(orphanedMirrorsBy(index, ["a"])).toEqual([]);
+  });
 });
 
 test("trueSourceOf resolves a mirror to its source, anything else to itself", () => {

@@ -438,6 +438,29 @@ for (const collapsed of [undefined, false, true]) {
   });
 }
 
+test("a seeded bullet joins into its previous sibling, caret at the seam", async ({
+  page,
+}) => {
+  await load(page, [
+    { id: "one", parentId: null, prevSiblingId: null, text: "alpha" },
+    { id: "two", parentId: null, prevSiblingId: "one", text: "bravo" },
+  ]);
+
+  await caretAt(page, "two", 0);
+  await page.keyboard.press("Backspace");
+  await expect(text(page, "two")).toHaveAttribute("data-kind", "paragraph");
+  await expect(text(page, "two")).toHaveText("-bravo");
+  await page.keyboard.press("Backspace");
+  await expect(text(page, "two")).toHaveText("bravo");
+  await page.keyboard.press("Backspace");
+
+  await expect(text(page, "one")).toHaveText("alphabravo");
+  await expect(page.locator('li[data-node-id="two"]')).toHaveCount(0);
+  await expect.poll(() => orderedTexts(page)).toEqual(["alphabravo"]);
+  await page.keyboard.type("X");
+  await expect(text(page, "one")).toHaveText("alphaXbravo");
+});
+
 test("the join is a single undo step that restores both the text and the node", async ({
   page,
 }) => {
