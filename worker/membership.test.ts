@@ -1,8 +1,11 @@
 import type Stripe from "stripe";
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { Schema } from "effect";
 import { build } from "esbuild";
 import { Miniflare, Response as FixtureResponse } from "miniflare";
+
+import { BillingSummary } from "../src/data/billing";
 
 type BillingSubscription = Pick<
   Stripe.Subscription,
@@ -312,10 +315,18 @@ test("session-owned billing uses current Stripe dates and invoice estimates with
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
-  const get = (query = "") =>
-    mf.dispatchFetch("http://localhost/api/membership/billing" + query, {
-      headers: { cookie },
-    });
+  const get = async (query = "") => {
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/membership/billing" + query,
+      {
+        headers: { cookie },
+      },
+    );
+    // Even partial estimates must decode in Settings. Keep the raw response
+    // for independent assertions on amounts, dates and HTTP status below.
+    expect(Schema.is(BillingSummary)(await response.clone().json())).toBe(true);
+    return response;
+  };
   expect(
     (await mf.dispatchFetch("http://localhost/api/membership/billing")).status,
   ).toBe(401);

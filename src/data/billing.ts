@@ -1,36 +1,44 @@
 import { Effect, Schema } from "effect";
 
+const BillingInstant = Schema.Int.check(
+  Schema.makeFilter((ms) => Number.isFinite(new Date(ms).getTime())),
+);
+
 export const BillingSummary = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("upcoming"),
-    at: Schema.Number,
-    amountDue: Schema.NullOr(Schema.Number),
-    currency: Schema.NullOr(Schema.String),
-  }),
+    at: BillingInstant,
+    amountDue: Schema.NullOr(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+    currency: Schema.NullOr(
+      Schema.String.check(Schema.isPattern(/^[A-Za-z]{3}$/)),
+    ),
+  }).check(
+    Schema.makeFilter(
+      ({ amountDue, currency }) => (amountDue === null) === (currency === null),
+    ),
+  ),
   Schema.Struct({
     state: Schema.Literal("none"),
     reason: Schema.Literals(["no_subscription", "canceled", "cardless_trial"]),
-    endsAt: Schema.NullOr(Schema.Number),
+    endsAt: Schema.NullOr(BillingInstant),
   }),
   Schema.Struct({ state: Schema.Literal("unavailable") }),
 ]);
 export type BillingSummary = typeof BillingSummary.Type;
 
 export const loadBillingSummary = Effect.fn("Billing.load")(function* () {
-  const controller = yield* Effect.acquireRelease(
-    Effect.sync(() => new AbortController()),
-    (controller) => Effect.sync(() => controller.abort()),
-  );
-  const response = yield* Effect.tryPromise((signal) =>
-    fetch("/api/membership/billing", {
-      signal: AbortSignal.any([signal, controller.signal]),
+  const body = yield* Effect.tryPromise(async (signal) => {
+    const response = await fetch("/api/membership/billing", {
+      signal,
       cache: "no-store",
-    }),
-  );
-  if (!response.ok) return yield* Effect.fail(new Error("Billing unavailable"));
-  const body = yield* Effect.tryPromise(() => response.json());
+    });
+    if (!response.ok) throw new Error("Billing unavailable");
+    return response.json();
+  });
   return yield* Schema.decodeUnknownEffect(BillingSummary)(body);
-}, Effect.scoped);
+});
 
 export function formatBillingAmount(amount: number, currency: string) {
   const formatter = new Intl.NumberFormat(undefined, {
