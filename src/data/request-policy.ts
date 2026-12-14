@@ -1,18 +1,19 @@
-import { Duration, Effect, Schedule } from "effect";
+import { Duration, Effect, Schedule, type Scope } from "effect";
 
-const retryPolicy = Schedule.max([
+/** Retry only the fetch, never status handling or an acknowledgement read. */
+export const transportRetries = Schedule.max([
   Schedule.exponential("100 millis"),
   Schedule.recurs(4),
 ]);
 
-/** The budget covers all attempts. Apply HTTP classification afterward so a
- * received error response never retries an already-committed write. */
-export function withRequestBudget<A, E, R, Timeout>(
-  request: Effect.Effect<A, E, R>,
+/** Keep Effect.abortSignal alive through retries and response consumption.
+ * A fetch resolves at headers, before the body has necessarily arrived. */
+export function withRequestBudget<A, E, Timeout>(
+  request: Effect.Effect<A, E, Scope.Scope>,
   timeoutError: () => Timeout,
-  retry = true,
-): Effect.Effect<A, E | Timeout, R> {
-  return (retry ? request.pipe(Effect.retry(retryPolicy)) : request).pipe(
+): Effect.Effect<A, E | Timeout> {
+  return request.pipe(
+    Effect.scoped,
     Effect.timeoutOrElse({
       duration: Duration.seconds(8),
       orElse: () => Effect.fail(timeoutError()),

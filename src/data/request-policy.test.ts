@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
-import { withRequestBudget } from "./request-policy";
+import { transportRetries, withRequestBudget } from "./request-policy";
 
 test("request policy bounds attempts and shares one timeout across retries", async () => {
   await Effect.runPromise(
@@ -12,7 +12,7 @@ test("request policy bounds attempts and shares one timeout across retries", asy
         Effect.suspend(() => {
           attempts++;
           return Effect.fail("transport");
-        }),
+        }).pipe(Effect.retry(transportRetries)),
         () => "timeout",
       ).pipe(Effect.flip, Effect.forkScoped);
       yield* TestClock.adjust("8 seconds");
@@ -26,7 +26,7 @@ test("request policy bounds attempts and shares one timeout across retries", asy
           return Effect.sleep("6 seconds").pipe(
             Effect.andThen(Effect.fail("transport")),
           );
-        }),
+        }).pipe(Effect.retry(transportRetries)),
         () => "timeout",
       ).pipe(Effect.flip, Effect.forkScoped);
       yield* TestClock.adjust("8 seconds");

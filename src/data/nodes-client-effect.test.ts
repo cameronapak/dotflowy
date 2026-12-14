@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   createNodesE,
@@ -26,6 +27,33 @@ test("PATCH returns only the sequence from the Worker's acknowledgement", async 
 });
 
 describe("sendBatchE", () => {
+  test.each([200, 403])(
+    "a stalled %i body uses the remaining budget without replaying the write",
+    async (status) => {
+      let attempts = 0;
+      let signal: AbortSignal | null | undefined;
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const request = yield* sendBatchE([]).pipe(
+            Effect.provideService(NodesFetch, async (_, init) => {
+              if (++attempts === 1) throw new TypeError("offline");
+              signal = init.signal;
+              return new Response(new ReadableStream(), { status });
+            }),
+            Effect.flip,
+            Effect.forkScoped,
+          );
+          yield* TestClock.adjust(7999);
+          expect(signal?.aborted).toBe(false);
+          yield* TestClock.adjust(1);
+          expect(signal?.aborted).toBe(true);
+          expect((yield* Fiber.join(request))._tag).toBe("NodesTimeoutError");
+          expect(attempts).toBe(2);
+        }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+      );
+    },
+  );
+
   test("returns { seq } on a valid envelope", async () => {
     const { withStub, requestBodies } = stubResponses(() =>
       Response.json({ seq: 7 }),
@@ -89,9 +117,10 @@ describe("sendBatchE", () => {
     ["an overflowing JSON number", '{"seq":1e400}'],
     ["a non-JSON 200 (proxy HTML)", "<html>nope</html>"],
   ])("fails NodesTransportError on %s", async (_name, body) => {
-    const { withStub } = stubResponses(() => new Response(body));
+    const { withStub, requestBodies } = stubResponses(() => new Response(body));
     const err = await Effect.runPromise(Effect.flip(withStub(sendBatchE([]))));
     expect(err._tag).toBe("NodesTransportError");
+    expect(requestBodies).toHaveLength(1);
   });
 });
 

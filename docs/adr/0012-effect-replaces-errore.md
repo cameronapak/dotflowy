@@ -15,6 +15,12 @@ defects), and the kv side-collection transport core (`kv-client-effect.ts`) gets
 timeout, typed errors, and response-shape validation that the bespoke errore/fetch boundaries never
 had. errore's `Error | T` unions buy flat control flow but no I/O robustness; Effect buys both.
 
+**Request lifetime.** Outline writes, KV requests and feedback submissions each get one
+eight-second budget through the last required body read. `Effect.abortSignal` belongs to that
+scope because `fetch` resolves at headers. Only a rejected fetch can trigger transport retries.
+Guarded history restores and feedback never retry automatically. A stalled or malformed reply
+cannot tell us whether a write committed, so never replay it to get a better reply.
+
 **The throw-boundary exception (load-bearing).** TanStack DB mutation handlers signal failure by
 **throwing** — a thrown `onInsert`/`onUpdate`/`onDelete` is what triggers optimistic rollback. So
 `src/data/kv-api.ts` stays throw-shaped, but each function is now a thin **shell** that runs the

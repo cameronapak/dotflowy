@@ -4,7 +4,7 @@ import type { ChangeOp } from "./realtime";
 import type { Node } from "./schema";
 
 import { outlineApi } from "./outline-api";
-import { withRequestBudget } from "./request-policy";
+import { transportRetries, withRequestBudget } from "./request-policy";
 import { OutlineSeqSchema } from "./wire-schema";
 import { getWriteClientId } from "./write-origin";
 
@@ -25,7 +25,7 @@ import { getWriteClientId } from "./write-origin";
  *  - Domain errors are tagged classes via `Data.TaggedError`.
  *  - `Effect.tryPromise` lifts `fetch`; its `catch` maps the rejection to
  *    `NodesTransportError`.
- *  - Retry wraps the fetch (+ timeout), so only TRANSPORT failures (the fetch
+ *  - Retry wraps only the fetch, so only TRANSPORT failures (the fetch
  *    promise rejects: network drop, abort) retry. A received response — even a
  *    5xx — resolves the fetch, so the `res.ok` check sits AFTER `retry` and is
  *    NOT retried (a 500 is deterministic; retrying amplifies a broken write).
@@ -142,35 +142,38 @@ export type NodesError =
  * (see the module note); a non-2xx response lands as `NodesResponseError`, a
  * stall as `NodesTimeoutError`.
  */
-function request(
+function request<A>(
   method: string,
   body: NodesRequestBody,
-): Effect.Effect<Response, NodesError> {
-  return Effect.flatMap(Effect.service(NodesFetch), (fetch) =>
-    Effect.tryPromise({
-      // The signal comes from Effect's runtime: `timeoutOrElse` aborts it on
-      // timeout and `retry` aborts the current attempt before the next, so a
-      // superseded request is cancelled instead of left running.
-      try: (signal) =>
-        fetch(ENDPOINT, {
-          method,
-          headers: {
-            "content-type": "application/json",
-            "x-dotflowy-numbered": "true",
-          },
-          body: JSON.stringify(body),
-          signal,
-        }),
-      catch: (cause) => new NodesTransportError({ cause }),
+  read: (response: Response) => Effect.Effect<A, NodesError>,
+): Effect.Effect<A, NodesError> {
+  return withRequestBudget(
+    Effect.gen(function* () {
+      const fetch = yield* Effect.service(NodesFetch);
+      const signal = yield* Effect.abortSignal;
+      const send = Effect.tryPromise({
+        try: () =>
+          fetch(ENDPOINT, {
+            method,
+            headers: {
+              "content-type": "application/json",
+              "x-dotflowy-numbered": "true",
+            },
+            body: JSON.stringify(body),
+            signal,
+          }),
+        catch: (cause) => new NodesTransportError({ cause }),
+      });
+      const guarded = "expectedSeq" in body && body.expectedSeq !== undefined;
+      const attempt = guarded
+        ? send
+        : send.pipe(Effect.retry(transportRetries));
+      return yield* attempt.pipe(
+        Effect.flatMap(classifyResponse),
+        Effect.flatMap(read),
+      );
     }),
-  ).pipe(
-    (effect) =>
-      withRequestBudget(
-        effect,
-        () => new NodesTimeoutError(),
-        !("expectedSeq" in body && body.expectedSeq !== undefined),
-      ),
-    Effect.flatMap(classifyResponse),
+    () => new NodesTimeoutError(),
   );
 }
 
@@ -214,19 +217,17 @@ function isNodeLimitBody(
 
 /** Seed/create nodes (first-run + non-structural creates). */
 export const createNodesE = (nodes: Node[]): Effect.Effect<void, NodesError> =>
-  request("POST", { nodes, clientId: getWriteClientId() }).pipe(Effect.asVoid);
+  request("POST", { nodes, clientId: getWriteClientId() }, () => Effect.void);
 
 /** Field-edit PATCH (text, completed, …) — one or more `{ id, changes }`. */
 export const updateNodesE = (
   updates: { id: string; changes: Partial<Node> }[],
 ): Effect.Effect<{ seq: number }, NodesError> =>
-  request("PATCH", { updates, clientId: getWriteClientId() }).pipe(
-    Effect.flatMap(decodeSeq),
-  );
+  request("PATCH", { updates, clientId: getWriteClientId() }, decodeSeq);
 
 /** Delete nodes by id. */
 export const deleteNodesE = (ids: string[]): Effect.Effect<void, NodesError> =>
-  request("DELETE", { ids, clientId: getWriteClientId() }).pipe(Effect.asVoid);
+  request("DELETE", { ids, clientId: getWriteClientId() }, () => Effect.void);
 
 /**
  * Persist a structural batch and return the committed frame's seq. Validates
@@ -244,7 +245,7 @@ export const sendBatchE = (
     clientId: getWriteClientId(),
   };
   if (expectedSeq !== undefined) body.expectedSeq = expectedSeq;
-  return request("POST", body).pipe(Effect.flatMap(decodeSeq));
+  return request("POST", body, decodeSeq);
 };
 
 function decodeSeq(res: Response): Effect.Effect<{ seq: number }, NodesError> {

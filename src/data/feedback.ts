@@ -69,8 +69,9 @@ export class FeedbackClientError extends Schema.TaggedError<FeedbackClientError>
 /** Errors are fixed, safe copy: never echo the request or server diagnostics. */
 export const submitFeedback = Effect.fn("Feedback.submit")(
   function* (submission: FeedbackSubmission) {
+    const signal = yield* Effect.abortSignal;
     const response = yield* Effect.tryPromise({
-      try: (signal) => {
+      try: () => {
         // Don't transmit a node path or filter query through the Referer header.
         const options = {
           method: "POST",
@@ -143,7 +144,6 @@ export const submitFeedback = Effect.fn("Feedback.submit")(
         new FeedbackClientError({
           message: "Delivery timed out. Retry this draft safely.",
         }),
-      false,
     ),
 );
 

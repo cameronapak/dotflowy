@@ -1,17 +1,17 @@
 import { Data, Effect } from "effect";
 
 import { outlineApi } from "./outline-api";
-import { withRequestBudget } from "./request-policy";
+import { transportRetries, withRequestBudget } from "./request-policy";
 
 /**
  * The Effect transport core for the /api/kv side-collections — a typed-error,
  * retrying, time-bounded kv REST client. Two shells consume it: the throwing
  * kv-api.ts (kvFetch/kvPut/kvDelete run these programs through `runPromise`, so
  * the TanStack DB mutation path keeps its throw contract) and `claimMapping`
- * (daily-index.ts), which consumes the program directly and degrades to a plain
- * value on failure. See docs/adr/0012-effect-replaces-errore.md.
+ * (daily-index.ts), which only adopts a validated claim winner.
+ * See docs/adr/0012-effect-replaces-errore.md.
  *
- * Design notes (Effect v4, rc.115):
+ * Design notes (Effect v4):
  *  - Domain errors are tagged classes via `Data.TaggedError('Tag')<{}>`.
  *    routes on the `_tag` discriminator.
  *  - `Effect.tryPromise` lifts `fetch` into the Effect world. Its `catch` maps
@@ -21,9 +21,6 @@ import { withRequestBudget } from "./request-policy";
  *    exponential backoff at a bounded attempt count.
  *  - Timeout: `Effect.timeoutOrElse({ duration, orElse })` turns a timeout into
  *    a `KvTimeoutError`, keeping the error channel typed.
- *  - Recovery: `Effect.match({ onFailure, onSuccess })` is the v4 way to
- *    convert all errors to a degraded value inside the pipeline, so
- *    `runPromise` never rejects and the caller sees only plain success.
  */
 
 const ENDPOINT = `${outlineApi}/kv`;
@@ -92,41 +89,40 @@ interface FetchArgs {
 /**
  * One HTTP request to /api/kv as an Effect. Retries transport failures (network
  * drop, aborted) but NOT 4xx/5xx — a 500 is a deterministic server-side failure
- * and retrying would only amplify a broken state. Failures land in the typed
- * error channel as KvTransportError | KvResponseError.
+ * and retrying would only amplify a broken state. Reading the body shares
+ * the deadline but cannot replay an acknowledged request.
  */
-function request({
-  collection,
-  method,
-  body,
-  suffix,
-}: FetchArgs): Effect.Effect<
-  Response,
-  KvTransportError | KvResponseError | KvTimeoutError
-> {
+function request<A>(
+  { collection, method, body, suffix }: FetchArgs,
+  read: (response: Response) => Effect.Effect<A, KvTransportError>,
+): Effect.Effect<A, KvTransportError | KvResponseError | KvTimeoutError> {
   const u = suffix ? `${url(collection)}${suffix}` : url(collection);
-  return Effect.tryPromise({
-    // The signal comes from Effect's runtime: `Effect.timeoutOrElse` aborts it
-    // on timeout, and `Effect.retry` aborts the current attempt before the next
-    // one starts. Passing it to fetch cancels the in-flight request instead of
-    // leaving it running with its result discarded.
-    try: (signal) =>
-      fetch(u, {
-        method,
-        headers: { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal,
-      }),
-    catch: (cause) => new KvTransportError({ collection, cause }),
-  }).pipe(
-    (effect) =>
-      withRequestBudget(effect, () => new KvTimeoutError({ collection })),
-    Effect.flatMap((res) =>
-      res.ok
-        ? Effect.succeed(res)
-        : Effect.fail(new KvResponseError({ collection, status: res.status })),
-    ),
+  return withRequestBudget(
+    Effect.gen(function* () {
+      const signal = yield* Effect.abortSignal;
+      const res = yield* Effect.tryPromise({
+        try: () =>
+          fetch(u, {
+            method,
+            headers: { "content-type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal,
+          }),
+        catch: (cause) => new KvTransportError({ collection, cause }),
+      }).pipe(Effect.retry(transportRetries));
+      if (!res.ok)
+        return yield* new KvResponseError({ collection, status: res.status });
+      return yield* read(res);
+    }),
+    () => new KvTimeoutError({ collection }),
   );
+}
+
+function readJson(collection: string, res: Response) {
+  return Effect.tryPromise({
+    try: (): Promise<JsonValue> => res.json(),
+    catch: (cause) => new KvTransportError({ collection, cause }),
+  });
 }
 
 // --- Public API (Effect-shaped) ---------------------------------------------
@@ -135,26 +131,21 @@ function request({
 export function kvFetchE<T>(
   collection: string,
 ): Effect.Effect<T[], KvTransportError | KvResponseError | KvTimeoutError> {
-  return request({ collection, method: "GET" }).pipe(
-    Effect.flatMap((res) =>
-      Effect.tryPromise({
-        // SAFETY: widening Promise<any> to Promise<JsonValue>; the array shape is validated by the Array.isArray below.
-        try: () => res.json() as Promise<JsonValue>,
-        catch: (cause) => new KvTransportError({ collection, cause }),
-      }),
-    ),
-    // Validate the parsed shape before the cast: a non-array body is a contract
-    // violation (server bug / proxy 200 with an HTML error page), not a success.
-    Effect.flatMap((data) =>
-      // SAFETY: Array.isArray has narrowed data; element shape is the caller's T by the /api/kv contract for that collection.
-      Array.isArray(data)
-        ? Effect.succeed(data as T[])
-        : Effect.fail(
-            new KvTransportError({
-              collection,
-              cause: new Error(`expected an array, got ${jsonTypeOf(data)}`),
-            }),
-          ),
+  return request({ collection, method: "GET" }, (res) =>
+    readJson(collection, res).pipe(
+      // Validate the parsed shape before the cast: a non-array body is a contract
+      // violation (server bug / proxy 200 with an HTML error page), not a success.
+      Effect.flatMap((data) =>
+        // SAFETY: Array.isArray has narrowed data; element shape is the caller's T by the /api/kv contract for that collection.
+        Array.isArray(data)
+          ? Effect.succeed(data as T[])
+          : Effect.fail(
+              new KvTransportError({
+                collection,
+                cause: new Error(`expected an array, got ${jsonTypeOf(data)}`),
+              }),
+            ),
+      ),
     ),
   );
 }
@@ -164,8 +155,9 @@ export function kvPutE(
   collection: string,
   rows: { key: string; value: unknown }[],
 ): Effect.Effect<void, KvTransportError | KvResponseError | KvTimeoutError> {
-  return request({ collection, method: "POST", body: { rows } }).pipe(
-    Effect.asVoid,
+  return request(
+    { collection, method: "POST", body: { rows } },
+    () => Effect.void,
   );
 }
 
@@ -174,11 +166,14 @@ export function kvDeleteE(
   collection: string,
   keys: string[],
 ): Effect.Effect<void, KvTransportError | KvResponseError | KvTimeoutError> {
-  return request({
-    collection,
-    method: "DELETE",
-    body: { keys },
-  }).pipe(Effect.asVoid);
+  return request(
+    {
+      collection,
+      method: "DELETE",
+      body: { keys },
+    },
+    () => Effect.void,
+  );
 }
 
 /** Atomic get-or-create; returns the authoritative value. */
@@ -187,38 +182,35 @@ export function kvGetOrCreateE<T>(
   key: string,
   value: T,
 ): Effect.Effect<T, KvTransportError | KvResponseError | KvTimeoutError> {
-  return request({
-    collection,
-    method: "POST",
-    body: { key, value },
-    suffix: "&op=claim",
-  }).pipe(
-    Effect.flatMap((res) =>
-      Effect.tryPromise({
-        // SAFETY: widening Promise<any> to Promise<JsonValue>; the { value } envelope is validated below.
-        try: () => res.json() as Promise<JsonValue>,
-        catch: (cause) => new KvTransportError({ collection, cause }),
-      }),
-    ),
-    // Validate the { value: T } envelope before unwrapping: a missing/malformed
-    // value would otherwise surface as `undefined` success and deref badly at
-    // the caller (claimMapping reads row.nodeId). Coerce to a transport error so
-    // claimMapping's boundary degrades instead of returning garbage.
-    Effect.flatMap((data) => {
-      if (!isValueEnvelope(data)) {
-        return Effect.fail(
-          new KvTransportError({
-            collection,
-            cause: new Error(
-              `expected { value } envelope, got ${jsonTypeOf(data)}`,
-            ),
-          }),
-        );
-      }
-      // SAFETY: data passed the object, null, and "value" in data checks; the server returns the
-      // authoritative stored claim, T-shaped because every writer of the collection stores T.
-      return Effect.succeed(data.value as T);
-    }),
+  return request(
+    {
+      collection,
+      method: "POST",
+      body: { key, value },
+      suffix: "&op=claim",
+    },
+    (res) =>
+      readJson(collection, res).pipe(
+        // Validate the { value: T } envelope before unwrapping: a missing/malformed
+        // value would otherwise surface as `undefined` success and deref badly at
+        // the caller (claimMapping reads row.nodeId). Coerce to a transport error so
+        // claimMapping rejects instead of adopting an unconfirmed identity.
+        Effect.flatMap((data) => {
+          if (!isValueEnvelope(data)) {
+            return Effect.fail(
+              new KvTransportError({
+                collection,
+                cause: new Error(
+                  `expected { value } envelope, got ${jsonTypeOf(data)}`,
+                ),
+              }),
+            );
+          }
+          // SAFETY: data passed the object, null, and "value" in data checks; the server returns the
+          // authoritative stored claim, T-shaped because every writer of the collection stores T.
+          return Effect.succeed(data.value as T);
+        }),
+      ),
   );
 }
 
