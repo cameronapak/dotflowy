@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.5.1
+
+### Patch Changes
+
+- e36194d: When a write might have succeeded, a server error like "unknown node" no longer hides the CLI's advice about what to check before retrying.
+
 ## 0.5.0
 
 ### Minor Changes
