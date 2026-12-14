@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.5
+
+### Patch Changes
+
+- b7a6d38: A stalled save response no longer blocks later edits and undo indefinitely.
+
 ## 3.29.4
 
 ### Patch Changes
