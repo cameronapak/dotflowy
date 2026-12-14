@@ -105,7 +105,7 @@ export interface OutlineStore {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
-  ): number | Promise<number>;
+  ): number | "stale" | Promise<number | "stale">;
   getKv(collection: string): unknown[] | Promise<unknown[]>;
   getOrCreateKv(
     collection: string,
@@ -127,6 +127,7 @@ export interface OutlineStore {
  *  shape for "the tool ran and refused"), never a protocol-level error. */
 export class ToolError extends Data.TaggedError("ToolError")<{
   reason: string;
+  stale?: true;
 }> {
   get message() {
     return this.reason;
@@ -214,6 +215,30 @@ const loadIndex = (store: OutlineStore): Effect.Effect<TreeIndex, ToolError> =>
         : new ToolError({ reason: String(error) }),
   });
 
+/** The outline and the `seq` it was read at, for a write that must land only
+ *  on that exact state (`applyBatch`'s `expectedSeq`). */
+const loadIndexWithSeq = (
+  store: OutlineStore,
+): Effect.Effect<{ index: TreeIndex; seq: number }, ToolError> =>
+  Effect.tryPromise({
+    try: async () => {
+      const { nodes, seq } = await store.getNodesWithSeq();
+      return { index: buildTreeIndex(nodes), seq };
+    },
+    // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
+    catch: (error) =>
+      error instanceof Error
+        ? toolErrorFrom(error)
+        : new ToolError({ reason: String(error) }),
+  });
+
+/** Parallel tool calls each read, plan, then save. A plan made from a read that
+ *  another save has since moved would relink a sibling chain from stale
+ *  pointers (two bullets claiming one predecessor), so a planner that only adds
+ *  content re-reads and re-plans when its save is refused as stale. */
+const retryStale = <A>(attempt: Effect.Effect<A, ToolError>) =>
+  attempt.pipe(Effect.retry({ times: 4, while: (e) => e.stale === true }));
+
 const commit = (
   store: OutlineStore,
   ops: ReadonlyArray<ChangeOp>,
@@ -223,14 +248,26 @@ const commit = (
   Effect.tryPromise({
     try: async () => {
       if (ops.length)
-        await store.applyBatch(ops, expectedWeekStart, expectedSeq);
+        return await store.applyBatch(ops, expectedWeekStart, expectedSeq);
     },
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
     catch: (error) =>
       error instanceof Error
         ? toolErrorFrom(error)
         : new ToolError({ reason: String(error) }),
-  });
+  }).pipe(
+    Effect.flatMap((result) =>
+      result === "stale"
+        ? Effect.fail(
+            new ToolError({
+              stale: true,
+              reason:
+                "The outline changed before the update was saved. Read the node again before retrying.",
+            }),
+          )
+        : Effect.void,
+    ),
+  );
 
 /** Only explicit text-authoring tools schedule enrichment, never moves,
  * imports, mirrors, or generic persistence. The response need not wait. */
@@ -1293,21 +1330,33 @@ export const tools: ReadonlyArray<ToolDef> = [
       Effect.gen(function* () {
         const origin = originOf(input.sourceApp);
         const text = yield* explicitText(input.kind, input.text);
-        const index = yield* loadIndex(store);
-        const timestamp = yield* Clock.currentTimeMillis;
-        const plan = yield* unwrap(
-          planAddNode(index, {
-            id: createId(),
-            text,
-            parentId: input.parentId ?? null,
-            position: input.position ?? "last",
-            isTask: input.isTask ?? false,
-            kind: input.kind ?? null,
-            origin,
-            timestamp,
+        const { index, plan } = yield* retryStale(
+          Effect.gen(function* () {
+            const { index, seq } = yield* loadIndexWithSeq(store);
+            const timestamp = yield* Clock.currentTimeMillis;
+            const plan = yield* unwrap(
+              planAddNode(index, {
+                id: createId(),
+                text,
+                parentId: input.parentId ?? null,
+                position: input.position ?? "last",
+                isTask: input.isTask ?? false,
+                kind: input.kind ?? null,
+                origin,
+                timestamp,
+              }),
+            );
+            yield* commitText(
+              store,
+              plan.ops,
+              index,
+              afterTextWrite,
+              undefined,
+              seq,
+            );
+            return { index, plan };
           }),
         );
-        yield* commitText(store, plan.ops, index, afterTextWrite);
         const parentText = plan.parentId
           ? index.byId.get(plan.parentId)?.text
           : undefined;
@@ -1444,14 +1493,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             }),
           );
         }
-        const { nodes, seq } = yield* Effect.tryPromise({
-          try: () => Promise.resolve(store.getNodesWithSeq()),
-          catch: (error) =>
-            error instanceof Error
-              ? toolErrorFrom(error)
-              : new ToolError({ reason: String(error) }),
-        });
-        const index = buildTreeIndex(nodes);
+        const { index, seq } = yield* loadIndexWithSeq(store);
         // Migration can adopt an existing node while its snapshot is pending.
         // Read protection mappings afterward so the new claim is visible.
         const scaffold = yield* loadDailyReverseMap(store);
@@ -1481,7 +1523,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: true,
     handle: (input: typeof DeleteNodeInput.Type, store) =>
       Effect.gen(function* () {
-        const index = yield* loadIndex(store);
+        const { index, seq } = yield* loadIndexWithSeq(store);
         // Migration can adopt an existing node while its snapshot is pending.
         // Read protection mappings afterward so the new claim is visible.
         const scaffold = yield* loadDailyReverseMap(store);
@@ -1490,7 +1532,7 @@ export const tools: ReadonlyArray<ToolDef> = [
           planDeleteNode(index, input.nodeId, timestamp),
         );
         yield* guardScaffoldDelete(scaffold, plan.deletedIds);
-        yield* commit(store, plan.ops);
+        yield* commit(store, plan.ops, undefined, seq);
         return `Deleted ${plan.deletedIds.length} node(s) (node ${input.nodeId} and its subtree).`;
       }),
   },
@@ -1504,7 +1546,9 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: true,
     handle: (input: typeof MoveNodesInput.Type, store) =>
       Effect.gen(function* () {
-        const index = yield* loadIndex(store);
+        // A move is never replayed: if another save lands between this read
+        // and the commit, the DO refuses it and the agent re-reads.
+        const { index, seq } = yield* loadIndexWithSeq(store);
         const timestamp = yield* Clock.currentTimeMillis;
         const position = input.position ?? "last";
         const plan = yield* unwrap(
@@ -1515,7 +1559,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             timestamp,
           }),
         );
-        yield* commit(store, plan.ops);
+        yield* commit(store, plan.ops, undefined, seq);
         // An empty plan committed nothing (no nodes given, or every node was
         // already exactly where asked) — say so rather than claim a phantom move.
         if (plan.ops.length === 0) {

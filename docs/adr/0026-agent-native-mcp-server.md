@@ -93,6 +93,20 @@ wholesale: mirror content edits follow the true source, mirrors flatten and refu
 the daily container's protection rules ([ADR 0015](./0015-protected-nodes.md)) are enforced
 server-side — an agent can't delete, blank, task-ify, or complete it.
 
+**Adds, edits, moves and deletes check the outline version.** A tool reads the outline in one DO call
+and saves in another, and agents send tool calls in parallel, so another save can land in between.
+A plan built from that stale read relinks the sibling chain from old pointers: two parallel
+`add_node` calls under one parent each named the same last child as their predecessor (a fan, ADR
+0009). `add_node`, `update_node`, `move_nodes` and `delete_node` read the outline's `seq` and pass it as
+`applyBatch`'s `expectedSeq`. If the sequence changed, the DO returns `"stale"` before writing
+anything. Only that result lets `add_node` re-read and re-plan up to four more times. A lost
+reply could mean the add already committed, so an RPC failure never triggers a retry.
+`update_node`, `move_nodes` and `delete_node` report the refusal and are never replayed. A repeated
+edit could overwrite newer text, and a repeated move could land somewhere the agent never chose.
+A stale delete could orphan a new child or leave a sibling pointing to a missing predecessor.
+Replanning that delete could remove children the agent never saw. Other structural tools, including
+`add_subtree`, `add_to_today` and the mirror tools, still save without this check.
+
 **Amended by [ADR 0086](./0086-scoped-expiring-api-keys.md):** manually configured
 personal API keys can also authenticate MCP, with server-enforced read-only or
 read/write permissions. OAuth discovery and browser-session separation remain.

@@ -617,15 +617,12 @@ export class UserOutlineDO extends DurableObject<Env> {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
-  ): number {
+  ): number | "stale" {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
-      // Agent field edits upsert full rows, so a stale plan must not put an
-      // old value (or a deleted bullet) back into the outline.
+      // Only an explicit pre-write refusal is safe to retry across RPC.
       if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
-        throw new Error(
-          "The outline changed before the update was saved. Read the node again before retrying.",
-        );
+        return "stale" as const;
       if (
         expectedWeekStart !== undefined &&
         this.currentWeekStart() !== expectedWeekStart
@@ -646,6 +643,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       }
       return this.recordChange(out);
     });
+    if (frames === "stale") return frames;
     return this.broadcastChange(frames);
   }
 

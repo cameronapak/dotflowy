@@ -811,6 +811,52 @@ test("add_node writes one atomic batch, stamps origin, and reports the new id", 
   expect(toolText(json)).toContain(insert.id);
 });
 
+test.each<[string, RpcParams]>([
+  ["add_node", { text: "two", parentId: "a" }],
+  ["move_nodes", { nodeIds: ["b"], newParentId: "a" }],
+  ["delete_node", { nodeId: "a" }],
+])(
+  "overlapping add_node and %s preserve the parent and sibling chain",
+  async (second, secondArgs) => {
+    const fake = makeStore(fixture());
+    // Commit an add after the other agent has planned but before it saves.
+    let attempts = 0;
+    const agent: OutlineStore = {
+      ...fake.store,
+      async applyBatch(...args) {
+        if (++attempts === 1) {
+          await callTool(fake.store, "add_node", {
+            text: "one",
+            parentId: "a",
+          });
+        }
+        return fake.store.applyBatch(...args);
+      },
+    };
+    const other = await callTool(agent, second, secondArgs);
+    const children = [...fake.nodes.values()].filter((n) => n.parentId === "a");
+    const one = children.find((n) => n.text === "one");
+    expect(fake.nodes.has("a")).toBe(true);
+    expect(fake.nodes.get("a1")?.parentId).toBe("a");
+    expect(one?.prevSiblingId).toBe("a1");
+    if (second === "add_node") {
+      // An add only creates content, so the stale one re-plans and lands.
+      expect(other.result?.isError).toBeUndefined();
+      expect(children).toHaveLength(3);
+      expect(children.find((n) => n.text === "two")?.prevSiblingId).toBe(
+        one?.id,
+      );
+    } else {
+      // Replaying could move a bullet somewhere unexpected or delete the new child.
+      expect(other.result?.isError).toBe(true);
+      expect(attempts).toBe(1);
+      expect(toolText(other)).toContain("outline changed");
+      expect(fake.nodes.get("b")?.parentId).toBeNull();
+      expect(children).toHaveLength(2);
+    }
+  },
+);
+
 test("every node-creating tool requires sourceApp and stamps its canonical name (ADR 0081)", async () => {
   const { store } = makeStore();
   // SAFETY: parsed from the tools/list response our own handler serializes; fields checked by the expects below.

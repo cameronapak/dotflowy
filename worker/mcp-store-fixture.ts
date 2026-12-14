@@ -32,9 +32,7 @@ export function makeStore(
     }),
     applyBatch: (ops, expectedWeekStart, expectedSeq) => {
       if (expectedSeq !== undefined && expectedSeq !== batches.length)
-        throw new Error(
-          "The outline changed before the update was saved. Read the node again before retrying.",
-        );
+        return "stale";
       expectedWeekStarts.push(expectedWeekStart);
       batches.push([...ops]);
       for (const op of ops) {
