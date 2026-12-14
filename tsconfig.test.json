@@ -19,6 +19,7 @@
     "contract/**/*.test.ts",
     "scripts/check-effect.ts",
     "scripts/check-source-changesets.ts",
+    "scripts/lint-promises.ts",
     "scripts/pre-push.ts",
     "scripts/pre-push.test.ts",
     "scripts/heavy-lane.ts",

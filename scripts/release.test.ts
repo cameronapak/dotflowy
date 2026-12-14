@@ -479,6 +479,8 @@ test("deployment builds validated main before atomic push, publishing, and deplo
           "working-directory"?: string;
           env?: {
             CI?: string;
+            WRANGLER_OUTPUT_FILE_PATH?: string;
+            RECEIPT?: string;
             CLOUDFLARE_API_TOKEN?: string;
             CLOUDFLARE_ACCOUNT_ID?: string;
           };
@@ -541,6 +543,23 @@ test("deployment builds validated main before atomic push, publishing, and deplo
   expect(workflow.jobs.deploy.steps[appDeployIndex - 1]?.name).toBe(
     "Apply D1 migrations",
   );
+  const report = workflow.jobs.deploy.steps[appDeployIndex + 1];
+  expect(report?.name).toBe("Report app Worker rollout");
+  expect(report?.["continue-on-error"]).toBe(true);
+  expect(report?.env?.RECEIPT).toBeTruthy();
+  expect(report?.env?.RECEIPT).toBe(steps[7]?.env?.WRANGLER_OUTPUT_FILE_PATH);
+  const checks = workflow.jobs.deploy.steps.slice(
+    appDeployIndex + 2,
+    appDeployIndex + 4,
+  );
+  expect(checks.map((step) => step.name)).toEqual([
+    "Check production release",
+    "Check production live demo",
+  ]);
+  for (const check of checks) {
+    expect(check.if).toBeUndefined();
+    expect(check["continue-on-error"]).not.toBe(true);
+  }
   const dir = mkdtempSync(join(tmpdir(), "dotflowy-deploy-"));
   fixtures.push(dir);
   mkdirSync(join(dir, ".test-bin"));
@@ -571,6 +590,106 @@ exit 23
       { PATH: `${dir}/.test-bin:${process.env.PATH}` },
     );
     expect(result.code, step.name).toBe(23);
+  }
+});
+
+test("Worker rollout reports only the app receipt's exact version at full traffic", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dotflowy-rollout-"));
+  fixtures.push(dir);
+  mkdirSync(join(dir, ".test-bin"));
+  symlinkSync(join(ROOT, "scripts"), join(dir, "scripts"));
+  writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  // GNU timeout is available on the Ubuntu runner, not on stock macOS.
+  writeFileSync(
+    join(dir, ".test-bin/timeout"),
+    `#!/bin/sh
+test "$1 $2 $3" = '-k 1s 8s' || exit 1
+shift 3
+exec "$@"
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(dir, ".test-bin/bunx"),
+    `#!/bin/sh
+test "$*" = '--no-install wrangler deployments status --name dotflowy --json' || exit 1
+echo read >> calls
+sed -n "$(wc -l < calls)p" responses
+exit "$STATUS"
+`,
+    { mode: 0o755 },
+  );
+  const report = workflowStep(
+    "deploy.yml",
+    "deploy",
+    "Report app Worker rollout",
+  );
+  const current = "01234567-89ab-4cde-8123-456789abcdef";
+  const old = "01234567-89ab-4cde-8123-456789abcdee";
+  const receipt = {
+    type: "deploy",
+    version: 1,
+    worker_name: "dotflowy",
+    version_id: current,
+  };
+  const traffic = (version_id: string, percentage = 100) => ({
+    version_id,
+    percentage,
+  });
+  const match = [traffic(current)];
+  const stale = [traffic(old)];
+  function observe(
+    reads: (typeof match)[],
+    receipts: object[] = [receipt],
+    status = 0,
+  ) {
+    writeFileSync(join(dir, "calls"), "");
+    writeFileSync(
+      join(dir, "receipt"),
+      [{ type: "wrangler-session" }, ...receipts]
+        .map((r) => JSON.stringify(r))
+        .join("\n"),
+    );
+    writeFileSync(
+      join(dir, "responses"),
+      reads.map((versions) => JSON.stringify({ versions })).join("\n"),
+    );
+    const result = run(dir, ["bash", "-eo", "pipefail", "-c", report], {
+      PATH: `${dir}/.test-bin:${process.env.PATH}`,
+      RECEIPT: "receipt",
+      GITHUB_STEP_SUMMARY: "summary",
+      STATUS: String(status),
+    });
+    expect(result.code, result.err).toBe(0);
+    expect(readFileSync(join(dir, "calls"), "utf8")).toBe(
+      "read\n".repeat(reads.length),
+    );
+    return result.out;
+  }
+  expect(observe([match])).toContain("matched at 100%");
+  expect(observe([stale, match])).toMatch(
+    /Attempt 2 after \d+s: matched at 100%/,
+  );
+  for (const read of [
+    stale,
+    [traffic(current, 99)],
+    [traffic(current, 90), traffic(old, 10)],
+    [traffic(current), traffic(old, 0)],
+  ]) {
+    const out = observe(Array(4).fill(read));
+    expect(out).toContain("unverified");
+    expect(out).not.toContain("matched at 100%");
+  }
+  expect(observe(Array(4).fill(match), [receipt], 1)).toContain("unverified");
+  for (const receipts of [
+    [],
+    [{ ...receipt, version_id: null }],
+    [receipt, receipt],
+    [{ ...receipt, worker_name: "landing" }],
+  ]) {
+    expect(observe([], receipts)).toContain("unverified");
   }
 });
 

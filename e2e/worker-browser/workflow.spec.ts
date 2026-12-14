@@ -540,6 +540,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
   let recoveryHeld = false;
   let recoverySnapshots = 0;
   let deliveredSnapshots = 0;
+  let peerEditDelivered = false;
   let releaseSnapshot!: () => void;
   const snapshotGate = new Promise<void>((resolve) => {
     releaseSnapshot = resolve;
@@ -564,6 +565,14 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
         await snapshotGate;
       }
       socket.send(raw);
+      if (
+        frame.type === "change" &&
+        frame.ops.some(
+          (op: { value?: { text: string } }) =>
+            op.value?.text === "Peer sentinel!?",
+        )
+      )
+        peerEditDelivered = true;
       if (dropChanges && frame.type === "snapshot") deliveredSnapshots++;
     });
   });
@@ -673,6 +682,13 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
         ];
       })
       .toEqual(["Before **guide** ", "X", "Yafter"]);
+    // An ordinary split is undoable once the peer has seen it.
+    await placeCaret(editor(page, "a"), 1);
+    await page.keyboard.press("Enter");
+    await expect(editor(peer, "a")).toHaveText("A");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(editor(peer, "a")).toHaveText("ABC");
+    await expect(editor(page, "a")).toHaveText("ABC");
     const committed = await inspect();
     for (const node of committed.nodes)
       await expect(editor(peer, node.id)).toHaveText(
@@ -684,9 +700,52 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
         node.text.replaceAll("**", ""),
       );
     expect((await inspect()).nodes).toEqual(committed.nodes);
+
+    // Hold the HTTP acknowledgement, not the echo. TanStack can queue a peer
+    // frame behind the persisting split even after the socket delivered it.
+    let acknowledge!: () => void;
+    const held = new Promise<void>((resolve) => {
+      acknowledge = resolve;
+    });
+    let posts = 0;
+    await page.route("**/api/nodes", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts++;
+      if (posts !== 1) return route.continue();
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+    try {
+      await placeCaret(editor(page, "a"), 1);
+      await page.keyboard.press("Enter");
+      await expect(editor(peer, "a")).toHaveText("A");
+      await page.keyboard.press("ControlOrMeta+z");
+      await placeCaret(editor(peer, "sentinel"), "end");
+      await peer.keyboard.type("?");
+      await expect.poll(() => peerEditDelivered).toBe(true);
+    } finally {
+      acknowledge();
+    }
+    await expect(
+      page.getByText("History cleared", { exact: true }),
+    ).toBeVisible();
+    await expect(editor(page, "sentinel")).toHaveText("Peer sentinel!?");
+    const afterUndo = await inspect();
+    const suffix = afterUndo.nodes.find((node) => node.prevSiblingId === "a")!;
+    expect(suffix.text).toBe("BC");
+    for (const tab of [peer, page]) {
+      await expect(editor(tab, "a")).toHaveText("A");
+      await expect(editor(tab, suffix.id)).toHaveText("BC");
+    }
+    await page.reload();
+    await expect(editor(page, "sentinel")).toHaveText("Peer sentinel!?");
+    await expect(editor(page, suffix.id)).toHaveText("BC");
+    expect(posts).toBe(1);
+    expect((await inspect()).nodes).toEqual(afterUndo.nodes);
     await writeFile(
       info.outputPath("committed-outline.json"),
-      JSON.stringify(committed, null, 2),
+      JSON.stringify(afterUndo, null, 2),
     );
   } finally {
     releaseSnapshot();

@@ -273,6 +273,15 @@ jobs:
       - name: Deploy app
         run: bunx --no-install wrangler deploy
         env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/app-${{ github.run_id }}-${{ github.run_attempt }}.jsonl
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Report app Worker rollout
+        continue-on-error: true
+        timeout-minutes: 1
+        run: bash scripts/report-worker-rollout.sh "$RECEIPT" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          RECEIPT: ${{ runner.temp }}/app-${{ github.run_id }}-${{ github.run_attempt }}.jsonl
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Check production release

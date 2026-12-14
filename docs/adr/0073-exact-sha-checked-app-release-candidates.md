@@ -78,6 +78,21 @@ orphan branch is safe; do not add a janitor service or delete branches belonging
 to other attempts. Retain workflow logs, run URLs, and candidate/base SHAs for
 diagnosis even after deleting the branch.
 
+## Report the app Worker version after deployment
+
+No-news promotions can reuse an app version. Capture the app deploy's own
+Wrangler JSONL receipt in a fresh file per run attempt. Compare its single
+`deploy` version ID with `wrangler deployments status --name dotflowy --json`
+using the existing Cloudflare credentials. Only one version receiving 100% of
+traffic with that exact ID confirms the rollout. A missing or null ID (including
+a possible no-op), a split, or an unavailable read cannot establish a match.
+
+Record elapsed time and traffic in the job summary for up to four reads, three
+seconds apart, within one minute. This measures time to observe the control
+plane after deploy, not propagation to every edge. Keep it report-only while
+collecting production evidence. Never retry deployment from this report. The
+public release checks and live demo remain mandatory.
+
 ## One real CLI gate
 
 Remove PR path filtering from `cli.yml`. Every PR runs the six real OS/Node jobs

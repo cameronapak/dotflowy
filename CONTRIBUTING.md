@@ -344,13 +344,13 @@ your work; a later pruning pass decides which ones stay. These rules adapt Kent 
 
 ### Pick the lightest flavor that can falsify the behavior
 
-| Flavor                              | Use it for                                                                                                                        | Command                 |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Unit, `*.test.ts` beside its module | Pure logic: `tree.ts`, parsers, tokens, the Worker planners and schemas.                                                          | `bun run test`          |
-| Worker, `worker/*-real.test.ts`     | The bundled Worker and its Durable Objects under Miniflare, with no browser: HTTP, auth, and storage together.                    | `bun run test`          |
-| CLI, `cli/test/`                    | The built executable against loopback fixtures.                                                                                   | `bun run test:cli`      |
-| Contract, `contract/`               | The built CLI against the real Worker MCP handler, for wire contracts such as `search_nodes`. Negative cases stay in `cli/test/`. | `bun run test:contract` |
-| Playwright, `e2e/*.spec.ts`         | A few user-critical journeys, and behavior only a real browser shows: caret, contentEditable, layout, the collection path.        | `bun run test:e2e`      |
+| Flavor                              | Use it for                                                                                                                 | Command                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Unit, `*.test.ts` beside its module | Pure logic: `tree.ts`, parsers, tokens, the Worker planners and schemas.                                                   | `bun run test`          |
+| Worker, `worker/*-real.test.ts`     | The bundled Worker and its Durable Objects under Miniflare, with no browser: HTTP, auth, and storage together.             | `bun run test`          |
+| CLI, `cli/test/`                    | The built executable against loopback fixtures.                                                                            | `bun run test:cli`      |
+| Contract, `contract/`               | The built CLI against the real Worker MCP handler, including search pagination and moves with a lost reply.                | `bun run test:contract` |
+| Playwright, `e2e/*.spec.ts`         | A few user-critical journeys, and behavior only a real browser shows: caret, contentEditable, layout, the collection path. | `bun run test:e2e`      |
 
 Unit tests reach pure functions; the DOM path belongs to Playwright, because a
 mocked DOM proves only the mock. When an e2e case is really exercising a parser
@@ -526,8 +526,21 @@ The root, landing, and CLI packages pin standalone `tsrs` to
 use its default mode, not `--fast`, and keep their separate compiler programs.
 The CLI build also uses tsrs to emit JavaScript. The `typescript` dependencies
 remain available for editor and tool integrations; they do not choose the
-checker used by these scripts. Oxlint stays independent at 1.83.0 with the same
-rules and no type-aware mode.
+checker used by these scripts. The required `bun run lint` still runs Oxlint
+1.83.0 without type-aware rules.
+
+`bun run lint:promises [base]` reports floating promises as warnings using
+`oxlint-tsgolint` 7.0.2001. Install CLI dependencies as below for CLI changes.
+It checks whole JS/TS files in the normal lint paths changed since the merge
+base with `origin/main` (or the supplied ref), including staged, unstaged and
+non-ignored untracked files. Use `HEAD` for local edits only. Git and tool
+failures exit nonzero locally. CI times the report against the PR base SHA or,
+for direct pushes, the previous `deploy/validated-source` checkpoint. The
+report never blocks deployment.
+
+Findings can predate the diff. Check who handles rejection and whether the
+caller depends on completion. Note confirmed defects and intentional exceptions
+in review before considering a gate. Don't add `void` just to silence a warning.
 
 `check:effect` runs the pinned Effect language service separately from tsrs,
 without modifying installed tools. It catches valid TypeScript that fails to
