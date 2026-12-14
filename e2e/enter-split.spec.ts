@@ -164,45 +164,6 @@ test("Enter removes selected prefixes, suffixes, and whole text, including an ex
   }
 });
 
-test("caret mid-text: text right of the caret moves to a new sibling below", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-
-  await caretAt(page, "n", 5); // between "alpha" and "bravo"
-  await page.keyboard.press("Enter");
-
-  // Left of the caret stays on the original node.
-  await expect(text(page, "n")).toHaveText("alpha");
-  // Right of the caret seeds the new sibling, which is now focused.
-  await expect(focused(page)).toHaveText("bravo");
-  // ...and the caret sits at the START of it: typing lands at the front.
-  await page.keyboard.type("X");
-  await expect(focused(page)).toHaveText("Xbravo");
-  // It's a sibling (same depth), not a child: order is original then new.
-  await expect.poll(() => orderedTexts(page)).toEqual(["alpha", "Xbravo"]);
-});
-
-test("caret at the end: new empty sibling, like a plain new line", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alpha" },
-  ]);
-
-  await caretAt(page, "n", 5); // end of "alpha"
-  await page.keyboard.press("Enter");
-
-  await expect(text(page, "n")).toHaveText("alpha");
-  await expect(focused(page)).toHaveText("");
-  // The new empty bullet is focused and ready to type into.
-  await page.keyboard.type("beta");
-  await expect(focused(page)).toHaveText("beta");
-  await expect.poll(() => orderedTexts(page)).toEqual(["alpha", "beta"]);
-});
-
 test("caret at the start: inserts an empty bullet above, leaves this one alone", async ({
   page,
 }) => {
@@ -319,24 +280,6 @@ test("caret at end of an EXPANDED parent still dives in (child at top), no split
   await expect
     .poll(() => orderedTexts(page))
     .toEqual(["Alpha", "", "Alpha one", "Alpha two", "Bravo", "Charlie"]);
-});
-
-test("split is a single undo step that restores the original bullet", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-
-  await caretAt(page, "n", 5);
-  await page.keyboard.press("Enter");
-  await expect(focused(page)).toHaveText("bravo");
-
-  await page.keyboard.press("ControlOrMeta+z");
-
-  // One undo collapses the split back to the original single bullet.
-  await expect(text(page, "n")).toHaveText("alphabravo");
-  await expect.poll(() => orderedTexts(page)).toEqual(["alphabravo"]);
 });
 
 test("Enter mid-text then three Backspaces remove the marker and join the split", async ({

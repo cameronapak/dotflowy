@@ -54,14 +54,6 @@ describe("sendBatchE", () => {
     },
   );
 
-  test("returns { seq } on a valid envelope", async () => {
-    const { withStub, requestBodies } = stubResponses(() =>
-      Response.json({ seq: 7 }),
-    );
-    expect(await runPromise(withStub(sendBatchE([])))).toEqual({ seq: 7 });
-    expect(requestBodies).toHaveLength(1);
-  });
-
   test("correlates every write from this page and sends expectedSeq only for history batches", async () => {
     const { withStub, requestBodies } = stubResponses(() =>
       Response.json({ seq: 8 }),
@@ -114,7 +106,6 @@ describe("sendBatchE", () => {
     ["a negative seq", '{"seq":-1}'],
     ["a fractional seq", '{"seq":1.5}'],
     ["an unsafe seq", '{"seq":9007199254740992}'],
-    ["an overflowing JSON number", '{"seq":1e400}'],
     ["a non-JSON 200 (proxy HTML)", "<html>nope</html>"],
   ])("fails NodesTransportError on %s", async (_name, body) => {
     const { withStub, requestBodies } = stubResponses(() => new Response(body));

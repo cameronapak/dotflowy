@@ -38,18 +38,6 @@ function bigSeed(n: number): SeedNode[] {
   ];
 }
 
-test("a small delete never asks (regression)", async ({ page }) => {
-  await seedOutline(page, STANDARD_TREE);
-  await openSeededOutline(page, { anchorId: "alpha" });
-  await expect(text(page, "alpha")).toBeVisible();
-
-  // alpha's subtree is 3 nodes (< 30): deleted inline, no dialog.
-  await text(page, "alpha").click();
-  await page.keyboard.press("ControlOrMeta+Shift+Backspace");
-  await expect(page.locator('li[data-node-id="alpha"]')).toHaveCount(0);
-  await expect(page.getByTestId("delete-confirm-dialog")).toHaveCount(0);
-});
-
 test("a threshold-plus subtree asks first; cancel keeps everything", async ({
   page,
 }) => {

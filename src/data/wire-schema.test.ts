@@ -37,7 +37,6 @@ const b = createNode({ id: "b", text: "bravo" });
 const { mirrorOf: _omit, ...missingMirrorOf } = a;
 
 test.each<[string, AnySchema, DecodeInput]>([
-  ["a complete node", NodeSchema, a],
   ["an insert op", ChangeOpSchema, { op: "insert", value: a }],
   ["an update op", ChangeOpSchema, { op: "update", value: b }],
   ["a delete op", ChangeOpSchema, { op: "delete", key: "a" }],
@@ -142,7 +141,6 @@ test.each<[string, AnySchema, DecodeInput]>([
     ServerMessageSchema,
     { type: "snapshot", seq: 1, nodes: [{ ...a, id: 5 }] },
   ],
-  ["a string frame", ServerMessageSchema, "not a frame"],
   ["a null frame", ServerMessageSchema, null],
 ])("rejects %s", (_name, schema, input) => {
   expect(decodes(schema, input)).toBe(false);

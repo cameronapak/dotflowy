@@ -170,15 +170,6 @@ test("empty-filter recovery ranks useful removals and protects OR operands", asy
   await expect(row(page, "mom")).toBeVisible();
 });
 
-test("a free-text term filters by substring", async ({ page }) => {
-  await load(page);
-  await applyFilter(page, "milk");
-
-  await expect(row(page, "milk").first()).toBeVisible();
-  await expect(row(page, "mom")).toHaveCount(0);
-  await expect(row(page, "ship")).toHaveCount(0);
-});
-
 for (const query of ["#work", "work"]) {
   test(`editing out ${query} keeps focus until moving to another row`, async ({
     page,

@@ -388,7 +388,7 @@ browser.
   only when no accessible one exists. Press `ControlOrMeta+…`, never a bare
   `Meta+`.
 - Wait on state (`expect(...)` retries, `expect.poll`), never on a fixed
-  `waitForTimeout`.
+  `waitForTimeout`. CI warns on new `waitForTimeout` and `Bun.sleep` calls in tests.
 - A full `goto` or `reload` completes before the lazy editor and initial sync.
   For a seeded outline, use `openSeededOutline` for navigation, or explicitly wait
   for a surviving editor/title anchor after `reload`, **then** assert saved

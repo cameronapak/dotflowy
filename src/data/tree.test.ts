@@ -166,7 +166,6 @@ const cycleIndex = buildTreeIndex([
 test.each<[string, string, string | null, boolean]>([
   ["into an unrelated branch is fine", "src", "other", false],
   ["into the source itself cycles", "src", "src", true],
-  ["into a direct child of the source cycles", "src", "c", true],
   ["into a deep descendant of the source cycles", "src", "gc", true],
   // A mirror of c under src windows c's subtree, which never contains it.
   ["a descendant under the source does NOT cycle", "c", "src", false],

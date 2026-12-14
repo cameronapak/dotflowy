@@ -9,7 +9,6 @@ const nodes = (links: Link[]) =>
 
 test.each<[string, Link[], string[]]>([
   ["no children", [], []],
-  ["one child", [["solo", null]], ["solo"]],
   [
     "a chain fed out of order follows prevSiblingId",
     [

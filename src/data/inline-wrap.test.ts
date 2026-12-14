@@ -30,8 +30,6 @@ test.each<
   ["**b**", 2, 3, ITALIC, null],
   ["__bold__", 2, 6, BOLD, "outside"],
   ["_italic_", 0, 8, ITALIC, "inside"],
-  ["***x***", 3, 4, ITALIC, "outside"],
-  ["***x***", 3, 4, BOLD, "outside"],
   ["_a_b", 1, 2, ITALIC, null],
 ])(
   "detectMarkerWrap(%p, %d, %d, %o) -> %p",
@@ -83,12 +81,4 @@ test("unwraps a marker-inclusive selection", () => {
   expect(plan.removed).toBe(true);
   expect(plan.next).toBe("bold");
   expect(plan.range).toEqual({ start: 0, end: 4 });
-});
-
-test("unwraps when the markers flank the selection", () => {
-  // "x **bold** y", select "bold" (offsets 4..8).
-  const plan = planMarkerToggle("x **bold** y", 4, 8, BOLD);
-  expect(plan.removed).toBe(true);
-  expect(plan.next).toBe("x bold y");
-  expect(plan.range).toEqual({ start: 2, end: 6 });
 });

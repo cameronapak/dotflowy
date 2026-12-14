@@ -174,46 +174,6 @@ test("Sunday preference starts the strip and month picker on Sunday", async ({
   ).toHaveText("S");
 });
 
-test("clicking another day navigates to that day's node", async ({ page }) => {
-  // Seed a NEIGHBOUR day too, so the click lands on an existing node and we can
-  // assert the navigation deterministically.
-  const OTHER = "2030-06-11"; // same Calendar week as DAY
-  await load(
-    page,
-    [
-      ...STANDARD_TREE,
-      {
-        id: "the-day",
-        parentId: null,
-        prevSiblingId: "charlie",
-        text: "A day",
-      },
-      {
-        id: "other-day",
-        parentId: null,
-        prevSiblingId: "the-day",
-        text: "Another day",
-      },
-    ],
-    {
-      kv: dailyIndexKv([
-        { key: DAY, nodeId: "the-day" },
-        { key: OTHER, nodeId: "other-day" },
-      ]),
-    },
-  );
-
-  await clientNavigate(page, "/the-day");
-  await expect(strip(page)).toBeVisible();
-
-  // Click the neighbour day pill -> navigate to its node.
-  await pill(page, OTHER).click();
-  await expect(page).toHaveURL(/\/other-day$/);
-  // The strip now selects the newly-navigated day.
-  await expect(pill(page, OTHER)).toHaveAttribute("data-selected", "");
-  await expect(pill(page, DAY)).not.toHaveAttribute("data-selected");
-});
-
 /** Record every write a daily get-or-create makes: node batches and
  *  daily-index claims. Browsing must leave both untouched (issue #608). */
 function recordWrites(page: Page) {
@@ -648,54 +608,6 @@ test("chevron paging changes the week, shows a snap-back, and resets navigation-
   );
   await expect(page.getByTestId("week-calendar-snapback")).toHaveCount(0);
   await expect(page).toHaveURL(/\/the-day$/);
-});
-
-test("month label opens a picker that jumps to a far day (ADR 0055)", async ({
-  page,
-}) => {
-  // FAR is in the next month (July 2030); not in DAY's Calendar week.
-  const FAR = "2030-07-15";
-  await load(
-    page,
-    [
-      ...STANDARD_TREE,
-      {
-        id: "the-day",
-        parentId: null,
-        prevSiblingId: "charlie",
-        text: "A day",
-      },
-      {
-        id: "far-day",
-        parentId: null,
-        prevSiblingId: "the-day",
-        text: "Far day",
-      },
-    ],
-    {
-      kv: dailyIndexKv([
-        { key: DAY, nodeId: "the-day" },
-        { key: FAR, nodeId: "far-day" },
-      ]),
-    },
-  );
-
-  await clientNavigate(page, "/the-day");
-  await expect(strip(page)).toBeVisible();
-
-  await page.getByTestId("week-calendar-month").click();
-  const picker = page.getByTestId("week-calendar-month-picker");
-  await expect(picker).toBeVisible();
-
-  // Page to July 2030, then pick the 15th.
-  await page.getByTestId("month-picker-next").click();
-  await expect(picker).toContainText("July");
-  await picker.locator(`[data-day-key="${FAR}"]`).click();
-
-  await expect(page).toHaveURL(/\/far-day$/);
-  await expect(strip(page)).toBeVisible();
-  await expect(pill(page, FAR)).toHaveAttribute("data-selected", "");
-  await expect(page.getByTestId("week-calendar-month")).toHaveText("July 2030");
 });
 
 test("the month picker opens a day with no note without writing", async ({

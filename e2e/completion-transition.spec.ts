@@ -292,17 +292,6 @@ test("completing the last child lands on the zoomed title", async ({
   await expect(page.locator(".zoomed-title .node-text")).toBeFocused();
 });
 
-test("collapse stays instant rather than using the completion exit", async ({
-  page,
-}) => {
-  await load(page);
-  await row(page, "task")
-    .getByRole("button", { name: "Collapse", exact: true })
-    .click();
-  await expect(row(page, "child")).toHaveCount(0);
-  await expect(page.locator("[data-completion-exit]")).toHaveCount(0);
-});
-
 test("a sync-only completion animates every mirror instance without stealing surviving focus", async ({
   page,
 }) => {

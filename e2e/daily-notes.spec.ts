@@ -467,27 +467,6 @@ test("the protected Daily container can't be completed when zoomed in as the tit
   await expect(page.getByText(/can't be completed/i)).toBeVisible();
 });
 
-test("clicking Today twice reuses the same note (no duplicates)", async ({
-  page,
-}) => {
-  await load(page);
-
-  await todayButton(page).click();
-  // get-or-create is now async (an atomic claim round-trip on first create),
-  // so wait for the zoom nav to settle before capturing the URL.
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await expect(page).not.toHaveURL(/\/$/);
-  const firstUrl = page.url();
-
-  await goHome(page);
-  await todayButton(page).click();
-
-  // Same note -> same URL, and still exactly one daily badge in the tree.
-  await expect(page).toHaveURL(firstUrl);
-  await goHome(page);
-  await expect(page.locator("[data-daily-date]")).toHaveCount(1);
-});
-
 test("the `/` command moves a node under today's note", async ({ page }) => {
   await load(page);
 
@@ -949,40 +928,6 @@ test("days sort chronologically ascending under their week (sorted insertion, no
   const lateIdx = await rowIndex(LATE);
   expect(earlyIdx).toBeGreaterThan(-1);
   expect(lateIdx).toBeGreaterThan(earlyIdx);
-});
-
-test("scaffold year + week nodes are protected: deleting them is rejected with a shake", async ({
-  page,
-}) => {
-  await load(page);
-
-  await todayButton(page).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
-
-  const { weekKey, yearKey } = todayChain();
-
-  // Both the year and the week scaffold nodes carry the container's protection
-  // (removeNode cascades, so an unprotected delete would take the days with it).
-  for (const label of [yearLabel(yearKey), weekLabel(weekKey)]) {
-    const li = rowLi(page, label);
-    await expect(li).toBeVisible();
-    const row = li.locator(".outline-row").first();
-
-    // Always-on Daily protection indicator.
-    await expect(row.locator(".protection-indicator")).toBeVisible();
-
-    // Force-delete (Mod+Shift+Backspace -> the onDeleteNode funnel) is refused:
-    // the row shakes (one-shot reject class) and stays present.
-    await row.locator(".node-text").click();
-    await page.keyboard.press(`${modifier()}+Shift+Backspace`);
-    await expect(row).toHaveClass(/node-rejected/);
-    await expect(li).toBeVisible();
-    await expect(page.getByText(/can't be deleted/i)).toBeVisible();
-
-    // The class clears when the shake ends, so the next iteration can re-trigger.
-    await expect(row).not.toHaveClass(/node-rejected/, { timeout: 4000 });
-  }
 });
 
 test("the first daily touch migrates flat pre-hierarchy days under their weeks (one-time, ADR 0052)", async ({

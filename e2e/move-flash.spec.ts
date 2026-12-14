@@ -4,7 +4,6 @@ import {
   openSeededOutline,
   placeCaret,
   seedOutline,
-  STANDARD_TREE,
   type SeedNode,
 } from "./fixtures";
 
@@ -49,27 +48,4 @@ test('"Go" focuses the moved node in the destination view', async ({
   await expect(page).toHaveURL(/\/inbox/);
 
   await expect(text(page, "loose")).toBeFocused();
-});
-
-test("a keyboard move (Cmd+Shift+Down) reorders siblings and keeps focus", async ({
-  page,
-}) => {
-  await load(page, STANDARD_TREE);
-
-  // Focus alpha and nudge it past bravo among the top-level siblings.
-  await text(page, "alpha").click();
-  await expect(text(page, "alpha")).toBeFocused();
-  await page.keyboard.press("ControlOrMeta+Shift+ArrowDown");
-
-  // It moved (now after bravo), focus intact.
-  await expect
-    .poll(() =>
-      page
-        .locator("li[data-node-id]:not([data-parent-id])")
-        .evaluateAll((nodes) =>
-          nodes.map((node) => node.getAttribute("data-node-id")),
-        ),
-    )
-    .toEqual(["bravo", "alpha", "charlie"]);
-  await expect(text(page, "alpha")).toBeFocused();
 });

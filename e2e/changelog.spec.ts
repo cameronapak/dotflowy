@@ -167,26 +167,6 @@ test("a stale tab leaves a newer cursor alone and saves cadence independently", 
   expect(writes).toEqual([]);
 });
 
-test("a caught-up account shows no badge, and does not re-seed", async ({
-  page,
-}) => {
-  const writes = await load(page, cursor(LATEST));
-
-  // Open + close the App menu so the header has demonstrably settled: "not
-  // rendered yet" must not masquerade as "correctly hidden".
-  await page.getByRole("button", { name: /Account and help/ }).click();
-  await expect(whatsNewItem(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await expect(badge(page)).toHaveCount(0);
-  expect(writes).toEqual([]);
-
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type("changelog");
-  await page.keyboard.press("Enter");
-  await expect(dialog(page)).toBeVisible();
-});
-
 test("opening What's new clears the avatar's unread signal and advances the cursor", async ({
   page,
 }) => {

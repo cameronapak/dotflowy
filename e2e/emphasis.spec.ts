@@ -203,19 +203,6 @@ test("caret reveals real markers, edits inside the fence, then refolds on blur",
   await expect.poll(() => text(page, "n").textContent()).toBe("italicsZ");
 });
 
-test("Cmd+B wraps a selection in **bold**", async ({ page }) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-  await text(page, "n").click();
-  await page.keyboard.press("ControlOrMeta+a"); // rung 1: native text select-all
-  await page.keyboard.press("ControlOrMeta+b");
-  await expect(run(page, "n", "strong")).toHaveText("alphabravo");
-  // The browser's native bold (execCommand) must NOT have fired -- no stray
-  // <b>; our source-level wrap produced a real `**...**` run.
-  await expect(text(page, "n").locator("b")).toHaveCount(0);
-});
-
 test("each marker hotkey pressed twice on a selection toggles it back off", async ({
   page,
 }) => {

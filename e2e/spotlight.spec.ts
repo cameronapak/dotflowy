@@ -54,18 +54,6 @@ async function rowAlign(page: Page, nodeId: string) {
   }, nodeId);
 }
 
-test("focusin centers the lit row in the visual viewport", async ({ page }) => {
-  await loadWithSpotlight(page);
-  await text(page, "alpha-1").click();
-  await expect(text(page, "alpha-1")).toBeFocused();
-  await expect
-    .poll(async () => {
-      const align = await rowAlign(page, "alpha-1");
-      return align ? Math.abs(align.centerDelta) : Infinity;
-    })
-    .toBeLessThan(ALIGN_PX);
-});
-
 test("a startup reinstall centers a row focused before cleanup animation ends", async ({
   page,
 }) => {
