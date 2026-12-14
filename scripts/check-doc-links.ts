@@ -17,8 +17,15 @@
  * the one that broke when AGENTS.md was restructured, because a heading can be
  * renamed without ever opening the file that cites it.
  */
-import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
-import { dirname, resolve, join } from "node:path";
+import { Schema } from "effect";
+import {
+  readFileSync,
+  existsSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, resolve, join } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -42,7 +49,8 @@ function walk(rel: string, keep: RegExp): string[] {
   return out;
 }
 
-const docTargets = [...REQUIRED, ...walk("docs", /\.md$/)];
+const skillDocs = walk(".agents/skills", /\.md$/);
+const docTargets = [...REQUIRED, ...walk("docs", /\.md$/), ...skillDocs];
 const codeTargets = CODE_DIRS.flatMap((d) => walk(d, CODE_EXT));
 
 const adrNumbers = new Set(
@@ -58,6 +66,50 @@ const agentsText = existsSync(join(ROOT, "AGENTS.md"))
 
 const failures: string[] = [];
 
+// Amp discovers nested skills by name. Claude shares the top-level directories.
+const decodeSkill = Schema.decodeUnknownSync(
+  Schema.Struct({
+    name: Schema.String.check(
+      Schema.isMaxLength(64),
+      Schema.isPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+    ),
+    description: Schema.String.check(Schema.isPattern(/\S/)),
+  }),
+);
+const skills = new Map<string, string>();
+const claude = join(ROOT, ".claude/skills");
+const aliases = new Set(existsSync(claude) ? readdirSync(claude) : []);
+for (const file of skillDocs) {
+  if (basename(file) !== "SKILL.md") continue;
+  const folder = basename(dirname(file));
+  if (dirname(dirname(file)) === ".agents/skills") aliases.add(folder);
+  const text = readFileSync(join(ROOT, file), "utf8");
+  const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+  try {
+    const { name } = decodeSkill(header && Bun.YAML.parse(header));
+    if (name !== folder)
+      failures.push(`${file}  skill name ${name} must match its directory`);
+    const other = skills.get(name);
+    if (other) failures.push(`${file}  duplicate skill ${name} in ${other}`);
+    skills.set(name, file);
+  } catch (error) {
+    failures.push(`${file}  invalid skill frontmatter: ${error}`);
+  }
+}
+for (const name of aliases) {
+  const alias = join(claude, name, "SKILL.md");
+  const target = join(ROOT, ".agents/skills", name, "SKILL.md");
+  if (
+    !existsSync(alias) ||
+    !existsSync(target) ||
+    realpathSync(alias) !== realpathSync(target)
+  ) {
+    failures.push(
+      `.claude/skills/${name}  must point to .agents/skills/${name}`,
+    );
+  }
+}
+
 // A required doc that is missing or empty is a failure, not a skip.
 for (const file of REQUIRED) {
   const abs = join(ROOT, file);
@@ -70,16 +122,21 @@ for (const file of docTargets) {
   const abs = join(ROOT, file);
   if (!existsSync(abs)) continue;
 
+  // Skill templates contain example Markdown for other repositories.
+  let inExample = false;
   readFileSync(abs, "utf8")
     .split("\n")
     .forEach((line, i) => {
+      if (file.startsWith(".agents/") && line.startsWith("```"))
+        inExample = !inExample;
+      if (inExample) return;
       const at = `${file}:${i + 1}`;
 
       // 1. Relative markdown links, both `./x` and bare `x/y.md`.
       //    Skips absolute URLs, anchors, and prose placeholders like `[label](url)`
       //    that document link *syntax* rather than pointing anywhere.
       for (const m of line.matchAll(/\]\(([^)#\s]+)/g)) {
-        const href = m[1];
+        const href = m[1] ?? "";
         if (/^([a-z][a-z0-9+.-]*:|\/|#)/i.test(href)) continue;
         if (!href.includes("/") && !/\.[a-z0-9]+$/i.test(href)) continue;
         if (!existsSync(resolve(dirname(abs), href))) {
@@ -91,14 +148,14 @@ for (const file of docTargets) {
       for (const m of line.matchAll(
         /\bADRs?\s+((?:\d{4})(?:\s*,\s*\d{4})*)/g,
       )) {
-        for (const n of m[1].split(/\s*,\s*/)) {
+        for (const n of (m[1] ?? "").split(/\s*,\s*/)) {
           if (!adrNumbers.has(n)) failures.push(`${at}  no such ADR -> ${n}`);
         }
       }
 
       // 3. Bare numbers in a table cell: `| Surface | 0009, 0010 |`.
       //    The densest pointer construct in AGENTS.md, and invisible to rule 2.
-      const cells = line.match(/^\|(.+)\|\s*$/)?.[1].split("|") ?? [];
+      const cells = line.match(/^\|(.+)\|\s*$/)?.[1]?.split("|") ?? [];
       for (const cell of cells) {
         if (!/^[\s\d,]*\d{4}[\s\d,]*$/.test(cell)) continue;
         for (const n of cell.match(/\d{4}/g) ?? []) {
@@ -130,7 +187,7 @@ for (const file of codeTargets) {
       ...window.matchAll(/"([^"]{4,80})"\s*section of agents\.md/g),
     ];
     for (const m of cites) {
-      const quoted = m[1].trim();
+      const quoted = (m[1] ?? "").trim();
       if (!flat.includes(quoted)) {
         failures.push(
           `${file}:${i + 1}  no such AGENTS.md section -> "${quoted}"`,
@@ -143,12 +200,12 @@ for (const file of codeTargets) {
 const unique = [...new Set(failures)];
 
 if (unique.length) {
-  console.error(`\n${unique.length} dangling doc pointer(s):\n`);
+  console.error(`\n${unique.length} documentation or skill error(s):\n`);
   for (const f of unique) console.error(`  ${f}`);
   console.error("");
   process.exit(1);
 }
 
 console.log(
-  `Doc pointers OK (${docTargets.length} docs, ${codeTargets.length} source files, ${adrNumbers.size} ADRs).`,
+  `Doc pointers OK (${docTargets.length} docs, ${skills.size} skills, ${codeTargets.length} source files, ${adrNumbers.size} ADRs).`,
 );

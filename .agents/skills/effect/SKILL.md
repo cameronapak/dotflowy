@@ -22,16 +22,27 @@ Check these before guessing:
 
 Read only the branch references that match the task.
 
-- Data models, schemas, brands, variants, optional keys, or decoders: read `references/SCHEMA.md`.
-- Services, module surfaces, layers, runtime wiring, errors, `Effect.fn`, or test services: read `references/SERVICES_LAYERS.md`.
-- Runtime config, env variables, `ConfigProvider`, or `layerConfig`: read `references/CONFIG.md`.
-- Retry, repeat, polling, backoff, jitter, rate-limit-aware policies, or pass loops: read `references/SCHEDULING.md`.
-- Memoization, per-key TTL caches, deduplicating concurrent lookups, or request batching: read `references/CACHING.md`.
-- Streams, event sources, async iterables, queues/pubsubs, pagination, backpressure, or stream consumers: read `references/STREAMS.md`.
-- Outgoing HTTP calls, Effect HttpClient, status handling, or HTTP rate limiting: read `references/HTTP_CLIENTS.md`.
-- Effect tests, time, sleeps, concurrency synchronization, or fakes: read `references/TESTING.md`.
+- [Schemas](./references/SCHEMA.md): data models, brands, variants, optional keys, decoders.
+- [Services and layers](./references/SERVICES_LAYERS.md): module surfaces, runtime wiring, errors, `Effect.fn`, test services.
+- [Configuration](./references/CONFIG.md): environment variables, `ConfigProvider`, `layerConfig`.
+- [Scheduling](./references/SCHEDULING.md): retry, repeat, polling, backoff, jitter, rate limits, pass loops.
+- [Caching](./references/CACHING.md): memoization, per-key TTL, deduplication, request batching.
+- [Streams](./references/STREAMS.md): event sources, async iterables, queues, pub/sub, pagination, backpressure.
+- [HTTP clients](./references/HTTP_CLIENTS.md): outgoing calls, status handling, rate limiting.
+- [Testing](./references/TESTING.md): time, sleeps, concurrency synchronization, fakes.
 
 If a task spans several branches, read all matching files before editing.
+
+## Dotflowy conventions
+
+Apply [ADR 0021](../../../docs/adr/0021-effect-first-one-schema-language.md) and the installed Effect version before the generic recipes below. Follow [focused Effect feedback](../../../CONTRIBUTING.md#focused-effect-feedback) before and after editing Effect code. Advisory findings need investigation; `bun run check:effect` remains the errors-only gate.
+
+- Keep pure planners pure. When one effect needs an earlier result, name each `yield*` result in `Effect.gen`. Keep short independent transformations in a pipe.
+- Tag failures by the recovery decision. In `src/data/nodes-client-effect.ts`, a transport failure, a received refusal and an expired deadline require different handling. Preserve existing `Data.TaggedError` families. Use schema-backed errors where encoding or decoding matters. Branch on tags and typed fields, never message wording.
+- Use `Option` for internal lookups where absence is expected. Preserve meaningful wire distinctions: a node's `parentId: null` means top level. Do not collapse an omitted patch field into an explicit clear.
+- Represent mutually exclusive phases with tagged variants. Handle every variant explicitly using the local exhaustive matcher or switch. In `src/data/sync-supervision.ts`, only `Reestablish` carries a delay; `Stop` and `GiveUp` have different user-visible consequences.
+
+Adapted from [Ratstack's Effect style](https://ratstack.sh/skills/effect-style).
 
 ## Core Defaults
 

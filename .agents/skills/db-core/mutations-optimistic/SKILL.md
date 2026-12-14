@@ -1,7 +1,7 @@
 ---
-name: db-core/mutations-optimistic
+name: mutations-optimistic
 description: >
-  collection.insert, collection.update (Immer-style draft proxy),
+  TanStack DB mutations: collection.insert, collection.update (Immer-style draft proxy),
   collection.delete. createOptimisticAction (onMutate + mutationFn).
   createPacedMutations with debounceStrategy, throttleStrategy, queueStrategy.
   createTransaction, getActiveTransaction, ambient transaction context.

@@ -1,7 +1,7 @@
 ---
-name: db-core/live-queries
+name: live-queries
 description: >
-  Query builder fluent API: from, where, join, leftJoin, rightJoin, innerJoin,
+  TanStack DB query builder fluent API: from, where, join, leftJoin, rightJoin, innerJoin,
   fullJoin, select, fn.select, groupBy, having, orderBy, limit, offset, distinct,
   findOne. Operators: eq, gt, gte, lt, lte, like, ilike, inArray, isNull,
   isUndefined, and, or, not. Aggregates: count, sum, avg, min, max. String
@@ -517,7 +517,7 @@ The query builder looks like SQL but has constraints that SQL does not:
 
 These constraints exist because the underlying d2ts differential dataflow engine requires them for correct incremental view maintenance.
 
-See also: react-db/SKILL.md for React hooks (`useLiveQuery`, `useLiveSuspenseQuery`, `useLiveInfiniteQuery`).
+See [React bindings](../references/react-db.md) for `useLiveQuery`, `useLiveSuspenseQuery`, and `useLiveInfiniteQuery`.
 
 ## References
 

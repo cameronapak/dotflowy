@@ -1,7 +1,7 @@
 ---
-name: db-core/custom-adapter
+name: custom-adapter
 description: >
-  Building custom collection adapters for new backends. SyncConfig interface:
+  Building custom TanStack DB collection adapters for new backends. SyncConfig interface:
   sync function receiving begin, write, commit, markReady, truncate, metadata
   primitives. ChangeMessage format (insert, update, delete). loadSubset for
   on-demand sync. LoadSubsetOptions (where, orderBy, limit, cursor). Expression

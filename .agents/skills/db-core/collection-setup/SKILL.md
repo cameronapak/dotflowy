@@ -1,7 +1,7 @@
 ---
-name: db-core/collection-setup
+name: collection-setup
 description: >
-  Creating typed collections with createCollection. Adapter selection:
+  Creating typed TanStack DB collections with createCollection. Adapter selection:
   queryCollectionOptions (REST/TanStack Query), electricCollectionOptions
   (ElectricSQL real-time sync), powerSyncCollectionOptions (PowerSync SQLite),
   rxdbCollectionOptions (RxDB), trailbaseCollectionOptions (TrailBase),

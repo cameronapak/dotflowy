@@ -4,8 +4,7 @@ Use this when writing Effect tests, tests involving time, retry, schedules, conc
 
 ## Defaults
 
-- Use `it.effect` by default.
-- Use `it.live` only when real time or live runtime services are the behavior under test.
+- Use `test` from `bun:test`. Return or await the program at the test boundary. See [test-behaviour](../../test-behaviour/SKILL.md) for choosing an example, property, or model.
 - Use test layers and `ConfigProvider` rather than global mutation.
 - Use `TestClock.setTime` / `TestClock.adjust` for sleeps, schedules, retries, leases, and timeouts.
 - Fork sleeping effects before advancing `TestClock`.
@@ -13,12 +12,12 @@ Use this when writing Effect tests, tests involving time, retry, schedules, conc
 - Assert typed failures, rollback, interruption, finalization, retry bounds, idempotency, concurrency laws, and malformed persistence where relevant.
 
 ```ts
-it.effect("finds a user", () =>
+test("finds a user", () =>
   Effect.gen(function* () {
     const users = yield* UserRepo.Service
     const result = yield* users.find(UserId.make("u1"))
     expect(Option.isSome(result)).toBe(true)
-  }).pipe(Effect.provide(UserRepo.testLayer)),
+  }).pipe(Effect.provide(UserRepo.testLayer), Effect.runPromise),
 )
 ```
 
@@ -28,10 +27,10 @@ it.effect("finds a user", () =>
 - Use `Queue` for handing test-controlled work or observed events across fibers.
 - Use `Latch` for reusable open/close coordination gates.
 - Use `Ref` for shared test observation state.
-- Use explicit test hooks when the production boundary can expose a deterministic synchronization point.
+- Control the existing public boundary from a fixture. Keep test-only hooks out of production.
 
 ```ts
-it.effect("publishes exactly once", () =>
+test("publishes the expected message", () =>
   Effect.gen(function* () {
     const published = yield* Queue.unbounded<Message>()
     const ready = yield* Deferred.make<void>()
@@ -49,7 +48,7 @@ it.effect("publishes exactly once", () =>
     const message = yield* Queue.take(published)
 
     expect(message).toEqual(expectedMessage)
-  }),
+  }).pipe(Effect.scoped, Effect.runPromise),
 )
 ```
 

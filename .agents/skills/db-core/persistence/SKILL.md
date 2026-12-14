@@ -1,5 +1,5 @@
 ---
-name: db-core/persistence
+name: persistence
 description: >
   SQLite-backed persistence for TanStack DB collections. persistedCollectionOptions
   wraps any adapter (Electric, Query, PowerSync, or local-only) with durable local
@@ -238,4 +238,4 @@ Failing to dispose leaks BroadcastChannel subscriptions and Web Lock handles.
 
 See also: db-core/collection-setup/SKILL.md — for adapter selection and collection configuration.
 
-See also: offline/SKILL.md — for offline transaction queueing (complements persistence).
+For interrupted outline writes, see [Dotflowy durability](../../durability/SKILL.md). A local collection cache does not queue unsent edits.

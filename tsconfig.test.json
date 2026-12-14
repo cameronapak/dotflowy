@@ -17,6 +17,7 @@
     "src/**/*.test.tsx",
     "worker/**/*.test.ts",
     "contract/**/*.test.ts",
+    "scripts/check-doc-links.ts",
     "scripts/check-effect.ts",
     "scripts/check-source-changesets.ts",
     "scripts/lint-promises.ts",

@@ -515,7 +515,7 @@ bun run typecheck:e2e   # tsrs over app Playwright specs and fixtures, no browse
 bun run check:effect    # errors-only Effect diagnostics (install CLI deps first)
 bun run test            # bun test — unit tests plus the Miniflare Worker suite (src + worker/)
 bun test scripts/pre-push.test.ts scripts/release.test.ts scripts/shortcut.test.ts scripts/heavy-lane.test.ts
-bun run check:docs
+bun run check:docs      # doc links, skill names and descriptions, Claude skill links
 bun run check:e2e-lanes # every app browser test runs in exactly one CI lane
 bunx changeset          # describe your change for the changelog (see below)
 bun run check:changeset # verify the committed branch carries that decision
@@ -830,5 +830,4 @@ Data backfills remain separately approved manual operations.
 
 ## Questions
 
-Open an issue, or if you're an agent, the local issue tracker lives under
-`.scratch/<feature-slug>/` (see `docs/agents/issue-tracker.md`).
+Open a GitHub issue. Agents should follow the [issue tracker conventions](./docs/agents/issue-tracker.md).

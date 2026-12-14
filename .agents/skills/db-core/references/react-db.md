@@ -1,31 +1,6 @@
----
-name: react-db
-description: >
-  React bindings for TanStack DB. useLiveQuery hook with dependency arrays
-  (8 overloads: query function, config object, pre-created collection,
-  disabled state via returning undefined/null). useLiveSuspenseQuery for
-  React Suspense with Error Boundaries (data always defined).
-  useLiveInfiniteQuery for cursor-based pagination (pageSize, fetchNextPage,
-  hasNextPage, isFetchingNextPage). usePacedMutations for debounced React
-  state updates. Return shape: data, state, collection, status, isLoading,
-  isReady, isError. Import from @tanstack/react-db (re-exports all of
-  @tanstack/db).
-type: framework
-library: db
-framework: react
-library_version: '0.6.0'
-requires:
-  - db-core
-sources:
-  - 'TanStack/db:docs/framework/react/overview.md'
-  - 'TanStack/db:docs/guides/live-queries.md'
-  - 'TanStack/db:packages/react-db/src/useLiveQuery.ts'
-  - 'TanStack/db:packages/react-db/src/useLiveInfiniteQuery.ts'
----
-
-This skill builds on db-core. Read it first for collection setup, query builder, and mutation patterns.
-
 # TanStack DB — React
+
+Adapted from [TanStack DB's React skill](https://github.com/TanStack/db/tree/main/packages/react-db/skills/react-db). Check examples against the installed `@tanstack/react-db` types. For Dotflowy's outline, use the per-node subscriptions in `src/data/tree-store.ts`.
 
 ## Setup
 
@@ -232,7 +207,7 @@ const { data: projects } = useLiveQuery((q) =>
 // project.issues is string[] — no subcomponent needed
 ```
 
-See db-core/live-queries/SKILL.md for full includes rules (correlation conditions, nested includes, aggregates).
+See [live queries](../live-queries/SKILL.md) for full includes rules (correlation conditions, nested includes, aggregates).
 
 ## Virtual Properties
 
@@ -297,8 +272,6 @@ await todoCollection.preload()
 // In component — data available immediately:
 const { data } = useLiveQuery((q) => q.from({ todo: todoCollection }))
 ```
-
-See meta-framework/SKILL.md for full preloading patterns.
 
 ## Common Mistakes
 
@@ -396,10 +369,4 @@ The root cause is typically a dependency that bundles its own copy instead of de
 
 ### HIGH Tension: Query expressiveness vs. IVM constraints
 
-The query builder looks like SQL but has constraints that SQL doesn't — equality joins only, orderBy required for limit/offset, no distinct without select. Agents write SQL-style queries that violate these constraints. See db-core/live-queries/SKILL.md § Common Mistakes for all constraints.
-
-See also: db-core/live-queries/SKILL.md — for query builder API and all operators.
-
-See also: db-core/mutations-optimistic/SKILL.md — for mutation patterns.
-
-See also: meta-framework/SKILL.md — for preloading in route loaders.
+The query builder looks like SQL but has constraints that SQL doesn't — equality joins only, orderBy required for limit/offset, no distinct without select. See [live queries](../live-queries/SKILL.md) for constraints and operators and [optimistic mutations](../mutations-optimistic/SKILL.md) for mutation patterns.
