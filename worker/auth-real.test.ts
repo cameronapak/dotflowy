@@ -23,8 +23,12 @@ beforeAll(async () => {
       contents: `import { createAuth } from "./worker/auth";
         const mail = new Map();
         const sent = [];
+        const failOnce = new Set();
         let welcomeSince;
-        export default { fetch(request, env, ctx) {
+        const EMAIL = { async send(message) {
+          if (failOnce.delete(message.to)) throw new Error("fixture provider failure");
+          mail.set(message.to, message.text); sent.push({ to: message.to, from: message.from, subject: message.subject, text: message.text }); return { messageId: "fixture-only" }; } };
+        export default { async fetch(request, env, ctx) {
           const url = new URL(request.url);
           if (url.pathname === "/__fixture/email")
             return Response.json(mail.get(url.searchParams.get("to")) ?? null);
@@ -32,6 +36,18 @@ beforeAll(async () => {
             return Response.json(sent.filter((m) => m.to === url.searchParams.get("to")));
           if (url.pathname === "/__fixture/welcome-since") {
             welcomeSince = url.searchParams.get("value") ?? undefined;
+            return new Response(null, { status: 204 });
+          }
+          if (url.pathname === "/__fixture/fail-next-send") {
+            failOnce.add(url.searchParams.get("to"));
+            return new Response(null, { status: 204 });
+          }
+          // Redelivers Better Auth's verification hook and awaits its send.
+          if (url.pathname === "/__fixture/repeat-welcome-hook") {
+            const user = await env.DB.prepare('SELECT * FROM "user" WHERE email = ?')
+              .bind(url.searchParams.get("to")).first();
+            await createAuth({ ...env, EMAIL, WELCOME_EMAIL_SINCE: welcomeSince }, "http://localhost")
+              .options.emailVerification.afterEmailVerification(user);
             return new Response(null, { status: 204 });
           }
           if (url.pathname === "/__fixture/unpinned-auth") {
@@ -44,7 +60,7 @@ beforeAll(async () => {
           }
           const mode = request.headers.get("x-fixture-signup-mode");
           return createAuth({ ...env,
-            EMAIL: { async send(message) { mail.set(message.to, message.text); sent.push({ to: message.to, from: message.from, subject: message.subject, text: message.text }); return { messageId: "fixture-only" }; } },
+            EMAIL,
             WELCOME_EMAIL_SINCE: welcomeSince,
             SIGNUP_OPEN: mode === "open" ? "true" : mode === "malformed" ? "TRUE" : undefined }, "http://localhost", ctx).handler(request);
         } };`,
@@ -529,6 +545,9 @@ test("only accounts created after launch get one welcome from Cam, after email v
   expect(
     (await session("open", await google("open", early)))?.user,
   ).toMatchObject({ email: early });
+  // Created pre-launch so no hook has claimed it; the launch below enrolls it.
+  const failed = "welcome-retry@auth.test";
+  await google("open", failed);
 
   await launch("2000-01-01T00:00:00Z");
   const email = "welcome-email@auth.test";
@@ -567,6 +586,20 @@ test("only accounts created after launch get one welcome from Cam, after email v
   expect(googleWelcome).toHaveLength(1);
   expect(googleWelcome[0]!.text).toStartWith("Hi Google,");
 
+  // A failed send stays unsent: later hook deliveries never retry it.
+  await mf.dispatchFetch(
+    `http://localhost/__fixture/fail-next-send?to=${encodeURIComponent(failed)}`,
+  );
+  for (let i = 0; i < 2; i++)
+    expect(
+      (
+        await mf.dispatchFetch(
+          `http://localhost/__fixture/repeat-welcome-hook?to=${encodeURIComponent(failed)}`,
+        )
+      ).status,
+    ).toBe(204);
+  expect(await sentTo(failed)).toEqual([]);
+
   await launch("");
   expect(await welcomes(early, 0)).toEqual([]);
   const db = await mf.getD1Database("DB");
@@ -581,5 +614,6 @@ test("only accounts created after launch get one welcome from Cam, after email v
   ).toEqual([
     { email, messageId: "fixture-only" },
     { email: googleEmail, messageId: "fixture-only" },
+    { email: failed, messageId: null },
   ]);
 });

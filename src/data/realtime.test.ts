@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Duration, Effect, Layer, Stream } from "effect";
+import { Arbitrary, Effect, Layer, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 
 import type { ServerMessage, SyncEvent } from "./realtime";
 import type { SyncDiagnostic } from "./sync-diagnostics";
@@ -130,8 +131,8 @@ class FakeWebSocket implements WebSocket {
   }
 }
 
-/** Let forked fibers process the events we just drove (real microtasks). */
-const settle = Effect.sleep(Duration.millis(10));
+/** Let forked fibers run without advancing backoff or handshake deadlines. */
+const settle = TestClock.adjust(0);
 
 interface Harness {
   sockets: FakeWebSocket[];
@@ -183,7 +184,12 @@ function withHarness(
     yield* body({ sockets, collected, diagnostics }, resync);
   });
 
-  return Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(layer)));
+  return Effect.runPromise(
+    program.pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(layer, TestClock.layer())),
+    ),
+  );
 }
 
 const helloOf = (
@@ -320,4 +326,147 @@ describe("createSyncStream", () => {
           expect(initialErrors.length).toBe(0);
         }),
     ));
+});
+
+// --- Model: generated connection histories ----------------------------------
+// A few lines of state say what the stream should do; generated command lists
+// mix repeated resyncs, drops before the snapshot, broadcasts that beat the
+// handshake, and backoff reconnects. Every step runs on the real stream and on
+// the model, and the first disagreement fails with the shrunk history.
+
+const CURSOR = 7;
+const Command = Schema.Literals([
+  "open", // the current socket opens and sends hello
+  "reply", // the server answers hello: snapshot for since=null, else resume
+  "change", // the server broadcasts a live change on the current socket
+  "drop", // the server drops the current socket
+  "stall", // eight seconds pass with no hello reply
+  "reconnect", // the backoff delay elapses
+  "resync", // a write times out and asks for server truth
+]);
+type Command = typeof Command.Type;
+
+interface Model {
+  phase: "connecting" | "open" | "synced" | "backoff";
+  /** A snapshot is owed: set by resync, cleared only by a snapshot frame. */
+  pending: boolean;
+  delivered: boolean;
+  sockets: number;
+  since: number | null;
+  seq: number;
+  events: SyncEvent[];
+}
+
+function runModel(commands: readonly Command[]): Promise<void> {
+  const m: Model = {
+    phase: "connecting",
+    pending: false,
+    delivered: false,
+    sockets: 1,
+    since: CURSOR,
+    seq: 0,
+    events: [],
+  };
+  const connect = (): void => {
+    m.sockets += 1;
+    m.phase = "connecting";
+    m.since = m.pending ? null : CURSOR;
+  };
+  const fail = (): void => {
+    if (!m.delivered)
+      m.events.push({
+        _tag: "InitialError",
+        error: new Error("sync socket closed before initial data"),
+      });
+    m.phase = "backoff";
+  };
+  return withHarness(
+    () => CURSOR,
+    ({ sockets, collected, diagnostics }, resync) =>
+      Effect.gen(function* () {
+        for (const [step, command] of commands.entries()) {
+          const ws = nth(sockets, sockets.length - 1);
+          switch (command) {
+            case "open":
+              if (m.phase !== "connecting") continue;
+              ws.driveOpen();
+              m.phase = "open";
+              break;
+            case "reply": {
+              if (m.phase !== "open") continue;
+              const message: ServerMessage =
+                m.since === null
+                  ? { type: "snapshot", seq: ++m.seq, nodes: [] }
+                  : { type: "resume", seq: ++m.seq, changes: [] };
+              ws.driveMessage(message);
+              if (message.type === "snapshot") m.pending = false;
+              m.delivered = true;
+              m.phase = "synced";
+              m.events.push({ _tag: "Message", message });
+              break;
+            }
+            case "change": {
+              if (m.phase !== "open" && m.phase !== "synced") continue;
+              const message: ServerMessage = {
+                type: "change",
+                seq: ++m.seq,
+                ops: [],
+              };
+              ws.driveMessage(message);
+              if (m.phase === "synced")
+                m.events.push({ _tag: "Message", message });
+              break;
+            }
+            case "drop":
+              if (m.phase !== "open" && m.phase !== "synced") continue;
+              ws.driveServerClose();
+              fail();
+              break;
+            case "stall":
+              if (m.phase !== "connecting" && m.phase !== "open") continue;
+              yield* TestClock.adjust(8_000);
+              fail();
+              break;
+            case "reconnect": {
+              if (m.phase !== "backoff") continue;
+              // A failed connection reports its retry last; wait out its delay.
+              const retry = diagnostics.at(-1);
+              if (retry?.event !== "retry")
+                throw new Error("no retry was scheduled");
+              yield* TestClock.adjust(retry.delayMs);
+              connect();
+              break;
+            }
+            case "resync":
+              yield* resync;
+              if (m.pending) break;
+              m.pending = true;
+              if (m.phase !== "backoff") connect();
+              break;
+          }
+          yield* settle;
+          const at = `after step ${step} (${command}) of ${commands.join(", ")}`;
+          expect(sockets.length, at).toBe(m.sockets);
+          expect(collected, at).toEqual(m.events);
+          if (m.phase === "open" || m.phase === "synced")
+            expect(helloOf(nth(sockets, m.sockets - 1)).since, at).toBe(
+              m.since,
+            );
+        }
+      }),
+  );
+}
+
+test("recovers to the model across generated resync and drop histories", async () => {
+  const result = await Effect.runPromise(
+    Arbitrary.checkEffect(
+      Arbitrary.array(Arbitrary.schema(Command), { maxLength: 30 }),
+      (commands) =>
+        Effect.isSuccess(Effect.tryPromise(() => runModel(commands))),
+      { seed: 20261214, runs: 100, size: 30 },
+    ),
+  );
+  // Replay the shrunk history so the failure shows its assertion diff.
+  if (result._tag === "Falsified") await runModel(result.shrunkInput);
+  expect(result._tag).toBe("Passed");
 });

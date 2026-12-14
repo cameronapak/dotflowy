@@ -1,0 +1,178 @@
+/**
+ * search_nodes contract between the Worker and the packaged CLI. The real MCP
+ * handler serves the built `dotflowy search --all` over loopback, so a change to
+ * either side of the wire fails here. The CLI's own negative cases (malformed,
+ * repeated, and duplicate pages) stay in cli/test/process.test.ts against
+ * fixtures; this file proves the two real ends still agree.
+ */
+
+import { expect, test } from "bun:test";
+import { Effect, Schema } from "effect";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { permissionsFor } from "../src/data/permissions";
+import { createNode } from "../src/data/tree";
+import { handleMcp } from "../worker/mcp";
+import { makeStore } from "../worker/mcp-store-fixture";
+
+const executable = resolve(import.meta.dir, "../cli/dist/main.js");
+const token = "contract-token-7f3a";
+
+test("built CLI search --all reads every real search_nodes page", async () => {
+  if (!existsSync(executable))
+    throw new Error("Build the CLI first: bun run test:contract");
+  const fake = makeStore([
+    createNode({ id: "p", text: "Project ||hidden-parent||" }),
+    createNode({ id: "other", text: "Ship elsewhere", prevSiblingId: "p" }),
+    ...[0, 1, 2].map((i) =>
+      createNode({
+        id: `t${i}`,
+        parentId: "p",
+        prevSiblingId: i === 0 ? null : `t${i - 1}`,
+        text: `Ship ${i} ||secret-${i}||`,
+        // A numbered node is never a task.
+        isTask: i !== 1,
+        kind: i === 1 ? "numbered" : null,
+      }),
+    ),
+  ]);
+  const calls: unknown[] = [];
+  let changeAfterFirstPage = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      expect(request.headers.get("authorization")).toBe(`Bearer ${token}`);
+      const body = Schema.decodeUnknownSync(
+        Schema.Struct({
+          method: Schema.String,
+          params: Schema.optional(Schema.Json),
+        }),
+      )(await request.clone().json());
+      if (body.method === "tools/call") {
+        calls.push(body.params);
+        if (changeAfterFirstPage && calls.length === 2)
+          fake.nodes.set(
+            "late",
+            createNode({
+              id: "late",
+              text: "Ship late",
+              prevSiblingId: "other",
+            }),
+          );
+      }
+      return Effect.runPromise(
+        handleMcp(
+          request,
+          fake.store,
+          permissionsFor({
+            plan: "unlimited",
+            admin: false,
+            scope: "read",
+            legacyLeaf: false,
+          }),
+        ),
+      );
+    },
+  });
+  const search = async () => {
+    const child = Bun.spawn(
+      [
+        "node",
+        executable,
+        "--server",
+        server.url.origin,
+        "search",
+        "ship",
+        "--node",
+        "p",
+        "--limit",
+        "2",
+        "--all",
+        "--json",
+      ],
+      {
+        env: {
+          ...process.env,
+          DOTFLOWY_TOKEN: token,
+          DOTFLOWY_NO_UPDATE_NOTIFIER: "1",
+          NO_COLOR: "1",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    return { code, stdout, stderr };
+  };
+  const row = (id: string, text: string, kind: "numbered" | null) => ({
+    id,
+    text,
+    kind,
+    isTask: kind === null,
+    completed: false,
+    locked: false,
+    mirrorOf: null,
+    path: ["Project [spoiler]"],
+  });
+  try {
+    const all = await search();
+    expect(all.stderr).toBe("");
+    expect(all.code).toBe(0);
+    expect(JSON.parse(all.stdout)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: [
+            '- [ ] "Ship 0 [spoiler]" (id: t0) — in: Project [spoiler]',
+            '- "Ship 1 [spoiler]" (id: t1, numbered) — in: Project [spoiler]',
+            '- [ ] "Ship 2 [spoiler]" (id: t2) — in: Project [spoiler]',
+          ].join("\n"),
+        },
+      ],
+      structuredContent: {
+        nodes: [
+          row("t0", "Ship 0 [spoiler]", null),
+          row("t1", "Ship 1 [spoiler]", "numbered"),
+          row("t2", "Ship 2 [spoiler]", null),
+        ],
+        nextCursor: null,
+      },
+    });
+    expect(all.stdout).not.toMatch(/secret-|hidden-parent/);
+    // Two real pages: the second repeats the scope with the server's cursor.
+    expect(calls).toEqual([
+      {
+        name: "search_nodes",
+        arguments: { query: "ship", nodeId: "p", limit: 2, numbered: true },
+      },
+      {
+        name: "search_nodes",
+        arguments: {
+          query: "ship",
+          nodeId: "p",
+          limit: 2,
+          cursor: expect.any(String),
+          numbered: true,
+        },
+      },
+    ]);
+
+    // The real server's stale-cursor refusal reaches the user unchanged.
+    calls.length = 0;
+    changeAfterFirstPage = true;
+    const stale = await search();
+    expect(stale.code).toBe(1);
+    expect(stale.stdout).toBe("");
+    expect(stale.stderr).toContain("Restart without the cursor.");
+    expect(stale.stderr).not.toContain(token);
+    expect(calls).toHaveLength(2);
+  } finally {
+    server.stop(true);
+  }
+}, 30_000);
