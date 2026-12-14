@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.30.1
+
+### Patch Changes
+
+- b6cb357: You can still manage your subscription in Settings if the next payment estimate contains an invalid date or currency.
+
 ## 3.30.0
 
 ### Minor Changes
