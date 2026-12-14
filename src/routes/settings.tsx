@@ -88,8 +88,8 @@ import {
   ResponsiveMenuTrigger,
 } from "../components/ui/responsive-menu";
 import { Switch } from "../components/ui/switch";
+import { UpdateNotifications } from "../components/update-notifications";
 import { formatBillingDate } from "../data/billing";
-import { saveCadence, useChangelog } from "../data/changelog-cursor";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
   retryEditorFeatures,
@@ -606,8 +606,6 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
 
 function AccountSection() {
   const { data: session } = useSession();
-  const { ready, cadence } = useChangelog();
-  const [saving, setSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   return (
     <Section title="Account">
@@ -617,35 +615,7 @@ function AccountSection() {
           description={session?.user.email ?? "…"}
           action={null}
         />
-        <SettingRow
-          title={<label htmlFor="changelog-cadence">What's new dot</label>}
-          description="Daily highlights new features the next day. Every update includes fixes. Changes that need your attention always show a dot, even when Off."
-          action={
-            <NativeSelect
-              id="changelog-cadence"
-              disabled={!ready || saving}
-              value={cadence}
-              onChange={async (event) => {
-                setSaving(true);
-                try {
-                  await saveCadence(event.target.value);
-                } catch {
-                  toast.error(
-                    "Couldn't save your update preference. Please try again.",
-                  );
-                } finally {
-                  setSaving(false);
-                }
-              }}
-            >
-              <NativeSelectOption value="daily">Daily</NativeSelectOption>
-              <NativeSelectOption value="every">
-                Every update
-              </NativeSelectOption>
-              <NativeSelectOption value="off">Off</NativeSelectOption>
-            </NativeSelect>
-          }
-        />
+        <UpdateNotifications />
         <SettingRow
           title="Connect Google"
           description="Add Google sign-in to this account."

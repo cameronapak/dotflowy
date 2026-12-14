@@ -147,19 +147,22 @@ test("a stale tab leaves a newer cursor alone and saves cadence independently", 
   const writes = await load(page, cursor("999.0.0"));
   await page.getByRole("button", { name: /Account and help/ }).click();
   await whatsNewItem(page).click();
-  await dialog(page)
-    .getByRole("link", { name: "Change how often you hear about updates" })
-    .click();
-  const preference = page.getByLabel("What's new dot");
-  await expect(preference).toBeInViewport();
+  const preference = dialog(page).getByRole("combobox", { name: /Notify me/ });
   await expect(preference).toHaveValue("daily");
   await preference.selectOption("every");
   await expect(preference).toBeEnabled();
-  await page.reload();
-  await expect(preference).toHaveValue("every");
-  await preference.selectOption("off");
-  await expect(preference).toBeEnabled();
-  await page.reload();
+  await page.goto("/settings#account");
+  const group = page.getByRole("group", { name: "Update notifications" });
+  const every = group.getByRole("radio", { name: "Every update" });
+  await expect(every).toBeChecked();
+  await every.press("ArrowDown");
+  const important = group.getByRole("radio", { name: "Important only" });
+  await expect(important).toBeChecked();
+  await expect(important).toBeEnabled();
+  await expect(important).toBeFocused();
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await page.getByRole("button", { name: /Account and help/ }).click();
+  await whatsNewItem(page).click();
   await expect(preference).toHaveValue("off");
   expect(writes).toEqual([]);
 });

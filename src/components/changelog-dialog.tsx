@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { ExternalLinkIcon } from "@/lib/icons";
@@ -19,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+import { UpdateNotifications } from "./update-notifications";
 
 /**
  * "What's new" — the in-app changelog (ADR 0046).
@@ -30,13 +30,11 @@ import {
  * Not a route: SPA mode prerenders only the shell, so an in-app `/changelog`
  * would be neither crawlable nor shareable, and everything under `AuthGate` is
  * authed-only anyway. The branded public page is `dotflowy.com/changelog`;
- * GitHub Releases stay the feed, linked at the bottom. Not the Tier-3 panel
+ * GitHub Releases stay the feed, linked in the header. Not the Tier-3 panel
  * either: `openPanel` is ADR 0031's containment boundary for untrusted Lane-B
  * code, and core chrome must not squat in the room built to hold it.
  *
- * Opening it marks everything read. That is the only write, and it is why the
- * badge can be trusted: the badge and the dialog cannot disagree about what
- * "seen" means.
+ * Opening it marks everything read, regardless of notification frequency.
  */
 
 /** The reader's axis, straight off the bump type — there is no `category` field
@@ -163,7 +161,14 @@ export function ChangelogDialog() {
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle>What's new</DialogTitle>
           <DialogDescription>
-            Every change to Dotflowy, newest first.
+            <a
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1"
+            >
+              All releases on GitHub <ExternalLinkIcon className="size-3.5" />
+            </a>
           </DialogDescription>
         </DialogHeader>
 
@@ -198,28 +203,9 @@ export function ChangelogDialog() {
           ))}
         </div>
 
-        <DialogFooter className="shrink-0 flex-col sm:flex-col">
-          <Link
-            to="/settings"
-            hash="account"
-            onClick={() => setOpen(false)}
-            className="self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          >
-            Change how often you hear about updates
-          </Link>
-          <div className="flex items-center justify-between">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                window.open(RELEASES_URL, "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLinkIcon />
-              All releases
-            </Button>
-            <Button onClick={() => setOpen(false)}>Done</Button>
-          </div>
+        <DialogFooter className="shrink-0 flex-row items-center justify-between sm:justify-between">
+          <UpdateNotifications compact />
+          <Button onClick={() => setOpen(false)}>Done</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

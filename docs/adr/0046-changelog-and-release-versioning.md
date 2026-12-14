@@ -89,11 +89,12 @@ the same collection syncs independently of the cursor, including on tab focus.
 | ready, `= latest`         | hidden                                             |
 | ready, known older cursor | count qualifying unread releases, once per release |
 
-**Daily** (missing preference) includes minor entries from completed America/Chicago
+**Daily summary** (missing preference) includes minor entries from completed America/Chicago
 days. Open tabs check the day each minute and on visibility changes. A missed day
 stays eligible until read. Today's features and patch-only releases stay quiet.
-**Every update** includes all unread releases immediately. **Off** suppresses
-ordinary updates. **Major entries always qualify immediately**, even under Off.
+**Every update** includes all unread releases immediately. **Important only**
+keeps just the changes that require action (stored as `off` for compatibility).
+**Major entries always qualify immediately** under every setting.
 The avatar dot and menu pill use the same count and disappear at zero.
 
 **Seeding silently is the load-bearing choice.** The first badge a user ever sees defines what the
@@ -111,8 +112,11 @@ without warning colors or an alert icon. It points readers to Changed entries an
 they need to take, not to danger. Check the entire unread range for that note.
 
 Opening the dialog marks every bundled release read regardless of cadence. Group
-the full feed by Chicago date with versions in small print. The footer links to
-Settings → Account (`/settings#account`) to change the dot frequency.
+the full feed by Chicago date with versions in small print. Settings → Account
+shows **Update notifications** as three radio choices with explanations. The
+dialog footer offers the same preference under **Notify me** so readers can
+change it without leaving the feed. The GitHub Releases link sits in the header
+to keep the footer on one row, including on phones.
 
 It is **not** the Tier-3 panel: `openPanel` is the containment boundary
 ([ADR 0031](./0031-two-lane-plugin-trust.md)) for plugin and Lane-B UI, and core chrome must not
