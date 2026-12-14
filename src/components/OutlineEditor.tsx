@@ -676,11 +676,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           Effect.asVoid,
         );
         const set = runningFibers.current;
-        let fiber: Fiber.Fiber<void, never>;
-        fiber = appRuntime.runFork(
-          guarded.pipe(Effect.ensuring(Effect.sync(() => set.delete(fiber)))),
-        );
+        const fiber = appRuntime.runFork(guarded);
         set.add(fiber);
+        // If runFork finished synchronously, addObserver fires immediately.
+        fiber.addObserver(() => set.delete(fiber));
       },
     }),
     [commands, navigateZoom, navigate],
