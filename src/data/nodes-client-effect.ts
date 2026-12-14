@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Context, Data, Effect } from "effect";
 
 import type { ChangeOp } from "./realtime";
 import type { Node } from "./schema";
@@ -37,6 +37,19 @@ import { getWriteClientId } from "./write-origin";
  */
 
 const ENDPOINT = `${outlineApi}/nodes`;
+
+/**
+ * The `fetch` every /api/nodes request goes through. Provide one with
+ * `Effect.provideService(NodesFetch, fetch)` to give a program its own
+ * transport, as the tests do. The default looks up `globalThis.fetch` on each
+ * call rather than once: the demo backend swaps `window.fetch` at boot, and
+ * Effect's `FetchHttpClient.Fetch` would cache whichever fetch it saw first.
+ */
+export const NodesFetch = Context.Reference<
+  (input: string, init: RequestInit) => Promise<Response>
+>("dotflowy/data/NodesFetch", {
+  defaultValue: () => (input, init) => globalThis.fetch(input, init),
+});
 
 /** A JSON-parsed value of unchecked shape — the domain `res.json()` produces. */
 type JsonValue =
@@ -136,22 +149,24 @@ function request(
   method: string,
   body: NodesRequestBody,
 ): Effect.Effect<Response, NodesError> {
-  return Effect.tryPromise({
-    // The signal comes from Effect's runtime: `timeoutOrElse` aborts it on
-    // timeout and `retry` aborts the current attempt before the next, so a
-    // superseded request is cancelled instead of left running.
-    try: (signal) =>
-      fetch(ENDPOINT, {
-        method,
-        headers: {
-          "content-type": "application/json",
-          "x-dotflowy-numbered": "true",
-        },
-        body: JSON.stringify(body),
-        signal,
-      }),
-    catch: (cause) => new NodesTransportError({ cause }),
-  }).pipe(
+  return Effect.flatMap(Effect.service(NodesFetch), (fetch) =>
+    Effect.tryPromise({
+      // The signal comes from Effect's runtime: `timeoutOrElse` aborts it on
+      // timeout and `retry` aborts the current attempt before the next, so a
+      // superseded request is cancelled instead of left running.
+      try: (signal) =>
+        fetch(ENDPOINT, {
+          method,
+          headers: {
+            "content-type": "application/json",
+            "x-dotflowy-numbered": "true",
+          },
+          body: JSON.stringify(body),
+          signal,
+        }),
+      catch: (cause) => new NodesTransportError({ cause }),
+    }),
+  ).pipe(
     (effect) =>
       withRequestBudget(
         effect,
