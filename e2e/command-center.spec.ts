@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   openSeededOutline,
   placeCaret,
+  replay,
   seedOutline,
   type SeedNode,
 } from "./fixtures";
@@ -629,7 +630,7 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
     "Deep",
     "After",
   ]);
-  await page.keyboard.press("ControlOrMeta+z");
+  await replay(page, "undo");
   await expect(rows).toHaveText(original);
 
   // A multi-node run moves as one block, keeps its order, and stays selected.
@@ -637,6 +638,8 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
   await text(page, "first").click();
   await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Shift+ArrowDown");
+  await expect(li("first")).toHaveAttribute("data-selected", "top");
+  await expect(li("deep")).toHaveAttribute("data-selected", "bottom");
   await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
   await expect(rows).toHaveText([
     "Before",
@@ -654,7 +657,7 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
   await page.getByRole("menuitem", { name: /^Move to top/ }).click();
   await expect(rows).toHaveText(original);
   await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+z");
+  await replay(page, "undo");
   await expect(rows).toHaveText([
     "Before",
     "Parent",
@@ -665,8 +668,7 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
     "Deep",
     "After",
   ]);
-  // History ignores a second undo until the first one's echo lands, so
-  // restore the original order with another edge move instead.
+  // Move the last sibling back on its own after restoring the block.
   await text(page, "last").click();
   await page.keyboard.press("Shift+ArrowDown");
   await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
@@ -692,7 +694,7 @@ test("move to top and bottom keep the selected subtree in its sibling group", as
     ]);
   }
   // Repeating an edge action is a no-op, with no extra undo step.
-  await page.keyboard.press("ControlOrMeta+z");
+  await replay(page, "undo");
   await expect(rows).toHaveText(original);
 
   // Find shares the actions and can move a whole top-level subtree.

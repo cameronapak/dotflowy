@@ -1,33 +1,15 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   applyFilter,
   holdDailyClaims,
   mockKeyboardViewport,
   placeCaret,
+  replay,
   seedOutline,
   STANDARD_TREE,
   type ApiNode,
 } from "./fixtures";
-
-// Text updates before replay finishes its persistence and caret/paint work.
-// Wait for the existing edit gate so a second shortcut is not intentionally ignored.
-async function replay(page: Page, kind: "undo" | "redo") {
-  const idle = () =>
-    expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const path = "/src/data/history.ts";
-          return (await import(path)).getHistoryState().busy;
-        }),
-      )
-      .toBe(false);
-  await idle();
-  await page.keyboard.press(
-    kind === "undo" ? "ControlOrMeta+z" : "ControlOrMeta+Shift+z",
-  );
-  await idle();
-}
 
 test("the first node after emptying the outline can be undone and redone", async ({
   page,

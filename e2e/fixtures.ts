@@ -65,6 +65,25 @@ export async function mockKeyboardViewport(page: Page) {
   });
 }
 
+// Rows update before history finishes restoring focus and selection. The editor
+// intentionally blocks input during that interval, including clicks on rows.
+export async function replay(page: Page, kind: "undo" | "redo") {
+  const idle = () =>
+    expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const path = "/src/data/history.ts";
+          return (await import(path)).getHistoryState().busy;
+        }),
+      )
+      .toBe(false);
+  await idle();
+  await page.keyboard.press(
+    kind === "undo" ? "ControlOrMeta+z" : "ControlOrMeta+Shift+z",
+  );
+  await idle();
+}
+
 /**
  * Focus `target` and collapse the caret at a source offset, or at either edge.
  * Set the Selection directly instead of pressing Home/End or clicking at a
