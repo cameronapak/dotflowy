@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.2
+
+### Patch Changes
+
+- aa475e6: Keep the line you're editing visible when the mobile keyboard opens with slash suggestions on a daily note.
+
 ## 3.29.1
 
 ### Patch Changes
