@@ -18,6 +18,11 @@ The DO uses **WebSocket Hibernation** (`ctx.acceptWebSocket`, never legacy `ws.a
 connections bill $0 duration; outgoing broadcasts are free. **Side-collections** (tag colors,
 daily index) stay query collections over `/api/kv` and still reconcile on tab focus.
 
+Each KV refresh replaces a complete collection. Validate the whole response with the collection's
+row schema before reconciliation. Reject a malformed snapshot rather than filtering out bad rows:
+omissions count as deletions. Preserve extra fields so an older client can round-trip newer data.
+For shared `account-prefs`, select the editor's keys before validating those rows (ADR 0064).
+
 **The DO routing key must never be an email.** A DO name is _permanent_ (no rename), so keying it
 off a mutable value would orphan a user's whole outline on an email or auth-provider change.
 `resolveUserId()` returns the session's stable **`session.user.id`** (the lone exception is the

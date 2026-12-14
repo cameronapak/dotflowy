@@ -9,6 +9,7 @@ test("Daily adopts only confirmed claim winners without an ordinary mapping writ
   });
   const indexStarted = Promise.withResolvers<void>();
   const indexRead = Promise.withResolvers<Response>();
+  let refresh: Response | undefined;
   let claims = 0;
   const ordinaryWrites: string[] = [];
   globalThis.fetch = Object.assign(
@@ -16,7 +17,7 @@ test("Daily adopts only confirmed claim winners without an ordinary mapping writ
       const url = new URL(String(input), "http://fixture");
       if (init?.method === "GET") {
         indexStarted.resolve();
-        return indexRead.promise;
+        return refresh?.clone() ?? indexRead.promise;
       }
       if (url.searchParams.get("op") === "claim") {
         claims++;
@@ -44,6 +45,7 @@ test("Daily adopts only confirmed claim winners without an ordinary mapping writ
     });
     for (response of [
       new Response("unavailable", { status: 503 }),
+      Response.json({}),
       Response.json({ value: null }),
       Response.json({ value: { key: "2026-07-09", nodeId: "wrong-key" } }),
       Response.json({ value: { key: "2026-07-08", nodeId: "" } }),
@@ -51,6 +53,22 @@ test("Daily adopts only confirmed claim winners without an ordinary mapping writ
       await expect(claimMapping("2026-07-08", "second")).rejects.toThrow();
       expect(dailyIndexCollection.get("2026-07-08")?.nodeId).toBe("first");
     }
+    // A refresh replaces the whole index. Never adopt even the valid prefix
+    // of a broken snapshot or discard the previous confirmed mapping.
+    refresh = Response.json([
+      { key: "2026-07-09", nodeId: "next" },
+      { key: "2026-07-10", nodeId: 42 },
+    ]);
+    await expect(
+      dailyIndexCollection.utils.refetch({ throwOnError: true }),
+    ).rejects.toThrow();
+    expect(dailyIndexCollection.get("2026-07-08")?.nodeId).toBe("first");
+    expect(dailyIndexCollection.get("2026-07-09")).toBeUndefined();
+    refresh = Response.json([{ key: "2026-07-09", nodeId: "next", future: 1 }]);
+    await dailyIndexCollection.utils.refetch({ throwOnError: true });
+    expect(dailyIndexCollection.get("2026-07-09")?.nodeId).toBe("next");
+    expect(dailyIndexCollection.get("2026-07-09")).toHaveProperty("future", 1);
+    expect(dailyIndexCollection.get("2026-07-08")).toBeUndefined();
     expect(ordinaryWrites).toEqual([]);
   } finally {
     indexRead.resolve(Response.json([]));

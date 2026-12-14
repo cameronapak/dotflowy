@@ -49,7 +49,7 @@ export const DAILY_CONTAINER_TEXT = "Daily";
 const dailyRowSchema = Schema.Struct({
   /** `YYYY-MM-DD` (local) for a day, or {@link CONTAINER_KEY}. */
   key: Schema.String,
-  nodeId: Schema.String,
+  nodeId: Schema.NonEmptyString,
 });
 
 export type DailyRow = Schema.Schema.Type<typeof dailyRowSchema>;
@@ -61,7 +61,7 @@ export const dailyIndexCollection = createCollection(
     id: "daily-index",
     queryKey: ["kv", KV],
     queryClient,
-    queryFn: () => kvFetch<DailyRow>(KV),
+    queryFn: () => kvFetch(KV, dailyRowSchema),
     getKey: (row: DailyRow) => row.key,
     schema: Schema.toStandardSchemaV1(dailyRowSchema),
     // Insert and update both upsert the whole row (tiny key->value items).
@@ -172,10 +172,9 @@ export async function claimMapping(
   // A pending initial snapshot must settle before adopting its newer claim.
   await dailyIndexCollection.preload();
   const row = await Effect.runPromise(
-    kvGetOrCreateE<unknown>(KV, key, { key, nodeId: candidate }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(dailyRowSchema)),
+    kvGetOrCreateE(KV, key, { key, nodeId: candidate }, dailyRowSchema).pipe(
       Effect.filterOrFail(
-        (row) => row.key === key && row.nodeId.length > 0,
+        (row) => row.key === key,
         () => new Error("daily claim returned an invalid identity"),
       ),
     ),

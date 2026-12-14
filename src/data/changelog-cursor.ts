@@ -56,7 +56,7 @@ export const changelogCursorCollection = createCollection(
     id: "changelog-cursor",
     queryKey: ["kv", KV],
     queryClient,
-    queryFn: () => kvFetch<ChangelogCursorRow>(KV),
+    queryFn: () => kvFetch(KV, cursorSchema),
     getKey: (row: ChangelogCursorRow) => row.id,
     schema: Schema.toStandardSchemaV1(cursorSchema),
     onInsert: async ({ transaction }) => {

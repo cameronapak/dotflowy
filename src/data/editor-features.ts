@@ -142,7 +142,7 @@ const collection = createCollection(
     queryFn: async () => {
       // account-prefs also contains internal retirement records. Decode only
       // our namespaced rows; never overwrite or expose unrelated preferences.
-      const values = await kvFetch<unknown>("account-prefs");
+      const values = await kvFetch("account-prefs", Schema.Unknown);
       const decoded = await Effect.runPromise(
         Schema.decodeUnknownEffect(Schema.Array(rowSchema))(
           values.filter(isPreferenceKey),

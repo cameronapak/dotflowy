@@ -17,12 +17,16 @@
  * CONTRIBUTING.md "typed-error channel in Effect" and ADR 0012.
  */
 
+import type { Schema } from "effect";
+
 import { kvDeleteE, kvFetchE, kvPutE, runPromise } from "./kv-client-effect";
 
 /** Complete state for one collection (the query collection treats it as
  *  authoritative, so the Worker returns every owned row). */
-export const kvFetch = <T>(collection: string): Promise<T[]> =>
-  runPromise(kvFetchE<T>(collection));
+export const kvFetch = <T>(
+  collection: string,
+  row: Schema.Schema<T>,
+): Promise<T[]> => runPromise(kvFetchE(collection, row));
 
 /** Upsert rows (insert + update both map here — the items are tiny). */
 export const kvPut = (

@@ -39,7 +39,7 @@ const savedQuerySchema = Schema.Struct({
   /** The raw `?q=` filter string. */
   query: Schema.String,
   /** Epoch ms at save time -- the newest-first sort key. */
-  createdAt: Schema.Number,
+  createdAt: Schema.Finite,
 });
 
 export type { SavedQueryRow };
@@ -51,7 +51,7 @@ export const savedQueriesCollection = createCollection(
     id: "saved-queries",
     queryKey: ["kv", KV],
     queryClient,
-    queryFn: () => kvFetch<SavedQueryRow>(KV),
+    queryFn: () => kvFetch(KV, savedQuerySchema),
     getKey: (row: SavedQueryRow) => row.id,
     schema: Schema.toStandardSchemaV1(savedQuerySchema),
     // Insert and update both upsert the whole row (tiny key->value items).

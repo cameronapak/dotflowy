@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
 
 import { outlineApi } from "./outline-api";
 import { transportRetries, withRequestBudget } from "./request-policy";
@@ -24,26 +24,6 @@ import { transportRetries, withRequestBudget } from "./request-policy";
  */
 
 const ENDPOINT = `${outlineApi}/kv`;
-
-/** A JSON-parsed value of unchecked shape — the domain `res.json()` produces. */
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
-
-/** Type-guard predicate for the `{ value: T }` claim envelope. */
-const isValueEnvelope = (data: JsonValue): data is { value: JsonValue } =>
-  typeof data === "object" && data !== null && "value" in data;
-
-/** typeof name for a JSON-parsed value (null and array report "object"). */
-const jsonTypeOf = (value: JsonValue): string => {
-  const tag = Object.prototype.toString.call(value).slice(8, -1);
-  if (tag === "Null" || tag === "Array") return "object";
-  return tag.toLowerCase();
-};
 
 const url = (collection: string) =>
   `${ENDPOINT}?collection=${encodeURIComponent(collection)}`;
@@ -118,35 +98,35 @@ function request<A>(
   );
 }
 
-function readJson(collection: string, res: Response) {
-  return Effect.tryPromise({
-    try: (): Promise<JsonValue> => res.json(),
-    catch: (cause) => new KvTransportError({ collection, cause }),
+function readJson<A>(
+  collection: string,
+  res: Response,
+  schema: Schema.Schema<A>,
+) {
+  return Effect.gen(function* () {
+    const data: unknown = yield* Effect.tryPromise({
+      try: () => res.json(),
+      catch: (cause) => new KvTransportError({ collection, cause }),
+    });
+    // Validate in place: whole-row upserts must keep fields from newer clients.
+    if (!Schema.is(schema)(data))
+      return yield* new KvTransportError({
+        collection,
+        cause: new Error("Invalid KV response"),
+      });
+    return data;
   });
 }
 
 // --- Public API (Effect-shaped) ---------------------------------------------
 
-/** Fetch a whole collection. */
+/** A partial result would delete omitted rows during reconciliation. */
 export function kvFetchE<T>(
   collection: string,
+  row: Schema.Schema<T>,
 ): Effect.Effect<T[], KvTransportError | KvResponseError | KvTimeoutError> {
   return request({ collection, method: "GET" }, (res) =>
-    readJson(collection, res).pipe(
-      // Validate the parsed shape before the cast: a non-array body is a contract
-      // violation (server bug / proxy 200 with an HTML error page), not a success.
-      Effect.flatMap((data) =>
-        // SAFETY: Array.isArray has narrowed data; element shape is the caller's T by the /api/kv contract for that collection.
-        Array.isArray(data)
-          ? Effect.succeed(data as T[])
-          : Effect.fail(
-              new KvTransportError({
-                collection,
-                cause: new Error(`expected an array, got ${jsonTypeOf(data)}`),
-              }),
-            ),
-      ),
-    ),
+    readJson(collection, res, Schema.mutable(Schema.Array(row))),
   );
 }
 
@@ -181,6 +161,7 @@ export function kvGetOrCreateE<T>(
   collection: string,
   key: string,
   value: T,
+  row: Schema.Schema<T>,
 ): Effect.Effect<T, KvTransportError | KvResponseError | KvTimeoutError> {
   return request(
     {
@@ -190,26 +171,8 @@ export function kvGetOrCreateE<T>(
       suffix: "&op=claim",
     },
     (res) =>
-      readJson(collection, res).pipe(
-        // Validate the { value: T } envelope before unwrapping: a missing/malformed
-        // value would otherwise surface as `undefined` success and deref badly at
-        // the caller (claimMapping reads row.nodeId). Coerce to a transport error so
-        // claimMapping rejects instead of adopting an unconfirmed identity.
-        Effect.flatMap((data) => {
-          if (!isValueEnvelope(data)) {
-            return Effect.fail(
-              new KvTransportError({
-                collection,
-                cause: new Error(
-                  `expected { value } envelope, got ${jsonTypeOf(data)}`,
-                ),
-              }),
-            );
-          }
-          // SAFETY: data passed the object, null, and "value" in data checks; the server returns the
-          // authoritative stored claim, T-shaped because every writer of the collection stores T.
-          return Effect.succeed(data.value as T);
-        }),
+      readJson(collection, res, Schema.Struct({ value: row })).pipe(
+        Effect.map((claim) => claim.value),
       ),
   );
 }
