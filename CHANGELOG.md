@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.29.3
+
+### Patch Changes
+
+- cbdc014: One stalled email no longer holds up everyone else's API key expiration reminders.
+
 ## 3.29.2
 
 ### Patch Changes
