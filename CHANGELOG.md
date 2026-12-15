@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.2
+
+### Patch Changes
+
+- bcb35b3: Tag filters now find `#Work` and `#work` together. PR numbers, punctuation-only names, and six- or eight-digit hex colors that mix letters and numbers stay searchable as text without cluttering tag suggestions.
+
 ## 3.31.1
 
 ### Patch Changes

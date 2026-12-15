@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.5.2
+
+### Patch Changes
+
+- bcb35b3: Clarify that `dotflowy search` matches whole tag names regardless of capitalization.
+
 ## 0.5.1
 
 ### Patch Changes
