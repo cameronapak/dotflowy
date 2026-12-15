@@ -537,6 +537,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     backend.control("inspect", user.id);
   const protocol: unknown[] = [];
   let dropChanges = false;
+  let offline: Promise<void> | undefined;
   let recoveryHeld = false;
   let recoverySnapshots = 0;
   let deliveredSnapshots = 0;
@@ -551,6 +552,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     server.onMessage(async (raw) => {
       const frame = JSON.parse(String(raw));
       protocol.push(frame);
+      if (offline) await offline;
       if (
         dropChanges &&
         frame.type === "change" &&
@@ -656,10 +658,10 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     );
     dropChanges = false;
 
-    // A later peer update must become visible: an overlay retained forever is wrong too.
+    // Peer text must replace a stale focused value before the next keystroke.
+    await placeCaret(editor(page, split.id), "end");
     await placeCaret(editor(peer, split.id), "end");
     await peer.keyboard.type("-peer");
-    await editor(page, "rapid").click();
     await expect(editor(page, split.id)).toHaveText("D-peer");
 
     // No readiness/focus waits between these native edits. Field generations
@@ -747,6 +749,76 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
       info.outputPath("committed-outline.json"),
       JSON.stringify(afterUndo, null, 2),
     );
+
+    // Lose the first send, then reconnect. Both the text
+    // retry and the queued split were planned against the unsplit BC.
+    let reconnect!: () => void;
+    offline = new Promise<void>((resolve) => {
+      reconnect = resolve;
+    });
+    let attempts = 0;
+    await page.route("**/api/nodes", async (route) => {
+      if (++attempts === 1) return route.abort("internetdisconnected");
+      await offline;
+      await route.continue();
+    });
+    const patch = page.waitForResponse(
+      (r) => r.url().endsWith("/api/nodes") && r.request().method() === "PATCH",
+    );
+    const batch = page.waitForResponse(
+      (r) => r.url().endsWith("/api/nodes") && r.request().method() === "POST",
+    );
+    await placeCaret(editor(page, suffix.id), 1);
+    await page.keyboard.type("x");
+    await page.keyboard.press("Enter");
+    await expect(editor(page, suffix.id)).toHaveText("Bx");
+    await placeCaret(editor(peer, suffix.id), 1);
+    await peer.keyboard.press("Enter");
+    await expect
+      .poll(
+        async () =>
+          (await inspect()).nodes.find((n) => n.id === suffix.id)?.text,
+      )
+      .toBe("B");
+    const saved = await inspect();
+    const tail = saved.nodes.find((n) => n.prevSiblingId === suffix.id)!;
+    expect(tail.text).toBe("C");
+    reconnect();
+    await page.keyboard.press("ControlOrMeta+z");
+    expect([(await patch).status(), (await batch).status()]).toEqual([
+      409, 409,
+    ]);
+    await expect(editor(page, tail.id)).toHaveText("C");
+    await page.reload();
+    await expect(editor(page, suffix.id)).toHaveText("B");
+    await expect(editor(page, tail.id)).toHaveText("C");
+    expect((await inspect()).nodes).toEqual(saved.nodes);
+
+    // Splitting D-peer only needs to relink EF, not rewrite its text.
+    offline = new Promise<void>((resolve) => {
+      reconnect = resolve;
+    });
+    await placeCaret(editor(page, split.id), 1);
+    await page.keyboard.press("Enter");
+    await expect(editor(page, split.id)).toHaveText("D");
+    await placeCaret(editor(peer, newer.id), "end");
+    await peer.keyboard.type("!");
+    await expect
+      .poll(
+        async () =>
+          (await inspect()).nodes.find((n) => n.id === newer.id)?.text,
+      )
+      .toBe("EF!");
+    reconnect();
+    await expect(editor(peer, split.id)).toHaveText("D");
+    const merged = (await inspect()).nodes;
+    const right = merged.find((n) => n.prevSiblingId === split.id)!;
+    expect(right.text).toBe("-peer");
+    expect(merged.find((n) => n.id === newer.id)).toMatchObject({
+      text: "EF!",
+      prevSiblingId: right.id,
+    });
+    await expect(editor(page, newer.id)).toHaveText("EF!");
   } finally {
     releaseSnapshot();
     await writeFile(

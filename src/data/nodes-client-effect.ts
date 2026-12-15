@@ -29,9 +29,8 @@ import { getWriteClientId } from "./write-origin";
  *    promise rejects: network drop, abort) retry. A received response — even a
  *    5xx — resolves the fetch, so the `res.ok` check sits AFTER `retry` and is
  *    NOT retried (a 500 is deterministic; retrying amplifies a broken write).
- *    Retrying the committed-but-lost-ack case is safe: every DO op is an
- *    absolute upsert/delete keyed by id (worker/outline-do.ts putNode/
- *    deleteNodeRow), so re-applying a batch is idempotent on state. Guarded
+ *    Retries retain the original text or structural base. Absolute writes
+ *    alone are not idempotent across an intervening peer edit. Guarded
  *    history restores do NOT retry: a committed first attempt advances seq,
  *    so retrying its precondition would misreport success as a stale failure.
  *  - Timeout: `Effect.timeoutOrElse` turns a stall into a typed `NodesTimeoutError`.
@@ -61,12 +60,23 @@ type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
+export type FieldUpdate = {
+  id: string;
+  changes: Partial<Node>;
+  expectedText?: string;
+};
+
 /** Request bodies /api/nodes accepts, one shape per verb. */
 type NodesRequestBody =
   | { nodes: Node[]; clientId: string }
-  | { updates: { id: string; changes: Partial<Node> }[]; clientId: string }
+  | { updates: FieldUpdate[]; clientId: string }
   | { ids: string[]; clientId: string }
-  | { ops: ChangeOp[]; clientId: string; expectedSeq?: number };
+  | {
+      ops: ChangeOp[];
+      clientId: string;
+      expectedSeq?: number;
+      baseSeq?: number;
+    };
 
 const decodeAck = Schema.decodeUnknownEffect(
   Schema.Struct({ seq: OutlineSeqSchema }),
@@ -221,7 +231,7 @@ export const createNodesE = (nodes: Node[]): Effect.Effect<void, NodesError> =>
 
 /** Field-edit PATCH (text, completed, …) — one or more `{ id, changes }`. */
 export const updateNodesE = (
-  updates: { id: string; changes: Partial<Node> }[],
+  updates: FieldUpdate[],
 ): Effect.Effect<{ seq: number }, NodesError> =>
   request("PATCH", { updates, clientId: getWriteClientId() }, decodeSeq);
 
@@ -239,12 +249,14 @@ export const deleteNodesE = (ids: string[]): Effect.Effect<void, NodesError> =>
 export const sendBatchE = (
   ops: ChangeOp[],
   expectedSeq?: number,
+  baseSeq?: number,
 ): Effect.Effect<{ seq: number }, NodesError> => {
   const body: Extract<NodesRequestBody, { ops: ChangeOp[] }> = {
     ops,
     clientId: getWriteClientId(),
   };
   if (expectedSeq !== undefined) body.expectedSeq = expectedSeq;
+  else if (baseSeq !== undefined) body.baseSeq = baseSeq;
   return request("POST", body, decodeSeq);
 };
 

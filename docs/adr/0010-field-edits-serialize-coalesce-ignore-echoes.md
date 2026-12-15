@@ -31,13 +31,30 @@ closes for structural writes (see [ADR 0009: Atomic structural writes](./0009-at
   bullet bills a handful of requests, not 40. There is **no artificial debounce latency**: the
   optimistic overlay is already on screen, and we only ever batch what is already in flight.
 - **Ignore echo-driven repaints on the focused bullet (`collection.ts` `echoedText` +
-  `editor-decoration.ts` `useStoredTextDecoration`).** The sync path records the last server-echoed text per node (`echoedTextFor`).
+  `editor-decoration.ts` `useStoredTextDecoration`).** Only this page's own frames set `echoedTextFor`.
+  A peer frame clears it so the focused row can display the peer's text before the next keystroke.
   While THIS bullet is focused the `contentEditable` is the source of truth, so the effect skips its
   repaint when the incoming `node.text` equals that last echo — i.e. the network reflecting your own
   (possibly stale/out-of-order) keystrokes back. The discriminator works because a LOCAL change
   (undo/redo restore, a slash insert) writes a value that does NOT match the latest echo and so still
   repaints; the echo only matches AFTER the local change has itself echoed. Reconciliation for the
   skipped case resumes on blur (`onBlur` re-reads the DOM).
+
+**Reconnect after a peer edit.** A queued text PATCH can overwrite a peer's saved split before
+Undo runs. For each edited bullet the browser keeps the first `expectedText` and the last desired
+text in the generation. Before writing any rows the DO checks that the stored text still matches
+the starting value or already equals the desired value (a retry after a lost reply). Otherwise
+it rejects the generation with 409 and the browser rolls back. Edits to other bullets or other
+fields do not invalidate that text comparison.
+
+**Recovery after rejection.** Once a text PATCH fails (including exhausted retries), keep the
+nonempty text from the failed generation in this browser's local storage under the signed-in
+account. Contiguous edits to the same draft replace its intermediate text. Blocked or full
+storage leaves a tab-only copy with a warning. Review lets the user copy, discard, or append a
+new Home bullet with a stable ID and a sequence check. Never replay the rejected edit over the
+original. Remove the draft after confirmed persistence, explicit discard, or account deletion
+on this device. Clearing site data also removes it. This isn't an offline queue: closing the
+tab before failure, structural operations and session Undo history aren't covered.
 
 **A third race, found later: the superseded render.** The store-sync effect runs after a render,
 not with it. A keystroke can land between a render's commit and that render's effect. By then the

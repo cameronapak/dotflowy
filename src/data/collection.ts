@@ -143,8 +143,8 @@ type SeqWaiter = { seq: number; resolve: () => void };
 const seqWaiters = new Set<SeqWaiter>();
 
 /**
- * The last `text` value the SYNC channel applied for each node id (a live change
- * or resume frame -- i.e. the server's echo of some edit). The focused bullet
+ * The last synced text per node, only while it came from this page. A peer's
+ * edit must repaint even a focused row after a rejected save. The focused bullet
  * uses this to tell an echo-driven store change from a local one: while you are
  * typing, the contentEditable DOM is authoritative, so a store change whose text
  * equals the echo we just received is the network reflecting your own (possibly
@@ -486,8 +486,9 @@ export const nodesCollection = createCollection({
         seq: number,
         clientId?: string,
       ): void => {
+        const fromThisPage = clientId === getWriteClientId();
         if (
-          clientId !== getWriteClientId() &&
+          !fromThisPage &&
           ops.some((op) => {
             if (op.op === "delete") return syncedNodes.has(op.key);
             const previous = syncedNodes.get(op.value.id);
@@ -499,7 +500,7 @@ export const nodesCollection = createCollection({
           resetExternalHistory();
         begin();
         for (const op of ops) {
-          if (clientId === getWriteClientId()) {
+          if (fromThisPage) {
             const key = op.op === "delete" ? op.key : op.value.id;
             const own = ownWrites.get(key);
             if (
@@ -518,7 +519,8 @@ export const nodesCollection = createCollection({
             const value = withNodeDefaults(op.value);
             write({ type: op.op, value: withAckedFields(value, seq) });
             syncedNodes.set(value.id, value);
-            echoedText.set(op.value.id, op.value.text);
+            if (fromThisPage) echoedText.set(value.id, value.text);
+            else echoedText.delete(value.id);
           }
         }
         metadata?.collection.set("cursor", seq);
@@ -753,6 +755,7 @@ export const nodesCollection = createCollection({
         transaction.mutations.map((m) => ({
           id: m.key as string,
           changes: m.changes as Partial<Node>,
+          expectedText: "text" in m.changes ? m.original.text : undefined,
         })),
       ),
     );

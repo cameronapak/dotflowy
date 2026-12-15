@@ -15,7 +15,7 @@ fast follow-up edit computed against the half-applied state, persists a fan/dang
 — moves, indent/outdent — were always one PATCH = one frame, which is why _reordering_ never
 corrupted; the damage clustered in create/delete-heavy areas.)
 
-**The cure — `runStructural` (`structural.ts`), two properties, both required:**
+**The guarantees of `runStructural` (`structural.ts`):**
 
 - **P1 (atomic):** wrap every tree-shape edit so all its `nodesCollection.insert/update/delete`
   calls join ONE `createTransaction`, whose `mutationFn` ships them as a single `persistBatchE` →
@@ -34,6 +34,14 @@ corrupted; the damage clustered in create/delete-heavy areas.)
   of a shared follower be overwritten by the earlier batch's stale one — a persisted fan, the exact
   bug, despite atomic frames. Serializing makes logical order == persisted order; the overlay is
   already on screen so the added round-trip is invisible.
+- **P4 (reject stale plans):** two devices can split the same bullet offline and each send a
+  valid batch. Accepting both gives two successors the same predecessor. Ordinary browser batches
+  keep the applied `baseSeq` from before the first mutation, even through retries. Inside the write
+  transaction the DO requires every intervening frame to be retained. The page already sees its
+  own queued edits. Across peer edits, accept a simple split only if the halves still reconstruct
+  the saved source and its immediate follower has not moved. Relink that follower using its live
+  text. Other stale structural edits roll back. History still requires an exact `expectedSeq` match. Older
+  clients that omit both preconditions retain the previous behavior.
 
 Field generations and structural writes now share that send order. Each structural submission
 closes the open field generation before reserving its position. Otherwise an earlier PATCH could

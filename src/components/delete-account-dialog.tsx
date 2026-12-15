@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { LoaderIcon, WarningIcon } from "@/lib/icons";
 
+import { deleteAccountDrafts } from "../data/save-failure";
 import { deleteUser, hardReset } from "../lib/auth-client";
 import { Button } from "./ui/button";
 import {
@@ -71,6 +72,7 @@ export function DeleteAccountDialog({
       return;
     }
     // Deleted. Tear everything down and land signed out.
+    deleteAccountDrafts();
     hardReset("/");
   }
 

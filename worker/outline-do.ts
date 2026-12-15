@@ -45,7 +45,7 @@ import {
 import { canResumeChangelog, planChangeFrames } from "./changelog";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import { legacyNumberedFrame, touchesNumbered } from "./numbered-compat";
-import { planAddSubtreeToDaily } from "./outline-ops";
+import { planAddSubtreeToDaily, rebaseSplit } from "./outline-ops";
 import { batchExceedsNodeLimit, countNetGrowth } from "./plan";
 import { APP_VERSION } from "./version";
 import { NodeChangesSchema } from "./wire";
@@ -508,6 +508,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     expectedSeq?: number,
     allowLockChanges = false,
     supportsNumbered = true,
+    baseSeq?: number,
   ): number | null | "stale" | "locked" | "upgrade" {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
@@ -517,6 +518,28 @@ export class UserOutlineDO extends DurableObject<Env> {
       if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
         return "stale" as const;
       const current = this.getNodes();
+      // Earlier writes from this page are already in its optimistic view.
+      // Across peer edits only replay a split we can prove still fits.
+      if (baseSeq !== undefined) {
+        const gap = this.currentSeq() - baseSeq;
+        if (gap !== 0) {
+          if (!clientId || gap < 0 || gap > CHANGELOG_KEEP)
+            return "stale" as const;
+          const { total, own } = this.sql
+            .exec<{ total: number; own: number }>(
+              "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE clientId = ?) AS own FROM changelog WHERE seq > ?",
+              clientId,
+              baseSeq,
+            )
+            .one();
+          if (total !== gap) return "stale" as const;
+          if (own !== gap) {
+            const split = rebaseSplit(current, ops);
+            if (!split) return "stale" as const;
+            ops = split;
+          }
+        }
+      }
       if (
         !supportsNumbered &&
         touchesNumbered(
@@ -989,7 +1012,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     clientId?: string,
     allowLockChanges = false,
     supportsNumbered = true,
-  ): number | "locked" | "upgrade" {
+  ): number | "locked" | "upgrade" | "stale" {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
       const current = this.getNodes();
@@ -1008,6 +1031,24 @@ export class UserOutlineDO extends DurableObject<Env> {
         return "upgrade" as const;
       if (validateLockedPatches(current, updates, allowLockChanges))
         return "locked" as const;
+      // A lost acknowledgement may retry an already committed text value.
+      const expected = new Map(
+        updates
+          .filter((u) => u.expectedText !== undefined)
+          .map((u) => [u.id, u]),
+      );
+      for (const node of current) {
+        if (!expected.size) break;
+        const update = expected.get(node.id);
+        if (!update) continue;
+        if (
+          node.text !== update.expectedText &&
+          node.text !== update.changes.text
+        )
+          return "stale" as const;
+        expected.delete(node.id);
+      }
+      if (expected.size) return "stale" as const;
       const ops: ChangeOp[] = [];
       for (const u of updates) {
         const sets: string[] = [];
@@ -1034,7 +1075,8 @@ export class UserOutlineDO extends DurableObject<Env> {
       }
       return this.recordChange(ops, clientId);
     });
-    if (frames === "locked" || frames === "upgrade") return frames;
+    if (frames === "locked" || frames === "upgrade" || frames === "stale")
+      return frames;
     return this.broadcastChange(frames);
   }
 

@@ -24,6 +24,7 @@ import { Schema, Struct } from "effect";
 import {
   ChangeOpSchema,
   NodeSchema,
+  OutlineSeqSchema,
   WeekStartSchema,
 } from "../src/data/wire-schema";
 
@@ -38,9 +39,8 @@ export const NodesPostBody = Schema.Struct({
   ops: Schema.optional(Schema.Array(ChangeOpSchema)),
   nodes: Schema.optional(Schema.Array(NodeSchema)),
   clientId: Schema.optional(Schema.String),
-  expectedSeq: Schema.optional(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
+  expectedSeq: Schema.optional(OutlineSeqSchema),
+  baseSeq: Schema.optional(OutlineSeqSchema),
 });
 
 // Unknown fields remain ignored. Node identity and write-once provenance are
@@ -54,6 +54,7 @@ export const NodesPatchBody = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       changes: NodeChangesSchema,
+      expectedText: Schema.optional(Schema.String),
     }),
   ),
   clientId: Schema.optional(Schema.String),

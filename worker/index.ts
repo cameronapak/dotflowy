@@ -305,7 +305,7 @@ class RouteNotFound extends Data.TaggedError("RouteNotFound")<{
  */
 class NodeLimitExceeded extends Data.TaggedError("NodeLimitExceeded")<{}> {}
 
-/** A history replay was planned against an older authoritative sequence. */
+/** The edit would overwrite a newer outline state. */
 class StaleOutlineWrite extends Data.TaggedError("StaleOutlineWrite")<{}> {}
 
 /** An ordinary write would change owner-locked content. */
@@ -455,10 +455,8 @@ function handleNodes(
         return json(supportsNumbered ? nodes : nodes.map(legacyNumberedNode));
       }
       case "POST": {
-        const { ops, nodes, clientId, expectedSeq } = yield* decodeBody(
-          request,
-          NodesPostBody,
-        );
+        const { ops, nodes, clientId, expectedSeq, baseSeq } =
+          yield* decodeBody(request, NodesPostBody);
         // Atomic-batch path: a single structural mutation arrives as a list of
         // ops and persists as ONE DO frame (one seq, one broadcast). Reply with
         // that seq so the client can hold its optimistic overlay until the frame
@@ -495,6 +493,7 @@ function handleNodes(
                 expectedSeq,
                 scope("outline.lock"),
                 supportsNumbered,
+                baseSeq,
               ) as Promise<number | null | "stale" | "locked" | "upgrade">,
           );
           if (seq === "upgrade")
@@ -542,8 +541,9 @@ function handleNodes(
               clientId,
               scope("outline.lock"),
               supportsNumbered,
-            ) as Promise<number | "locked" | "upgrade">,
+            ) as Promise<number | "locked" | "upgrade" | "stale">,
         );
+        if (seq === "stale") return yield* Effect.fail(new StaleOutlineWrite());
         if (seq === "upgrade")
           return yield* Effect.fail(new ClientUpgradeRequired());
         if (seq === "locked") return yield* Effect.fail(new NodeLocked());

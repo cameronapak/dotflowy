@@ -16,7 +16,7 @@
  * uses — so the two sides can't drift.
  */
 
-import { Data } from "effect";
+import { Data, Schema } from "effect";
 
 import type { NodeKind } from "../src/data/schema";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -45,6 +45,7 @@ import {
   trueSourceOf,
   wouldMirrorCycle,
 } from "../src/data/tree";
+import { NodeSchema } from "../src/data/wire-schema";
 import { queryOperators } from "../src/plugins/filter-operators";
 
 export { buildTreeIndex, trueSourceOf };
@@ -174,6 +175,63 @@ function updateOp(
 }
 
 // --- Write planners -----------------------------------------------------------
+
+const sameNode = Schema.toEquivalence(NodeSchema);
+
+/** Recognize splitNode's insert, optional follower relink and source edit.
+ * Only reuse a stale plan if the two halves still spell the live source and
+ * the same slot is free. Never write the old follower's text over a peer edit. */
+export function rebaseSplit(
+  current: readonly Node[],
+  ops: readonly ChangeOp[],
+): ChangeOp[] | null {
+  if (ops.length !== 2 && ops.length !== 3) return null;
+  const insert = ops[0];
+  const left = ops.at(-1);
+  if (insert?.op !== "insert" || left?.op !== "update") return null;
+  const right = insert.value;
+  const source = current.find((n) => n.id === left.value.id);
+  if (
+    !source ||
+    source.mirrorOf !== null ||
+    right.mirrorOf !== null ||
+    right.parentId !== source.parentId ||
+    right.prevSiblingId !== source.id ||
+    current.some((n) => n.id === right.id) ||
+    !sameNode(source, {
+      ...left.value,
+      text: left.value.text + right.text,
+      updatedAt: source.updatedAt,
+    })
+  )
+    return null;
+
+  const followers = current.filter((n) => n.prevSiblingId === source.id);
+  if (followers.length === 0 && ops.length === 2) return [insert, left];
+  const next = followers[0];
+  const relink = ops[1];
+  if (
+    ops.length !== 3 ||
+    followers.length !== 1 ||
+    !next ||
+    next.parentId !== source.parentId ||
+    relink?.op !== "update" ||
+    !sameNode(
+      { ...next, prevSiblingId: right.id },
+      { ...relink.value, text: next.text, updatedAt: next.updatedAt },
+    )
+  )
+    return null;
+  return [
+    insert,
+    updateOp(
+      next,
+      { prevSiblingId: right.id },
+      Math.max(next.updatedAt, relink.value.updatedAt),
+    ),
+    left,
+  ];
+}
 
 /**
  * Insert a fresh node under `parentId` (null = top level). A mirror parent

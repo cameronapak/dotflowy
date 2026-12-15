@@ -46,3 +46,48 @@ test("a failed structural write toasts and reverts the optimistic bullet", async
     .poll(() => orderedTexts(page), { timeout: 10_000 })
     .toEqual(before);
 });
+
+test("failed text survives closing the tab and can be saved separately from a peer edit", async ({
+  page,
+  context,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await page.route("**/api/nodes", (route) =>
+    route.fulfill({ status: 409, json: { error: "stale_outline" } }),
+  );
+  await caretAtEnd(page, "alpha");
+  await page.keyboard.insertText(" from phone");
+  await expect(
+    saveFailedToast(page).getByRole("button", { name: "Review" }),
+  ).toBeVisible();
+  await page.close();
+
+  const reopened = await context.newPage();
+  const server = await seedOutline(
+    reopened,
+    STANDARD_TREE.map((n) =>
+      n.id === "alpha" ? { ...n, text: "Alpha from desktop" } : n,
+    ),
+  );
+  await openSeededOutline(reopened, { anchorId: "alpha" });
+  await reopened.getByRole("button", { name: "Review", exact: true }).click();
+  const dialog = reopened.getByRole("dialog");
+  await expect(dialog).toContainText("Alpha from phone");
+  const save = dialog.getByRole("button", { name: "Save as new bullet" });
+  server.failNextWrite();
+  await save.click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Your draft is still here",
+  );
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await reopened.reload();
+  await expect(text(reopened, "alpha")).toHaveText("Alpha from desktop");
+  await expect(
+    reopened.locator(".node-text").filter({ hasText: /^Alpha from phone$/ }),
+  ).toHaveCount(1);
+  await expect(
+    reopened.getByRole("button", { name: "Review", exact: true }),
+  ).toHaveCount(0);
+});

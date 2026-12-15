@@ -33,6 +33,7 @@ import { OAuthCallbackErrorToast } from "../components/oauth-callback-error";
 import { OpmlImportDialog } from "../components/opml-import-dialog";
 import { PluginEditorAppearance } from "../components/plugin-editor-appearance";
 import { QuickAdd } from "../components/quick-add";
+import { RecoveryDrafts } from "../components/recovery-drafts";
 import { SettingsNavRegistrar } from "../components/settings-nav-registrar";
 import { ShowCompletedProvider } from "../components/show-completed-provider";
 import { SpotlightController } from "../components/spotlight-mode";
@@ -44,6 +45,7 @@ import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
 import { MembershipProvider } from "../data/membership";
 import { embedded } from "../data/outline-api";
+import { isDemoBoot } from "../demo/backend";
 import { isBrowser } from "../env";
 import { hardReset, useSession } from "../lib/auth-client";
 import { FAVICON_DARK, FAVICON_LIGHT } from "../lib/favicon";
@@ -337,6 +339,7 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
       <MembershipProvider>
         <AdminAccessProvider>
           <MembershipWelcome />
+          {!isDemoBoot() && <RecoveryDrafts userId={session.user.id} />}
           {children}
           <MembershipDialog />
           <FeedbackDialog />

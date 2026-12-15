@@ -6,12 +6,14 @@ import type { Node } from "./schema";
 import {
   createNodesE,
   deleteNodesE,
+  type FieldUpdate,
   type NodesError,
   NodesFetch,
   runPromise,
   sendBatchE,
   updateNodesE,
 } from "./nodes-client-effect";
+import { keepDraft } from "./save-failure";
 
 /**
  * Throw-based client for the /api/nodes Worker (which routes to the user's
@@ -117,9 +119,10 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   const persistBatchE = (
     ops: ChangeOp[],
     expectedSeq?: number,
+    baseSeq?: number,
   ): Effect.Effect<{ seq: number }, NodesError> =>
     enqueueWrite(
-      sendBatchE(ops, expectedSeq).pipe(
+      sendBatchE(ops, expectedSeq, baseSeq).pipe(
         Effect.tap(({ seq }) =>
           Effect.sync(() => {
             acknowledgedSeq = Math.max(acknowledgedSeq, seq);
@@ -172,7 +175,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
 
   interface FieldGen {
     /** Field-wise last-write-wins merge accumulated for this generation. */
-    pending: Map<string, Partial<Node>>;
+    pending: Map<string, FieldUpdate>;
     /** The one promise every caller of this generation shares (shared-fate). */
     promise: Promise<void>;
   }
@@ -203,11 +206,16 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
         // An older fenced generation must not detach a newer open generation.
         if (currentGen === gen) currentGen = null;
         if (gen.pending.size === 0) return Effect.void;
-        const updates = [...gen.pending].map(([id, changes]) => ({
-          id,
-          changes,
-        }));
+        const updates = [...gen.pending.values()];
         return updateNodesE(updates).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              for (const { id, changes, expectedText } of updates) {
+                if (changes.text && changes.text !== expectedText)
+                  keepDraft(id, changes.text, expectedText);
+              }
+            }),
+          ),
           Effect.tap(({ seq }) =>
             Effect.sync(() => {
               acknowledgedSeq = Math.max(acknowledgedSeq, seq);
@@ -221,9 +229,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     return runPromise(enqueueWrite(flush, false));
   }
 
-  function updateNodes(
-    updates: { id: string; changes: Partial<Node> }[],
-  ): Promise<void> {
+  function updateNodes(updates: FieldUpdate[]): Promise<void> {
     // Join the open generation, or open one. Assign `currentGen` and merge BEFORE
     // arming the flush, so its reservation follows this field submission and the
     // eventual drain includes this caller's changes.
@@ -235,10 +241,12 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     }
     for (const u of updates) {
       const prev = gen.pending.get(u.id);
-      gen.pending.set(
-        u.id,
-        prev ? { ...prev, ...u.changes } : { ...u.changes },
-      );
+      // Only the first text edit's starting value exists on the server.
+      gen.pending.set(u.id, {
+        id: u.id,
+        expectedText: prev?.expectedText ?? u.expectedText,
+        changes: { ...prev?.changes, ...u.changes },
+      });
     }
     if (fresh) gen.promise = startFieldFlush(gen);
     return gen.promise;
