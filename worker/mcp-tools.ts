@@ -242,8 +242,8 @@ const retryStale = <A>(attempt: Effect.Effect<A, ToolError>) =>
 const commit = (
   store: OutlineStore,
   ops: ReadonlyArray<ChangeOp>,
+  expectedSeq: number,
   expectedWeekStart?: WeekStart,
-  expectedSeq?: number,
 ): Effect.Effect<void, ToolError> =>
   Effect.tryPromise({
     try: async () => {
@@ -276,10 +276,10 @@ const commitText = (
   ops: readonly ChangeOp[],
   index: TreeIndex,
   afterTextWrite: AfterTextWrite | undefined,
+  expectedSeq: number,
   expectedWeekStart?: WeekStart,
-  expectedSeq?: number,
 ) =>
-  commit(store, ops, expectedWeekStart, expectedSeq).pipe(
+  commit(store, ops, expectedSeq, expectedWeekStart).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         const writes = ops.flatMap((op) => {
@@ -426,7 +426,10 @@ const loadWeekStart = (
 const claimDailyScaffold = (
   store: OutlineStore,
   dateKey: string,
-): Effect.Effect<DailyScaffold & { index: TreeIndex }, ToolError> =>
+): Effect.Effect<
+  DailyScaffold & { index: TreeIndex; seq: number },
+  ToolError
+> =>
   Effect.gen(function* () {
     const migrated = yield* Effect.tryPromise({
       try: () => Promise.resolve(store.canonicalizeWeekStart(null)),
@@ -454,37 +457,36 @@ const claimDailyScaffold = (
         }),
       );
     }
-    // Container + day claims and the reverse-map fetch are independent, so run
-    // them CONCURRENTLY (finding 6/8b: was 6 sequential RPCs). Each claim is a
-    // per-key atomic `getOrCreateKv` on a FRESH candidate id, and nothing reads
-    // another claim's result, so the batch is race-safe.
-    const [containerId, dayId, keyByNodeId] = yield* Effect.all(
+    const [containerId, dayId] = yield* Effect.all(
       [
         claimDailyId(store, CONTAINER_KEY, createId()),
         claimDailyId(store, dateKey, createId()),
-        loadDailyReverseMap(store),
       ],
       { concurrency: "unbounded" },
     );
 
-    // The Y/M/W scaffold is claimed ONLY when the day node is absent (finding 6,
-    // mirroring `planEnsureDaily`'s early-return): an existing (pre-migration
-    // flat) day is reused verbatim and never gets a parallel scaffold, so no
-    // dangling kv mappings. One index read decides -- and it's RETURNED so the
-    // caller reuses it (finding 6): nothing between here and the caller's plan
-    // mutates nodes (only kv claims), so a second `loadIndex` would rebuild the
-    // identical tree.
     // Keep this read after claims: another caller can materialize the winning
     // day and append content while a claim response is still pending.
-    const index = yield* loadIndex(store);
+    const { index, seq } = yield* loadIndexWithSeq(store);
+    // Existing days stay in place, so they need neither sorting nor new claims.
     if (index.byId.has(dayId))
-      return { containerId, dayId, keyByNodeId, weekStart, index };
+      return {
+        containerId,
+        dayId,
+        keyByNodeId: new Map<string, string>(),
+        weekStart,
+        index,
+        seq,
+      };
 
-    const [yearId, monthId, weekId] = yield* Effect.all(
+    // Read sort keys AFTER the snapshot so they cover every calendar sibling
+    // in it, including days another caller just claimed and materialized.
+    const [yearId, monthId, weekId, keyByNodeId] = yield* Effect.all(
       [
         claimDailyId(store, chain.yearKey, createId()),
         claimDailyId(store, chain.monthKey, createId()),
         claimDailyId(store, chain.weekKey, createId()),
+        loadDailyReverseMap(store),
       ],
       { concurrency: "unbounded" },
     );
@@ -497,6 +499,7 @@ const claimDailyScaffold = (
       keyByNodeId,
       weekStart,
       index,
+      seq,
     };
   });
 
@@ -1346,14 +1349,7 @@ export const tools: ReadonlyArray<ToolDef> = [
                 timestamp,
               }),
             );
-            yield* commitText(
-              store,
-              plan.ops,
-              index,
-              afterTextWrite,
-              undefined,
-              seq,
-            );
+            yield* commitText(store, plan.ops, index, afterTextWrite, seq);
             return { index, plan };
           }),
         );
@@ -1404,8 +1400,6 @@ export const tools: ReadonlyArray<ToolDef> = [
             );
           }
           const scaffold = yield* claimDailyScaffold(store, dateKey);
-          // Reuse the index claimDailyScaffold already built -- only kv claims ran
-          // since, so a reload would rebuild the identical tree (finding 6).
           const index = scaffold.index;
           const plan = yield* unwrap(
             planAddSubtreeToDaily(index, {
@@ -1423,6 +1417,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             plan.ops,
             index,
             afterTextWrite,
+            scaffold.seq,
             scaffold.weekStart,
           );
           return mcpReceipt(
@@ -1431,7 +1426,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         }
 
         // Parent (or top-level) path.
-        const index = yield* loadIndex(store);
+        const { index, seq } = yield* loadIndexWithSeq(store);
         const plan = yield* unwrap(
           planAddSubtree(index, {
             nodes,
@@ -1443,7 +1438,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             maxNodes: MAX_BATCH_NODES,
           }),
         );
-        yield* commitText(store, plan.ops, index, afterTextWrite);
+        yield* commitText(store, plan.ops, index, afterTextWrite, seq);
         const where = plan.parentId
           ? `under "${index.byId.get(plan.parentId)?.text ?? plan.parentId}"`
           : "at the top level";
@@ -1451,7 +1446,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         return mcpReceipt(
           `Added ${plan.rootIds.length} ${kind} ${where}:\n${renderCreatedForest(plan.ops, plan.rootIds)}`,
         );
-      }),
+      }).pipe(retryStale),
   },
   {
     name: "update_node",
@@ -1502,14 +1497,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         const plan = yield* unwrap(
           planUpdateNode(index, { nodeId: input.nodeId, changes, timestamp }),
         );
-        yield* commitText(
-          store,
-          plan.ops,
-          index,
-          afterTextWrite,
-          undefined,
-          seq,
-        );
+        yield* commitText(store, plan.ops, index, afterTextWrite, seq);
         return `Updated ${Object.keys(changes).join(", ")} on node ${input.nodeId}.`;
       }),
   },
@@ -1532,7 +1520,7 @@ export const tools: ReadonlyArray<ToolDef> = [
           planDeleteNode(index, input.nodeId, timestamp),
         );
         yield* guardScaffoldDelete(scaffold, plan.deletedIds);
-        yield* commit(store, plan.ops, undefined, seq);
+        yield* commit(store, plan.ops, seq);
         return `Deleted ${plan.deletedIds.length} node(s) (node ${input.nodeId} and its subtree).`;
       }),
   },
@@ -1559,7 +1547,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             timestamp,
           }),
         );
-        yield* commit(store, plan.ops, undefined, seq);
+        yield* commit(store, plan.ops, seq);
         // An empty plan committed nothing (no nodes given, or every node was
         // already exactly where asked) — say so rather than claim a phantom move.
         if (plan.ops.length === 0) {
@@ -1593,30 +1581,32 @@ export const tools: ReadonlyArray<ToolDef> = [
         const text = yield* explicitText(input.kind, input.text);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
-        const scaffold = yield* claimDailyScaffold(store, dateKey);
-        // Reuse the index claimDailyScaffold already built -- only kv claims ran
-        // since, so a reload would rebuild the identical tree (finding 6).
-        const index = scaffold.index;
-        const timestamp = now;
-        const plan = planAddToDaily(index, {
-          dateKey,
-          ...scaffold,
-          newNodeId: createId(),
-          text,
-          isTask: input.isTask ?? false,
-          kind: input.kind ?? null,
-          origin,
-          timestamp,
-        });
-        yield* commitText(
-          store,
-          plan.ops,
-          index,
-          afterTextWrite,
-          scaffold.weekStart,
-        );
-        return mcpReceipt(
-          `Added "${input.text}" to ${formatDayText(dateKey)} (node id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`,
+        return yield* retryStale(
+          Effect.gen(function* () {
+            const scaffold = yield* claimDailyScaffold(store, dateKey);
+            const index = scaffold.index;
+            const plan = planAddToDaily(index, {
+              dateKey,
+              ...scaffold,
+              newNodeId: createId(),
+              text,
+              isTask: input.isTask ?? false,
+              kind: input.kind ?? null,
+              origin,
+              timestamp: now,
+            });
+            yield* commitText(
+              store,
+              plan.ops,
+              index,
+              afterTextWrite,
+              scaffold.seq,
+              scaffold.weekStart,
+            );
+            return mcpReceipt(
+              `Added "${input.text}" to ${formatDayText(dateKey)} (node id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`,
+            );
+          }),
         );
       }),
   },
@@ -1631,7 +1621,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     handle: (input: typeof MirrorNodeInput.Type, store) =>
       Effect.gen(function* () {
         const origin = originOf(input.sourceApp);
-        const index = yield* loadIndex(store);
+        const { index, seq } = yield* loadIndexWithSeq(store);
         const timestamp = yield* Clock.currentTimeMillis;
         const plan = yield* unwrap(
           planMirrorNode(index, {
@@ -1642,14 +1632,14 @@ export const tools: ReadonlyArray<ToolDef> = [
             timestamp,
           }),
         );
-        yield* commit(store, plan.ops);
+        yield* commit(store, plan.ops, seq);
         const where = input.parentId
           ? `under "${index.byId.get(trueSourceOf(index, input.parentId))?.text ?? input.parentId}"`
           : "at the top level";
         return mcpReceipt(
           `Mirrored node ${plan.sourceId} ${where} (mirror id: ${plan.nodeId}).`,
         );
-      }),
+      }).pipe(retryStale),
   },
   {
     name: "mirror_to_today",
@@ -1664,23 +1654,24 @@ export const tools: ReadonlyArray<ToolDef> = [
         const origin = originOf(input.sourceApp);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
-        const scaffold = yield* claimDailyScaffold(store, dateKey);
-        // Reuse the index claimDailyScaffold already built -- only kv claims ran
-        // since, so a reload would rebuild the identical tree (finding 6).
-        const index = scaffold.index;
-        const timestamp = now;
-        const plan = yield* unwrap(
-          planMirrorToDaily(index, {
-            dateKey,
-            ...scaffold,
-            sourceId: input.nodeId,
-            mirrorId: createId(),
-            origin,
-            timestamp,
+        return yield* retryStale(
+          Effect.gen(function* () {
+            const scaffold = yield* claimDailyScaffold(store, dateKey);
+            const index = scaffold.index;
+            const plan = yield* unwrap(
+              planMirrorToDaily(index, {
+                dateKey,
+                ...scaffold,
+                sourceId: input.nodeId,
+                mirrorId: createId(),
+                origin,
+                timestamp: now,
+              }),
+            );
+            yield* commit(store, plan.ops, scaffold.seq, scaffold.weekStart);
+            return `Mirrored node ${plan.sourceId} onto ${formatDayText(dateKey)} (mirror id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`;
           }),
         );
-        yield* commit(store, plan.ops, scaffold.weekStart);
-        return `Mirrored node ${plan.sourceId} onto ${formatDayText(dateKey)} (mirror id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`;
       }),
   },
   {
@@ -1726,114 +1717,95 @@ export const tools: ReadonlyArray<ToolDef> = [
         const timestamp = yield* Clock.currentTimeMillis;
         const rootTexts = forest.map((n) => n.text);
 
-        // Daily path (mirrors add_subtree's date targeting: always appends).
-        if (input.date != null) {
-          const dateKey = yield* resolveDateKey(
-            input.date,
-            input.timeZone,
-            timestamp,
-          );
-          if (dryRun) {
-            // A dry run must not claim daily-index ids (a kv claim IS a write);
-            // plan against a detached parent purely for the receipt's counts.
-            const plan = yield* unwrap(
-              planOpmlImport(forest, {
-                parentId: null,
-                firstPrev: null,
-                origin,
-                timestamp,
-                newId: createId,
-                maxNodes: OPML_MCP_MAX_NODES,
-              }),
-            );
-            return mcpReceipt(
-              renderImportReceipt({
-                report,
-                rootIds: plan.rootIds,
-                rootTexts,
-                landing: `onto ${formatDayText(dateKey)}`,
-                dryRun: true,
-              }),
-            );
-          }
-          const scaffold = yield* claimDailyScaffold(store, dateKey);
-          // Reuse the index claimDailyScaffold already built -- only kv claims ran
-          // since, so a reload would rebuild the identical tree (finding 6).
-          const index = scaffold.index;
-          const ensure = planEnsureDaily(index, {
-            dateKey,
-            ...scaffold,
-            timestamp,
-          });
-          const siblings = index.byId.has(scaffold.dayId)
-            ? childrenOf(index, scaffold.dayId)
-            : [];
-          const firstPrev = siblings.length
-            ? siblings[siblings.length - 1]!.id
-            : null;
+        const dateKey =
+          input.date == null
+            ? null
+            : yield* resolveDateKey(input.date, input.timeZone, timestamp);
+        if (dateKey != null && dryRun) {
+          // A dry run must not claim daily-index ids (a kv claim IS a write);
+          // plan against a detached parent purely for the receipt's counts.
           const plan = yield* unwrap(
             planOpmlImport(forest, {
-              parentId: scaffold.dayId,
-              firstPrev,
+              parentId: null,
+              firstPrev: null,
               origin,
               timestamp,
               newId: createId,
               maxNodes: OPML_MCP_MAX_NODES,
             }),
           );
-          yield* commit(
-            store,
-            [...ensure.ops, ...plan.ops],
-            scaffold.weekStart,
-          );
           return mcpReceipt(
             renderImportReceipt({
               report,
               rootIds: plan.rootIds,
               rootTexts,
-              landing: `onto ${formatDayText(dateKey)} (daily note id: ${scaffold.dayId})`,
-              dryRun: false,
+              landing: `onto ${formatDayText(dateKey)}`,
+              dryRun: true,
             }),
           );
         }
-
-        // Parent (or top-level) path. No synthetic wrapper container — the
-        // fresh-container rule is app-UI presentation, not data semantics.
-        const index = yield* loadIndex(store);
-        let parentId: string | null = null;
-        if (input.parentId != null) {
-          if (!index.byId.has(input.parentId)) {
-            return yield* Effect.fail(
-              new ToolError({ reason: `node not found: ${input.parentId}` }),
+        // Parse once. Only placement and the receipt depend on the winning snapshot.
+        return yield* retryStale(
+          Effect.gen(function* () {
+            const scaffold =
+              dateKey == null
+                ? null
+                : yield* claimDailyScaffold(store, dateKey);
+            const { index, seq } = scaffold ?? (yield* loadIndexWithSeq(store));
+            let parentId = scaffold?.dayId ?? null;
+            if (input.parentId != null) {
+              if (!index.byId.has(input.parentId)) {
+                return yield* Effect.fail(
+                  new ToolError({
+                    reason: `node not found: ${input.parentId}`,
+                  }),
+                );
+              }
+              parentId = trueSourceOf(index, input.parentId);
+            }
+            const siblings = childrenOf(index, parentId);
+            const firstPrev = siblings.length
+              ? siblings[siblings.length - 1]!.id
+              : null;
+            const plan = yield* unwrap(
+              planOpmlImport(forest, {
+                parentId,
+                firstPrev,
+                origin,
+                timestamp,
+                newId: createId,
+                maxNodes: OPML_MCP_MAX_NODES,
+              }),
             );
-          }
-          parentId = trueSourceOf(index, input.parentId);
-        }
-        const siblings = childrenOf(index, parentId);
-        const firstPrev = siblings.length
-          ? siblings[siblings.length - 1]!.id
-          : null;
-        const plan = yield* unwrap(
-          planOpmlImport(forest, {
-            parentId,
-            firstPrev,
-            origin,
-            timestamp,
-            newId: createId,
-            maxNodes: OPML_MCP_MAX_NODES,
-          }),
-        );
-        if (!dryRun) yield* commit(store, plan.ops);
-        const landing = parentId
-          ? `under "${index.byId.get(parentId)?.text ?? parentId}" (id: ${parentId})`
-          : "at the top level";
-        return mcpReceipt(
-          renderImportReceipt({
-            report,
-            rootIds: plan.rootIds,
-            rootTexts,
-            landing,
-            dryRun,
+            if (!dryRun) {
+              const ops =
+                scaffold && dateKey != null
+                  ? [
+                      ...planEnsureDaily(index, {
+                        ...scaffold,
+                        dateKey,
+                        timestamp,
+                      }).ops,
+                      ...plan.ops,
+                    ]
+                  : plan.ops;
+              yield* commit(store, ops, seq, scaffold?.weekStart);
+            }
+            const landing =
+              dateKey != null
+                ? `onto ${formatDayText(dateKey)} (daily note id: ${parentId})`
+                : parentId
+                  ? `under "${index.byId.get(parentId)?.text ?? parentId}" (id: ${parentId})`
+                  : "at the top level";
+            return mcpReceipt(
+              renderImportReceipt({
+                report,
+                rootIds: plan.rootIds,
+                rootTexts,
+                landing,
+                dryRun,
+              }),
+            );
           }),
         );
       }),

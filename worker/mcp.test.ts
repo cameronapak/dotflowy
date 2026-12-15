@@ -813,6 +813,14 @@ test("add_node writes one atomic batch, stamps origin, and reports the new id", 
 
 test.each<[string, RpcParams]>([
   ["add_node", { text: "two", parentId: "a" }],
+  ["add_subtree", { nodes: [{ text: "two" }], parentId: "a" }],
+  [
+    "import_opml",
+    {
+      parentId: "a",
+      opml: '<opml version="2.0"><body><outline text="two"/></body></opml>',
+    },
+  ],
   ["move_nodes", { nodeIds: ["b"], newParentId: "a" }],
   ["delete_node", { nodeId: "a" }],
 ])(
@@ -839,7 +847,11 @@ test.each<[string, RpcParams]>([
     expect(fake.nodes.has("a")).toBe(true);
     expect(fake.nodes.get("a1")?.parentId).toBe("a");
     expect(one?.prevSiblingId).toBe("a1");
-    if (second === "add_node") {
+    if (
+      second === "add_node" ||
+      second === "add_subtree" ||
+      second === "import_opml"
+    ) {
       // An add only creates content, so the stale one re-plans and lands.
       expect(other.result?.isError).toBeUndefined();
       expect(children).toHaveLength(3);
@@ -1251,6 +1263,80 @@ test("add_to_today files under the account's Sunday-start Calendar week", async 
   // The commit carries the Week start the plan was built against.
   expect(fake.expectedWeekStarts).toEqual(["sunday"]);
 });
+
+test.each<[string, RpcParams]>([
+  ["add_to_today", { text: "second" }],
+  ["add_subtree", { nodes: [{ text: "second" }] }],
+  [
+    "import_opml",
+    {
+      opml: '<opml version="2.0"><body><outline text="second"/></body></opml>',
+    },
+  ],
+])("%s appends after a concurrent first capture", async (name, args) => {
+  const fake = makeStore();
+  const date = "2026-07-03";
+  const agent: OutlineStore = {
+    ...fake.store,
+    async applyBatch(...batch) {
+      if (!fake.batches.length) {
+        await callTool(fake.store, "add_to_today", { date, text: "first" });
+      }
+      return fake.store.applyBatch(...batch);
+    },
+  };
+  await callTool(agent, name, { ...args, date });
+  const dayId = fake.kv.get(date)!.nodeId;
+  const entries = [...fake.nodes.values()].filter((n) => n.parentId === dayId);
+  expect(entries).toHaveLength(2);
+  expect(entries.find((n) => n.text === "second")?.prevSiblingId).toBe(
+    entries.find((n) => n.text === "first")!.id,
+  );
+});
+
+test("days stay chronological when a later day appears during a claim", async () => {
+  const fake = makeStore();
+  const agent: OutlineStore = {
+    ...fake.store,
+    async getOrCreateKv(collection, key, value) {
+      const claim = await fake.store.getOrCreateKv(collection, key, value);
+      if (key === "2026-07-03") {
+        await callTool(fake.store, "add_to_today", {
+          date: "2026-07-04",
+          text: "later",
+        });
+      }
+      return claim;
+    },
+  };
+  await callTool(agent, "add_to_today", {
+    date: "2026-07-03",
+    text: "earlier",
+  });
+  const later = fake.nodes.get(fake.kv.get("2026-07-04")!.nodeId);
+  expect(later?.prevSiblingId).toBe(fake.kv.get("2026-07-03")!.nodeId);
+});
+
+test.each<[string, RpcParams]>([
+  ["mirror_node", { parentId: "b" }],
+  ["mirror_to_today", { date: "2026-07-03" }],
+])(
+  "%s refuses a mirror whose source disappeared before save",
+  async (name, args) => {
+    const fake = makeStore(fixture());
+    const agent: OutlineStore = {
+      ...fake.store,
+      async applyBatch(...batch) {
+        await callTool(fake.store, "delete_node", { nodeId: "a1" });
+        return fake.store.applyBatch(...batch);
+      },
+    };
+    const result = await callTool(agent, name, { ...args, nodeId: "a1" });
+    expect(fake.nodes.has("a1")).toBe(false);
+    expect(result.result?.isError).toBe(true);
+    expect(fake.batches).toHaveLength(1); // Only the deletion landed.
+  },
+);
 
 test("add_to_today refuses a plan when Week start changes before commit", async () => {
   const fake = makeStore(fixture(), [], "monday");
