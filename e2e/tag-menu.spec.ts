@@ -85,8 +85,11 @@ test("adding a second tag to a node that already has one still lists it", async 
   // Focus + caret at the very end -- a plain click would land on
   // the "#urgent" chip and fire its filter interaction (Seam B), not the caret.
   await placeCaret(text(page, "a"), "end");
-  await page.keyboard.type(" #urg");
+  await page.keyboard.type(" PR #123 #FF5733 #");
+  await expect(page.locator('[role="listbox"] .tag-option')).toHaveCount(1);
+  await expect(text(page, "a").locator(".tag")).toHaveText(["#urgent"]);
 
+  await page.keyboard.type("urg");
   await expect(
     page.locator('[role="listbox"] .tag-option[data-tag="urgent"]'),
   ).toBeVisible();

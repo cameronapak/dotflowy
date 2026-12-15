@@ -15,7 +15,7 @@ import type { Node, TreeIndex } from "./tree";
 import { localDateKey } from "./date-links";
 import { flattenInline } from "./inline-text";
 import { linkHosts } from "./links";
-import { parseTags } from "./tags";
+import { parseTags, TAG_PATTERN } from "./tags";
 import { childrenOf, trueSourceOf } from "./tree";
 import { rowKeyFor } from "./visible-order";
 
@@ -141,8 +141,7 @@ export interface SiteTerm {
   negated: boolean;
 }
 
-/** A `#tag` term: EXACT tag equality (case-sensitive Set membership, identical
- *  to the pre-grammar behavior -- ADR 0047 §4 keeps it). */
+/** A whole tag, lowercased once for comparison with each node's tags. */
 export interface TagTerm {
   type: "tag";
   tag: string;
@@ -207,7 +206,7 @@ export function tokenizeQuery(q: string | undefined): string[] {
   return out;
 }
 
-const TAG_TOKEN_RE = /^#[\p{L}\p{N}_-]+$/u;
+const TAG_TOKEN_RE = new RegExp(`^${TAG_PATTERN}$`, "u");
 const OPERATOR_TOKEN_RE = /^([a-zA-Z]+):(.*)$/;
 const PATTERN_TOKEN_RE = /^\/(.+)\/$/;
 
@@ -328,7 +327,10 @@ function classify(token: string): Item {
   }
 
   if (TAG_TOKEN_RE.test(s)) {
-    return { kind: "term", term: { type: "tag", tag: s, negated } };
+    return {
+      kind: "term",
+      term: { type: "tag", tag: s.toLowerCase(), negated },
+    };
   }
 
   const m = OPERATOR_TOKEN_RE.exec(s);
@@ -448,9 +450,7 @@ function termMatches(
       hit = term.regex.test(flattenInline(node.text, today));
       break;
     case "tag":
-      // Exact, case-sensitive Set membership -- identical to the old
-      // `matchesAllTags` (ADR 0047 §4 "keep case behavior identical to today").
-      hit = parseTags(node.text).includes(term.tag);
+      hit = parseTags(node.text).some((tag) => tag.toLowerCase() === term.tag);
       break;
     case "operator": {
       const op = operators.get(pairKey(term.key, term.value));

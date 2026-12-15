@@ -55,7 +55,10 @@ export function addTermToFilter(term: string) {
   const current = tokenizeQuery(
     new URLSearchParams(window.location.search).get("q") ?? undefined,
   );
-  if (current.includes(term)) return;
+  if (term.startsWith("#")) {
+    const tag = term.toLowerCase();
+    if (current.some((token) => token.toLowerCase() === tag)) return;
+  } else if (current.includes(term)) return;
   writeQueryTokens([...current, term]);
 }
 

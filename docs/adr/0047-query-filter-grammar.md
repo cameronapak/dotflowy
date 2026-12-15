@@ -1,5 +1,11 @@
 # A query grammar for the view filter, with plugin-registered operators
 
+**Tag matching.** Search uses the editor's tag grammar. Names need at least one
+letter, so `#123` and `#---` search as ordinary text, including in saved queries.
+So do six- and eight-character hex colors containing a digit, such as `#ff5733`.
+Tags match whole names regardless of case, like autocomplete: `#3D` matches
+`#3d` but not `#3Design`. The editor preserves the spelling in each note.
+
 **Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** Core adds
 three text terms beside quotes: `word:` (whole word), `case:` (exact case), and
 `/pattern/` (a guarded regular expression). Decision 3's "no fuzzy matching" is

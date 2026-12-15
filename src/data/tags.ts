@@ -6,6 +6,10 @@ import { LINK_PATTERN } from "./links";
 import { SPOILER_PATTERN, spoilerInterior } from "./spoiler";
 import { type TreeIndex } from "./tree";
 
+const TAG_CHAR = String.raw`[\p{L}\p{N}_-]`;
+// Only exclude whole RGB/RGBA names containing a digit. Keep #abcdef and #ff5733-plan.
+const HEX_COLOR = String.raw`(?=[a-fA-F]{0,7}\d)[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?(?!${TAG_CHAR})`;
+
 /**
  * Tags are parsed out of `node.text` at read time -- never a stored field.
  * `#important` lives literally in the text, the same way an inline `code` run
@@ -14,13 +18,13 @@ import { type TreeIndex } from "./tree";
  * the same runs as clickable chips. See ADR 0015.
  *
  * A tag is `#` preceded by start-of-text or whitespace, then one or more
- * letters / numbers / underscore / hyphen, ending at the next space or
- * punctuation. So `#work-q3` and `#важно` match; `foo#bar` and a bare `#` do
- * not. Complete formatting containers parse their interiors with the same
+ * letters / numbers / underscore / hyphen. Require a letter so `#123`,
+ * `#---` and `#2026-01-01` stay text while `#3D` remains a tag.
+ * Complete formatting containers parse their interiors with the same
  * boundary rule, including tags immediately after a fence. Code and link
  * labels are opaque. `@`-mentions are deferred (v1 is `#` only).
  */
-export const TAG_PATTERN = "(?<=^|\\s)#[\\p{L}\\p{N}_-]+";
+export const TAG_PATTERN = String.raw`(?<=^|\s)#(?!${HEX_COLOR})[\p{N}_-]*\p{L}${TAG_CHAR}*`;
 
 // Match containers before their contents, as the editor does. A tag at an
 // interior boundary is a real tag even without whitespace after the fence.

@@ -8,7 +8,7 @@ import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 const TAGGED_TREE: SeedNode[] = [
   { id: "a", parentId: null, prevSiblingId: null, text: "Buy milk #work" },
   { id: "b", parentId: null, prevSiblingId: "a", text: "Call mom" },
-  { id: "c", parentId: null, prevSiblingId: "b", text: "Ship it #work" },
+  { id: "c", parentId: null, prevSiblingId: "b", text: "Ship it #Work" },
 ];
 
 const row = (page: Page, id: string) =>
@@ -37,6 +37,9 @@ test("a #tag chip filters to matches; Clear restores the view and closes the sub
   await expect(row(page, "a").first()).toBeVisible();
   await expect(row(page, "c").first()).toBeVisible();
   await expect(row(page, "b")).toHaveCount(0);
+
+  await row(page, "c").getByText("#Work", { exact: true }).click();
+  await expect(page).toHaveURL(/q=%23work$/);
 
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(page).not.toHaveURL(/q=/);

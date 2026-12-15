@@ -593,6 +593,23 @@ describe("parseFilterQuery", () => {
   });
 });
 
+test("PR numbers and colors search visible text while tags match whole names", () => {
+  const tree = index([
+    createNode({ id: "pr", text: "Review #123 #3D" }),
+    createNode({
+      id: "label",
+      text: "[PR #123 #ff5733](https://example.com) #3Design",
+    }),
+    createNode({ id: "other", text: "Review #124 #3d" }),
+  ]);
+  const matches = (q: string) =>
+    buildQueryFilter(tree, null, q, never, ops)!.matchIds;
+  expect(matches("#123")).toEqual(new Set(["pr", "label"]));
+  expect(matches("#FF5733")).toEqual(new Set(["label"]));
+  expect(matches("#3D -#123")).toEqual(new Set(["other"]));
+  expect(matches("#3D")).toEqual(new Set(["pr", "other"]));
+});
+
 // Exact-text options. Each row's texts include a near miss that a wrong
 // implementation (plain substring, ignored case, literal slashes) would match.
 test.each<[string, string[]]>([

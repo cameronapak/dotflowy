@@ -206,7 +206,7 @@ for triage and customer replies.
 
 Search uses DQL, the app filter's grammar. Spaces mean AND, `-` negates, uppercase
 `OR` joins adjacent terms, and quotes preserve phrases. Text is case-insensitive;
-tags are exact, case-sensitive, and do not inherit. Existing phrase searches must
+tags match whole names regardless of case and do not inherit. Existing phrase searches must
 include DQL quotes, for example `dotflowy search '"release notes"'`.
 `word:cat` matches whole words, `case:API` matches exact case, and `/^draft/` is a
 regular expression; quote the query in your shell, as in

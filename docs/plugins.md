@@ -107,6 +107,13 @@ include widget descriptors. Formatted link labels restrict this scan to tokens
 with `formatting: true`, preventing nested interactive controls. Code and
 concealed spoilers stay opaque. See [ADR 0025](./adr/0025-inline-emphasis.md).
 
+Tags start at a text boundary or after whitespace. A name uses Unicode letters,
+numbers, `_`, or `-` and needs at least one letter. `#123` stays searchable
+text, while `#3D` is a tag. Autocomplete accepts a numeric prefix so typing `#3`
+can still suggest `#3D`. Six- and eight-character hex colors containing a digit
+stay text (`#ff5733`, `#ff573380`). Short names, letters-only names and longer
+tags like `#ff5733-plan` remain tags. Use inline code for a literal `#example`.
+
 The pure tag parser walks complete formatting interiors using the same grammar,
 so `**#tag**`, `_#tag_`, and `==#tag==` contribute the chip's exact tag name to
 filters, autocomplete, and counts. Closing underscores are formatting fences,

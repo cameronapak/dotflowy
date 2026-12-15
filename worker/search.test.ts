@@ -84,13 +84,12 @@ describe("DQL agent matching", () => {
       }),
     ];
     expect(ids(nodes, "is:quote")).toEqual(["quote"]);
-    expect(ids(nodes, "is:todo -is:complete #dotflowy")).toEqual(["open"]);
-    expect(ids(nodes, "is:complete")).toEqual(["completed"]);
-    expect(ids(nodes, "is:todo -#dotflowy")).toEqual([
-      "untagged",
-      "prefix",
+    expect(ids(nodes, "is:todo -is:complete #dotflowy")).toEqual([
+      "open",
       "case",
     ]);
+    expect(ids(nodes, "is:complete")).toEqual(["completed"]);
+    expect(ids(nodes, "is:todo -#dotflowy")).toEqual(["untagged", "prefix"]);
     expect(ids(nodes, "is:paragraph")).toEqual(["paragraph"]);
     expect(
       searchNodes(buildTreeIndex(nodes), "is:paragraph", 100)[0],
