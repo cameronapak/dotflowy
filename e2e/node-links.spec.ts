@@ -529,6 +529,43 @@ test("a query with no matching node keeps the menu closed", async ({
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });
 
+test("@ opens the link picker only at a word start, and /link to node opens [[", async ({
+  page,
+}) => {
+  await load(page);
+  const blank = text(page, "blank");
+  const listbox = page.getByRole("listbox");
+  const phoenix = listbox.getByRole("option", {
+    name: "Project Phoenix",
+    exact: true,
+  });
+
+  // Mid-word (an email) and a space after `@` stay prose, even when the
+  // query would match a node.
+  await blank.click();
+  await page.keyboard.type("me@Phoe");
+  await expect(listbox).toHaveCount(0);
+  await page.keyboard.type(" and @ Phoe");
+  await expect(listbox).toHaveCount(0);
+
+  // At a word start `@` is the `[[` picker and inserts the same token.
+  await page.keyboard.type(" @Phoe");
+  await expect(phoenix).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(listbox).toHaveCount(0);
+  await expect(blank.locator(`[data-node-link="${TARGET}"]`)).toBeVisible();
+  await expect(blank).toContainText("me@Phoe and @ Phoe");
+
+  // The palette entry types `[[` for you and opens the picker.
+  await page.keyboard.type("/link");
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: /Link to node/ })
+    .click();
+  await page.keyboard.type("Phoe");
+  await expect(phoenix).toBeVisible();
+});
+
 test("the [[ picker opens on the zoomed page title too", async ({ page }) => {
   await load(page);
   await page.goto("/blank"); // zoom into the empty node -- it's now the title

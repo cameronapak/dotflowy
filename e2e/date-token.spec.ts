@@ -135,6 +135,71 @@ test("typing [[tomo in the picker offers Tomorrow; picking inserts the chip", as
   await expect(chip).toHaveAttribute("data-date-link", TOMORROW);
 });
 
+test("empty [[ and /date start with Today, Tomorrow, and a calendar", async ({
+  page,
+}) => {
+  await load(page);
+  const options = page.locator('[role="listbox"] [role="option"]');
+  const blank = text(page, "blank");
+
+  // An empty `[[` leads with the two dates, then the calendar row.
+  await blank.click();
+  await page.keyboard.type("[[");
+  await expect(options.nth(0)).toContainText(`Today${TODAY}`);
+  await expect(options.nth(1)).toContainText(`Tomorrow${TOMORROW}`);
+  await expect(options.nth(2)).toContainText("Pick a date…");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+
+  // `/date` types `@`; Enter inserts today.
+  await page.keyboard.type("/date");
+  await page.keyboard.press("Enter");
+  await expect(options.nth(0)).toContainText(`Today${TODAY}`);
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[role="listbox"]')).toHaveCount(0);
+  await expect(chipIn(page, "blank")).toHaveAttribute("data-date-link", TODAY);
+  await expect(blank).not.toContainText("@");
+});
+
+test("@next week and a calendar pick both insert date chips", async ({
+  page,
+}) => {
+  await load(page);
+  const blank = text(page, "blank");
+  await blank.click();
+
+  // Natural language: "next week" is the start of next week.
+  await page.keyboard.type("@next week");
+  const option = page.locator('[role="listbox"] [role="option"]').first();
+  const dateRow = option.locator("[data-date-key]");
+  await expect(dateRow).toBeVisible();
+  const nextWeek = (await dateRow.getAttribute("data-date-key"))!;
+  expect(nextWeek > TODAY).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(blank.locator(`[data-date-link="${nextWeek}"]`)).toBeVisible();
+
+  // The calendar: open it from an empty `@`, go to next month, pick the 15th.
+  await page.keyboard.type("@");
+  await page.getByRole("option", { name: "Pick a date…" }).click();
+  const calendar = page.getByTestId("date-pick");
+  await expect(calendar).toBeVisible();
+  await expect(blank).toBeFocused();
+  await calendar.getByRole("button", { name: "Next month" }).click();
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  const picked = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-15`;
+  await calendar.locator(`[data-day-key="${picked}"]`).click();
+  await expect(calendar).toHaveCount(0);
+  await expect(blank.locator(`[data-date-link="${picked}"]`)).toBeVisible();
+  await expect(blank).not.toContainText("@");
+
+  // Typing continues after the chip.
+  await page.keyboard.type("done");
+  await expect(blank).toContainText("done");
+});
+
 test("backspace deletes the whole token (an atom, not folding)", async ({
   page,
 }) => {
@@ -180,10 +245,14 @@ test("NL picker inserts [[YYYY-MM-DD]]; bare month offers no date row; mapped da
   await page.keyboard.type("[[April 22 2026");
 
   const listbox = page.locator('[role="listbox"]');
-  const option = listbox.getByRole("option", { name: /2026-04-22/ });
+  const option = listbox
+    .getByRole("option")
+    .filter({ has: page.locator('[data-date-key="2026-04-22"]') });
   await expect(option).toBeVisible();
-  // Mapped day node's uuid row is suppressed (title would otherwise match).
-  await expect(listbox.getByRole("option")).toHaveCount(1);
+  // Mapped day node's uuid row is suppressed (title would otherwise match):
+  // only the date row and the calendar row remain.
+  await expect(listbox.getByRole("option")).toHaveCount(2);
+  await expect(listbox.getByRole("option").nth(1)).toHaveText("Pick a date…");
 
   await option.click();
   await expect(listbox).toHaveCount(0);
@@ -195,9 +264,7 @@ test("NL picker inserts [[YYYY-MM-DD]]; bare month offers no date row; mapped da
   await page.keyboard.type("[[April");
   const bare = page.locator('[role="listbox"]');
   await expect(bare).toBeVisible();
-  await expect(
-    bare.getByRole("option", { name: /\d{4}-\d{2}-\d{2}/ }),
-  ).toHaveCount(0);
+  await expect(bare.locator("[data-date-key]")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   // Weekday phrase: date row appears (ADR 0057); bare month stayed blocked above.
@@ -206,9 +273,7 @@ test("NL picker inserts [[YYYY-MM-DD]]; bare month offers no date row; mapped da
   await page.keyboard.press("Backspace");
   await page.keyboard.type("[[Thursday");
   const weekdayBox = page.locator('[role="listbox"]');
-  await expect(
-    weekdayBox.getByRole("option", { name: /\d{4}-\d{2}-\d{2}/ }),
-  ).toBeVisible();
+  await expect(weekdayBox.locator("[data-date-key]")).toBeVisible();
 });
 
 test("zoomed day unifies date-mention backlinks with node-link referrers", async ({

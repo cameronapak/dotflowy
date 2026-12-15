@@ -7,6 +7,7 @@
 // src/data/tags.ts and the color side-collection in src/data/tag-colors.ts
 // (Seam E). This folder wires them.
 
+import { TagIcon } from "@/lib/icons";
 import { Badge } from "@/plugins/kit";
 
 import { addTermToFilter } from "../../components/query-filter-nav";
@@ -147,6 +148,25 @@ export default definePlugin({
           render: () => tagOption(tag),
           replacement: tag + " ",
         }));
+      },
+    },
+  ],
+
+  // Seam C: `/tag` types the `#` for you, so the menu above opens without
+  // knowing the trigger. execCommand fires a native input event, so the
+  // editor's own onInput path syncs the text and detects the trigger (the
+  // mobile bar's insertSlash precedent).
+  commands: [
+    {
+      id: "insert-tag",
+      label: "Tag",
+      description: "Pick an existing tag",
+      icon: TagIcon,
+      keywords: ["tag", "hashtag", "label", "#"],
+      available: () => true,
+      caretScoped: true,
+      run: () => {
+        document.execCommand("insertText", false, "#");
       },
     },
   ],

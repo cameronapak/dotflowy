@@ -114,14 +114,20 @@ export function useSlashMenu({
       return;
     }
     const pos = caretPosition(el);
-    setState((prev) => ({
-      query: hit.query,
-      slashIndex: hit.slashIndex,
-      // Keep the highlight stable while typing unless the query changed.
-      activeIndex: prev && prev.query === hit.query ? prev.activeIndex : 0,
-      x: pos.x,
-      y: pos.y,
-    }));
+    setState((prev) => {
+      // Stay anchored where the `/` was typed instead of following the caret
+      // across each keystroke; re-anchor only when the line wraps.
+      const keep =
+        prev && prev.slashIndex === hit.slashIndex && prev.y === pos.y;
+      return {
+        query: hit.query,
+        slashIndex: hit.slashIndex,
+        // Keep the highlight stable while typing unless the query changed.
+        activeIndex: prev && prev.query === hit.query ? prev.activeIndex : 0,
+        x: keep ? prev.x : pos.x,
+        y: pos.y,
+      };
+    });
   };
 
   const select = (index: number) => {

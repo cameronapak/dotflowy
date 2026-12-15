@@ -53,6 +53,23 @@ test("typing #<query> lists matching existing tags; picking one completes it", a
   ).toBeVisible();
 });
 
+test("/tag types the # and opens the tag menu", async ({ page }) => {
+  await load(page);
+
+  await text(page, "b").click();
+  await page.keyboard.type("/tag");
+  await page.keyboard.press("Enter");
+
+  const option = page.locator(
+    '[role="listbox"] .tag-option[data-tag="urgent"]',
+  );
+  await expect(option).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(
+    text(page, "b").locator('.tag[data-tag="urgent"]'),
+  ).toBeVisible();
+});
+
 test("adding a second tag to a node that already has one still lists it", async ({
   page,
 }) => {

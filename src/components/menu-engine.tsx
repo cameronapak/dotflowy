@@ -107,17 +107,22 @@ export function useMenus({
       const ents = s.entries(match, node, ctx());
       if (ents.length === 0 && !s.openWhenEmpty) continue;
       const pos = caretPosition(el);
-      setOpen((prev) => ({
-        specId: s.id,
-        trigger: match,
-        // Keep the highlight stable while typing unless the query changed.
-        activeIndex:
-          prev && prev.specId === s.id && prev.trigger.query === match.query
-            ? prev.activeIndex
-            : 0,
-        x: pos.x,
-        y: pos.y,
-      }));
+      setOpen((prev) => {
+        const same =
+          prev?.specId === s.id &&
+          prev.trigger.triggerIndex === match.triggerIndex;
+        return {
+          specId: s.id,
+          trigger: match,
+          // Keep the highlight stable while typing unless the query changed.
+          activeIndex:
+            same && prev.trigger.query === match.query ? prev.activeIndex : 0,
+          // Stay anchored where the trigger was typed instead of following
+          // the caret across each keystroke; re-anchor when the line wraps.
+          x: same && prev.y === pos.y ? prev.x : pos.x,
+          y: pos.y,
+        };
+      });
       return;
     }
     setOpen(null);

@@ -81,6 +81,7 @@ import {
   SquareSlashIcon as SquareSlash,
   StopWatchIcon,
   Sun03Icon,
+  Tag01Icon,
   TerminalIcon as Terminal,
   TextAlignLeftIcon,
   TextBoldIcon,
@@ -214,6 +215,7 @@ export const SquareSlashIcon = createIcon(SquareSlash);
 export const StopwatchIcon = createIcon(StopWatchIcon);
 export const StrikethroughIcon = createIcon(TextStrikethroughIcon);
 export const SunIcon = createIcon(Sun03Icon);
+export const TagIcon = createIcon(Tag01Icon);
 export const TerminalIcon = createIcon(Terminal);
 export const TextIcon = createIcon(Text);
 export const TextQuoteIcon = createIcon(TextQuote);

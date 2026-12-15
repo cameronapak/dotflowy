@@ -73,6 +73,17 @@ page from the picker," because an outline has no obvious home for a node conjure
 (root? current node? today?), and answering that properly is a container decision (a Links/Inbox
 container, like the Daily container) that deserves its own design, not a smuggled-in default.
 
+**`@` opens the same picker; `/` offers it by name.** People reach for `@` from other apps, so `@`
+is a second trigger for the `[[` picker. It inserts the same `[[id]]` and `[[YYYY-MM-DD]]` tokens, so
+storage, export, and backlinks are unchanged and nothing migrates. Because `@` is common in prose, it
+opens only at the start of a word (`me@example.com` never does), never when a space follows it, and
+like `[[` it stays closed with no match, so `@sam` stays text. Both empty states lead with Today,
+Tomorrow, and **Pick a date…** (ADR 0038), then recent nodes. The `/` palette adds **Link to node** (types `[[`), **Date**
+(types `@`; hidden when the daily plugin is off), and the tags plugin's **Tag** (types `#`). Each
+inserts its trigger through a native `insertText`, so the editor's normal input path opens the
+picker, as the mobile bar's slash button already does; no new menu seam. The UI still says "link";
+"mention" stays out of the vocabulary (CONTEXT.md).
+
 **Backlinks are derived, zoomed-only, and quiet.** No storage on the target — the index is computed
 by parsing `[[id]]` tokens out of node text, a `targetId → referring node ids` reverse index
 maintained in the tree-store exactly like the mirrors reverse index. Deduped by referring node (one
