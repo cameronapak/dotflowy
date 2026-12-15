@@ -6,7 +6,7 @@ status: accepted
 
 The app release workflow creates a commit after its quality checks, then pushes
 that commit with `GITHUB_TOKEN`. The new SHA has no CLI checks. Enforcing the
-seven checks in [ADR 0062](./0062-automated-cli-releases.md) would reject that
+five checks in [ADR 0062](./0062-automated-cli-releases.md) would reject that
 push. Checking the parent or changing a checkout inside the original workflow
 does not attach native check records to the generated commit.
 
@@ -66,7 +66,7 @@ The validation workflow must not share the parent's production concurrency
 group, which would deadlock the wait. Do not automatically retry failing tests.
 The one rerun is for capacity, not tests: when every unsuccessful job in a
 failed attempt was cancelled before any hosted runner acquired it (no runner, no
-steps), as GitHub does when macOS arm64 runners are at capacity, rerun the same
+steps), as GitHub does when a hosted runner pool is at capacity, rerun the same
 run, at most until attempt 3, within the same deadline. The new attempt must
 pass every check above. A job that started, or any other failure, still stops.
 
@@ -143,8 +143,6 @@ returns to validating source branches before updating main (Actions App ID 15368
 
 - `test (ubuntu-latest, 22)`
 - `test (ubuntu-latest, 24)`
-- `test (macos-latest, 22)`
-- `test (macos-latest, 24)`
 - `test (windows-latest, 22)`
 - `test (windows-latest, 24)`
 - `changeset`
@@ -169,7 +167,7 @@ requiring it on generated release commits needs its own compatible design.
   no-rollback behavior. A fresh main workflow run revalidates, rebuilds, and
   reuses immutable release records when there is no new news. Never move a
   conflicting existing tag. Landing and app may temporarily differ.
-- Do not activate the seven requirements until universal PR coverage and the
+- Do not activate the five requirements until universal PR coverage and the
   candidate protocol are on main and hosted checks demonstrate the expected
   SHA and contexts. Verify enforced promotion and rejection on an explicitly
   authorized disposable protected branch before relying on main enforcement.

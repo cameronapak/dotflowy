@@ -756,7 +756,7 @@ PAT or npm token as a workaround.
 3. Verify exact candidate validation and promotion as described in
    [ADR 0073](./docs/adr/0073-exact-sha-checked-app-release-candidates.md).
    Requiring hosted checks before source pushes would block direct shipping.
-   Deployment requires the seven CLI results on the prepared candidate instead.
+   Deployment requires the five CLI results on the prepared candidate instead.
 4. After this pipeline is on `main`, bootstrap the unclaimed npm package once
    from a clean, current `main` checkout. Use Node 24 and npm 11.5.1+ with an npm
    owner account protected by 2FA. Record `git rev-parse HEAD` as the bootstrap
@@ -816,7 +816,7 @@ fails rather than moving a conflicting tag.
 ## Deploying
 
 Pushing or merging to `main` approves automatic app release and deployment: quality checks,
-both builds, seven real CLI checks on the exact candidate SHA, atomic promotion,
+both builds, five real CLI checks on the exact candidate SHA, atomic promotion,
 GitHub Release, landing deploy, D1 migrations, then app deploy. Pending runs use the newest
 `main`; failures stop without automatic rollback. Setup and retry steps:
 [`docs/deploying.md`](./docs/deploying.md#automatic-production-deployment).

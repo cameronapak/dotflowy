@@ -28,7 +28,7 @@ Instead, the serialized production workflow prepares one candidate from current
 `main`. In CI, `scripts/release.ts` runs Changesets in `cli/` for pending CLI
 fragments. It commits the CLI version, changelog and consumed fragments together
 with any app release. CLI-only releases leave the app version and tag alone.
-The same seven checks and stale-base protections apply to every candidate.
+The same five checks and stale-base protections apply to every candidate.
 
 After promotion, a CLI bump explicitly dispatches `CLI Release` on `main` with
 the checked SHA. A `GITHUB_TOKEN` push alone would not trigger another workflow.
@@ -59,13 +59,20 @@ because the right command depends on how the CLI was installed.
 ## Compatibility CI is wider than the package directory
 
 The CLI speaks the Worker's MCP contract and shares concepts with client data
-code. Every PR runs the full six-job compatibility matrix and changeset check,
+code. Every PR runs the full four-job compatibility matrix (Linux and Windows, Node 22
+and 24) and changeset check,
 without path filtering, so required contexts exist even for unrelated PRs.
 On `main`, deployment checks source changesets before versioning, then runs the
 matrix once on the exact candidate. Every matrix job builds, typechecks, tests,
 and inspects the npm package. This is intentionally broader than the set of
 paths that require a CLI changeset: compatibility can change without changing
 the installed package.
+
+macOS stays a supported platform (ADR 0061) but has no CI job. Its only
+macOS-specific paths are the browser `open` command and the Keychain backend of
+`@napi-rs/keyring`, which every test mocks, so the POSIX behavior Linux checks
+is the coverage macOS jobs gave. Hosted macOS runners often queued past the
+45-minute candidate deadline and blocked releases.
 
 App automation explicitly dispatches the same CLI workflow against its exact
 prepared release candidate before promoting that SHA to main. It keeps

@@ -48,7 +48,7 @@ runs CI including the full browser suite, checks source changesets, then:
    archived changelog, release commit, and annotated tag. No news means no bump.
 2. Typechecks the landing site and builds both sites before publishing anything.
 3. Pushes only the prepared commit to `release-candidate/<run-id>-<attempt>` and
-   dispatches `CLI` against that branch. Waits up to 45 minutes for all seven real
+   dispatches `CLI` against that branch. Waits up to 45 minutes for all five real
    jobs to succeed on that SHA in the identified run attempt. No-news deploys
    validate the selected main commit the same way.
 4. Confirms main has not advanced, pushes the identical release commit and tag
@@ -89,7 +89,7 @@ validation. Pushes do not recursively trigger workflows; the validation dispatch
 is explicit. Validation has read-only repository permissions, no persisted Git
 credentials, and no release secrets, npm environment, or OIDC permission.
 
-The seven required CLI checks must be earned on the generated SHA, not its
+The five required CLI checks must be earned on the generated SHA, not its
 parent. Requiring those results before accepting a source push would prevent
 direct shipping. See [ADR 0073](./adr/0073-exact-sha-checked-app-release-candidates.md).
 PR-required protection needs a different release approval flow. Never add a
@@ -170,7 +170,7 @@ PR-style concurrency cancellation.
 
 Failed, missing, skipped, cancelled, or timed-out candidate checks stop before
 promotion, with an error naming the run and attempt. The one exception: if every
-unsuccessful job was cancelled before a hosted runner acquired it, such as macOS
+unsuccessful job was cancelled before a hosted runner acquired it, such as a runner pool
 at capacity, the workflow reruns that same validation run, up to attempt 3,
 within the 45-minute deadline. A test that started is never retried. The workflow summary records the candidate SHA, captured base, and
 validation run ID. Inspect that run rather than looking for any green check on

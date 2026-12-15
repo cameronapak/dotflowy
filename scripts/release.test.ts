@@ -285,8 +285,6 @@ function candidateFixture(news = true, cliNews = false) {
   const jobs = [
     "test (ubuntu-latest, 22)",
     "test (ubuntu-latest, 24)",
-    "test (macos-latest, 22)",
-    "test (macos-latest, 24)",
     "test (windows-latest, 22)",
     "test (windows-latest, 24)",
     "changeset",
@@ -773,7 +771,7 @@ test("failed or misattributed validation never promotes main or publishes the lo
     if (scenario === "wrong-workflow")
       validation.path = ".github/workflows/other.yml";
     if (scenario === "missing-job") jobs.splice(3, 1);
-    if (scenario === "skipped-job") jobs[6]!.conclusion = "skipped";
+    if (scenario === "skipped-job") jobs[4]!.conclusion = "skipped";
     if (scenario === "wrong-job-sha") jobs[0]!.head_sha = base;
     if (scenario === "lost-dispatch")
       writeFileSync(join(dir, ".test-bin/dispatch.json"), "{}");
@@ -891,7 +889,7 @@ test("validation reruns only jobs no runner acquired, at most twice, and never a
   const unacquired = { conclusion: "cancelled", runner_id: 0, steps: [] };
   const started = { conclusion: "cancelled", runner_id: 7, steps: [{}] };
   const failed = { conclusion: "failure", runner_id: 7, steps: [{}] };
-  // Attempt outcomes by scenario; "ok" is the seven green jobs.
+  // Attempt outcomes by scenario; "ok" is the five green jobs.
   type Outcome = "ok" | "unacquired" | "started" | "failed" | "mixed";
   const cases = {
     "capacity then green": {

@@ -196,7 +196,7 @@ jobs:
                 echo "CLI candidate run $run_id attempt $attempt concluded $conclusion:"
                 echo "$unfinished"
                 # GitHub fails a run whose hosted job it never placed, such as
-                # macOS arm64 at capacity, after ~15 minutes: that job is
+                # a runner pool at capacity, after ~15 minutes: that job is
                 # cancelled with no runner and no steps. Rerun the whole exact
                 # candidate for that alone; never retry a test that ran.
                 if [ "$conclusion" = failure ] && (( attempt < 3 )) && jq -e '
@@ -215,16 +215,15 @@ jobs:
                 exit 1
               fi
               jq -e --arg sha "$candidate" '
-                  .total_count == 7 and (.jobs | length) == 7 and
+                  .total_count == 5 and (.jobs | length) == 5 and
                   ([.jobs[].name] | sort) == ([
                     "test (ubuntu-latest, 22)", "test (ubuntu-latest, 24)",
-                    "test (macos-latest, 22)", "test (macos-latest, 24)",
                     "test (windows-latest, 22)", "test (windows-latest, 24)",
                     "changeset"
                   ] | sort) and
                   all(.jobs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")
                 ' <<< "$jobs" > /dev/null || {
-                echo "::error::CLI candidate run $run_id attempt $attempt lacks the seven successful jobs on $candidate."
+                echo "::error::CLI candidate run $run_id attempt $attempt lacks the five successful jobs on $candidate."
                 exit 1
               }
               break
