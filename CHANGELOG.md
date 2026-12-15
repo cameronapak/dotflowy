@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.30.3
+
+### Patch Changes
+
+- 70343ef: Fixed simultaneous agent edits that could put daily notes out of order, leave new branches or OPML imports unreachable, or create mirrors of deleted bullets.
+
 ## 3.30.2
 
 ### Patch Changes
