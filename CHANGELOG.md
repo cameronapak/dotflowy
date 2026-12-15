@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.0
+
+### Minor Changes
+
+- 11f7816: Type `@` to link a node or insert a date, pick a date from a calendar, and find Tag, Date, and Link to node in the `/` menu.
+
 ## 3.30.3
 
 ### Patch Changes
