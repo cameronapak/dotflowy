@@ -289,7 +289,7 @@ export default definePlugin({
       label: "Date",
       description: "Insert a date that opens its daily note",
       icon: CalendarIcon,
-      keywords: ["date", "day", "today", "tomorrow", "calendar", "due", "when"],
+      keywords: ["date", "day", "calendar", "due", "when"],
       // Date chips are the daily plugin's; the picker offers no date rows
       // without it, so neither does the palette.
       available: () => {
