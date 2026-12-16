@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.32.1
+
+### Patch Changes
+
+- bebcfdc: You can keep typing after pasting a parent’s link into an empty child without dismissing the Paste as menu.
+- 9c38d5f: On iPhone Duo, Dotflowy installed from the Home Screen puts Today, Search and More below the system controls, leaving the full outline width for writing.
+
 ## 3.32.0
 
 ### Minor Changes
