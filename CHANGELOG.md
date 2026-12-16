@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.5
+
+### Patch Changes
+
+- 2f012d9: Expand and collapse arrows now line up across numbered items and bullets at the same indentation level.
+
 ## 3.31.4
 
 ### Patch Changes
