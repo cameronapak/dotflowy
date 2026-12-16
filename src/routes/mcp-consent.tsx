@@ -118,7 +118,8 @@ function McpConsent() {
                 <li>Send feedback when you ask and view what you’ve sent.</li>
                 {details.admin && (
                   <li>
-                    This admin connection can also read the feedback inbox.
+                    This admin connection can also read the feedback inbox, mark
+                    reports complete, and reopen them.
                   </li>
                 )}
                 {details.scopes.includes("offline_access") && (

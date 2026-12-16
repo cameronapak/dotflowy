@@ -112,6 +112,14 @@ const TOOL_GROUPS = {
       "Get a setup link without starting a trial or authorizing payment. Available on the general MCP server, including on Free. The packaged ChatGPT app omits this tool.",
     ],
     ["list_feedback", "Dotflowy admins only. Read the feedback inbox."],
+    [
+      "complete_feedback",
+      "Admins with write access can mark a report complete without notifying the reporter.",
+    ],
+    [
+      "reopen_feedback",
+      "Admins with write access can return a completed report to the open inbox without notifying the reporter.",
+    ],
   ],
 };
 
@@ -140,7 +148,7 @@ function GuideDetails({
 
 function McpPage() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <Nav />
       <main className="flex-1">
         <article className="mx-auto max-w-3xl px-5 pt-10 pb-20 sm:px-8 sm:pt-16 [&_a]:underline [&_a]:underline-offset-4 [&_code]:font-sans [&_code]:font-medium [&_code]:text-foreground [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h3]:font-semibold [&_h3]:text-foreground [&_section]:mt-10 [&_section]:scroll-mt-8 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground">
@@ -173,8 +181,10 @@ function McpPage() {
             </div>
           </header>
           <section id="setup" aria-labelledby="setup-heading">
-            <h2 id="setup-heading">1. Copy the server URL</h2>
-            <p>
+            <h2 id="setup-heading" className="text-balance">
+              1. Copy the server URL
+            </h2>
+            <p className="text-pretty">
               The Model Context Protocol (MCP) lets your AI app work with
               Dotflowy. You’ll need Pro, Founding, or an active Pro trial to
               access your outline.
@@ -194,8 +204,8 @@ function McpPage() {
             </GuideDetails>
           </section>
           <section>
-            <h2>2. Connect your app</h2>
-            <p>
+            <h2 className="text-balance">2. Connect your app</h2>
+            <p className="text-pretty">
               Choose an app you trust. Signing in with OAuth lets it{" "}
               <strong className="text-foreground">
                 read and change your entire outline
@@ -206,12 +216,12 @@ function McpPage() {
             </p>
             <div className="mt-5 rounded-2xl border bg-card px-5">
               <GuideDetails title="ChatGPT">
-                <p>
+                <p className="text-pretty">
                   Dotflowy works in ChatGPT for Mac. It isn’t an approved
                   ChatGPT plugin yet, so set it up once on the web. Your plan
                   and workspace must allow Developer mode.
                 </p>
-                <ol className="marker:text-brand-blue mt-4 list-decimal space-y-2 pl-5">
+                <ol className="marker:text-brand-blue mt-4 list-decimal space-y-2 ps-5">
                   <li>
                     In ChatGPT on the web, open{" "}
                     <strong>Settings → Apps &amp; Connectors</strong> and enable
@@ -226,7 +236,7 @@ function McpPage() {
                     a new chat.
                   </li>
                 </ol>
-                <p className="mt-4">
+                <p className="mt-4 text-pretty">
                   Ask to see your packing list. On supported clients, you can
                   check items off right in the chat. Those edits save
                   immediately.{" "}
@@ -234,7 +244,7 @@ function McpPage() {
                 </p>
               </GuideDetails>
               <GuideDetails title="Claude">
-                <ol className="marker:text-brand-blue flex list-decimal flex-col gap-3 pl-5">
+                <ol className="marker:text-brand-blue flex list-decimal flex-col gap-3 ps-5">
                   <li>
                     In Claude, open <strong>Customize → Connectors</strong>.
                   </li>
@@ -287,8 +297,8 @@ function McpPage() {
             </div>
           </section>
           <section>
-            <h2>3. See what’s already on your list</h2>
-            <p>
+            <h2 className="text-balance">3. See what’s already on your list</h2>
+            <p className="text-pretty">
               Start with a search that won’t change your outline. In ChatGPT for
               Mac, you can work with the results right in the conversation.
             </p>
@@ -298,8 +308,8 @@ function McpPage() {
             </CopyText>
           </section>
           <section>
-            <h2>4. Build a packing list</h2>
-            <p>
+            <h2 className="text-balance">4. Build a packing list</h2>
+            <p className="text-pretty">
               No matches? Start a list with two tasks. This prompt writes to
               your real outline. If you already have a list, skip ahead and use
               one of your own tasks.
@@ -312,8 +322,8 @@ function McpPage() {
             </CopyText>
           </section>
           <section>
-            <h2>5. Bring one task into Today</h2>
-            <p>
+            <h2 className="text-balance">5. Bring one task into Today</h2>
+            <p className="text-pretty">
               A mirror lets you act on a task today without moving it out of the
               trip plan. Change the time zone below to yours.
             </p>
@@ -322,7 +332,7 @@ function McpPage() {
               into Today in Dotflowy. Use America/Chicago. If you can’t find
               exactly one match, ask me which task to use.
             </CopyText>
-            <p className="mt-4">
+            <p className="mt-4 text-pretty">
               Open Today in <a href={APP_URL}>Dotflowy</a> and check off the
               headlamps. Open your bookmarked packing list and you’ll see the
               same checkmark there. Prefer the terminal?{" "}
@@ -340,7 +350,7 @@ function McpPage() {
           </nav>
           <section id="tools" aria-labelledby="tools-heading">
             <h2 id="tools-heading">Available tools</h2>
-            <p className="mt-4">
+            <p className="mt-4 text-pretty">
               A node is one item in your outline. A subtree includes that item
               and everything nested under it. The tools your app can use depend
               on your plan, permissions, and connection. Live views require a
@@ -371,7 +381,7 @@ function McpPage() {
               but they can’t submit it, delete branches, or import OPML.
             </GuideDetails>
             <GuideDetails title="Usage limits">
-              <ul className="mt-3 flex list-disc flex-col gap-3 pl-5">
+              <ul className="mt-3 flex list-disc flex-col gap-3 ps-5">
                 <li>
                   <code>get_outline</code> returns up to 500 nodes per call and
                   reports truncation. Ask for a specific subtree to read more.
@@ -399,13 +409,13 @@ function McpPage() {
 
           <section id="security" aria-labelledby="security-heading">
             <h2 id="security-heading">Security and privacy</h2>
-            <p>
+            <p className="text-pretty">
               OAuth grants read and write access across your outline. For
               read-only access, use a personal read-only API key in a client
               that accepts bearer tokens. API keys return text only.
             </p>
             <GuideDetails title="Account access and authentication">
-              <p className="mt-3">
+              <p className="mt-3 text-pretty">
                 Dotflowy authenticates MCP requests with OAuth bearer tokens or
                 personal API keys and routes them to the signed-in user&apos;s
                 outline. The connector does not grant access to other
@@ -437,7 +447,7 @@ function McpPage() {
                 your AI app ask for confirmation, but are not permission
                 enforcement.
               </p>
-              <p className="mt-4">
+              <p className="mt-4 text-pretty">
                 Adding or updating text through add_node, add_subtree,
                 update_node, or add_to_today can fetch public URLs to fill in
                 link titles. Feedback goes to Dotflowy’s private inbox, so
@@ -446,7 +456,7 @@ function McpPage() {
               </p>
             </GuideDetails>
             <GuideDetails title="Locked content">
-              <p className="mt-3">
+              <p className="mt-3 text-pretty">
                 Locks set in the editor protect content in a node and its
                 descendants from changes, including changes through mirrors. MCP
                 clients cannot lock or unlock nodes. They can still read locked
@@ -455,14 +465,14 @@ function McpPage() {
               </p>
             </GuideDetails>
             <GuideDetails title="Spoiler redaction">
-              <p className="mt-3">
+              <p className="mt-3 text-pretty">
                 Spoiler text marked with <code>||hidden text||</code> becomes{" "}
                 <code>[spoiler]</code> in MCP results, including exports and
                 breadcrumbs. MCP search does not match text inside spoilers.
                 This reduces accidental disclosure to an AI app, but it is not
                 access control and does not make an untrusted connection safe.
               </p>
-              <p className="mt-4">
+              <p className="mt-4 text-pretty">
                 If an app replaces a node&apos;s text using a redacted result,
                 the hidden text is lost. Ask the app not to rewrite nodes
                 containing <code>[spoiler]</code> unless you provide the
@@ -470,7 +480,7 @@ function McpPage() {
               </p>
             </GuideDetails>
             <GuideDetails title="Data handling">
-              <p>
+              <p className="text-pretty">
                 The live editor in ChatGPT syncs your full outline. The model
                 receives tool results with spoiler text redacted.
               </p>
@@ -561,7 +571,7 @@ function McpPage() {
 
           <section aria-labelledby="support-heading">
             <h2 id="support-heading">Get help</h2>
-            <p className="mt-4">
+            <p className="mt-4 text-pretty">
               Email{" "}
               <a href="mailto:support@dotflowy.com">support@dotflowy.com</a> for
               connection, privacy, or security questions. For reproducible bugs,

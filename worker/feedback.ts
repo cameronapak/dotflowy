@@ -13,6 +13,7 @@ import {
   FeedbackAdminAction,
   type FeedbackInbox,
   FeedbackListQuery,
+  type FeedbackStatus,
   FEEDBACK_REPLY_SUBJECT,
   feedbackReplyText,
   type FeedbackReply,
@@ -542,6 +543,28 @@ const replyToFeedback = Effect.fn("Feedback.reply")(function* (
   // Never resend an existing attempt, including unknown provider outcomes.
 });
 
+export const setFeedbackStatus = Effect.fn("Feedback.setStatus")(function* (
+  id: number,
+  action: "complete" | "reopen",
+  env: FeedbackEnv,
+  session: FeedbackSession,
+) {
+  if (!sessionRole(session, env)?.("admin.readFeedback"))
+    return yield* fail(404, "not_found", "Unknown tool.");
+  const updated = yield* database(() =>
+    env.DB.prepare(`
+      UPDATE feedback_submissions
+      SET completed_at = CASE WHEN ?1 IS NULL THEN NULL ELSE COALESCE(completed_at, ?1) END
+      WHERE id = ?2 RETURNING id, completed_at AS completedAt
+    `)
+      .bind(action === "complete" ? Date.now() : null, id)
+      .first<FeedbackStatus>(),
+  );
+  if (!updated)
+    return yield* fail(404, "not_found", "Feedback report not found.");
+  return updated;
+});
+
 /** GET/POST /api/admin/feedback. All triage stays behind the existing admin
  * policy, including comments. Hidden with 404 before validating any input.
  * GET is newest first, default 50, maximum 100. No customer read endpoint.
@@ -612,28 +635,17 @@ export const handleFeedbackInboxRequest = Effect.fn("Feedback.inbox")(
                   "This attempt already saved a different comment.",
                 ),
               );
-          } else {
-            yield* database(() =>
-              env.DB.prepare(
-                input.action === "complete"
-                  ? "UPDATE feedback_submissions SET completed_at = COALESCE(completed_at, ?) WHERE id = ?"
-                  : "UPDATE feedback_submissions SET completed_at = NULL WHERE id = ?",
-              )
-                .bind(
-                  ...(input.action === "complete"
-                    ? [Date.now(), input.id]
-                    : [input.id]),
-                )
-                .run(),
-            );
           }
-          const updated = yield* database(() =>
-            env.DB.prepare(
-              "SELECT id, completed_at AS completedAt FROM feedback_submissions WHERE id = ?",
-            )
-              .bind(input.id)
-              .first<{ id: number; completedAt: number | null }>(),
-          );
+          const updated =
+            input.action === "complete" || input.action === "reopen"
+              ? yield* setFeedbackStatus(input.id, input.action, env, session)
+              : yield* database(() =>
+                  env.DB.prepare(
+                    "SELECT id, completed_at AS completedAt FROM feedback_submissions WHERE id = ?",
+                  )
+                    .bind(input.id)
+                    .first<FeedbackStatus>(),
+                );
           if (!updated) return json({ error: "not_found" }, 404);
           const comments = yield* readComments(env.DB, [input.id]);
           const replies = yield* readReplies(env.DB, [input.id]);

@@ -89,6 +89,13 @@ export const FeedbackList = Schema.Struct({
 export type FeedbackList = typeof FeedbackList.Type;
 
 const ReportId = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
+export const FeedbackTarget = Schema.Struct({ id: ReportId });
+export const FeedbackStatus = Schema.Struct({
+  id: ReportId,
+  completedAt: FeedbackTriage.fields.completedAt,
+});
+export type FeedbackStatus = typeof FeedbackStatus.Type;
+
 export const FeedbackAdminAction = Schema.Union([
   Schema.Struct({
     id: ReportId,

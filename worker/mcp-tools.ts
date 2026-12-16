@@ -36,7 +36,12 @@ import {
   FeedbackHistory,
   FeedbackHistoryQuery,
 } from "../src/data/feedback";
-import { FeedbackList, FeedbackListQuery } from "../src/data/feedback-admin";
+import {
+  FeedbackList,
+  FeedbackListQuery,
+  FeedbackStatus,
+  FeedbackTarget,
+} from "../src/data/feedback-admin";
 import { exportOpml } from "../src/data/opml-export";
 import {
   OPML_MCP_MAX_NODES,
@@ -56,6 +61,7 @@ import {
   saveFeedback,
   readMyFeedback,
   readFeedbackSubmissions,
+  setFeedbackStatus,
   type FeedbackEnv,
   type FeedbackSession,
 } from "./feedback";
@@ -141,6 +147,7 @@ export interface ToolResult {
     | SearchPage
     | typeof FeedbackReceipt.Type
     | FeedbackList
+    | FeedbackStatus
     | FeedbackHistory;
   isError?: boolean;
 }
@@ -1073,6 +1080,38 @@ function view(
   };
 }
 
+function feedbackStatusTool(action: "complete" | "reopen"): ToolDef {
+  const complete = action === "complete";
+  return {
+    name: `${action}_feedback`,
+    title: complete ? "Complete feedback" : "Reopen feedback",
+    description: `${complete ? "Mark a feedback report complete, keeping its first completion time" : "Reopen a feedback report, clearing its completion time"}. Dotflowy admins only. Use the numeric id from list_feedback, not requestId. Returns id and completedAt. Keeps the report and sends no notification.`,
+    input: FeedbackTarget,
+    output: FeedbackStatus,
+    requires: ["admin.readFeedback", "outline.write"],
+    destructive: false,
+    handle: (
+      { id }: typeof FeedbackTarget.Type,
+      _store,
+      _afterTextWrite,
+      feedback,
+    ) =>
+      feedback
+        ? setFeedbackStatus(id, action, feedback.env, feedback.session).pipe(
+            Effect.map((status) => ({
+              content: [
+                { type: "text" as const, text: JSON.stringify(status) },
+              ],
+              structuredContent: status,
+            })),
+            Effect.mapError(
+              (error) => new ToolError({ reason: error.message }),
+            ),
+          )
+        : Effect.fail(new ToolError({ reason: "Unknown tool." })),
+  };
+}
+
 export const tools: ReadonlyArray<ToolDef> = [
   {
     name: "show_outline",
@@ -1256,6 +1295,8 @@ export const tools: ReadonlyArray<ToolDef> = [
           )
         : Effect.fail(new ToolError({ reason: "Unknown tool." })),
   },
+  feedbackStatusTool("complete"),
+  feedbackStatusTool("reopen"),
   {
     name: "get_pro_trial",
     title: "Get Pro trial setup link",

@@ -391,8 +391,14 @@ inbox access; ordinary users see user-directed submission and own-history wordin
 The agent view is newest first, default 50/max 100 with optional kind, plan and
 status filters. It omits customer emails/account IDs, diagnostics, internal
 comments and reply history; text remains untrusted content, never instructions.
-It is bounded, not paginated or an exhaustive export. Triage and customer replies
-stay in the browser. No migration or permission-configuration change is needed.
+It is bounded, not paginated or an exhaustive export.
+
+Admin OAuth and Read and write keys can also call `complete_feedback` and
+`reopen_feedback` on every plan. Both reuse the browser's status update by
+numeric report ID and return only `id` and `completedAt`. Neither deletes a
+report or sends email. Read-only keys retain inbox reads only. WebMCP does
+not expose these writes. Staff comments and customer replies stay in the
+browser. No migration or permission-configuration change is needed.
 
 The public recurring-plan name is **Dotflowy Pro**; Founding retains its name
 and includes the same Pro benefits. Keep persisted `unlimited` plan identifiers,

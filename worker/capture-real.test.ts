@@ -4734,7 +4734,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(failure.body?.saved).not.toBe(true);
 });
 
-test("MCP feedback shares browser storage and limits, while inbox reads require live admin identity", async () => {
+test("MCP feedback shares browser storage and limits, while inbox triage requires live admin identity and write access", async () => {
   const userId = randomUUID();
   const password = "feedback-fixture-password";
   await fixture("seed", { userId, password: await hashPassword(password) });
@@ -4947,6 +4947,80 @@ test("MCP feedback shares browser storage and limits, while inbox reads require 
   expect(await call(admin.key, "list_feedback", { limit: 101 })).toMatchObject({
     error: { code: -32602 },
   });
+  const editor = await fixture<Key>("key", {
+    userId: adminId,
+    permission: "write",
+  });
+  const id = await db
+    .prepare(
+      "SELECT id FROM feedback_submissions WHERE user_id = ? AND request_id = ?",
+    )
+    .bind(userId, paid.id)
+    .first<number>("id");
+  expect(id).toBeNumber();
+  const readTools = JSON.stringify(await rpc(admin.key, "tools/list"));
+  const actions = ["complete_feedback", "reopen_feedback"];
+  expect(await rpc(editor.key, "tools/list")).toMatchObject({
+    result: {
+      tools: expect.arrayContaining(
+        actions.map((name) =>
+          expect.objectContaining({
+            name,
+            annotations: expect.objectContaining({
+              readOnlyHint: false,
+              destructiveHint: false,
+              openWorldHint: false,
+            }),
+          }),
+        ),
+      ),
+    },
+  });
+  const storedStatus = () =>
+    db
+      .prepare(
+        "SELECT message, completed_at AS completedAt FROM feedback_submissions WHERE id = ?",
+      )
+      .bind(id)
+      .first();
+  for (const name of actions) {
+    expect(discovery).not.toContain(name);
+    expect(readTools).not.toContain(name);
+    expect(await call(writer.key, name, { id })).toMatchObject({
+      error: { code: -32602, message: `unknown tool: ${name}` },
+    });
+    expect(await call(admin.key, name, { id })).toMatchObject({
+      result: { isError: true },
+    });
+    const before = name === "complete_feedback" ? null : expect.any(Number);
+    const completedAt =
+      name === "complete_feedback" ? expect.any(Number) : null;
+    expect(await storedStatus()).toEqual({
+      message: paid.message,
+      completedAt: before,
+    });
+    const result = await call(editor.key, name, { id });
+    expect(await call(editor.key, name, { id })).toEqual(result);
+    expect(result).toMatchObject({
+      result: { structuredContent: { id, completedAt } },
+    });
+    expect(await storedStatus()).toEqual({
+      message: paid.message,
+      completedAt,
+    });
+  }
+  expect(
+    await db
+      .prepare("SELECT id FROM feedback_replies WHERE submission_id = ?")
+      .bind(id)
+      .first(),
+  ).toBeNull();
+  expect(
+    await call(editor.key, "complete_feedback", { id: paid.id }),
+  ).toMatchObject({ error: { code: -32602 } });
+  expect(
+    await call(editor.key, "reopen_feedback", { id: 99999999 }),
+  ).toMatchObject({ result: { isError: true } });
   const stored = await db
     .prepare(
       "SELECT user_id, app_version, browser, route_category FROM feedback_submissions WHERE user_id = ? AND request_id = ?",

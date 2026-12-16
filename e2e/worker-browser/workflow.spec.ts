@@ -1205,9 +1205,7 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   await expect(
     page.getByText("Send feedback when you ask and view what you’ve sent."),
   ).toBeVisible();
-  await expect(
-    page.getByText("This admin connection can also read the feedback inbox."),
-  ).toHaveCount(0);
+  await expect(page.getByText("This admin connection")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("consent.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
@@ -1284,7 +1282,7 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
     0,
   );
   await page.screenshot({ path: info.outputPath("consent-expired.png") });
-  const keyNotice = "This admin key can also read the feedback inbox.";
+  const keyNotice = "This admin key can also read the feedback inbox";
   const openKeys = async () => {
     await page.goto(`${origin}/settings#capture-keys`);
     await page.getByRole("button", { name: "Manage", exact: true }).click();
@@ -1319,7 +1317,9 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
     .run();
   await page.goto(authorizeUrl);
   await expect(
-    page.getByText("This admin connection can also read the feedback inbox."),
+    page.getByText(
+      "This admin connection can also read the feedback inbox, mark reports complete, and reopen them.",
+    ),
   ).toBeVisible();
   await page.screenshot({ path: info.outputPath("consent-admin.png") });
   const created = await context.request.post(`${origin}/api/keys`, {
@@ -1330,7 +1330,7 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   await openKeys();
   await expect(page.getByText(keyNotice)).toHaveCount(0);
   await page.getByRole("button", { name: "Read-only", exact: true }).click();
-  await expect(page.getByText(keyNotice)).toBeVisible();
+  await expect(page.getByText(keyNotice)).toHaveText(`${keyNotice}.`);
   await page.screenshot({
     path: info.outputPath("keys-admin-read.png"),
     animations: "disabled",
@@ -1338,7 +1338,9 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   await page
     .getByRole("button", { name: "Read and write", exact: true })
     .click();
-  await expect(page.getByText(keyNotice)).toBeVisible();
+  await expect(page.getByText(keyNotice)).toContainText(
+    "mark reports complete, and reopen them",
+  );
   await page.screenshot({
     path: info.outputPath("keys-admin-write.png"),
     animations: "disabled",

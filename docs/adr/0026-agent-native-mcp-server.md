@@ -321,9 +321,10 @@ revocation cannot undo work already accepted by the outline DO.
 outline. `list_my_feedback` reads only the authenticated account's submissions,
 including exact reference lookup. `list_feedback` is discoverable and callable
 only by the existing Dotflowy admin policy, rechecked from the authenticated
-account on each request.
+account on each request. `complete_feedback` and `reopen_feedback` require both
+`admin.readFeedback` and the credential's `outline.write` permission.
 OAuth and API keys share these checks; discovery is never the authorization
-boundary. Feedback's kind-based membership gate, own history, and admin reads
+boundary. Feedback's kind-based membership gate, own history, and admin inbox operations
 are exempt from the blanket paid outline gate. New connection disclosures mention inbox access
 only for admins. No new scopes, grants or permission configuration are introduced.
 Persistence, retries and the bounded admin output are specified in

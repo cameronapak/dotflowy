@@ -39,15 +39,21 @@ const PERMISSIONS = {
   },
   read: {
     label: "Read-only",
+    adminNotice: "This admin key can also read the feedback inbox.",
     description:
       "Read, search, and export through MCP or the CLI. View feedback you've sent. Cannot change your outline.",
   },
   write: {
     label: "Read and write",
+    adminNotice:
+      "This admin key can also read the feedback inbox, mark reports complete, and reopen them.",
     description:
       "Read, edit, and delete your outline. Capture notes, send feedback when you ask, and view what you've sent.",
   },
-} satisfies Record<Permission, { label: string; description: string }>;
+} satisfies Record<
+  Permission,
+  { label: string; description: string; adminNotice?: string }
+>;
 
 const APPLE_SHORTCUT_URL =
   "https://www.icloud.com/shortcuts/c9d3481547fb4d57be5699460fc93f9d";
@@ -585,7 +591,7 @@ function CaptureDialog({
                 </p>
                 {access === "admin" && permission !== "capture" && (
                   <p className="text-xs text-muted-foreground">
-                    This admin key can also read the feedback inbox.
+                    {PERMISSIONS[permission].adminNotice}
                   </p>
                 )}
               </Field>
@@ -927,7 +933,7 @@ function CaptureDialog({
                           {access === "admin" &&
                             key.permission !== "capture" && (
                               <p className="text-sm text-muted-foreground">
-                                This admin key can also read the feedback inbox.
+                                {PERMISSIONS[key.permission].adminNotice}
                               </p>
                             )}
                           <Field>
