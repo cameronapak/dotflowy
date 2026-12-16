@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.6
+
+### Patch Changes
+
+- 7496cc6: Type `#` and scroll through all matching tags. Suggestions no longer stop after eight results.
+
 ## 3.31.5
 
 ### Patch Changes
