@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.2
+
+### Patch Changes
+
+- 6d345dd: On iPhone Duo, the installed app again shows Today, Search and More in the standard header.
+
 ## 3.32.1
 
 ### Patch Changes
