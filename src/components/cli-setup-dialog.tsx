@@ -69,8 +69,8 @@ export function CliSetupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto rounded-3xl max-md:h-dvh max-md:max-h-dvh max-md:max-w-full max-md:rounded-none max-md:pt-[max(1rem,env(safe-area-inset-top))] max-md:pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-xl max-md:[&_[data-slot=dialog-close]]:top-[max(0.5rem,env(safe-area-inset-top))] max-md:[&_[data-slot=dialog-close]]:size-11">
-        <DialogHeader className="pr-10">
+      <DialogContent appearance="fullscreen">
+        <DialogHeader appearance="wideClose">
           <DialogTitle>Use Dotflowy from your terminal</DialogTitle>
           <DialogDescription>
             Install, sign in, and try your first command.
@@ -90,7 +90,7 @@ export function CliSetupDialog({
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {step.description}
                 </p>
-                <div className="flex items-center gap-2 rounded-2xl bg-muted py-1 pr-1 pl-3">
+                <div className="flex items-center gap-2 rounded-2xl bg-muted py-1 ps-3 pe-1">
                   <code className="min-w-0 flex-1 py-2 text-sm leading-relaxed break-words select-all">
                     {step.command}
                   </code>
@@ -108,7 +108,7 @@ export function CliSetupDialog({
                             onSuccess: () => toast.success("Command copied"),
                             onFailure: () =>
                               toast.error(
-                                "Couldn't copy. Select the command and copy it manually.",
+                                "Couldn’t copy. Select the command and copy it manually.",
                               ),
                           }),
                         ),

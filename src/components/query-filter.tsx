@@ -1,6 +1,7 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { CloseIcon, FilterIcon, PinIcon, SearchIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -98,7 +99,8 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
         {recovery.completed > 0 && (
           <Button
             variant="outline"
-            className="h-10 gap-3 px-4 [@media(pointer:coarse)]:min-h-11"
+            appearance="roomy"
+            className="h-10 gap-3 [@media(pointer:coarse)]:min-h-11"
             onClick={() => setShowCompleted(true)}
           >
             <span>Show completed</span>
@@ -112,7 +114,8 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
           <Button
             key={position}
             variant="outline"
-            className="h-10 max-w-full gap-3 px-4 [@media(pointer:coarse)]:min-h-11"
+            appearance="roomy"
+            className="h-10 max-w-full gap-3 [@media(pointer:coarse)]:min-h-11"
             onClick={() => writeQuery(next)}
           >
             <span className="truncate">Remove “{filterTermLabel(term)}”</span>
@@ -124,7 +127,8 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Button
-          className="h-10 px-4 [@media(pointer:coarse)]:min-h-11"
+          appearance="roomy"
+          className="h-10 [@media(pointer:coarse)]:min-h-11"
           onClick={() => openNodeSwitcher({ query })}
         >
           <SearchIcon data-icon="inline-start" />
@@ -132,7 +136,8 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
         </Button>
         <Button
           variant="ghost"
-          className="h-10 px-4 text-muted-foreground [@media(pointer:coarse)]:min-h-11"
+          appearance="quiet"
+          className="h-10 [@media(pointer:coarse)]:min-h-11"
           onClick={() => writeQuery("")}
         >
           Clear filter
@@ -221,8 +226,7 @@ export function QueryFilterBar() {
       aria-label="Filter"
       className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-muted py-0.5 pr-1 pl-1 text-sm"
     >
-      <button
-        type="button"
+      <ActionButton
         data-filter-pill=""
         onClick={() => openFilterInput()}
         aria-label={`Edit filter ${rawQuery} in ${place}`}
@@ -231,7 +235,7 @@ export function QueryFilterBar() {
         <FilterIcon className="size-3.5 shrink-0" />
         <span className="truncate">{rawQuery}</span>
         <span className="shrink-0 text-muted-foreground">in {place}</span>
-      </button>
+      </ActionButton>
       <Button
         type="button"
         variant="ghost"
@@ -239,10 +243,8 @@ export function QueryFilterBar() {
         onClick={() => toggleSavedQuery(rawQuery)}
         aria-label={isSaved ? "Unsave filter" : "Save filter"}
         aria-pressed={isSaved}
-        className={cn(
-          "rounded-full max-sm:size-11",
-          isSaved ? "text-primary" : "text-muted-foreground",
-        )}
+        appearance="muted"
+        className="max-sm:size-11"
       >
         <PinIcon className={cn(isSaved && "fill-current")} />
       </Button>
@@ -252,7 +254,8 @@ export function QueryFilterBar() {
         size="icon-xs"
         onClick={clear}
         aria-label="Clear filter"
-        className="rounded-full text-muted-foreground max-sm:size-11"
+        appearance="muted"
+        className="max-sm:size-11"
       >
         <CloseIcon />
       </Button>

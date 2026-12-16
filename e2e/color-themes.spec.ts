@@ -146,9 +146,7 @@ test("Free previews never save, and leaving Settings restores the saved theme", 
   await page.getByRole("button", { name: "Back to outline" }).click();
   await expect(page.locator("html")).not.toHaveClass(/\btheme-leaf\b/);
   await page.keyboard.press("ControlOrMeta+k");
-  await page
-    .getByPlaceholder("Search nodes and commands...")
-    .fill("Catppuccin");
+  await page.getByPlaceholder("Search nodes and commands…").fill("Catppuccin");
   await page.getByRole("option", { name: /Theme: Catppuccin/ }).click();
   await expect(page).toHaveURL(/settings#appearance$/);
   await expect(
@@ -660,7 +658,7 @@ for (const failure of ["account load", "save"] as const)
     await pickTheme(page, "Leaf");
     await expect(
       page.getByText(
-        "Couldn't save your theme. Your previous theme was restored.",
+        "Couldn’t save your theme. Your previous theme was restored.",
       ),
     ).toBeVisible();
     await expect(

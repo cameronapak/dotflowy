@@ -562,7 +562,7 @@ export async function getOrCreateDay(
   const result = await getOrCreateDayResult(key, opts);
   if (result.id !== null) return result.id;
   if (!isNodesLimitError(result.cause))
-    toast.error(opts?.failureToast ?? "Couldn't open today's daily note");
+    toast.error(opts?.failureToast ?? "Couldn’t open today’s daily note");
   return null;
 }
 
@@ -717,6 +717,6 @@ export async function getOrCreateScaffold(
   ).catch((cause): GetOrCreateResult => ({ id: null, cause }));
   if (result.id !== null) return result.id;
   if (!isNodesLimitError(result.cause))
-    toast.error(opts?.failureToast ?? "Couldn't open that calendar page");
+    toast.error(opts?.failureToast ?? "Couldn’t open that calendar page");
   return null;
 }

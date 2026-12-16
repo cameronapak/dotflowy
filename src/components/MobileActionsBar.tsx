@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   IndentIcon,
   OutdentIcon,
@@ -216,8 +217,7 @@ function BarButton({
   const start = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
   return (
-    <button
-      type="button"
+    <ActionButton
       aria-label={label}
       aria-pressed={active}
       data-active={active || undefined}
@@ -260,7 +260,7 @@ function BarButton({
       onTouchEnd={(e) => e.preventDefault()}
     >
       {children}
-    </button>
+    </ActionButton>
   );
 }
 

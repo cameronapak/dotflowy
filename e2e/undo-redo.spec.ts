@@ -32,7 +32,7 @@ test("the first node after emptying the outline can be undone and redone", async
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.locator("li[data-node-id]")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(
     page.getByRole("option", { name: /^Redo create/ }),
   ).toBeEnabled();
@@ -56,7 +56,7 @@ test("hidden undo preserves the filter and offers View node", async ({
   await applyFilter(page, "Alpha");
   const filter = page.locator("[data-filter-pill]");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await page.getByRole("option", { name: /^Undo typing/ }).click();
   await expect(filter).toContainText("Alpha");
   const view = page.getByRole("button", { name: "View node", exact: true });
@@ -101,7 +101,7 @@ test("snapshots preserve unchanged authoring history but clear it for external e
   await expect.poll(savedText).toBe("Alpha");
   server.sendSnapshot();
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   const redo = page.getByRole("option", { name: /^Redo typing/ });
   await expect(redo).toBeEnabled();
   await redo.click();
@@ -121,19 +121,19 @@ test("snapshots preserve unchanged authoring history but clear it for external e
     0,
   );
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await page.getByRole("option", { name: /^Undo Undo your/ }).click();
   await expect(
     page.getByText("History cleared", { exact: true }),
   ).toBeVisible();
   await expect(alpha).toHaveText("External latest");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await expect(page.getByRole("option", { name: /^Undo/ })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(page.getByRole("option", { name: /^Redo / })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -166,7 +166,7 @@ test("a recovery snapshot holding only this tab's unechoed writes preserves hist
   await snapshots;
   await expect(page.getByText("From my phone")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await expect(page.getByRole("option", { name: /^Undo / })).toBeEnabled();
   await expect(page.getByText("History cleared", { exact: true })).toHaveCount(
     0,
@@ -271,12 +271,12 @@ test("Cmd+K exposes disabled history, then typing can be undone and redone", asy
   );
   await expect(alpha).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await expect(page.getByRole("option", { name: /^Undo / })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(page.getByRole("option", { name: /^Redo / })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -285,11 +285,11 @@ test("Cmd+K exposes disabled history, then typing can be undone and redone", asy
   await placeCaret(alpha, "end");
   await page.keyboard.type(" updated");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await page.getByRole("option", { name: /^Undo typing/ }).click();
   await expect(alpha).toHaveText("Alpha");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await page.getByRole("option", { name: /^Redo typing/ }).click();
   await expect(alpha).toHaveText("Alpha updated");
 
@@ -355,7 +355,7 @@ test("title undo returns to the editing root and Cmd+K can redo it", async ({
     .poll(() => page.evaluate(() => window.getSelection()?.anchorOffset))
     .toBe(5);
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await page.getByRole("option", { name: /Redo typing/ }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(row).toHaveText("Alpha title");
@@ -396,12 +396,12 @@ test("external edits clear both history directions, but our own echoes do not", 
   ).toBeVisible();
   await expect(alpha).toHaveText(alphaText!);
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await expect(page.getByRole("option", { name: /^Undo/ })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(page.getByRole("option", { name: /^Redo / })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -427,12 +427,12 @@ test("failed undo rolls back and keeps the action available to retry", async ({
   ).toBeVisible();
   await expect(alpha).toHaveText("Alpha revised");
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(page.getByRole("option", { name: /^Redo / })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  await page.getByPlaceholder("Search nodes and commands...").fill("undo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("undo");
   await page.getByRole("option", { name: /^Undo typing/ }).click();
   await expect(alpha).toHaveText("Alpha");
 });
@@ -491,7 +491,7 @@ test("quick-add undo stays in the current thought and closing makes capture one 
   gate.release();
   await expect(page.getByText("Undid capture", { exact: true })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Search nodes and commands...").fill("redo");
+  await page.getByPlaceholder("Search nodes and commands…").fill("redo");
   await expect(
     page.getByRole("option", { name: /^Redo capture/ }),
   ).toBeEnabled();

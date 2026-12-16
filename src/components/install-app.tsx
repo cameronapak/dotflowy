@@ -138,7 +138,10 @@ export function InstallProvider({ children }: { children: ReactNode }) {
     >
       {children}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto p-6">
+        <DialogContent
+          appearance="padded"
+          className="max-h-[90dvh] overflow-y-auto"
+        >
           <DialogHeader>
             <img
               src="/apple-touch-icon.png"
@@ -222,9 +225,9 @@ function InstallSteps() {
     ];
   }
   return (
-    <ol className="flex list-decimal flex-col gap-3 pl-5 leading-relaxed marker:text-muted-foreground">
+    <ol className="flex list-decimal flex-col gap-3 ps-5 leading-relaxed marker:text-muted-foreground">
       {steps.map((step, i) => (
-        <li key={i} className="pl-1">
+        <li key={i} className="ps-1">
           {step}
         </li>
       ))}

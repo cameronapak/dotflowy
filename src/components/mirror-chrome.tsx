@@ -1,3 +1,4 @@
+import { ActionButton } from "@/components/ui/action-button";
 import { CopyPlusIcon } from "@/lib/icons";
 
 import { openMirrorPlaces } from "./mirror-places-opener";
@@ -24,9 +25,8 @@ export function MirrorBadge({
   const places = count + 1;
   const label = `Appears in ${places} places`;
   return (
-    <button
-      type="button"
-      className="mirror-badge inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-muted/60 px-1.5 text-[10px] leading-4 font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground"
+    <ActionButton
+      className="mirror-badge inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-muted/60 px-1.5 text-(length:--text-micro) leading-4 font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground"
       title={label}
       aria-label={label}
       // Don't let a click bubble to the bullet (which would zoom) or place a
@@ -40,6 +40,6 @@ export function MirrorBadge({
     >
       <CopyPlusIcon size={11} aria-hidden="true" />
       {places}
-    </button>
+    </ActionButton>
   );
 }

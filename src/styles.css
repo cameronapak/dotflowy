@@ -7,6 +7,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.google-mark {
+  --google-yellow: #ffc107;
+  --google-red: #ff3d00;
+  --google-green: #4caf50;
+  --google-blue: #1976d2;
+}
+
 /* Allo font experiment (ADR 0104): Allo, SIL OFL 1.1, by Josh Puckett.
    Optical size is fixed at Text; weight and roundness stay variable. Split by
    script so a page downloads only the files its text needs. The ranges match
@@ -95,6 +102,14 @@
 }
 
 @theme inline {
+  --text-calendar: 0.6rem;
+  --text-micro: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-compact: 0.8rem;
+  --text-reading-default: 1.0625rem;
+  --radius-mark: 2px;
+  --radius-check: 4px;
+  --shadow-auth: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px -12px rgb(0 0 0 / 12%);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -563,6 +578,19 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   body {

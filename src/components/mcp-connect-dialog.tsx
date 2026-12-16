@@ -69,7 +69,7 @@ async function copy(text: string, label = "Copied") {
     await navigator.clipboard.writeText(text);
     toast.success(label);
   } catch {
-    toast.error("Couldn't copy to clipboard");
+    toast.error("Couldn’t copy to clipboard");
   }
 }
 
@@ -97,7 +97,7 @@ function CopyButton({ text, className }: { text: string; className?: string }) {
 function CopyField({ value }: { value: string }) {
   return (
     <InputGroup>
-      <InputGroupInput readOnly value={value} className="font-mono text-xs" />
+      <InputGroupInput readOnly value={value} appearance="code" />
       <InputGroupAddon align="inline-end">
         <InputGroupButton onClick={() => void copy(value, "URL copied")}>
           <CopyIcon />
@@ -112,17 +112,17 @@ function CopyField({ value }: { value: string }) {
 function CopyBlock({ code }: { code: string }) {
   return (
     <div className="relative">
-      <pre className="overflow-x-auto rounded-lg bg-muted p-3 pr-11 font-mono text-xs leading-relaxed text-foreground">
+      <pre className="overflow-x-auto rounded-lg bg-muted p-3 pe-11 font-mono text-xs leading-relaxed text-foreground">
         {code}
       </pre>
-      <CopyButton text={code} className="absolute top-1.5 right-1.5" />
+      <CopyButton text={code} className="absolute inset-e-1.5 top-1.5" />
     </div>
   );
 }
 
 function Steps({ children }: { children: ReactNode }) {
   return (
-    <ol className="flex list-decimal flex-col gap-1.5 pl-4 text-sm text-muted-foreground marker:text-muted-foreground/60">
+    <ol className="flex list-decimal flex-col gap-1.5 ps-4 text-sm text-muted-foreground marker:text-muted-foreground/60">
       {children}
     </ol>
   );
@@ -318,8 +318,11 @@ export function McpConnectDialog({
   const isMobile = useIsMobile();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="px-5 pt-5 pb-3">
+      <DialogContent
+        appearance="flush"
+        className="flex max-h-[85vh] flex-col gap-0 overflow-hidden sm:max-w-2xl"
+      >
+        <DialogHeader appearance="inset">
           <DialogTitle>Connect to your AI apps</DialogTitle>
           <DialogDescription>
             Connect a compatible AI app to read, edit, and delete content across
@@ -364,7 +367,7 @@ export function McpConnectDialog({
             className={cn(
               isMobile
                 ? "w-full justify-start overflow-x-auto"
-                : "h-auto w-40 shrink-0 flex-col items-stretch gap-0.5 border-r p-2",
+                : "h-auto w-40 shrink-0 flex-col items-stretch gap-0.5",
             )}
           >
             {CLIENTS.map((c) => (

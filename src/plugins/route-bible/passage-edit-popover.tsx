@@ -23,7 +23,7 @@ import type { PluginContext } from "../types";
 
 import { placeCaretAtEnd } from "../../components/caret-place";
 import { useEditorFeatures } from "../../data/editor-features";
-import { Button, Input } from "../kit";
+import { ActionButton, Button, Input } from "../kit";
 import { replaceTokenInNode } from "../token-kit";
 import {
   formatStructuredBibleRef,
@@ -286,13 +286,13 @@ export function BiblePassageEditPopover({
           data-bible-passage-suggestions
         >
           {suggestions.map((suggestion, index) => (
-            <button
+            <ActionButton
               key={`${suggestion.kind}:${suggestion.canonical}`}
               id={`${suggestionsId}-${index}`}
               role="option"
               aria-selected={index === activeSuggestion}
-              type="button"
-              className="flex h-8 items-center justify-between rounded-sm px-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
+
+              className="flex h-8 items-center justify-between rounded-sm px-2 text-start text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
               onMouseEnter={() => setActiveSuggestion(index)}
               onClick={() => setDraft(suggestion.insertText)}
             >
@@ -300,7 +300,7 @@ export function BiblePassageEditPopover({
               <span className="text-xs text-muted-foreground capitalize">
                 {suggestion.kind}
               </span>
-            </button>
+            </ActionButton>
           ))}
         </div>
       ) : null}

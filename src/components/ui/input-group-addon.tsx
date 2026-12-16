@@ -9,9 +9,9 @@ const inputGroupAddonVariants = cva(
     variants: {
       align: {
         "inline-start":
-          "order-first pl-2 has-[>button]:ml-[-0.3rem] has-[>kbd]:ml-[-0.15rem]",
+          "order-first ps-2 has-[>button]:-ms-1.25 has-[>kbd]:-ms-0.5",
         "inline-end":
-          "order-last pr-2 has-[>button]:mr-[-0.3rem] has-[>kbd]:mr-[-0.15rem]",
+          "order-last pe-2 has-[>button]:-me-1.25 has-[>kbd]:-me-0.5",
         "block-start":
           "order-first w-full justify-start px-2.5 pt-2 group-has-[>input]/input-group:pt-2 [.border-b]:pb-2",
         "block-end":
@@ -25,16 +25,22 @@ const inputGroupAddonVariants = cva(
 );
 
 function InputGroupAddon({
+  appearance,
   className,
   align = "inline-start",
   ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
+}: React.ComponentProps<"div"> &
+  VariantProps<typeof inputGroupAddonVariants> & { appearance?: "compact" }) {
   return (
     <div
       role="group"
       data-slot="input-group-addon"
       data-align={align}
-      className={cn(inputGroupAddonVariants({ align }), className)}
+      className={cn(
+        inputGroupAddonVariants({ align }),
+        appearance === "compact" && "pe-1",
+        className,
+      )}
       onClick={(e) => {
         // SAFETY: React SyntheticEvent target is the element the handler is attached through
         if ((e.target as HTMLElement).closest("button")) {

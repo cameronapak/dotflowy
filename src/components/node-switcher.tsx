@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   BookmarkIcon,
   ChevronLeftIcon,
@@ -82,7 +83,6 @@ import {
   setCaretOffset,
 } from "./inline-code";
 import { McpConnectDialog } from "./mcp-connect-dialog";
-import { MenuSheetContent } from "./menu-sheet";
 import {
   setNodeSwitcherOpener,
   openNodeSwitcher,
@@ -99,7 +99,9 @@ import {
   CommandItem,
   CommandList,
 } from "./ui/command";
+import { Input } from "./ui/input";
 import { Kbd, KbdGroup } from "./ui/kbd";
+import { MenuSheetContent } from "./ui/menu-sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 declare module "@tanstack/history" {
@@ -736,12 +738,13 @@ function SwitcherDialog({
   const filterButton = (
     <Button
       variant="ghost"
-      className="justify-start font-normal max-md:min-h-11 md:w-full"
+      appearance="regular"
+      className="justify-start max-md:min-h-11 md:w-full"
       aria-expanded={filtersOpen}
       onClick={() => setFiltersOpen(!filtersOpen)}
     >
       <FilterIcon /> Filters{filters.length > 0 && ` (${filters.length})`}
-      <ChevronRightIcon className={cn("ml-auto", filtersOpen && "rotate-90")} />
+      <ChevronRightIcon className={cn("ms-auto", filtersOpen && "rotate-90")} />
     </Button>
   );
 
@@ -749,7 +752,8 @@ function SwitcherDialog({
     <Button
       size={mobile ? "xs" : "sm"}
       variant={mobile ? "outline" : "secondary"}
-      className="rounded-full font-normal [@media(pointer:coarse)]:min-h-11"
+      appearance="regular"
+      className="[@media(pointer:coarse)]:min-h-11"
       aria-keyshortcuts="Shift+Enter"
       onKeyDown={keepKeysHere}
       onMouseDown={(event) => event.preventDefault()}
@@ -871,21 +875,20 @@ function SwitcherDialog({
       }}
     >
       <Command
-        className="bg-transparent [@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11"
+        appearance="find"
         shouldFilter={false}
         label={actionNodeId ? "Filter actions" : "Find nodes and actions"}
         value={selection}
         onValueChange={setSelection}
       >
         {actionNodeId && (
-          <button
-            type="button"
+          <ActionButton
             onClick={backToList}
-            className="flex w-full items-center gap-1.5 border-b px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground"
+            className="flex w-full items-center gap-1.5 border-b px-3 py-2 text-start text-xs text-muted-foreground hover:text-foreground"
           >
             <ChevronRightIcon className="size-3 rotate-180" />
             Actions on: <span className="truncate font-medium">{subLabel}</span>
-          </button>
+          </ActionButton>
         )}
         <CommandInput
           ref={inputRef}
@@ -910,12 +913,12 @@ function SwitcherDialog({
           }
           placeholder={
             actionNodeId
-              ? "Filter actions..."
+              ? "Filter actions…"
               : scope === "here"
-                ? "Search this node..."
+                ? "Search this node…"
                 : scope === "commands"
-                  ? "Search commands..."
-                  : "Search nodes and commands..."
+                  ? "Search commands…"
+                  : "Search nodes and commands…"
           }
           aria-label={
             actionNodeId ? "Filter actions" : "Find nodes and actions"
@@ -942,24 +945,24 @@ function SwitcherDialog({
             className={cn(
               "flex min-h-0 flex-1",
               !mobile && "mt-2 border-t",
-              !mobile && (browsing && !filtersOpen ? "h-48" : "h-[26rem]"),
+              !mobile && (browsing && !filtersOpen ? "h-48" : "h-104"),
             )}
           >
             {!mobile && (
               <div
                 onKeyDown={keepKeysHere}
-                className="no-scrollbar flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r p-1 pt-2 [@media(pointer:coarse)]:w-60"
+                className="no-scrollbar flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-e p-1 pt-2 [@media(pointer:coarse)]:w-60"
               >
                 <RailSection title="Search in">
                   {scopeOptions.map((option) => (
-                    <button
+                    <ActionButton
                       key={option.value}
-                      type="button"
+
                       aria-pressed={scope === option.value}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => chooseScope(option.value)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-sm hover:bg-muted",
+                        "flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-start text-sm hover:bg-muted",
                         scope === option.value &&
                           "bg-(--chrome-selected) text-foreground",
                       )}
@@ -975,7 +978,7 @@ function SwitcherDialog({
                           {option.count}
                         </span>
                       )}
-                    </button>
+                    </ActionButton>
                   ))}
                 </RailSection>
                 {scope !== "commands" && (
@@ -1019,7 +1022,8 @@ function SwitcherDialog({
                         size="xs"
                         variant={scope === option.value ? "default" : "outline"}
                         aria-pressed={scope === option.value}
-                        className="max-w-48 shrink-0 rounded-full font-normal [@media(pointer:coarse)]:min-h-11"
+                        appearance="regular"
+                        className="max-w-48 shrink-0 [@media(pointer:coarse)]:min-h-11"
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => chooseScope(option.value)}
                       >
@@ -1255,7 +1259,7 @@ function SwitcherDialog({
       title="Find"
       animateResize
       description="Search this node and everywhere at once, run commands, or show matches in the outline."
-      className="desktop-find sm:max-w-[46rem]"
+      className="sm:max-w-184"
       finalFocus={afterPaletteClose}
     >
       {content}
@@ -1297,7 +1301,8 @@ export function BackToFind() {
     <Button
       variant="outline"
       size="sm"
-      className="max-w-full rounded-full shadow-xs [@media(pointer:coarse)]:min-h-11"
+      appearance="raised"
+      className="max-w-full [@media(pointer:coarse)]:min-h-11"
       data-subheader-snap-open
       onClick={() => {
         router.history.back();
@@ -1307,7 +1312,7 @@ export function BackToFind() {
       <ChevronLeftIcon data-icon="inline-start" />
       Back to search
       {previous.query && (
-        <span className="ml-1 max-w-60 truncate border-l pl-2 font-normal text-muted-foreground">
+        <span className="ms-1 max-w-60 truncate border-s ps-2 font-normal text-muted-foreground">
           {previous.query}
         </span>
       )}
@@ -1343,7 +1348,7 @@ function ActionCommandRow({
       {action.hotkey && action.hotkey.length > 0 && (
         // data-slot="command-shortcut" hides CommandItem's trailing check so the
         // shortcut sits flush at the row's right edge (ml-auto).
-        <span data-slot="command-shortcut" className="ml-auto shrink-0">
+        <span data-slot="command-shortcut" className="ms-auto shrink-0">
           <KbdGroup>
             {action.hotkey.map((k, i) => (
               <Kbd key={i}>{k}</Kbd>
@@ -1422,7 +1427,7 @@ function SavedQueryRows({
   };
   return rows.map((row) =>
     renamingId === row.id ? (
-      <input
+      <Input
         key={row.id}
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
@@ -1443,23 +1448,22 @@ function SavedQueryRows({
         onBlur={() => setRenamingId(null)}
         aria-label="Rename saved filter"
         spellCheck={false}
-        className="mx-1 rounded border bg-background px-1.5 py-0.5 text-sm"
+        className="mx-1"
       />
     ) : (
       <div
         key={row.id}
         className="group/saved flex items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
       >
-        <button
-          type="button"
+        <ActionButton
           title={row.query}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onRun(row.query)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1 text-left text-sm [@media(pointer:coarse)]:min-h-11"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1 text-start text-sm [@media(pointer:coarse)]:min-h-11"
         >
           <FilterIcon className="size-4 shrink-0" />
           <span className="truncate">{row.name}</span>
-        </button>
+        </ActionButton>
         <div className="flex shrink-0 items-center [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/saved:opacity-100 [@media(hover:hover)]:group-hover/saved:opacity-100">
           <Button
             type="button"
@@ -1470,7 +1474,8 @@ function SavedQueryRows({
               setNameDraft(row.name);
               setRenamingId(row.id);
             }}
-            className="text-muted-foreground [@media(pointer:coarse)]:size-11"
+            appearance="muted"
+            className="[@media(pointer:coarse)]:size-11"
           >
             <PencilIcon />
           </Button>
@@ -1483,7 +1488,8 @@ function SavedQueryRows({
               onDone();
               deleteSavedQuery(row.id);
             }}
-            className="text-muted-foreground [@media(pointer:coarse)]:size-11"
+            appearance="muted"
+            className="[@media(pointer:coarse)]:size-11"
           >
             <CloseIcon />
           </Button>
@@ -1555,7 +1561,7 @@ function ResultRow({
         >
           {highlight(title, textMatchIndices(matches))}
           {annotation && (
-            <span className="ml-1 text-muted-foreground">({annotation})</span>
+            <span className="ms-1 text-muted-foreground">({annotation})</span>
           )}
         </span>
         {crumbs && (
@@ -1565,12 +1571,11 @@ function ResultRow({
         )}
       </div>
       {/* Enter jumps to the node; -> (or this affordance) opens its actions. */}
-      <button
-        type="button"
+      <ActionButton
         aria-label="Node actions"
         title="Actions (→)"
         data-slot="command-shortcut"
-        className="ml-auto hidden shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground group-data-[selected=true]:flex hover:bg-muted"
+        className="ms-auto hidden shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-(length:--text-micro) text-muted-foreground group-data-[selected=true]:flex hover:bg-muted"
         onClick={(e) => {
           e.stopPropagation();
           onOpenActions(node.id);
@@ -1578,7 +1583,7 @@ function ResultRow({
       >
         Actions
         <ChevronRightIcon className="size-3" />
-      </button>
+      </ActionButton>
     </CommandItem>
   );
 }
@@ -1601,7 +1606,7 @@ function highlight(
     parts.push(
       <mark
         key={`${start}-${end}`}
-        className="rounded-[2px] bg-primary/20 px-px text-foreground"
+        className="rounded-mark bg-primary/20 px-px text-foreground"
       >
         {text.slice(start, end + 1)}
       </mark>,

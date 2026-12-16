@@ -218,7 +218,7 @@ export function setColorTheme(id: ColorThemeId) {
   if (membership.state !== "ready") {
     draft = null;
     paint(read());
-    toast.error("Your plan isn't available yet. Try again in a moment.");
+    toast.error("Your plan isn’t available yet. Try again in a moment.");
     return;
   }
   draft = null;
@@ -243,7 +243,7 @@ export function setColorTheme(id: ColorThemeId) {
       // previous theme comes back here.
       if (!peekEditorFeatures().ready) applyLocal(previous);
       toast.error(
-        "Couldn't save your theme. Your previous theme was restored.",
+        "Couldn’t save your theme. Your previous theme was restored.",
       );
     })
     .finally(() => {

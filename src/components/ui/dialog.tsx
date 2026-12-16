@@ -38,6 +38,7 @@ function DialogOverlay({
 }
 
 function DialogContent({
+  appearance,
   className,
   children,
   showCloseButton = true,
@@ -51,6 +52,16 @@ function DialogContent({
    * animation reads as a delay on a reflex action -- see the command palette.
    */
   animate?: boolean;
+} & {
+  appearance?:
+    | "soft"
+    | "flush"
+    | "padded"
+    | "spacious"
+    | "fullscreen"
+    | "capture"
+    | "command"
+    | "find";
 }) {
   return (
     <DialogPortal>
@@ -58,9 +69,22 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm",
+          "fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm",
+          appearance !== "capture" &&
+            "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2",
           animate &&
             "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          appearance === "soft" && "rounded-3xl",
+          appearance === "flush" && "p-0",
+          appearance === "padded" && "p-6",
+          appearance === "spacious" && "rounded-3xl sm:p-5",
+          appearance === "fullscreen" &&
+            "flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto rounded-3xl max-md:h-dvh max-md:max-h-dvh max-md:max-w-full max-md:rounded-none max-md:pt-[max(1rem,env(safe-area-inset-top))] max-md:pb-[max(1rem,env(safe-area-inset-bottom))] md:max-w-xl max-md:[&_[data-slot=dialog-close]]:top-[max(0.5rem,env(safe-area-inset-top))] max-md:[&_[data-slot=dialog-close]]:size-11",
+          appearance === "capture" &&
+            "quick-add-popup inset-x-0 mx-auto flex max-h-[85vh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-lg",
+          appearance === "command" && "flex flex-col overflow-hidden p-0",
+          appearance === "find" &&
+            "desktop-find isolate flex flex-col overflow-visible bg-transparent p-0 ring-0",
           className,
         )}
         {...props}
@@ -72,7 +96,7 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2 right-2"
+                className="absolute inset-e-2 top-2"
                 size="icon-sm"
               />
             }
@@ -86,29 +110,45 @@ function DialogContent({
   );
 }
 
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+function DialogHeader({
+  appearance,
+  className,
+  ...props
+}: React.ComponentProps<"div"> & {
+  appearance?: "closable" | "list" | "inset" | "wideClose";
+}) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2", className)}
+      className={cn(
+        "flex flex-col gap-2",
+        appearance === "closable" && "pe-6",
+        appearance === "list" && "min-w-0 px-4 pt-4 pb-2",
+        appearance === "inset" && "px-5 pt-5 pb-3",
+        appearance === "wideClose" && "pe-10",
+        className,
+      )}
       {...props}
     />
   );
 }
 
 function DialogFooter({
+  appearance,
   className,
   showCloseButton = false,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
-}) {
+} & { appearance?: "sticky" }) {
   return (
     <div
       data-slot="dialog-footer"
       className={cn(
         "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        appearance === "sticky" &&
+          "sticky -bottom-4 flex-row justify-end rounded-b-3xl bg-popover [&_button]:max-md:min-h-11",
         className,
       )}
       {...props}
@@ -123,12 +163,17 @@ function DialogFooter({
   );
 }
 
-function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+function DialogTitle({
+  appearance,
+  className,
+  ...props
+}: DialogPrimitive.Title.Props & { appearance?: "large" }) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
         "font-heading text-base leading-none font-medium",
+        appearance === "large" && "text-xl font-semibold tracking-tight",
         className,
       )}
       {...props}

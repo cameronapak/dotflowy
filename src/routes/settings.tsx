@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -210,7 +211,7 @@ function CollapsibleSettingRow({
   children?: ReactNode;
 }) {
   const summary = (
-    <span className="flex min-w-0 items-start gap-3 text-left">
+    <span className="flex min-w-0 items-start gap-3 text-start">
       {icon && (
         <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">
           {icon}
@@ -226,16 +227,13 @@ function CollapsibleSettingRow({
   );
   return (
     <AccordionItem value={id} id={id} className="scroll-mt-20">
-      <div className="flex items-center gap-1 bg-card pr-4 [&>h3]:min-w-0 [&>h3]:flex-1">
+      <div className="flex items-center gap-1 bg-card pe-4 [&>h3]:min-w-0 [&>h3]:flex-1">
         {expandable ? (
-          <AccordionTrigger
-            aria-label={optionsLabel}
-            className="items-center gap-3 rounded-none border-0 py-3 pl-4 hover:no-underline focus-visible:ring-inset"
-          >
+          <AccordionTrigger aria-label={optionsLabel} appearance="section">
             {summary}
           </AccordionTrigger>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4">
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 ps-4">
             {summary}
             {/* Keeps the switch aligned with the open state's chevron. */}
             <span aria-hidden="true" className="size-4 shrink-0" />
@@ -252,7 +250,7 @@ function CollapsibleSettingRow({
         </SettingsSwitchTarget>
       </div>
       {expandable && (
-        <AccordionContent className="pb-0">
+        <AccordionContent appearance="flush">
           <div className="divide-y divide-border border-t bg-muted/30">
             {children}
           </div>
@@ -291,7 +289,7 @@ function SettingRow({
           )}
         </div>
       </div>
-      <div className="ml-auto shrink-0">{action}</div>
+      <div className="ms-auto shrink-0">{action}</div>
     </div>
   );
 }
@@ -319,16 +317,16 @@ function Segmented<T extends string>({
       {options.map((o) => {
         const active = o.value === value;
         return (
-          <button
+          <ActionButton
             key={o.value}
-            type="button"
+
             role="radio"
             aria-checked={active}
             disabled={disabled}
             title={o.title}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11 [&_svg]:size-4",
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-(length:--text-compact) font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:min-h-11 max-md:min-w-11",
               active
                 ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/10"
                 : "text-muted-foreground hover:text-foreground",
@@ -336,7 +334,7 @@ function Segmented<T extends string>({
             )}
           >
             {o.label}
-          </button>
+          </ActionButton>
         );
       })}
     </div>
@@ -423,7 +421,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Couldn't start checkout. Please try again.",
+          : "Couldn’t start checkout. Please try again.",
       );
       setBusy(false);
     }
@@ -437,11 +435,11 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
         returnUrl: "/settings#billing",
       });
       if (error) {
-        toast.error("Couldn't open the billing portal. Please try again.");
+        toast.error("Couldn’t open the billing portal. Please try again.");
         setBusy(false);
       }
     } catch {
-      toast.error("Couldn't open the billing portal. Please try again.");
+      toast.error("Couldn’t open the billing portal. Please try again.");
       setBusy(false);
     }
   }
@@ -455,11 +453,11 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
         subscriptionId: activeSub(subs)?.stripeSubscriptionId ?? undefined,
       });
       if (error) {
-        toast.error("Couldn't start cancellation. Please try again.");
+        toast.error("Couldn’t start cancellation. Please try again.");
         setBusy(false);
       }
     } catch {
-      toast.error("Couldn't start cancellation. Please try again.");
+      toast.error("Couldn’t start cancellation. Please try again.");
       setBusy(false);
     }
   }
@@ -477,7 +475,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl bg-card px-4 py-5 text-sm ring-1 ring-foreground/10">
         <p className="text-muted-foreground">
-          We couldn't load your plan right now.
+          We couldn’t load your plan right now.
         </p>
         <Button variant="outline" size="sm" onClick={reload}>
           Try again
@@ -575,14 +573,13 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
           sub?.stripeSubscriptionId &&
           !sub.cancelAt &&
           !sub.cancelAtPeriodEnd && (
-            <button
-              type="button"
+            <ActionButton
               onClick={() => void cancel()}
               disabled={busy}
               className="self-start text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
             >
               Cancel subscription
-            </button>
+            </ActionButton>
           )}
       </div>
 
@@ -699,13 +696,11 @@ function ConnectionsSection() {
         onValueChange={(value) => setOpen(value.map(String))}
         className="gap-4"
       >
-        <AccordionItem
-          value="setup"
-          className="overflow-hidden rounded-xl border-0 ring-1 ring-foreground/10"
-        >
+        <AccordionItem value="setup" appearance="panel">
           <AccordionTrigger
             aria-label="Set up connections"
-            className="group items-center gap-3 rounded-none bg-card px-4 py-3 hover:no-underline focus-visible:ring-inset"
+            appearance="panel"
+            className="group"
           >
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span>Set up</span>
@@ -720,7 +715,7 @@ function ConnectionsSection() {
               {open.includes("setup") ? "Collapse" : "Expand"}
             </span>
           </AccordionTrigger>
-          <AccordionContent className="divide-y divide-border border-t pb-0">
+          <AccordionContent appearance="divided">
             <SettingRow
               icon={<PlugIcon />}
               title={
@@ -775,7 +770,7 @@ function ConnectionsSection() {
             <SettingRow
               icon={<SmartphoneIcon />}
               title="Apple Shortcut"
-              description="Send text and links from other apps to today's note with the share sheet on iPhone or Mac. Available on every plan."
+              description="Send text and links from other apps to today’s note with the share sheet on iPhone or Mac. Available on every plan."
               action={
                 <Button
                   variant="outline"
@@ -796,14 +791,8 @@ function ConnectionsSection() {
             )}
           </AccordionContent>
         </AccordionItem>
-        <AccordionItem
-          value="access"
-          className="overflow-hidden rounded-xl border-0 ring-1 ring-foreground/10"
-        >
-          <AccordionTrigger
-            aria-label="Connection access"
-            className="items-center gap-3 rounded-none bg-card px-4 py-3 hover:no-underline focus-visible:ring-inset"
-          >
+        <AccordionItem value="access" appearance="panel">
+          <AccordionTrigger aria-label="Connection access" appearance="panel">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span>Access</span>
               <span className="text-sm font-normal text-muted-foreground">
@@ -817,10 +806,7 @@ function ConnectionsSection() {
               {open.includes("access") ? "Collapse" : "Expand"}
             </span>
           </AccordionTrigger>
-          <AccordionContent
-            keepMounted
-            className="divide-y divide-border border-t bg-card pb-0 [&_p:not(:last-child)]:mb-0"
-          >
+          <AccordionContent keepMounted appearance="card">
             <McpConnections />
             <div id="capture-keys" className="scroll-mt-20 p-4">
               <ApiKeysSettings open={keysOpen} onOpenChange={setKeysOpen} />
@@ -901,7 +887,7 @@ function DailyNotesOptions() {
     void run()
       .catch(() =>
         toast.error(
-          `Couldn't save ${label}. Your previous setting was restored.`,
+          `Couldn’t save ${label}. Your previous setting was restored.`,
         ),
       )
       .finally(() => setSaving(false));
@@ -935,7 +921,7 @@ function DailyNotesOptions() {
               )
               .catch(() =>
                 toast.error(
-                  "Couldn't confirm the week start. Check your calendar and try again.",
+                  "Couldn’t confirm the week start. Check your calendar and try again.",
                 ),
               );
           }}
@@ -950,7 +936,7 @@ function DailyNotesOptions() {
         description={
           <span id="day-stream-status">
             Temporarily unavailable because scrolling between days can jump or
-            skip. We're working to bring it back. Daily notes still open one day
+            skip. We’re working to bring it back. Daily notes still open one day
             at a time.
           </span>
         }
@@ -984,7 +970,7 @@ function DailyNotesOptions() {
       </SettingsOptionRow>
       <SettingsOptionRow
         title="Week strip"
-        description="Show the week's days above a daily note."
+        description="Show the week’s days above a daily note."
       >
         <SettingsSwitchTarget>
           <Switch
@@ -1011,8 +997,8 @@ function ExternalEmbedsOption() {
       setRevokeFailed(!enabled);
       toast.error(
         enabled
-          ? "Couldn't allow external embeds. External content remains off in this tab."
-          : "Couldn't save the revocation. External embeds remain off in this tab; retry to update your account.",
+          ? "Couldn’t allow external embeds. External content remains off in this tab."
+          : "Couldn’t save the revocation. External embeds remain off in this tab; retry to update your account.",
       );
     });
   };
@@ -1034,7 +1020,7 @@ function ExternalEmbedsOption() {
       {revokeFailed && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 py-2 pr-4 pl-8 text-sm text-muted-foreground"
+          className="flex flex-wrap items-center gap-2 py-2 ps-8 pe-4 text-sm text-muted-foreground"
         >
           Account permission could not be revoked. Other devices may still load
           embeds.
@@ -1122,7 +1108,7 @@ function PluginsSection() {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              `Couldn't save ${name.toLowerCase()}. Your previous setting was restored.`,
+              `Couldn’t save ${name.toLowerCase()}. Your previous setting was restored.`,
             ),
           ),
         ),
@@ -1139,7 +1125,7 @@ function PluginsSection() {
       <Accordion
         value={open}
         onValueChange={(value) => setOpen(value.map(String))}
-        className="overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10"
+        appearance="raised"
       >
         {PLUGINS.map(({ id, anchor, name, description, off, Options }) => {
           const enabled = preferences[id];
@@ -1172,7 +1158,7 @@ function PluginsSection() {
         <p role="status" className="text-sm text-muted-foreground">
           {preferences.error ? (
             <>
-              Couldn't load your plugin settings.{" "}
+              Couldn’t load your plugin settings.{" "}
               <Button
                 variant="ghost"
                 size="sm"
@@ -1181,7 +1167,7 @@ function PluginsSection() {
                     Effect.tryPromise(() => retryEditorFeatures()).pipe(
                       Effect.catch(() =>
                         Effect.sync(() =>
-                          toast.error("Couldn't load your plugin settings."),
+                          toast.error("Couldn’t load your plugin settings."),
                         ),
                       ),
                     ),
@@ -1250,7 +1236,7 @@ function AppearanceSection() {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              `Couldn't save ${label}. Your previous setting was restored.`,
+              `Couldn’t save ${label}. Your previous setting was restored.`,
             ),
           ),
         ),
@@ -1280,13 +1266,14 @@ function AppearanceSection() {
                 <ResponsiveMenuTrigger
                   aria-label={`Theme, ${colorThemeLabel(colorTheme)}`}
                   disabled={membership.state !== "ready"}
-                  className="inline-flex h-10 max-w-48 shrink-0 items-center gap-2 rounded-full bg-muted px-3 text-sm font-medium text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 max-md:max-w-[55%] [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+                  render={<Button variant="secondary" />}
+                  className="h-10 max-w-48 gap-2 max-md:min-h-11 max-md:max-w-[55%]"
                 >
                   <ThemeSwatch id={colorTheme} />
                   <span className="truncate">
                     {colorThemeLabel(colorTheme)}
                   </span>
-                  <ChevronDownIcon />
+                  <ChevronDownIcon className="text-muted-foreground" />
                 </ResponsiveMenuTrigger>
                 <ResponsiveMenuContent align="end" className="w-56">
                   <ResponsiveMenuRadioGroup
@@ -1341,7 +1328,7 @@ function AppearanceSection() {
                 role="status"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="pl-1 text-sm font-medium">
+                  <p className="ps-1 text-sm font-medium">
                     Previewing {colorThemeLabel(preview)}
                   </p>
                   <Button
@@ -1353,14 +1340,14 @@ function AppearanceSection() {
                     End preview
                   </Button>
                 </div>
-                <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-[17px] leading-relaxed text-foreground">
+                <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-(length:--text-reading-default) leading-relaxed text-foreground">
                   <p className="mb-3 text-xl font-semibold tracking-tight">
                     Weekend at the lake
                   </p>
-                  <ul className="list-disc pl-5 marker:text-muted-foreground">
+                  <ul className="list-disc ps-5 marker:text-muted-foreground">
                     <li>
                       Plan the hike
-                      <ul className="my-1 list-disc border-l pl-6">
+                      <ul className="my-1 list-disc border-s ps-6">
                         <li>Pick a trail</li>
                         <li>Pack binoculars</li>
                       </ul>
@@ -1389,10 +1376,10 @@ function AppearanceSection() {
             ) : null}
             {membership.state === "error" && (
               <p role="alert" className="text-sm text-muted-foreground">
-                Couldn't load your plan.{" "}
-                <button className="underline" onClick={membership.reload}>
+                Couldn’t load your plan.{" "}
+                <ActionButton className="underline" onClick={membership.reload}>
                   Try again
-                </button>
+                </ActionButton>
               </p>
             )}
           </div>
@@ -1404,9 +1391,21 @@ function AppearanceSection() {
                 value={theme}
                 onChange={(v) => setTheme(v)}
                 options={[
-                  { value: "light", label: <SunIcon />, title: "Light" },
-                  { value: "dark", label: <MoonIcon />, title: "Dark" },
-                  { value: "system", label: <MonitorIcon />, title: "System" },
+                  {
+                    value: "light",
+                    label: <SunIcon className="size-4" />,
+                    title: "Light",
+                  },
+                  {
+                    value: "dark",
+                    label: <MoonIcon className="size-4" />,
+                    title: "Dark",
+                  },
+                  {
+                    value: "system",
+                    label: <MonitorIcon className="size-4" />,
+                    title: "System",
+                  },
                 ]}
               />
             }
@@ -1509,7 +1508,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              "Couldn't save the Allo font. Your previous setting was restored.",
+              "Couldn’t save the Allo font. Your previous setting was restored.",
             ),
           ),
         ),
@@ -1567,7 +1566,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              "Couldn't save Sandbar Stream. Your previous setting was restored.",
+              "Couldn’t save Sandbar Stream. Your previous setting was restored.",
             ),
           ),
         ),
@@ -1586,7 +1585,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
           multiple
           value={open}
           onValueChange={(value) => setOpen(value.map(String))}
-          className="overflow-hidden rounded-xl ring-1 ring-foreground/10"
+          appearance="panel"
         >
           <CollapsibleSettingRow
             id="sandbar-stream"
@@ -1611,7 +1610,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
             }
             description={
               <>
-                Send what you save in Stream to today's Daily note.
+                Send what you save in Stream to today’s Daily note.
                 <span className="mt-1 block text-xs">
                   Turning this off hides setup. A connection keeps working until
                   you disconnect it here or revoke its key under Connections →
@@ -1754,7 +1753,8 @@ function SettingsPage() {
           <Button
             variant="outline"
             size="icon"
-            className="rounded-full shadow-xs [@media(pointer:coarse)]:size-11"
+            appearance="raised"
+            className="[@media(pointer:coarse)]:size-11"
             nativeButton={false}
             render={<Link to="/" />}
             aria-label="Back to outline"
@@ -1766,7 +1766,8 @@ function SettingsPage() {
             aria-label="Jump to section"
             value={current}
             onChange={(event) => jumpToSection(event.target.value)}
-            className="ml-auto md:hidden [&_select]:h-11 [&_select]:rounded-full [&_select]:pl-4"
+            size="lg"
+            className="ms-auto md:hidden"
           >
             {sections.map(({ id, title }) => (
               <NativeSelectOption key={id} value={id}>
@@ -1788,11 +1789,9 @@ function SettingsPage() {
               variant="ghost"
               onClick={() => jumpToSection(id)}
               aria-current={current === id ? "location" : undefined}
+              appearance="navigation"
               className={cn(
-                "h-10 justify-start gap-3 rounded-full px-3 [@media(pointer:coarse)]:min-h-11",
-                current === id
-                  ? "bg-(--chrome-selected)"
-                  : "font-normal text-muted-foreground",
+                "h-10 justify-start gap-3 [@media(pointer:coarse)]:min-h-11",
                 id === "account" && "mt-4",
               )}
             >

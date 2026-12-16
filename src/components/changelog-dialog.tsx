@@ -158,8 +158,8 @@ export function ChangelogDialog() {
         className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
         data-testid="changelog-dialog"
       >
-        <DialogHeader className="shrink-0 pr-6">
-          <DialogTitle>What's new</DialogTitle>
+        <DialogHeader appearance="closable" className="shrink-0">
+          <DialogTitle>What’s new</DialogTitle>
           <DialogDescription>
             <a
               href={RELEASES_URL}
@@ -188,7 +188,7 @@ export function ChangelogDialog() {
           </aside>
         )}
 
-        <div className="flex min-h-0 min-w-0 flex-1 scroll-fade-y flex-col gap-6 overflow-y-auto overscroll-contain sm:max-h-[50vh] sm:pr-1">
+        <div className="flex min-h-0 min-w-0 flex-1 scroll-fade-y flex-col gap-6 overflow-y-auto overscroll-contain sm:max-h-[50vh] sm:pe-1">
           {Array.from(days, ([date, group]) => (
             <section key={date} className="flex shrink-0 flex-col gap-3">
               <h3 className="text-sm font-semibold">

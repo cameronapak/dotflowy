@@ -38,6 +38,7 @@ import {
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   ChevronRightIcon,
   HomeIcon,
@@ -45,6 +46,7 @@ import {
   MoreIcon,
   PlusIcon,
 } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
 import type { OutlineSearch } from "../data/tags";
 import type {
@@ -2079,9 +2081,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // placeholder section (a day opened before it has a note, issue #608).
   if (rootId !== null && zoomedNode === null && hasNodes && !claimedRoot) {
     return (
-      <div className="mx-auto max-w-[720px] p-6 max-sm:px-4">
+      <div className="mx-auto max-w-180 p-6 max-sm:px-4">
         <div className="outline-empty">
-          That bullet doesn't exist. <Link to="/">Back to top</Link>.
+          That bullet doesn’t exist. <Link to="/">Back to top</Link>.
         </div>
       </div>
     );
@@ -3923,7 +3925,7 @@ function ZoomedTitle({
               ref.current = el;
               registerRef(instance.id, el);
             }}
-            className={`node-text zoomed-title-text${isPivot ? " vt-morph" : ""}`}
+            className={cn("node-text zoomed-title-text", isPivot && "vt-morph")}
             data-kind={node.kind ?? undefined}
             style={isPivot ? { viewTransitionName: "zoom-target" } : undefined}
             contentEditable={!locked}
@@ -4148,13 +4150,12 @@ function Crumb({
   return (
     <span className="crumb">
       <ChevronRightIcon className="sep" size={13} />
-      <button
-        type="button"
+      <ActionButton
         className="crumb-link"
         onClick={() => onNavigate(ancestor.id, rootId)}
       >
         {crumbLabel(ancestor)}
-      </button>
+      </ActionButton>
     </span>
   );
 }
@@ -4211,13 +4212,12 @@ function CollapsedCrumbs({
       <DropdownMenuTrigger
         render={
           trigger ?? (
-            <button
-              type="button"
+            <ActionButton
               className="crumb-ellipsis"
               aria-label="Show hidden breadcrumbs"
             >
               <MoreIcon size={14} />
-            </button>
+            </ActionButton>
           )
         }
       />
@@ -4228,7 +4228,8 @@ function CollapsedCrumbs({
       <DropdownMenuContent
         align="start"
         sideOffset={14}
-        className="desktop-menu w-[min(22rem,calc(100vw-1.5rem))]"
+        appearance="desktop"
+        className="w-[min(22rem,calc(100vw-1.5rem))]"
       >
         {trigger && (
           <DropdownMenuItem onAfterClose={() => onNavigate(null, rootId)}>

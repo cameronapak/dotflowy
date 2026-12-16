@@ -22,7 +22,7 @@ export async function copyOutlineAsMarkdown(rootId: string | null) {
     await navigator.clipboard.writeText(markdown);
     toast.success("Copied as Markdown");
   } catch {
-    toast.error("Couldn't copy to clipboard");
+    toast.error("Couldn’t copy to clipboard");
   }
 }
 

@@ -93,7 +93,7 @@ export function DeleteAccountDialog({
           </DialogTitle>
           <DialogDescription>
             This is permanent and immediate. It deletes your entire outline and
-            your account, and cancels any active subscription. This can't be
+            your account, and cancels any active subscription. This can’t be
             undone. Your data is removed from the app right away; automatic
             backups are purged within 30 days.
           </DialogDescription>
@@ -107,7 +107,7 @@ export function DeleteAccountDialog({
 
         <form onSubmit={onConfirm} className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Signed up with Google and don't have a password? Sign out and use
+            Signed up with Google and don’t have a password? Sign out and use
             Forgot password on the sign-in screen to set one first.
           </p>
           <label className="flex flex-col gap-1.5 text-sm">

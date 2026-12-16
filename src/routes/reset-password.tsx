@@ -146,7 +146,7 @@ function ResetPassword() {
               onBlur={() => setConfirmTouched(true)}
             />
             {showConfirmError && (
-              <p className="text-sm text-destructive">Passwords don't match.</p>
+              <p className="text-sm text-destructive">Passwords don’t match.</p>
             )}
 
             {error && <p className="text-sm text-destructive">{error}</p>}

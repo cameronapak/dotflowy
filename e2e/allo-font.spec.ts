@@ -83,7 +83,7 @@ test("a failed knob save restores the previous knobs", async ({ page }) => {
   await page.getByRole("radio", { name: "Sturdy" }).click();
   await expect(
     page.getByText(
-      "Couldn't save your Allo settings. Your previous settings were restored.",
+      "Couldn’t save your Allo settings. Your previous settings were restored.",
     ),
   ).toBeVisible();
   await expect.poll(() => knob(page, "weight")).toBe("400");

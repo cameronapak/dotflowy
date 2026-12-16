@@ -139,7 +139,7 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
                 Discard
               </Button>
               <Button
-                className="ml-auto h-11"
+                className="ms-auto h-11"
                 variant="outline"
                 disabled={busy}
                 onClick={() => copy(draft.text)}

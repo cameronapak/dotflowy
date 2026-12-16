@@ -293,7 +293,7 @@ function DailyBadge({
     <Badge
       variant={isToday ? "default" : "secondary"}
       className={cn([
-        "shrink-0 border!",
+        "shrink-0 border",
         // Row vertical alignment is the shared `.outline-row [data-daily-date]`
         // rule (scales with reading size, ADR 0029); title keeps its own nudge.
         placement === "title" && "mt-2",
@@ -329,7 +329,7 @@ function WeekBadge({
     <Badge
       variant={thisWeek ? "default" : "secondary"}
       className={cn([
-        "shrink-0 border!",
+        "shrink-0 border",
         placement === "title" && "mt-2",
         thisWeek ? "border-transparent" : "border-border",
       ])}
@@ -526,7 +526,7 @@ export default definePlugin({
         });
         if (!newId) {
           drop();
-          toast.error("Can't mirror that into Today.");
+          toast.error("Can’t mirror that into Today.");
           return;
         }
         toast.success("Mirrored to Today", {
@@ -545,7 +545,7 @@ export default definePlugin({
         });
         if (!made) {
           drop();
-          toast.error("Couldn't mirror those into Today.");
+          toast.error("Couldn’t mirror those into Today.");
           return;
         }
         toast.success(`Mirrored ${made} to Today`, {
@@ -720,14 +720,14 @@ export default definePlugin({
                 .then((id) => {
                   if (id) ctx.goTo(id);
                 })
-                .catch(() => toast.error("Couldn't open that calendar page"));
+                .catch(() => toast.error("Couldn’t open that calendar page"));
               return;
             }
             void getOrCreateDay(hit.key, { seedEntryLine: isToday })
               .then((id) => {
                 if (id) ctx.goTo(id, isToday ? { focus: "last" } : undefined);
               })
-              .catch(() => toast.error("Couldn't open that daily note"));
+              .catch(() => toast.error("Couldn’t open that daily note"));
           },
         },
       ];

@@ -142,7 +142,7 @@ export function guardMirrorSourceDelete(
   if (n === 0) return false;
   rejectRow(rowEl);
   toast.error(
-    `Can't delete: ${n} mirror${n === 1 ? "" : "s"} point here. Delete ${
+    `Can’t delete: ${n} mirror${n === 1 ? "" : "s"} point here. Delete ${
       n === 1 ? "it" : "them"
     } first.`,
     { id: "mirror-source-delete" },
@@ -163,7 +163,12 @@ export function ProtectionIndicator({
   icon?: ComponentType<{ size?: number }>;
 }) {
   return (
-    <span className="protection-indicator" title={label} aria-label={label}>
+    <span
+      className="protection-indicator"
+      role="img"
+      title={label}
+      aria-label={label}
+    >
       <Icon size={size} />
     </span>
   );

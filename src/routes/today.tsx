@@ -56,7 +56,7 @@ function TodayRedirect() {
             replace: true,
           });
         } else {
-          toast.error("Couldn't open today's daily note");
+          toast.error("Couldn’t open today’s daily note");
           navigate({ to: "/", replace: true });
         }
       } catch {

@@ -1,4 +1,3 @@
-import { Collapsible } from "@base-ui/react/collapsible";
 import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +20,7 @@ import { membershipPermissions } from "../data/permissions";
 import { PLAN_LABELS } from "../data/plans";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
+import { Collapsible } from "./ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -156,7 +156,8 @@ export function FeedbackDialog() {
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg"
+        appearance="soft"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
         showCloseButton={stage === "review" && !busy}
       >
         <DialogHeader>
@@ -191,7 +192,7 @@ export function FeedbackDialog() {
             )}
             {membership.state === "error" && (
               <p role="status">
-                Couldn't check membership. Bug reports still work.{" "}
+                Couldn’t check membership. Bug reports still work.{" "}
                 <Button variant="link" onClick={membership.reload}>
                   Retry membership
                 </Button>
@@ -218,7 +219,7 @@ export function FeedbackDialog() {
                       }}
                       aria-label="Feedback type"
                       spacing={1}
-                      className="rounded-full bg-muted p-1 [&_[aria-pressed=true]]:bg-foreground [&_[aria-pressed=true]]:text-background [&_button]:rounded-full [&_button]:px-4 [&_button]:max-md:min-h-11"
+                      appearance="segmented"
                     >
                       <ToggleGroupItem value="bug">Bug</ToggleGroupItem>
                       <ToggleGroupItem value="idea">Idea</ToggleGroupItem>
@@ -262,7 +263,7 @@ export function FeedbackDialog() {
                           maxLength={5000}
                           required
                           rows={4}
-                          className="min-h-24 rounded-2xl p-3"
+                          appearance="soft"
                           onChange={(event) => setMessage(event.target.value)}
                         />
                         <FieldDescription>
@@ -272,7 +273,7 @@ export function FeedbackDialog() {
                       <Collapsible.Root>
                         <Collapsible.Trigger
                           type="button"
-                          className="group flex cursor-pointer items-center gap-2 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                          className="group flex cursor-pointer items-center gap-2 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
                         >
                           <span
                             aria-hidden="true"
@@ -363,7 +364,7 @@ export function FeedbackDialog() {
                     message.
                   </p>
                 )}
-                <DialogFooter className="sticky -bottom-4 flex-row justify-end rounded-b-3xl bg-popover [&_button]:max-md:min-h-11">
+                <DialogFooter appearance="sticky">
                   <Button
                     type="button"
                     variant="outline"
@@ -407,7 +408,7 @@ export function FeedbackDialog() {
                       back and choose Bug.
                     </FieldError>
                   )}
-                  <DialogFooter className="sticky -bottom-4 flex-row justify-end rounded-b-3xl bg-popover [&_button]:max-md:min-h-11">
+                  <DialogFooter appearance="sticky">
                     <Button
                       variant="outline"
                       disabled={busy}

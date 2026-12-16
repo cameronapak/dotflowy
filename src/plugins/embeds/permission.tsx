@@ -47,7 +47,7 @@ function PermissionDialog({
         </DialogHeader>
         {error && (
           <p role="alert" className="text-sm text-destructive">
-            Couldn't save permission. Embeds remain off here. Try again.
+            Couldn’t save permission. Embeds remain off here. Try again.
           </p>
         )}
         <DialogFooter>

@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -12,6 +13,7 @@ import {
   MoreIcon,
   SearchIcon,
 } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
 import type { HeaderSlotSpec, PluginContext } from "../plugins/types";
 
@@ -39,14 +41,13 @@ function Btn({
   ...props
 }: ComponentProps<"button"> & { icon?: ReactNode }) {
   return (
-    <button
-      type="button"
+    <ActionButton
       {...props}
-      className={`glass-header-solid-button ${className ?? ""}`}
+      className={cn("glass-header-solid-button", className)}
     >
       {icon}
       {children}
-    </button>
+    </ActionButton>
   );
 }
 

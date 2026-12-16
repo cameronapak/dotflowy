@@ -23,7 +23,7 @@ function RedeemPage() {
         <h1 className="text-2xl font-semibold">Redeem your Pro code</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           A thank-you for helping make Dotflowy better. Your code adds 30 days
-          of Pro. You'll review your account and estimated dates before
+          of Pro. You’ll review your account and estimated dates before
           claiming.
         </p>
       </header>
@@ -31,13 +31,13 @@ function RedeemPage() {
         <p role="status">Checking your account…</p>
       ) : error ? (
         <p role="alert">
-          Couldn't check your account. Reload this page to try again.
+          Couldn’t check your account. Reload this page to try again.
         </p>
       ) : !session ? (
         <>
           <p className="text-sm text-muted-foreground">
             Sign in or create an account first. After confirming your email,
-            you'll return here to sign in. Keep your code handy for the next
+            you’ll return here to sign in. Keep your code handy for the next
             step.
           </p>
           <Card>

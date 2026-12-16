@@ -131,7 +131,7 @@ test("failed permission write makes zero embed requests", async ({ page }) => {
   const permission = await openPermission(page);
   await permission.getByRole("button", { name: "Allow embeds" }).click();
   await expect(permission.getByRole("alert")).toContainText(
-    "Couldn't save permission",
+    "Couldn’t save permission",
   );
   expect(requests()).toBe(0);
   await expect(page.locator("iframe")).toHaveCount(0);

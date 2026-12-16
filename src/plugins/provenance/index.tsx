@@ -60,7 +60,7 @@ function ProvenanceMark({
             // rule (scales with reading size, ADR 0029); only fix the box size.
             // A fixed-width slot keeps marked rows' text on one vertical line.
             // The title mark is sized in styles.css (`.zoomed-title [data-origin]`).
-            placement === "row" && "h-[18px] w-5",
+            placement === "row" && "h-4.5 w-5",
           ])}
           aria-label={label}
           data-origin={node.origin}

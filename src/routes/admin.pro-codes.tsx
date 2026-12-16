@@ -208,7 +208,7 @@ function ProCodeAdmin() {
                 />
                 <FieldDescription id="code-reason-help">
                   Only admins see this note. Include a GitHub issue reference or
-                  why you're saying thank you.
+                  why you’re saying thank you.
                 </FieldDescription>
               </Field>
               <Button type="submit" className="self-start" disabled={busy}>

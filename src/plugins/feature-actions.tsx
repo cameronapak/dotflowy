@@ -33,6 +33,6 @@ export function featureToggleAction(
 
 export function savePluginPreference(save: () => Promise<void>) {
   void save().catch(() =>
-    toast.error("Couldn't save this setting. Try again."),
+    toast.error("Couldn’t save this setting. Try again."),
   );
 }

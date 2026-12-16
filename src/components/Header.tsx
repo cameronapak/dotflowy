@@ -55,13 +55,13 @@ export function Header({
         </Suspense>
       ) : (
         <header className="outline-header outline-header-desktop">
-          <div className="outline-header-row mx-auto flex max-w-[720px] items-center gap-3 px-6 py-3">
+          <div className="outline-header-row mx-auto flex max-w-180 items-center gap-3 px-6 py-3">
             {children && (
               <div className="desktop-tools flex min-w-0 items-center">
                 {children}
               </div>
             )}
-            <div className="desktop-tools ml-auto flex shrink-0 items-center gap-1">
+            <div className="desktop-tools ms-auto flex shrink-0 items-center gap-1">
               <SpotlightIndicator />
               {getCtx &&
                 headerSlots.map((slot) => (

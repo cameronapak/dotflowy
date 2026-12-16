@@ -228,7 +228,7 @@ const applyHistoryE = Effect.fn("History.restore")((
         toast("History cleared", {
           id: "history-cleared",
           description:
-            "Your outline changed in another tab, device, or app, so there's nothing to undo.",
+            "Your outline changed in another tab, device, or app, so there’s nothing to undo.",
         });
       return null;
     }
@@ -295,7 +295,7 @@ const applyHistoryE = Effect.fn("History.restore")((
       Effect.sync(() => {
         if (committed) {
           toast.error(
-            `${kind === "undo" ? "Undid" : "Redid"} ${plan?.label}, but couldn't return to the editing location.`,
+            `${kind === "undo" ? "Undid" : "Redid"} ${plan?.label}, but couldn’t return to the editing location.`,
           );
           return plan;
         }
@@ -311,7 +311,7 @@ const applyHistoryE = Effect.fn("History.restore")((
         }
         toast.error(
           unknownOutcome
-            ? `Couldn't confirm ${kind}. Refreshing your outline.`
+            ? `Couldn’t confirm ${kind}. Refreshing your outline.`
             : stale
               ? `${label} stopped because your outline changed. History cleared.`
               : `${label} failed. Nothing was changed.`,

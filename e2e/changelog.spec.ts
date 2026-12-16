@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { openSeededOutline, seedOutline, STANDARD_TREE } from "./fixtures";
 
 /**
- * The changelog (ADR 0046): a "What's new" dialog reached from the App menu and
+ * The changelog (ADR 0046): a "What’s new" dialog reached from the App menu and
  * Cmd+K, with an unread signal (a dot on the avatar, plus emphasis on the
- * "What's new" item) driven by a synced cursor.
+ * "What’s new" item) driven by a synced cursor.
  *
  * The release array is BUILD-TIME data (`virtual:dotflowy-changelog`), so there
  * is no fixture to seed. `package.json`'s version IS the latest release — that
@@ -25,7 +25,7 @@ const LATEST: string = JSON.parse(
 const badge = (page: Page) => page.locator("[data-changelog-dot]");
 const dialog = (page: Page) => page.getByTestId("changelog-dialog");
 const whatsNewItem = (page: Page) =>
-  page.getByRole("menuitem", { name: "What's new" });
+  page.getByRole("menuitem", { name: "What’s new" });
 
 type Kv = Record<string, { key: string; value: unknown }[]>;
 
@@ -167,7 +167,7 @@ test("a stale tab leaves a newer cursor alone and saves cadence independently", 
   expect(writes).toEqual([]);
 });
 
-test("opening What's new clears the avatar's unread signal and advances the cursor", async ({
+test("opening What’s new clears the avatar's unread signal and advances the cursor", async ({
   page,
 }) => {
   const writes = await load(page, {
@@ -186,9 +186,14 @@ test("opening What's new clears the avatar's unread signal and advances the curs
   expect(writes).toEqual([]);
 
   await app.click();
-  const unread = page.getByRole("menuitem", { name: /What's new/ });
+  const unread = page.getByRole("menuitem", { name: /What’s new/ });
   await expect(unread).toHaveAttribute("data-unseen");
   await expect(unread).toContainText(/\d+/);
+  const count = unread.getByText(/^\d+$/);
+  const ink = await count.evaluate((el) => getComputedStyle(el).color);
+  await unread.hover();
+  await expect(unread).toBeFocused();
+  await expect(count).toHaveCSS("color", ink);
   await unread.click();
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByRole("complementary")).toBeVisible();

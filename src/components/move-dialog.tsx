@@ -243,7 +243,7 @@ function MoveDialogInner({
     // captured undo point is dead, so discard it.
     if (!made) {
       drop();
-      toast.error("Can't mirror there.");
+      toast.error("Can’t mirror there.");
       return;
     }
     const count = ids.length === 1 ? "" : `${made} nodes `;
@@ -405,7 +405,7 @@ function DestinationRow({
         >
           {highlight(title, textMatchIndices(matches))}
           {annotation && (
-            <span className="ml-1 text-muted-foreground">({annotation})</span>
+            <span className="ms-1 text-muted-foreground">({annotation})</span>
           )}
         </span>
         {crumbs && (
@@ -441,7 +441,7 @@ function highlight(
     parts.push(
       <mark
         key={`${start}-${end}`}
-        className="rounded-[2px] bg-primary/20 px-px text-foreground"
+        className="rounded-mark bg-primary/20 px-px text-foreground"
       >
         {text.slice(start, end + 1)}
       </mark>,

@@ -112,7 +112,7 @@ export function FeedbackReply({
       {entry.replies.map((reply) => (
         <div
           key={reply.id}
-          className="flex flex-col gap-1 border-l-2 border-border pl-3"
+          className="flex flex-col gap-1 border-s-2 border-border ps-3"
         >
           <p className="text-xs text-muted-foreground">
             {REPLY_STATUS[reply.status]} ·{" "}
@@ -149,7 +149,7 @@ export function FeedbackReply({
           )}
           {!entry.emailVerified && (
             <p className="text-xs text-muted-foreground">
-              This account's email isn't verified. Email sending is unavailable.
+              This account’s email isn’t verified. Email sending is unavailable.
             </p>
           )}
         </>
@@ -255,7 +255,7 @@ export function FeedbackReply({
                   }}
                 />
                 <FieldDescription>
-                  Up to 5,000 characters. Cam's signature and the report
+                  Up to 5,000 characters. Cam’s signature and the report
                   reference are added automatically.
                 </FieldDescription>
               </Field>

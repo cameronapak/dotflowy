@@ -332,7 +332,7 @@ test("remote edits and in-flight children prevent mirror replacement", async ({
     release();
   }
   await expect(
-    page.getByText("Couldn't save your changes", { exact: true }),
+    page.getByText("Couldn’t save your changes", { exact: true }),
   ).toBeVisible();
   await expect(text(page, "arrived")).toHaveText("Child from another device");
   await expect(chipIn(page, "blank")).toBeVisible();

@@ -18,7 +18,8 @@
 // Add a component here only when a plugin needs it; that keeps the surface a
 // decision, not a dumping ground.
 
-export { MenuSheetContent } from "@/components/menu-sheet";
+export { MenuSheetContent } from "@/components/ui/menu-sheet";
+export { ActionButton } from "@/components/ui/action-button";
 export * from "@/components/settings-option-row";
 export * from "@/components/ui/badge";
 export * from "@/components/ui/badge-variants";

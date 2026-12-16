@@ -1,5 +1,6 @@
 import type { CSSProperties, Ref } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { cn } from "@/lib/utils";
 
 import type { MenuEntry } from "../plugins/types";
@@ -58,15 +59,15 @@ export function MenuList({
           </div>
         ) : (
           entries.map((entry, i) => (
-            <button
+            <ActionButton
               key={entry.key}
               ref={itemRef(i)}
-              type="button"
+
               role="option"
               aria-selected={i === activeIndex}
               className={cn(
                 // Clear the scroll-fade mask when scrolling the active option.
-                "flex w-full scroll-my-10 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm",
+                "flex w-full scroll-my-10 items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm",
                 inDock && "h-11 rounded-2xl px-3 py-2",
                 i === activeIndex && "bg-accent text-accent-foreground",
               )}
@@ -79,7 +80,7 @@ export function MenuList({
               onPointerMove={onItemPointerMove(i)}
             >
               {entry.render(i === activeIndex)}
-            </button>
+            </ActionButton>
           ))
         )}
       </div>

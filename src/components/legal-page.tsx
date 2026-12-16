@@ -112,7 +112,7 @@ function renderBlock(block: string, key: number): ReactNode {
   const lines = block.split("\n");
   if (lines.every((l) => /^[-*]\s+/.test(l))) {
     return (
-      <ul key={key} className="my-4 list-disc space-y-2 pl-6">
+      <ul key={key} className="my-4 list-disc space-y-2 ps-6">
         {lines.map((l, idx) => (
           <li key={idx}>
             {renderInline(l.replace(/^[-*]\s+/, ""), `l${key}-${idx}`)}

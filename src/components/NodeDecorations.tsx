@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { MoreIcon } from "@/lib/icons";
 
 import type { Node } from "../data/tree";
@@ -124,8 +125,7 @@ export function NodeDecorations({
         </span>
       </span>
       {overflowing && (
-        <button
-          type="button"
+        <ActionButton
           className="node-deco-more touch-hitbox"
           aria-label="Show all decorations"
           title="Show all"
@@ -133,7 +133,7 @@ export function NodeDecorations({
           tabIndex={-1}
         >
           <MoreIcon size={14} />
-        </button>
+        </ActionButton>
       )}
     </span>
   );

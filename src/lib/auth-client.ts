@@ -56,7 +56,7 @@ export function connectGoogle() {
     errorCallbackURL: window.location.href,
     fetchOptions: {
       onError: () => {
-        toast.error("Couldn't start Google connect. Try again.");
+        toast.error("Couldn’t start Google connect. Try again.");
       },
     },
   });

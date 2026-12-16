@@ -838,7 +838,7 @@ test("Copy link keeps a mirror's identity and reports clipboard failure", async 
   await page.keyboard.press("ControlOrMeta+Shift+Period");
   await copy.click();
   await expect(
-    page.getByText("Couldn't copy to clipboard", { exact: true }),
+    page.getByText("Couldn’t copy to clipboard", { exact: true }),
   ).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))

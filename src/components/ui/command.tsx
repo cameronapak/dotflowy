@@ -16,14 +16,20 @@ import { CheckIcon, SearchIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 function Command({
+  appearance,
   className,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive>) {
+}: React.ComponentProps<typeof CommandPrimitive> & {
+  appearance?: "find" | "picker";
+}) {
   return (
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex size-full min-h-0 flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
+        "flex size-full min-h-0 flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground",
+        appearance === "find" &&
+          "bg-transparent [@media(pointer:coarse)]:[&_[cmdk-item]]:min-h-11",
+        appearance === "picker" && "max-md:[&_[cmdk-item]]:min-h-11",
         className,
       )}
       {...props}
@@ -139,11 +145,8 @@ function CommandDialog({
       </DialogHeader>
       <DialogContent
         ref={resizeRef}
-        className={cn(
-          "flex flex-col overflow-hidden rounded-xl! p-0",
-          animateResize && "isolate overflow-visible bg-transparent ring-0",
-          className,
-        )}
+        appearance={animateResize ? "find" : "command"}
+        className={className}
         style={{
           top: height ? offsetTop + height / 2 : undefined,
           maxHeight: height ? Math.max(0, height - 32) : undefined,
@@ -184,7 +187,7 @@ function CommandInput({
 }) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! in-[.desktop-find]:h-11! in-[.desktop-find]:rounded-full! in-[.desktop-find]:px-2 *:data-[slot=input-group-addon]:pl-2!">
+      <InputGroup appearance="search">
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
@@ -197,7 +200,11 @@ function CommandInput({
           <SearchIcon className="size-4 shrink-0 opacity-50" />
         </InputGroupAddon>
         {trailing && (
-          <InputGroupAddon align="inline-end" className="shrink-0 pr-1">
+          <InputGroupAddon
+            align="inline-end"
+            appearance="compact"
+            className="shrink-0"
+          >
             {trailing}
           </InputGroupAddon>
         )}
@@ -273,13 +280,13 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
         className,
       )}
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
+      <CheckIcon className="ms-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
     </CommandPrimitive.Item>
   );
 }
@@ -292,7 +299,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
+        "ms-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
         className,
       )}
       {...props}

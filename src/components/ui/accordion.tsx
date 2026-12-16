@@ -3,37 +3,62 @@ import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 import { ChevronDownIcon, ChevronUpIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-function Accordion({ className, ...props }: AccordionPrimitive.Root.Props) {
+function Accordion({
+  appearance,
+  className,
+  ...props
+}: AccordionPrimitive.Root.Props & { appearance?: "raised" | "panel" }) {
   return (
     <AccordionPrimitive.Root
       data-slot="accordion"
-      className={cn("flex w-full flex-col", className)}
+      className={cn(
+        "flex w-full flex-col",
+        appearance === "raised" &&
+          "overflow-hidden rounded-2xl shadow-xs ring-1 ring-foreground/10",
+        appearance === "panel" &&
+          "overflow-hidden rounded-xl ring-1 ring-foreground/10",
+        className,
+      )}
       {...props}
     />
   );
 }
 
-function AccordionItem({ className, ...props }: AccordionPrimitive.Item.Props) {
+function AccordionItem({
+  appearance,
+  className,
+  ...props
+}: AccordionPrimitive.Item.Props & { appearance?: "panel" }) {
   return (
     <AccordionPrimitive.Item
       data-slot="accordion-item"
-      className={cn("not-last:border-b", className)}
+      className={cn(
+        "not-last:border-b",
+        appearance === "panel" &&
+          "overflow-hidden rounded-xl border-0 ring-1 ring-foreground/10",
+        className,
+      )}
       {...props}
     />
   );
 }
 
 function AccordionTrigger({
+  appearance,
   className,
   children,
   ...props
-}: AccordionPrimitive.Trigger.Props) {
+}: AccordionPrimitive.Trigger.Props & { appearance?: "section" | "panel" }) {
   return (
     <AccordionPrimitive.Header className="flex">
       <AccordionPrimitive.Trigger
         data-slot="accordion-trigger"
         className={cn(
-          "group/accordion-trigger relative flex flex-1 items-start justify-between rounded-lg border border-transparent py-2.5 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:after:border-ring aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground",
+          "group/accordion-trigger relative flex flex-1 items-start justify-between rounded-lg border border-transparent py-2.5 text-start text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:after:border-ring aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ms-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground",
+          appearance === "section" &&
+            "items-center gap-3 rounded-none border-0 py-3 ps-4 hover:no-underline focus-visible:ring-inset",
+          appearance === "panel" &&
+            "items-center gap-3 rounded-none bg-card px-4 py-3 hover:no-underline focus-visible:ring-inset",
           className,
         )}
         {...props}
@@ -53,10 +78,13 @@ function AccordionTrigger({
 }
 
 function AccordionContent({
+  appearance,
   className,
   children,
   ...props
-}: AccordionPrimitive.Panel.Props) {
+}: AccordionPrimitive.Panel.Props & {
+  appearance?: "flush" | "divided" | "card";
+}) {
   return (
     <AccordionPrimitive.Panel
       data-slot="accordion-content"
@@ -69,6 +97,10 @@ function AccordionContent({
       <div
         className={cn(
           "pt-0 pb-2.5 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+          appearance === "flush" && "pb-0",
+          appearance === "divided" && "divide-y divide-border border-t pb-0",
+          appearance === "card" &&
+            "divide-y divide-border border-t bg-card pb-0 [&_p:not(:last-child)]:mb-0",
           className,
         )}
       >

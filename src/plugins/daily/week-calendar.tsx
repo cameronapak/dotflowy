@@ -27,6 +27,7 @@ import {
 
 import { ChevronLeftIcon, ChevronRightIcon, RefreshIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
+import { ActionButton } from "@/plugins/kit";
 
 import type { PluginContext } from "../types";
 
@@ -172,8 +173,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
       {/* Orientation row: paging chevrons flank a quiet month+year label and the
           week range; a snap-back affordance appears while paged. */}
       <div className="flex items-center gap-1">
-        <button
-          type="button"
+        <ActionButton
           aria-label="Previous week"
           className={iconBtn}
           onClick={() => {
@@ -182,7 +182,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           }}
         >
           <ChevronLeftIcon className="size-4" />
-        </button>
+        </ActionButton>
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
           {monthKey ? (
             <MonthPickerButton
@@ -210,8 +210,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
             {weekRange}
           </span>
           {paged ? (
-            <button
-              type="button"
+            <ActionButton
               aria-label="Back to the current week"
               data-testid="week-calendar-snapback"
               className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:min-h-11"
@@ -222,11 +221,10 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
             >
               <RefreshIcon className="size-3" />
               This week
-            </button>
+            </ActionButton>
           ) : null}
         </div>
-        <button
-          type="button"
+        <ActionButton
           aria-label="Next week"
           className={iconBtn}
           onClick={() => {
@@ -235,7 +233,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           }}
         >
           <ChevronRightIcon className="size-4" />
-        </button>
+        </ActionButton>
       </div>
 
       {/* The seven day pills. No entrance animation (ADR 0054, decision 4):
@@ -251,8 +249,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           const dayOfMonth = Number(key.slice(8, 10));
           return (
             <li key={key}>
-              <button
-                type="button"
+              <ActionButton
                 aria-label={formatDateFull(key)}
                 aria-pressed={selected}
                 data-day-key={key}
@@ -286,7 +283,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                   getCtx().nav.open(dateTarget(key));
                 }}
                 className={cn(
-                  "group relative flex min-h-11 w-full scale-100 flex-col items-center gap-0.5 rounded-2xl border-2 border-transparent px-1 py-1.5 text-xs transition-[color,background-color,border-color,transform] after:pointer-events-none after:absolute after:-inset-1 after:rounded-2xl after:border-[3px] after:border-transparent after:content-[''] data-[external-drop-active]:scale-[1.03] data-[external-drop-active]:border-primary data-[external-drop-active]:bg-muted! data-[external-drop-active]:text-foreground! data-[external-drop-active]:after:border-primary/20",
+                  "group relative flex min-h-11 w-full scale-100 flex-col items-center gap-0.5 rounded-2xl border-2 border-transparent px-1 py-1.5 text-xs transition-[color,background-color,border-color,scale] after:pointer-events-none after:absolute after:-inset-1 after:rounded-2xl after:border-3 after:border-transparent after:content-[''] data-[external-drop-active]:scale-[1.03] data-[external-drop-active]:border-primary data-[external-drop-active]:bg-muted data-[external-drop-active]:text-foreground data-[external-drop-active]:after:border-primary/20",
                   selected
                     ? "text-primary-foreground"
                     : isToday
@@ -315,10 +312,10 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                     onAnimationEnd={() => setSelectionHandoff(null)}
                   />
                 ) : null}
-                <span className="relative text-[0.6rem] leading-none opacity-70 group-data-[external-drop-active]:text-foreground!">
+                <span className="relative text-(length:--text-calendar) leading-none opacity-70 group-data-[external-drop-active]:text-foreground">
                   {WEEKDAY_INITIALS[weekStart][i]}
                 </span>
-                <span className="relative leading-none tabular-nums group-data-[external-drop-active]:text-foreground!">
+                <span className="relative leading-none tabular-nums group-data-[external-drop-active]:text-foreground">
                   {dayOfMonth}
                 </span>
                 {/* Content dot: this day has a mapped node with children. Sits
@@ -331,7 +328,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                     hasContent ? "opacity-70" : "opacity-0",
                   )}
                 />
-              </button>
+              </ActionButton>
             </li>
           );
         })}

@@ -527,7 +527,7 @@ function CaptureDialog({
           </DialogTitle>
           <DialogDescription>
             {setup
-              ? "Add text and links to today's note from the share sheet or by running a shortcut. Available on every plan."
+              ? "Add text and links to today’s note from the share sheet or by running a shortcut. Available on every plan."
               : "Create personal API keys for shortcuts, MCP, and the CLI. Give each connection only the access it needs. Existing capture keys remain capture only."}
           </DialogDescription>
         </DialogHeader>
@@ -645,7 +645,7 @@ function CaptureDialog({
               {setup ? "2. Copy your key" : "Copy your new key now"}
             </h3>
             <p className="text-xs text-muted-foreground">
-              This key won't be shown again after you close this dialog.
+              This key won’t be shown again after you close this dialog.
             </p>
             <p className="text-xs text-muted-foreground">
               {PERMISSIONS[secret.permission].label} · Expires{" "}
@@ -682,8 +682,8 @@ function CaptureDialog({
             </div>
             {copyError && (
               <p role="alert" className="text-sm text-muted-foreground">
-                Couldn't copy automatically. Select the key above and use your
-                device's Copy command.
+                Couldn’t copy automatically. Select the key above and use your
+                device’s Copy command.
               </p>
             )}
           </section>
@@ -724,7 +724,7 @@ function CaptureDialog({
                 Add to Apple Shortcuts
               </a>
               <p className="text-xs text-muted-foreground">
-                If the Home Screen app doesn't open Shortcuts, copy the
+                If the Home Screen app doesn’t open Shortcuts, copy the
                 installation link and open it in Safari.
               </p>
               <Button variant="outline" onClick={() => void copyInstallLink()}>
@@ -753,7 +753,7 @@ function CaptureDialog({
                   download the Dotflowy icon
                 </a>
                 , then choose that file as the icon when using Add to Home
-                Screen in Shortcuts. The shortcut collection uses Apple's
+                Screen in Shortcuts. The shortcut collection uses Apple’s
                 built-in glyphs.
               </p>
               {linkCopyError && (
@@ -769,8 +769,8 @@ function CaptureDialog({
                     onClick={(event) => event.currentTarget.select()}
                   />
                   <p role="alert" className="text-xs text-muted-foreground">
-                    Couldn't copy automatically. Select this link and use your
-                    device's Copy command, then paste it into Safari.
+                    Couldn’t copy automatically. Select this link and use your
+                    device’s Copy command, then paste it into Safari.
                   </p>
                 </Field>
               )}

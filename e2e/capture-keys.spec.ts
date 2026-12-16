@@ -98,7 +98,7 @@ test("Stream setup copies a private header once, replaces an expired key without
     .toBe(url);
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog.getByRole("alert")).toContainText(
-    "It won't be shown again",
+    "It won’t be shown again",
   );
   await dialog
     .getByRole("button", { name: "Copy authorization header" })
@@ -491,7 +491,7 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
   await expect(field).toHaveValue(secret);
   await dialog.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText(
-    "Couldn't copy automatically",
+    "Couldn’t copy automatically",
   );
   await field.click();
   await expect

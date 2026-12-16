@@ -750,9 +750,9 @@ test.describe("narrow-screen drawers", () => {
     await load(page);
     await page.getByRole("button", { name: /^More/ }).tap();
     await settleSheet(page);
-    await page.getByRole("menuitem", { name: /What's new/ }).tap();
+    await page.getByRole("menuitem", { name: /What’s new/ }).tap();
     await expect(drawer(page)).toBeHidden();
-    const changelog = page.getByRole("dialog", { name: "What's new" });
+    const changelog = page.getByRole("dialog", { name: "What’s new" });
     await expect(changelog).toBeVisible();
     await expect
       .poll(() =>

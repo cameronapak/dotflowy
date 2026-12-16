@@ -9,7 +9,7 @@ import { DialogTrigger } from "react-aria-components/Dialog";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 
-import { MenuSheetButton, MenuSheetContent } from "../menu-sheet";
+import { MenuSheetButton, MenuSheetContent } from "./menu-sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
 const MobileTitle = createContext<string | null>(null);

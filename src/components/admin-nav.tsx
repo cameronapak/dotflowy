@@ -12,7 +12,7 @@ export function AdminNav({ home = false }: { home?: boolean }) {
     className: "pointer-coarse:h-10",
   });
   return (
-    <nav aria-label="Admin" className="-ml-2.5 flex flex-wrap gap-1">
+    <nav aria-label="Admin" className="-ms-2.5 flex flex-wrap gap-1">
       {!home && (
         <Link to="/admin" className={link}>
           <ArrowLeftIcon data-icon="inline-start" />

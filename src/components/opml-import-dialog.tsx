@@ -402,7 +402,7 @@ function SummaryStage({
         <DialogTitle>Import OPML</DialogTitle>
         <DialogDescription data-testid="opml-summary">
           {fileName}: {report.nodesPost.toLocaleString()} bullets will be added
-          under a new collapsed "Imported from Workflowy" container.
+          under a new collapsed “Imported from Workflowy” container.
         </DialogDescription>
       </DialogHeader>
       {lines.length > 0 ? (

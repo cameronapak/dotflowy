@@ -16,7 +16,7 @@ export function SettingsOptionRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2 pr-4 pl-8">
+    <div className="flex items-center justify-between gap-4 py-2 ps-8 pe-4">
       <div className="min-w-0 py-1">
         {htmlFor ? (
           <label
@@ -34,7 +34,7 @@ export function SettingsOptionRow({
           </div>
         )}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>
+      <div className="ms-auto flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }

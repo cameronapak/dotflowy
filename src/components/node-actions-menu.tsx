@@ -1,6 +1,6 @@
-import { Menu } from "@base-ui/react/menu";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { CalendarIcon, ClockIcon, MoreIcon } from "@/lib/icons";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import { buildNodeActions } from "../data/command-center";
 import { getTreeIndex } from "../data/tree-store";
 import { instanceIdForKey } from "../data/visible-order";
 import { Kbd, KbdGroup } from "./ui/kbd";
+import { Menu } from "./ui/menu";
 
 /**
  * The bullet actions menu (issue #192). One menu per editor; a row's More
@@ -60,8 +61,7 @@ export function NodeActionsButton({
   label: string;
 }) {
   return (
-    <button
-      type="button"
+    <ActionButton
       className="node-actions-trigger"
       aria-label={`More actions for ${label}`}
       aria-haspopup="menu"
@@ -73,7 +73,7 @@ export function NodeActionsButton({
       onClick={(e) => openRowActions(rowKey, e.currentTarget, e.detail === 0)}
     >
       <MoreIcon size={18} />
-    </button>
+    </ActionButton>
   );
 }
 
@@ -231,7 +231,7 @@ function NodeTime({
   const Icon = label === "Created" ? CalendarIcon : ClockIcon;
   return (
     <time
-      className="flex flex-col gap-1 px-3 first:border-r"
+      className="flex flex-col gap-1 px-3 first:border-e"
       dateTime={date.toISOString()}
       title={date.toLocaleString()}
     >
@@ -264,12 +264,12 @@ function MenuItem({
       label={action.label}
       onClick={() => onChoose(action)}
       data-variant={destructive ? "destructive" : undefined}
-      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-[variant=destructive]:text-destructive"
+      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-[variant=destructive]:text-destructive"
     >
       <action.icon className="size-4 shrink-0 opacity-70" />
       <span className="truncate">{action.label}</span>
       {action.hotkey && action.hotkey.length > 0 && (
-        <KbdGroup className="ml-auto">
+        <KbdGroup className="ms-auto">
           {action.hotkey.map((k, i) => (
             <Kbd key={i}>{k}</Kbd>
           ))}

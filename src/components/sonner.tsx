@@ -10,7 +10,7 @@ import {
   WarningIcon,
 } from "@/lib/icons";
 
-import { useTheme } from "../theme-provider";
+import { useTheme } from "./theme-provider";
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();

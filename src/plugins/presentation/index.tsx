@@ -35,6 +35,7 @@ import { useIsMobile } from "../../hooks/use-mobile";
 import { cn } from "../../lib/utils";
 import { EmbedBody } from "../embeds";
 import {
+  ActionButton,
   Button,
   buttonVariants,
   Dialog,
@@ -79,7 +80,7 @@ function PresentationSettings({
         aria-label="Presentation settings"
         className={cn(
           buttonVariants({ variant: "ghost", size: "icon" }),
-          "ml-auto size-11 rounded-full",
+          "ms-auto size-11 rounded-full",
         )}
       >
         <SettingsIcon />
@@ -234,8 +235,7 @@ function SlideNode({
           />
         </span>
         {zoom ? (
-          <button
-            type="button"
+          <ActionButton
             className="absolute inset-0 cursor-pointer rounded-sm"
             aria-label={`Zoom into ${label}`}
             onClick={zoom}
@@ -272,7 +272,7 @@ function Presentation({
     setSelection({ ...display, [key]: checked });
     void setPresentationOption(key, checked).catch(() =>
       toast.error(
-        "Couldn't save this setting. It only applies to this presentation.",
+        "Couldn’t save this setting. It only applies to this presentation.",
       ),
     );
   }
@@ -422,7 +422,7 @@ function Presentation({
       >
         <div className="presentation-toolbar flex items-center justify-between gap-1 px-3 pt-[max(env(safe-area-inset-top),12px)] text-muted-foreground sm:gap-3 sm:px-7">
           {display.brand && (
-            <div className="group/brand flex shrink-0 items-center pl-2">
+            <div className="group/brand flex shrink-0 items-center ps-2">
               <a
                 href="https://dotflowy.com"
                 target="_blank"
@@ -536,7 +536,7 @@ function Presentation({
           </article>
         </div>
         <div className="flex items-center gap-2 px-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:px-8 sm:pb-7">
-          <span className="mr-auto text-muted-foreground tabular-nums">
+          <span className="me-auto text-muted-foreground tabular-nums">
             {display.progress && `${at + 1} / ${steps.length}`}
           </span>
           <div

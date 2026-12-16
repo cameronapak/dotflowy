@@ -109,13 +109,13 @@ function McpConsent() {
               <p className="break-all">
                 Return to: <strong>{details.redirectHost}</strong>
               </p>
-              <ul className="flex list-disc flex-col gap-2 pl-5">
+              <ul className="flex list-disc flex-col gap-2 ps-5">
                 <li>Read, search, and export your entire outline.</li>
                 <li>
                   Add, edit, move, and delete nodes, including shared mirror
                   content.
                 </li>
-                <li>Send feedback when you ask and view what you've sent.</li>
+                <li>Send feedback when you ask and view what you’ve sent.</li>
                 {details.admin && (
                   <li>
                     This admin connection can also read the feedback inbox.

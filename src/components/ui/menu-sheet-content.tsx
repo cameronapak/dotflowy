@@ -8,8 +8,7 @@ import {
 import { OverlayTriggerStateContext } from "react-aria-components/Dialog";
 
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-
-import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
+import { useKeyboardViewport } from "@/hooks/use-keyboard-viewport";
 
 /** A narrow-screen bottom sheet (ADR 0066): the shadcn Drawer in the Soft
  *  style, sized to its content up to nearly the full screen. */
@@ -99,7 +98,7 @@ export default function MenuSheetContent({
       >
         <DrawerContent
           ref={popup}
-          className="menu-sheet"
+          appearance="menu"
           data-full-height={fullHeight || undefined}
           // SAFETY: CSSProperties has no index for custom properties; both keys
           // are CSS variables with string values, which React passes through.

@@ -2,6 +2,7 @@
 // strip's month picker (ADR 0055) and the link picker's "Pick a date…" popover
 // (ADR 0038). Purpose-built -- no react-day-picker.
 
+import { ActionButton } from "@/components/ui/action-button";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -71,32 +72,30 @@ export function MonthGrid({
   return (
     <>
       <div className="mb-2 flex items-center gap-1">
-        <button
-          type="button"
+        <ActionButton
           aria-label="Previous month"
-          className="flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-muted hover:text-foreground active:scale-[0.97] active:bg-muted max-md:size-11"
+          className="flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,scale] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-muted hover:text-foreground active:scale-[0.97] active:bg-muted max-md:size-11"
           onClick={() => shift(-1)}
         >
           <ChevronLeftIcon className="size-4" />
-        </button>
+        </ActionButton>
         <div className="min-w-0 flex-1 truncate text-center text-xs font-medium">
           {viewLabel}
         </div>
-        <button
-          type="button"
+        <ActionButton
           aria-label="Next month"
           data-testid="month-picker-next"
-          className="flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-muted hover:text-foreground active:scale-[0.97] active:bg-muted max-md:size-11"
+          className="flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,scale] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-muted hover:text-foreground active:scale-[0.97] active:bg-muted max-md:size-11"
           onClick={() => shift(1)}
         >
           <ChevronRightIcon className="size-4" />
-        </button>
+        </ActionButton>
       </div>
       <div className="mb-1 grid grid-cols-7 gap-0.5">
         {WEEKDAY_INITIALS[weekStart].map((w, i) => (
           <div
             key={`${w}-${i}`}
-            className="text-center text-[0.6rem] text-muted-foreground"
+            className="text-center text-(length:--text-calendar) text-muted-foreground"
           >
             {w}
           </div>
@@ -110,8 +109,7 @@ export function MonthGrid({
           const dayOfMonth = Number(key.slice(8, 10));
           return (
             <li key={index}>
-              <button
-                type="button"
+              <ActionButton
                 aria-label={formatDateFull(key)}
                 aria-pressed={selected}
                 data-day-key={key}
@@ -123,7 +121,7 @@ export function MonthGrid({
                   if (inMonth) onPick(key);
                 }}
                 className={cn(
-                  "relative flex h-7 w-full touch-manipulation items-center justify-center rounded-md px-0.5 text-xs transition-[color,background-color,transform] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] active:scale-[0.97] max-md:h-auto max-md:min-h-11 max-md:text-sm",
+                  "relative flex h-7 w-full touch-manipulation items-center justify-center rounded-md px-0.5 text-xs transition-[color,background-color,scale] duration-100 ease-out select-none [-webkit-tap-highlight-color:transparent] not-disabled:active:scale-[0.97] max-md:h-auto max-md:min-h-11 max-md:text-sm",
                   !inMonth && "invisible",
                   selected
                     ? "bg-primary text-primary-foreground"
@@ -141,7 +139,7 @@ export function MonthGrid({
                     hasContent ? "opacity-70" : "opacity-0",
                   )}
                 />
-              </button>
+              </ActionButton>
             </li>
           );
         })}

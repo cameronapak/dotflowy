@@ -223,11 +223,16 @@ test("Pomodoro takes automatic breaks, waits for each round and excludes breaks 
   await band(page)
     .getByRole("button", { name: "Start round 2", exact: true })
     .click();
+  await expect(
+    band(page).getByRole("img", {
+      name: "Round 2; 2 rounds before a long break",
+    }),
+  ).toBeVisible();
   await page.clock.fastForward(2 * 60_000);
   await expect(band(page)).toHaveAttribute("data-focus-phase", "break");
-  await expect(band(page).getByLabel("Focus time remaining")).toHaveText(
-    "3:00",
-  );
+  await expect(
+    band(page).getByRole("timer", { name: "Focus time remaining" }),
+  ).toHaveText("3:00");
   await band(page).getByRole("button", { name: "Done", exact: true }).click();
   await band(page)
     .getByRole("textbox", { name: "How did it go?" })
@@ -584,7 +589,7 @@ test("a rejected Focus sessions off-save keeps the running session", async ({
     releaseSave();
   }
   await expect(
-    page.getByText("Couldn't save this setting. Try again."),
+    page.getByText("Couldn’t save this setting. Try again."),
   ).toBeVisible();
   await expect(band(page)).toContainText("Finish the draft");
   expect(

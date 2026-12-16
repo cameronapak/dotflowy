@@ -1,4 +1,3 @@
-import { Menu } from "@base-ui/react/menu";
 import {
   useEffect,
   useLayoutEffect,
@@ -10,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
   CopyIcon,
   ArrowDownIcon,
@@ -91,6 +91,7 @@ import { rejectRow } from "./flash-node";
 import { openMoveDialog } from "./move-dialog-opener";
 import { SlashMenuList } from "./slash-menu-list";
 import { typingSuggestionsHeight } from "./typing-suggestions";
+import { Menu } from "./ui/menu";
 
 /**
  * Node multi-selection's runtime half (ADR 0018): the while-selected keyboard
@@ -173,7 +174,7 @@ function makeSelectionOps({
       for (const id of protectedIds) rejectRow(rowOf(id));
       toast.error(
         protectedIds.length === ids.length
-          ? "These nodes are protected and can't be deleted."
+          ? "These nodes are protected and can’t be deleted."
           : "Some selected nodes are protected and were kept.",
       );
     }
@@ -186,7 +187,7 @@ function makeSelectionOps({
     if (isMirrorsEnabled() && orphanedMirrorsBy(index, deletable).length > 0) {
       for (const id of deletable) rejectRow(rowOf(id));
       toast.error(
-        "A selected node is mirrored elsewhere -- delete its mirrors first.",
+        "A selected node is mirrored elsewhere — delete its mirrors first.",
         { id: "mirror-source-delete" },
       );
       return;
@@ -881,7 +882,7 @@ export function SelectionActionsMenu({
                     label={item.label}
                     closeOnClick={false}
                     onClick={() => onSelect(i)}
-                    className="flex w-full scroll-my-10 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                    className="flex w-full scroll-my-10 items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                   >
                     <Icon className="size-4 shrink-0 opacity-70" />
                     <span className="flex min-w-0 flex-col">
@@ -973,7 +974,7 @@ function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
       data-selection-menu
       role="toolbar"
       aria-label="Selection"
-      className="mx-auto flex max-w-[720px] items-center gap-2 px-6 py-1 max-sm:px-4"
+      className="mx-auto flex max-w-180 items-center gap-2 px-6 py-1 max-sm:px-4"
     >
       <span className="text-sm font-medium" role="status">
         {count} selected
@@ -981,13 +982,12 @@ function SelectionStatusRow({ rootIds }: { rootIds: string[] }) {
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         Tap bullets to add
       </span>
-      <button
-        type="button"
+      <ActionButton
         className="h-11 shrink-0 rounded-full px-3 text-sm font-semibold active:bg-accent"
         onClick={() => clearSelection()}
       >
         Done
-      </button>
+      </ActionButton>
     </div>
   );
 }

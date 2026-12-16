@@ -7,7 +7,9 @@ import {
   type RefObject,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, LockIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
 import type { QueryFilter } from "../data/filter-query";
 import type { Node } from "../data/schema";
@@ -432,8 +434,7 @@ function RowChrome({
         style={numberStyle}
       >
         {hasChildren ? (
-          <button
-            type="button"
+          <ActionButton
             className="collapse-toggle touch-hitbox"
             aria-label={effectiveCollapsed ? "Expand" : "Collapse"}
             aria-expanded={!effectiveCollapsed}
@@ -445,7 +446,7 @@ function RowChrome({
             tabIndex={-1}
           >
             <ChevronRightIcon size={14} />
-          </button>
+          </ActionButton>
         ) : (
           <span
             className="collapse-toggle"
@@ -454,8 +455,7 @@ function RowChrome({
             inert
           />
         )}
-        <button
-          type="button"
+        <ActionButton
           className="bullet touch-hitbox"
           aria-label={
             ordinal === undefined ? "Zoom in" : `Zoom into item ${ordinal}`
@@ -491,7 +491,7 @@ function RowChrome({
             collapsed={effectiveCollapsed}
             ordinal={ordinal}
           />
-        </button>
+        </ActionButton>
         {/* Block cell so wrapped text flows UNDER the slot icons: the icons
             float left inside it (a flex item can't float, hence the wrapper),
             shortening only the first line box. Menus stay outside -- they
@@ -514,7 +514,7 @@ function RowChrome({
               textRef.current = el;
               registerRef(rowKey, el);
             }}
-            className={`node-text${isPivot ? " vt-morph" : ""}`}
+            className={cn("node-text", isPivot && "vt-morph")}
             data-kind={content.kind ?? undefined}
             style={isPivot ? { viewTransitionName: "zoom-target" } : undefined}
             contentEditable={!locked}
@@ -717,9 +717,7 @@ function MirrorMissingRow({
         <span className="bullet touch-hitbox" aria-hidden="true">
           <span className="bullet-dot" data-broken="true" />
         </span>
-        <span className="node-text" aria-label="Mirror source not found">
-          Mirror (source not found)
-        </span>
+        <span className="node-text">Mirror (source not found)</span>
       </div>
     </li>
   );

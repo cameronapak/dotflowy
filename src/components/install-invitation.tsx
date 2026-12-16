@@ -131,7 +131,8 @@ export function InstallInvitation() {
     <Card
       role="region"
       aria-label="Install Dotflowy"
-      className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] left-4 z-30 mx-auto max-w-sm shadow-lg md:right-6 md:bottom-6 md:left-auto md:w-88"
+      appearance="floating"
+      className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] left-4 z-30 mx-auto max-w-sm md:inset-s-auto md:inset-e-6 md:bottom-6 md:w-88"
     >
       <CardHeader className="grid-cols-[auto_1fr] gap-x-3">
         <img

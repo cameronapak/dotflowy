@@ -18,14 +18,27 @@ export const buttonVariants = cva(
       },
       size: {
         default:
-          "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-        xs: "h-6 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 px-2.5 text-[0.8rem] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+          "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
+        xs: "h-6 gap-1 px-2 text-xs has-data-[icon=inline-end]:pe-1.5 has-data-[icon=inline-start]:ps-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1 px-2.5 text-(length:--text-compact) has-data-[icon=inline-end]:pe-1.5 has-data-[icon=inline-start]:ps-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
         icon: "size-8",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-7",
         "icon-lg": "size-9",
+      },
+      appearance: {
+        raised: "shadow-xs",
+        prominent: "hover:bg-primary hover:shadow-md",
+        flush: "px-0",
+        roomy: "px-4",
+        quiet: "px-4 text-muted-foreground",
+        muted: "text-muted-foreground aria-pressed:text-primary",
+        regular: "font-normal",
+        filter:
+          "px-3 font-normal data-[active=true]:bg-(--chrome-selected) data-[active=true]:text-foreground max-md:text-sm",
+        navigation:
+          "px-3 not-aria-[current=location]:font-normal not-aria-[current=location]:text-muted-foreground aria-[current=location]:bg-(--chrome-selected)",
       },
     },
     defaultVariants: {

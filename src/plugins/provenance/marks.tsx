@@ -139,7 +139,7 @@ export function SourceAppGlyph({
         ? "h-auto w-5"
         : "h-auto w-full"
       : row
-        ? "size-[18px]"
+        ? "size-4.5"
         : "aspect-square h-full w-auto",
   );
   if (mark.icon) {

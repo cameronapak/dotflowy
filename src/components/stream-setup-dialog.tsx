@@ -27,6 +27,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "./ui/input-group";
+import { Label } from "./ui/label";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 const GUIDE =
@@ -316,7 +317,7 @@ export function StreamSetupDialog({
         {copied?.target === target
           ? copied.ok
             ? "Copied"
-            : "Couldn't copy. Select the field and copy it."
+            : "Couldn’t copy. Select the field and copy it."
           : ""}
       </span>
     );
@@ -348,15 +349,15 @@ export function StreamSetupDialog({
   const zone = connection?.captureTimeZone ?? timeZone;
   const howItWorks = (
     <Disclosure summary="How it works">
-      <ul className="flex list-disc flex-col gap-1.5 pl-5 text-muted-foreground">
+      <ul className="flex list-disc flex-col gap-1.5 ps-5 text-muted-foreground">
         <li>Stream sends everything you save, including questions.</li>
         <li>
-          Each capture is sent once, with no retries. Captures sent while you're
-          offline, or after the key expires, are missed and don't come back.
+          Each capture is sent once, with no retries. Captures sent while you’re
+          offline, or after the key expires, are missed and don’t come back.
         </li>
         <li>The day is set when Dotflowy receives a capture, in {zone}.</li>
         <li>
-          The header can only add to your Daily notes. It can't read, edit, or
+          The header can only add to your Daily notes. It can’t read, edit, or
           delete anything. Keep it private.
         </li>
         <li>
@@ -364,7 +365,7 @@ export function StreamSetupDialog({
           stays the same.
         </li>
         <li>
-          Edits and deletions in Stream don't sync. Up to 10,000 characters per
+          Edits and deletions in Stream don’t sync. Up to 10,000 characters per
           capture.
         </li>
       </ul>
@@ -374,7 +375,7 @@ export function StreamSetupDialog({
         rel="noopener noreferrer"
         className="underline underline-offset-4"
       >
-        Stream's webhook guide
+        Stream’s webhook guide
       </a>
     </Disclosure>
   );
@@ -416,10 +417,7 @@ export function StreamSetupDialog({
         <ol className="flex flex-col gap-5">
           <li className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="stream-url"
-                className="flex items-center gap-2 font-medium"
-              >
+              <Label htmlFor="stream-url">
                 <span
                   aria-hidden="true"
                   className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
@@ -427,7 +425,7 @@ export function StreamSetupDialog({
                   1
                 </span>
                 Webhook URL
-              </label>
+              </Label>
               {copyFeedback("url")}
             </div>
             {urlField}
@@ -438,10 +436,7 @@ export function StreamSetupDialog({
           </li>
           <li className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="stream-header"
-                className="flex items-center gap-2 font-medium"
-              >
+              <Label htmlFor="stream-header">
                 <span
                   aria-hidden="true"
                   className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
@@ -449,7 +444,7 @@ export function StreamSetupDialog({
                   2
                 </span>
                 Authorization header
-              </label>
+              </Label>
               {copyFeedback("header")}
             </div>
             <InputGroup>
@@ -485,8 +480,8 @@ export function StreamSetupDialog({
         {connection.lastCaptureAt !== null &&
         connection.lastCaptureAt !== issuedCapture ? (
           <Status tone="ok">
-            Capture received {dateTime(connection.lastCaptureAt)}. It's in
-            today's Daily note.
+            Capture received {dateTime(connection.lastCaptureAt)}. It’s in
+            today’s Daily note.
           </Status>
         ) : (
           <Status tone="idle">Waiting for your first capture</Status>
@@ -497,7 +492,7 @@ export function StreamSetupDialog({
               className="mt-0.5 size-4 shrink-0"
               aria-hidden="true"
             />
-            You haven't copied the header. It won't be shown again.
+            You haven’t copied the header. It won’t be shown again.
           </p>
         )}
       </>
@@ -548,7 +543,7 @@ export function StreamSetupDialog({
             <Status tone="idle">Waiting for your first capture</Status>
           )}
           <p className="text-xs text-muted-foreground">
-            Today's Daily note · {connection.captureTimeZone} ·{" "}
+            Today’s Daily note · {connection.captureTimeZone} ·{" "}
             {expired ? "Expired" : "Expires"} {day(connection.expiresAt)}
           </p>
         </div>
@@ -629,9 +624,9 @@ export function StreamSetupDialog({
   } else if (subscribed) {
     body = (
       <>
-        <ul className="flex list-disc flex-col gap-1 pl-5">
+        <ul className="flex list-disc flex-col gap-1 ps-5">
           <li>Stream sends everything you save, including questions.</li>
-          <li>Each capture is sent once. Missed sends don't come back.</li>
+          <li>Each capture is sent once. Missed sends don’t come back.</li>
         </ul>
         <Disclosure
           summary={`Today's Daily note · ${timeZone.trim() || "Set timezone"} · key lasts ${expiry === "30d" ? "30" : "90"} days`}
@@ -718,8 +713,8 @@ export function StreamSetupDialog({
             {secret
               ? "Copy each one, then paste it into Stream."
               : plan === "free" && !connection
-                ? "Send what you save in Stream to today's Daily note. Included with Pro and Founding."
-                : "Send what you save in Stream to today's Daily note."}
+                ? "Send what you save in Stream to today’s Daily note. Included with Pro and Founding."
+                : "Send what you save in Stream to today’s Daily note."}
           </DialogDescription>
         </DialogHeader>
         {body}

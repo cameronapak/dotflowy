@@ -90,6 +90,6 @@ test("runs from the zoomed page title", async ({ page }) => {
   // Deleting the zoom root leaves the deep-link on a now-missing node, so the
   // editor shows its "doesn't exist" placeholder rather than crashing.
   await expect(
-    page.getByText("That bullet doesn't exist", { exact: false }),
+    page.getByText("That bullet doesn’t exist", { exact: false }),
   ).toBeVisible();
 });

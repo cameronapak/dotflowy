@@ -32,7 +32,7 @@ export function FocusSettings() {
     void setFocusSettings(next)
       .catch(() =>
         toast.error(
-          `Couldn't save ${label}. Your previous setting was restored.`,
+          `Couldn’t save ${label}. Your previous setting was restored.`,
         ),
       )
       .finally(() => setSaving(false));
@@ -50,7 +50,7 @@ export function FocusSettings() {
             min={1}
             max={max}
             step={1}
-            className="w-20 text-right tabular-nums"
+            className="w-20 text-end tabular-nums"
             defaultValue={prefs.focus[key]}
             // Not disabled while saving: disabling the field Tab just moved to
             // would drop keyboard focus.

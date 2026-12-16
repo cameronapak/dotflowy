@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button-variants";
 
 function Button({
+  appearance,
   className,
   variant = "default",
   size = "default",
@@ -14,7 +15,7 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, appearance, className }))}
       {...props}
     />
   );

@@ -100,7 +100,7 @@ async function clientNavigate(page: Page, path: string) {
 // Click the input to deterministically own focus, confirm it stuck, then type.
 async function openSwitcherAndType(page: Page, text: string) {
   await page.keyboard.press(`${modifier()}+k`);
-  const input = page.getByPlaceholder("Search nodes and commands...");
+  const input = page.getByPlaceholder("Search nodes and commands…");
   await expect(input).toBeVisible();
   await input.click();
   await expect(input).toBeFocused();
@@ -641,7 +641,7 @@ for (const failedClaim of ["container", "scaffold"] as const) {
     );
     await todayButton(page).click();
     await expect(
-      page.getByText("Couldn't open today's daily note"),
+      page.getByText("Couldn’t open today’s daily note"),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
     expect(nodeWrites).toEqual([]);
@@ -744,7 +744,7 @@ test("orphaned kv mapping materializes the node instead of zooming to a ghost", 
 }) => {
   // daily-index points at ids with no matching outline rows (stale mapping).
   // Today must create those nodes under the claimed ids, not show the
-  // "That bullet doesn't exist" empty state. Seed via `kv` so `/api/kv`
+  // "That bullet doesn’t exist" empty state. Seed via `kv` so `/api/kv`
   // returns the orphaned claims.
   const d = new Date();
   const todayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
@@ -777,7 +777,7 @@ test("orphaned kv mapping materializes the node instead of zooming to a ghost", 
 
   // Write-intent nav (ADR 0041) lands with ?focus=last; match either way.
   await expect(page).toHaveURL(/ghost-today(\?|$)/);
-  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
+  await expect(page.getByText("That bullet doesn’t exist")).toHaveCount(0);
   const year = String(d.getFullYear());
   await expect(page.locator("h2.zoomed-title .node-text")).toContainText(year);
 

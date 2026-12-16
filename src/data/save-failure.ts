@@ -102,7 +102,7 @@ export function deleteAccountDrafts() {
 export function notifySaveFailed(cause: unknown): void {
   if (isNodesLimitError(cause)) return;
   if (review && drafts.size) {
-    toast.error("Couldn't save your changes", {
+    toast.error("Couldn’t save your changes", {
       id: "save-failed",
       duration: Infinity,
       actionButtonStyle: { minHeight: 44 },
@@ -113,7 +113,7 @@ export function notifySaveFailed(cause: unknown): void {
     });
     return;
   }
-  toast.error("Couldn't save your changes", {
+  toast.error("Couldn’t save your changes", {
     id: "save-failed",
     description:
       "Your recent edits were undone. Check your connection and try again.",

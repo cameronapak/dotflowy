@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { Effect, Fiber, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
+
 import { useMembership } from "../data/membership";
 import { RewardResult, type Reward } from "../data/pro-reward";
 import { RewardRequestError, saveReward } from "../data/pro-reward-api";
@@ -335,7 +337,7 @@ export function RedeemProReward({
         <Button
           type="button"
           variant="link"
-          className="px-0"
+          appearance="flush"
           disabled={busy}
           onClick={() => signOutAndReload("/redeem")}
         >
@@ -361,9 +363,9 @@ export function RedeemProReward({
           {["pending", "review"].includes(reward.state) && (
             <>
               <p className="text-sm text-muted-foreground">
-                This code belongs to this account now. The extra time isn't
+                This code belongs to this account now. The extra time isn’t
                 confirmed yet. Check this same reward, or contact the person who
-                sent it. Don't claim another code to repair it.
+                sent it. Don’t claim another code to repair it.
               </p>
               <Button
                 type="button"
@@ -527,14 +529,13 @@ export function RedeemProReward({
             </Button>
             {state === "error" && (
               <p role="alert" className="text-sm">
-                Couldn't load your plan.{" "}
-                <button
-                  type="button"
+                Couldn’t load your plan.{" "}
+                <ActionButton
                   className="underline underline-offset-4"
                   onClick={reload}
                 >
                   Try again
-                </button>
+                </ActionButton>
                 .
               </p>
             )}
@@ -554,7 +555,7 @@ export function RedeemProReward({
           <p className="text-muted-foreground">
             Check that you pasted the whole code. If a request was interrupted,
             it may already have claimed the code. Retry this same code for this
-            account when available. If you're stuck, contact the person who sent
+            account when available. If you’re stuck, contact the person who sent
             it.
           </p>
         </div>

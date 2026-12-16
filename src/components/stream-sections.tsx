@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 
 import { memo, useRef } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
+
 import type { ViewStream } from "../data/view-stream";
 
 interface ShellProps {
@@ -133,11 +135,11 @@ export function StreamFold({
   onExpand: () => void;
 }) {
   return (
-    <button type="button" className="stream-fold" onClick={onExpand}>
+    <ActionButton className="stream-fold" onClick={onExpand}>
       <span aria-hidden="true" className="stream-fold-mark">
         ···
       </span>
       <span>{label}</span>
-    </button>
+    </ActionButton>
   );
 }

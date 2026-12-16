@@ -47,7 +47,7 @@ export function ProTrialOffer() {
     }
   }
   return (
-    <Card className="gap-2 rounded-2xl">
+    <Card appearance="soft" className="gap-2">
       <CardContent className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold tracking-tight">
@@ -57,7 +57,8 @@ export function ProTrialOffer() {
         </div>
         <Button
           size="lg"
-          className="min-h-11 rounded-full hover:bg-primary hover:shadow-md max-sm:w-full"
+          appearance="prominent"
+          className="min-h-11 max-sm:w-full"
           disabled={busy}
           onClick={() => void start()}
         >

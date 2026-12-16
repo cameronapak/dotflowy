@@ -260,7 +260,7 @@ function QueryShortcut({
   const selected = active[0];
   if (!shortcut.prefix) {
     return (
-      <div className="flex shrink-0 items-center justify-between gap-1 rounded-full py-0.5 pr-1 pl-3 text-xs max-md:text-sm">
+      <div className="flex shrink-0 items-center justify-between gap-1 rounded-full py-0.5 ps-3 pe-1 text-xs max-md:text-sm">
         <span className="flex items-center gap-1.5 whitespace-nowrap">
           <shortcut.icon className="size-3.5 text-muted-foreground" />
           {shortcut.label}
@@ -272,13 +272,13 @@ function QueryShortcut({
           value={selected ? [selected.toLowerCase()] : []}
           onValueChange={([next]) => choose(shortcut.term, next ?? "")}
           onMouseDown={(event) => event.preventDefault()}
-          className="rounded-full bg-muted/60 p-0.5 forced-colors:[&_[aria-pressed=true]]:outline forced-colors:[&_button:focus-visible]:outline-double"
+          appearance="compact"
         >
           {["Yes", "No"].map((answer) => (
             <ToggleGroupItem
               key={answer}
               value={answer === "Yes" ? shortcut.term : `-${shortcut.term}`}
-              className="h-6 min-w-8 rounded-full px-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background [@media(pointer:coarse)]:size-11"
+              appearance="compact"
             >
               {answer}
             </ToggleGroupItem>
@@ -316,7 +316,8 @@ function QueryShortcut({
               type="button"
               variant="ghost"
               size="xs"
-              className="group h-8 min-w-0 flex-1 justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11"
+              appearance="filter"
+              className="group h-8 min-w-0 flex-1 justify-start gap-2 [@media(pointer:coarse)]:min-h-11"
             />
           }
         >
@@ -334,7 +335,7 @@ function QueryShortcut({
           {!clearable && (
             <ChevronDownIcon
               data-icon="inline-end"
-              className="ml-auto opacity-70 group-hover:opacity-70 group-focus-visible:opacity-70 md:opacity-0"
+              className="ms-auto opacity-70 group-hover:opacity-70 group-focus-visible:opacity-70 md:opacity-0"
             />
           )}
         </DropdownMenuTrigger>
@@ -342,7 +343,8 @@ function QueryShortcut({
           data-query-shortcut-menu
           finalFocus={() => (edited.current ? false : trigger.current)}
           onKeyDown={(event) => event.stopPropagation()}
-          className="desktop-menu w-auto min-w-44 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
+          appearance="touch"
+          className="w-auto min-w-44"
         >
           {terms.map((term) => (
             <DropdownMenuGroup key={term}>
@@ -406,7 +408,7 @@ function QueryShortcut({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="rounded-full [@media(pointer:coarse)]:size-11"
+          className="[@media(pointer:coarse)]:size-11"
           aria-label={`Remove ${label} filter`}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => choose(terms[0]!, "")}
@@ -453,10 +455,9 @@ function TextMatchShortcut({
             type="button"
             variant={active ? "secondary" : "ghost"}
             size="xs"
-            className={cn(
-              "h-8 w-full justify-start gap-2 rounded-full px-3 font-normal max-md:text-sm [@media(pointer:coarse)]:min-h-11",
-              active && "bg-(--chrome-selected) text-foreground",
-            )}
+            appearance="filter"
+            data-active={active}
+            className="h-8 w-full justify-start gap-2 [@media(pointer:coarse)]:min-h-11"
           />
         }
       >
@@ -464,14 +465,15 @@ function TextMatchShortcut({
         {!active ? "Match text" : label}
         <ChevronDownIcon
           data-icon="inline-end"
-          className="ml-auto opacity-70"
+          className="ms-auto opacity-70"
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         data-query-shortcut-menu
         finalFocus={() => (edited.current ? false : trigger.current)}
         onKeyDown={(event) => event.stopPropagation()}
-        className="desktop-menu w-auto min-w-52 [&_[role^=menuitem]]:[@media(pointer:coarse)]:min-h-11"
+        appearance="touch"
+        className="w-auto min-w-52"
       >
         {current === null ? (
           <DropdownMenuLabel>Type words to match first</DropdownMenuLabel>
@@ -488,7 +490,7 @@ function TextMatchShortcut({
                 }}
               >
                 {label}
-                <span className="ml-auto pl-4 font-mono text-xs text-muted-foreground">
+                <span className="ms-auto ps-4 font-mono text-xs text-muted-foreground">
                   {hint}
                 </span>
               </DropdownMenuRadioItem>

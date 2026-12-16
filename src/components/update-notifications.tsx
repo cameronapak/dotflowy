@@ -34,7 +34,7 @@ export function UpdateNotifications({
     try {
       await saveCadence(value);
     } catch {
-      toast.error("Couldn't save your update preference. Please try again.");
+      toast.error("Couldn’t save your update preference. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -72,10 +72,10 @@ export function UpdateNotifications({
       disabled={!ready}
       aria-disabled={saving}
     >
-      <legend className="float-left mb-2 w-full font-medium">
+      <legend className="float-start mb-2 w-full font-medium">
         Update notifications
       </legend>
-      <p className="clear-left mb-1 text-muted-foreground">
+      <p className="clear-start mb-1 text-muted-foreground">
         When to show a dot on your account menu
       </p>
       {choices.map(({ value, label, hint }) => (

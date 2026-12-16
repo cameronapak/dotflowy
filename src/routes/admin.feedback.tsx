@@ -179,7 +179,7 @@ function FeedbackCard({
             id={`reply-help-${entry.id}`}
             className="text-xs text-muted-foreground"
           >
-            Finish or discard your email draft before changing this report's
+            Finish or discard your email draft before changing this report’s
             status.
           </p>
         )}
@@ -192,7 +192,7 @@ function FeedbackCard({
           {entry.comments.map((comment) => (
             <div
               key={comment.id}
-              className="flex flex-col gap-1 border-l-2 border-border pl-3"
+              className="flex flex-col gap-1 border-s-2 border-border ps-3"
             >
               <time
                 className="text-xs text-muted-foreground"
@@ -235,7 +235,7 @@ function FeedbackCard({
                 <FieldDescription id={`comment-help-${entry.id}`}>
                   Up to 5,000 characters.
                   {draft.trim() &&
-                    " Save or clear your draft before changing the report's status."}
+                    " Save or clear your draft before changing the report’s status."}
                 </FieldDescription>
               </Field>
               <Button
@@ -379,7 +379,7 @@ function FeedbackInbox() {
       {state === "loading" ? (
         <p role="status">Loading feedback…</p>
       ) : state === "error" ? (
-        <p role="alert">Couldn't load feedback. Try Refresh.</p>
+        <p role="alert">Couldn’t load feedback. Try Refresh.</p>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">

@@ -12,6 +12,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import {
+  ActionButton,
   Button,
   buttonVariants,
   ResponsivePopover,
@@ -99,11 +100,11 @@ export function BandSoundControl({ ghost }: { ghost?: string }) {
           aria-label="Focus sound"
         >
           {SOUNDS.map((option) => (
-            <button
+            <ActionButton
               key={option.id}
-              type="button"
+
               aria-pressed={sound === option.id && on}
-              className="flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex h-9 items-center gap-2 rounded-md px-2 text-start text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => playAmbience(option.id)}
             >
               {createElement(SOUND_ICON[option.id], { className: "size-4" })}
@@ -111,7 +112,7 @@ export function BandSoundControl({ ghost }: { ghost?: string }) {
               {sound === option.id && on && (
                 <CircleCheckIcon className="size-4 text-muted-foreground" />
               )}
-            </button>
+            </ActionButton>
           ))}
           <VolumeSlider className="border-t px-2 pt-2 pb-1" />
         </ResponsivePopoverContent>
@@ -138,7 +139,7 @@ export function CardSoundControl({
       <select
         aria-label="Focus sound"
         value={sound}
-        className="h-7 max-w-[5.5rem] cursor-pointer truncate rounded-md bg-transparent px-1 text-xs hover:bg-primary-foreground/15 focus-visible:outline-2 focus-visible:outline-primary-foreground [&>option]:bg-background [&>option]:text-foreground"
+        className="h-7 max-w-22 cursor-pointer truncate rounded-md bg-transparent px-1 text-xs hover:bg-primary-foreground/15 focus-visible:outline-2 focus-visible:outline-primary-foreground [&>option]:bg-background [&>option]:text-foreground"
         onChange={(event) => {
           const next = SOUNDS.find((s) => s.id === event.target.value);
           if (next) playAmbience(next.id);

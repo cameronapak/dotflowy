@@ -80,7 +80,7 @@ export async function copyNodeLinks(ids: readonly string[]): Promise<void> {
     );
     toast.success(ids.length > 1 ? "Links copied" : "Link copied");
   } catch {
-    toast.error("Couldn't copy to clipboard");
+    toast.error("Couldn’t copy to clipboard");
   }
 }
 
@@ -96,7 +96,7 @@ export async function copyAsMarkdown(
     await navigator.clipboard.writeText(md);
     toast.success("Copied as Markdown");
   } catch {
-    toast.error("Couldn't copy to clipboard");
+    toast.error("Couldn’t copy to clipboard");
   }
 }
 

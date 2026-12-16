@@ -257,7 +257,7 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
     return route.fallback();
   });
   await toggle.click();
-  await expect(page.getByText(/Couldn't save AI app icons/)).toBeVisible();
+  await expect(page.getByText(/Couldn’t save AI app icons/)).toBeVisible();
   await expect(toggle).toBeEnabled();
   await expect(toggle).not.toBeChecked();
   await page.unroute("**/api/kv?collection=account-prefs");

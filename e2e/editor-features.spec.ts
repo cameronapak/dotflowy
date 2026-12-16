@@ -306,7 +306,7 @@ test("Week start remains available while Daily is off and activates after migrat
   await monday.click();
   await expect(
     page.getByText(
-      "Couldn't confirm the week start. Check your calendar and try again.",
+      "Couldn’t confirm the week start. Check your calendar and try again.",
     ),
   ).toBeVisible();
   await expect(sunday).toBeChecked();
@@ -619,7 +619,7 @@ test("a failed save restores the previous switch and does not change the other f
   await bible.click();
   await expect(
     page.getByText(
-      "Couldn't save bible references. Your previous setting was restored.",
+      "Couldn’t save bible references. Your previous setting was restored.",
     ),
   ).toBeVisible();
   await expect(bible).toBeEnabled();
@@ -656,12 +656,12 @@ test("malformed preferences keep switches unavailable until a successful retry",
   await page.goto("/settings");
   const daily = page.getByRole("switch", { name: "Daily notes" });
   await expect(
-    page.getByText("Couldn't load your plugin settings.", { exact: false }),
+    page.getByText("Couldn’t load your plugin settings.", { exact: false }),
   ).toBeVisible({ timeout: 15000 });
   await expect(daily).toBeDisabled();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(
-    page.getByText("Couldn't load your plugin settings.", { exact: true }),
+    page.getByText("Couldn’t load your plugin settings.", { exact: true }),
   ).toBeVisible();
   await expect(daily).toBeDisabled();
   invalid = false;

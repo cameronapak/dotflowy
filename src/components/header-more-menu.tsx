@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactElement } from "react";
 
-import { Avatar } from "@base-ui/react/avatar";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
 import {
@@ -50,6 +49,7 @@ import { openFilterInput } from "./query-filter-nav";
 import { openQuickAdd } from "./quick-add-opener";
 import { useShowCompleted } from "./show-completed-provider";
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
+import { Avatar } from "./ui/avatar";
 import { Button } from "./ui/button";
 import {
   DropdownMenu as DesktopMenu,
@@ -118,7 +118,8 @@ function ViewMenuItems({
           <DropdownMenuSubContent
             aria-label="Node actions"
             sideOffset={14}
-            className="desktop-menu w-64"
+            appearance="desktop"
+            className="w-64"
           >
             <NodeActionItems
               rowKey={current.id}
@@ -239,7 +240,8 @@ export function HeaderViewMenu({
       <DropdownMenuContent
         align="end"
         sideOffset={12}
-        className="desktop-menu min-w-60"
+        appearance="desktop"
+        className="min-w-60"
       >
         <ViewMenuItems actionNodeId={actionNodeId} onNodeAction={choose} />
       </DropdownMenuContent>
@@ -293,7 +295,7 @@ function AppMenuItems() {
         <UserIcon />
         {paid ? `${PLAN_LABELS[plan]} member` : "Membership"}
         {!paid && plan === "free" && (
-          <span className="ml-auto text-xs text-muted-foreground">Free</span>
+          <span className="ms-auto text-xs text-muted-foreground">Free</span>
         )}
       </DropdownMenuItem>
       {install && (
@@ -321,17 +323,12 @@ function AppMenuItems() {
       <DropdownMenuItem
         onAfterClose={openChangelog}
         data-unseen={unseen > 0 ? "" : undefined}
-        className={unseen > 0 ? "font-medium" : undefined}
+        appearance={unseen > 0 ? "emphasis" : undefined}
       >
         <SparklesIcon />
-        What's new
+        What’s new
         {unseen > 0 && (
-          // `text-primary-foreground!` is deliberate: the DropdownMenuItem's
-          // `focus:**:text-accent-foreground` recolors EVERY descendant on
-          // hover, which would flip this number to near-white on the near-
-          // white pill (an unreadable white circle). The bang shields it so
-          // the chip stays legible at rest and on hover, both themes.
-          <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground! tabular-nums">
+          <span className="ms-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-(length:--text-micro) font-semibold text-primary-foreground tabular-nums">
             {unseen}
           </span>
         )}
@@ -353,7 +350,8 @@ function AppMenuItems() {
           <DropdownMenuSubContent
             aria-label="About Dotflowy"
             sideOffset={14}
-            className="desktop-menu min-w-44"
+            appearance="desktop"
+            className="min-w-44"
           >
             <AboutLinks />
           </DropdownMenuSubContent>
@@ -419,14 +417,14 @@ export function HeaderAppMenu() {
                 ? "Account and help (new releases available)"
                 : "Account and help"
             }
-            className="relative rounded-full"
+            className="relative"
           >
             <AccountAvatar />
             {unseen > 0 && (
               <span
                 data-changelog-dot=""
                 aria-hidden="true"
-                className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background"
+                className="absolute inset-e-0 top-0 size-2 rounded-full bg-primary ring-2 ring-background"
               />
             )}
           </Button>
@@ -435,7 +433,8 @@ export function HeaderAppMenu() {
       <DropdownMenuContent
         align="end"
         sideOffset={12}
-        className="desktop-menu min-w-56"
+        appearance="desktop"
+        className="min-w-56"
       >
         <AppMenuItems />
       </DropdownMenuContent>

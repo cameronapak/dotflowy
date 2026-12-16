@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { cn } from "@/lib/utils";
 
 import { hasWindow } from "../env";
@@ -58,8 +59,7 @@ function ToolbarButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <ActionButton
       aria-label={label}
       aria-pressed={active}
       data-active={active || undefined}
@@ -74,7 +74,7 @@ function ToolbarButton({
       }}
     >
       {children}
-    </button>
+    </ActionButton>
   );
 }
 

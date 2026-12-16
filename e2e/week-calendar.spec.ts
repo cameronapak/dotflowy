@@ -228,7 +228,7 @@ test("clicking a day with no note opens it empty, writes nothing, and typing cre
     `[data-stream-item="placeholder"][data-section="${NEW}"]`,
   );
   await expect(placeholder).toContainText("June 14, 2030");
-  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
+  await expect(page.getByText("That bullet doesn’t exist")).toHaveCount(0);
 
   // Looking wrote nothing, and leaving leaves nothing behind.
   await pill(page, DAY).click();
@@ -268,7 +268,7 @@ test("clicking a day with no note opens it empty, writes nothing, and typing cre
   await page.locator("[data-tag]", { hasText: "work" }).first().click();
   await expect(page).not.toHaveURL(new RegExp(`/${NEW}`));
   await expect(page).toHaveURL(/[?&]q=/);
-  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
+  await expect(page.getByText("That bullet doesn’t exist")).toHaveCount(0);
   await expect(
     page.locator(".node-text").filter({ hasText: "Gym at 7" }),
   ).toBeVisible();
@@ -676,5 +676,5 @@ test("a date URL for a day that already has a note opens the note", async ({
   // Reload, Back, and bookmarks reach a date route after its day has a note.
   await clientNavigate(page, `/${DAY}?q=alpha`);
   await expect(page).toHaveURL(/\/the-day\?q=alpha$/);
-  await expect(page.getByText("That bullet doesn't exist")).toHaveCount(0);
+  await expect(page.getByText("That bullet doesn’t exist")).toHaveCount(0);
 });

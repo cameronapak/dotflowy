@@ -72,11 +72,11 @@ export function MembershipWelcome() {
         >
           <p>
             {checkout === "canceled"
-              ? "Checkout canceled. Your plan hasn't changed."
+              ? "Checkout canceled. Your plan hasn’t changed."
               : checkout === "trial" && trialing
                 ? "Your 14-day Pro trial is active. No payment was required."
                 : state === "error"
-                  ? "We couldn't confirm your membership yet. You can keep writing."
+                  ? "We couldn’t confirm your membership yet. You can keep writing."
                   : timedOut
                     ? "Confirmation is taking longer than usual. You can keep writing, and check your plan again."
                     : "Confirming your membership. You can keep writing while we wait."}
@@ -116,8 +116,8 @@ export function MembershipWelcome() {
             </DialogDescription>
           </DialogHeader>
           <p>
-            Your subscription helps me keep building Dotflowy. I'm grateful
-            you've chosen to support it.
+            Your subscription helps me keep building Dotflowy. I’m grateful
+            you’ve chosen to support it.
           </p>
           <p>
             You can now choose any theme, connect your AI apps, and write
@@ -133,7 +133,7 @@ export function MembershipWelcome() {
           <p>Cam</p>
           {error && (
             <p role="alert" className="text-destructive">
-              Couldn't save your dismissal. Try again.
+              Couldn’t save your dismissal. Try again.
             </p>
           )}
           <DialogFooter>

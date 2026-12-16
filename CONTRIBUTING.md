@@ -527,10 +527,12 @@ use its default mode, not `--fast`, and keep their separate compiler programs.
 The CLI build also uses tsrs to emit JavaScript. The `typescript` dependencies
 remain available for editor and tool integrations; they do not choose the
 checker used by these scripts. The required `bun run lint` still runs Oxlint
-1.83.0 without type-aware rules.
+1.92.0 without type-aware rules. It includes Outtrue’s recommended preset.
+Shared controls live in [the UI index](src/components/ui/INDEX.md). Plugins
+consume the subset exported by `src/plugins/kit.ts`.
 
 `bun run lint:promises [base]` reports floating promises as warnings using
-`oxlint-tsgolint` 7.0.2001. Install CLI dependencies as below for CLI changes.
+`oxlint-tsgolint` 7.0.2005. Install CLI dependencies as below for CLI changes.
 It checks whole JS/TS files in the normal lint paths changed since the merge
 base with `origin/main` (or the supplied ref), including staged, unstaged and
 non-ignored untracked files. Use `HEAD` for local edits only. Git and tool

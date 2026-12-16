@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, CopyPlusIcon } from "@/lib/icons";
 
 import { flattenNodeText } from "../data/node-links";
@@ -127,13 +128,13 @@ function MirrorPlacesInner({
           (truncate) text sets the track's min width and blows the dialog open
           past its max-w. sm:max-w-md (not max-w-md) keeps the base
           max-w-[calc(100%-2rem)] mobile guard out of tailwind-merge's way. */}
-      <DialogContent className="gap-0 p-0 sm:max-w-md">
-        <DialogHeader className="min-w-0 px-4 pt-4 pb-2">
-          <DialogTitle className="flex items-center gap-1.5 text-base">
+      <DialogContent appearance="flush" className="gap-0 sm:max-w-md">
+        <DialogHeader appearance="list">
+          <DialogTitle className="flex items-center gap-1.5">
             <CopyPlusIcon className="size-4 shrink-0 text-muted-foreground" />
             Appears in {places.length} places
           </DialogTitle>
-          <DialogDescription className="line-clamp-4 text-left">
+          <DialogDescription className="line-clamp-4">
             {title}
           </DialogDescription>
         </DialogHeader>
@@ -172,10 +173,9 @@ function PlaceRow({
 }) {
   return (
     <li>
-      <button
-        type="button"
+      <ActionButton
         onClick={onSelect}
-        className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+        className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
       >
         <Badge
           variant={place.isSource ? "outline" : "secondary"}
@@ -185,7 +185,7 @@ function PlaceRow({
         </Badge>
         <Crumbs crumbs={crumbs} />
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-      </button>
+      </ActionButton>
     </li>
   );
 }
@@ -229,7 +229,7 @@ export function Crumbs({ crumbs }: { crumbs: string[] }) {
                 ? "min-w-6 shrink-[999] truncate"
                 : shown.length === 1
                   ? "min-w-0 truncate"
-                  : "max-w-[60%] min-w-0 shrink-0 truncate"
+                  : "max-w-3/5 min-w-0 shrink-0 truncate"
             }
           >
             {crumb}

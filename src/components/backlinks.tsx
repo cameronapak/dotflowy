@@ -17,6 +17,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, LinkIcon } from "@/lib/icons";
 
 import type { Node } from "../data/tree";
@@ -57,14 +58,13 @@ export function Backlinks({ nodeId }: { nodeId: string }) {
 
   return (
     <>
-      <button
-        type="button"
+      <ActionButton
         onClick={() => setOpen(true)}
         className="mt-1 mb-3 inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <LinkIcon className="size-3.5" aria-hidden="true" />
         {count} backlink{count === 1 ? "" : "s"}
-      </button>
+      </ActionButton>
       {open && (
         <BacklinksDialog
           nodeId={nodeId}
@@ -115,23 +115,22 @@ function BacklinksDialog({
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="gap-0 p-0 sm:max-w-md">
-        <DialogHeader className="min-w-0 px-4 pt-4 pb-2">
-          <DialogTitle className="flex items-center gap-1.5 text-base">
+      <DialogContent appearance="flush" className="gap-0 sm:max-w-md">
+        <DialogHeader appearance="list">
+          <DialogTitle className="flex items-center gap-1.5">
             <LinkIcon className="size-4 shrink-0 text-muted-foreground" />
             {referrers.length} backlink{referrers.length === 1 ? "" : "s"}
           </DialogTitle>
-          <DialogDescription className="text-left">
+          <DialogDescription>
             Nodes whose text links here or mentions this date.
           </DialogDescription>
         </DialogHeader>
         <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
           {referrers.map((referrer) => (
             <li key={referrer.id}>
-              <button
-                type="button"
+              <ActionButton
                 onClick={() => goTo(referrer)}
-                className="grid w-full grid-cols-[1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                className="grid w-full grid-cols-[1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate text-sm">
@@ -140,7 +139,7 @@ function BacklinksDialog({
                   <Crumbs crumbs={crumbsFor(index, referrer.id)} />
                 </span>
                 <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              </button>
+              </ActionButton>
             </li>
           ))}
         </ul>

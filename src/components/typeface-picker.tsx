@@ -1,7 +1,9 @@
+import type { CSSProperties } from "react";
+
 // Allo experiment: knobs for Allo in Settings → Experiments. Every change
 // applies to the whole app at once; the sample outline shows it at reading
 // size next to the knobs.
-import type { CSSProperties } from "react";
+import { ActionButton } from "@/components/ui/action-button";
 
 import type { AlloSettings } from "../data/allo-font";
 
@@ -51,7 +53,7 @@ function Knob({
           style={style}
           className="custom-theme-range min-w-0 flex-1"
         />
-        <span className="w-11 text-right">{high}</span>
+        <span className="w-11 text-end">{high}</span>
       </span>
     </label>
   );
@@ -74,14 +76,14 @@ export function TypefacePicker({ value }: { value: Typeface }) {
         className="flex flex-wrap gap-1.5"
       >
         {ALLO_PRESETS.map((p) => (
-          <button
+          <ActionButton
             key={p.label}
-            type="button"
+
             role="radio"
             aria-checked={preset === p}
             onClick={() => set(p.value)}
             className={cn(
-              "h-7 rounded-full px-3 text-[0.8rem] ring-1 ring-foreground/10 transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "h-7 rounded-full px-3 text-(length:--text-compact) ring-1 ring-foreground/10 transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               preset === p
                 ? "bg-foreground text-background"
                 : "bg-muted text-foreground hover:bg-accent",
@@ -93,7 +95,7 @@ export function TypefacePicker({ value }: { value: Typeface }) {
             }}
           >
             {p.label}
-          </button>
+          </ActionButton>
         ))}
       </div>
       <ul

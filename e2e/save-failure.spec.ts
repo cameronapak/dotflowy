@@ -15,7 +15,7 @@ const orderedTexts = (page: Page) =>
 
 const saveFailedToast = (page: Page) =>
   page.locator("[data-sonner-toast]", {
-    hasText: "Couldn't save your changes",
+    hasText: "Couldn’t save your changes",
   });
 
 // Drop the caret at the end of a bullet before the structural Enter.

@@ -58,7 +58,7 @@ export function UpgradePlans({
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
-            className="min-h-11 flex-1 rounded-full"
+            className="min-h-11 flex-1"
             variant="outline"
             disabled={busy}
             onClick={() => void onUpgrade("unlimited", false)}
@@ -66,7 +66,7 @@ export function UpgradePlans({
             Upgrade monthly
           </Button>
           <Button
-            className="min-h-11 flex-1 rounded-full"
+            className="min-h-11 flex-1"
             variant="outline"
             disabled={busy}
             onClick={() => void onUpgrade("unlimited", true)}
@@ -109,7 +109,7 @@ export function UpgradePlans({
           Renews after 3 years unless you cancel.
         </p>
         <Button
-          className="min-h-11 rounded-full whitespace-normal"
+          className="min-h-11 whitespace-normal"
           variant="outline"
           disabled={busy}
           onClick={() => void onUpgrade("founding", false)}
@@ -154,9 +154,12 @@ export function MembershipDialog() {
         if (!open && !busy) setReason(null);
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl sm:max-w-2xl sm:p-5 [&>button]:rounded-full">
-        <DialogHeader className="gap-1 pr-6">
-          <DialogTitle className="text-xl font-semibold tracking-tight">
+      <DialogContent
+        appearance="spacious"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+      >
+        <DialogHeader appearance="closable" className="gap-1">
+          <DialogTitle appearance="large">
             {reason === "themes"
               ? `Make ${preview ? colorThemeLabel(preview) : "Dotflowy"} yours`
               : reason === "connections"
@@ -180,7 +183,7 @@ export function MembershipDialog() {
           </p>
           <Button
             variant="ghost"
-            className="rounded-full"
+
             disabled={busy}
             onClick={() => setReason(null)}
           >

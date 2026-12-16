@@ -196,7 +196,7 @@ function saveKnobs() {
     .catch(() => {
       if (!peekEditorFeatures().ready) setTypeface({ ...read(), ...previous });
       toast.error(
-        "Couldn't save your Allo settings. Your previous settings were restored.",
+        "Couldn’t save your Allo settings. Your previous settings were restored.",
       );
     })
     .finally(() => {

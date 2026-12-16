@@ -64,7 +64,6 @@ import {
   PlusIcon,
   SunIcon,
 } from "@/lib/icons";
-import { cn } from "@/lib/utils";
 
 import type {
   CaptureDestination,
@@ -509,7 +508,7 @@ function CaptureTargetPicker({
   const label = (n: Node) => n.text.trim() || "Untitled";
 
   return (
-    <Command shouldFilter={false} className="max-md:[&_[cmdk-item]]:min-h-11">
+    <Command shouldFilter={false} appearance="picker">
       <CommandInput
         autoFocus
         data-sheet-autofocus
@@ -597,7 +596,8 @@ function DestinationButton({
       <PopoverContent
         align="end"
         sideOffset={6}
-        className="w-80 max-w-[calc(100vw-2rem)] gap-0 p-0"
+        appearance="flush"
+        className="w-80 max-w-[calc(100vw-2rem)] gap-0"
         onAfterClose={() => {
           const target = pending.current;
           pending.current = null;
@@ -832,7 +832,7 @@ function QuickAddOverlay({
         resolved = await d.resolveParent();
       } catch (err) {
         if (!isNodesLimitError(err)) {
-          toast.error(`Couldn't open ${destRef.current.label}`, {
+          toast.error(`Couldn’t open ${destRef.current.label}`, {
             id: "quick-add-destination-failed",
             description: "Check your connection and try again.",
           });
@@ -1246,13 +1246,8 @@ function QuickAddOverlay({
         animate={false}
         initialFocus={false}
         aria-label="Quick add"
-        className={cn(
-          // `sm:max-w-lg` (not a bare `max-w-*`): the DialogContent base carries
-          // `sm:max-w-sm`, which outlives any unprefixed max-width at that
-          // breakpoint -- the wider capture surface must override it in kind.
-          "quick-add-popup inset-x-0! mx-auto flex max-h-[85vh] w-[calc(100%-2rem)] translate-none! transform-none! flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-lg",
-          coarse ? "top-auto bottom-4 translate-y-0" : "top-1/3 translate-y-0",
-        )}
+        appearance="capture"
+        className={coarse ? "bottom-4" : "top-1/3"}
         style={captureStyle}
       >
         {overlay}
@@ -1329,24 +1324,24 @@ function QuickAddOverlay({
               stays on coarse -- it's the only retarget control on touch. */}
           {/* `pl-4` + the pill's `px-2` lands the destination glyph on the input's
               plus-icon column (12px padding + 12px input inset = 24px). */}
-          <div className="flex items-center justify-between gap-3 pr-3 pb-2 pl-4">
+          <div className="flex items-center justify-between gap-3 ps-4 pe-3 pb-2">
             <DestinationButton
               index={index}
               excludeId={draftId}
               onPick={retargetCurrent}
               title={`Capture into ${dest.label}`}
               data-quick-add-dest={dest.label}
-              triggerClassName="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-[background-color,transform] duration-100 ease-out hover:bg-muted active:scale-[0.97] max-md:min-h-11"
+              triggerClassName="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-[background-color,scale] duration-100 ease-out hover:bg-muted active:scale-[0.97] max-md:min-h-11"
             >
               {destIcon}
-              <span className="max-w-[12rem] truncate font-medium text-foreground">
+              <span className="max-w-48 truncate font-medium text-foreground">
                 {dest.label}
               </span>
               <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
             </DestinationButton>
 
             {!coarse && (
-              <div className="flex shrink-0 items-center gap-4 text-[11px] whitespace-nowrap text-muted-foreground">
+              <div className="flex shrink-0 items-center gap-4 text-(length:--text-caption) whitespace-nowrap text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <Kbd>Enter</Kbd>
                   save &amp; close
@@ -1406,7 +1401,7 @@ export function QuickAdd() {
           onSuccess: show,
           onFailure: () =>
             toast.error(
-              "Couldn't load your feature settings. Try again in Settings.",
+              "Couldn’t load your feature settings. Try again in Settings.",
             ),
         }),
       ),

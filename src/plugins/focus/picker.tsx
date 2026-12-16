@@ -1,5 +1,7 @@
 import { createElement, useState } from "react";
 
+import { cn } from "@/lib/utils";
+
 import type { PluginContext } from "../types";
 
 import { useEditorFeatures } from "../../data/editor-features";
@@ -121,7 +123,7 @@ function FocusPicker({ id, ctx }: { id: string; ctx: PluginContext }) {
               <ToggleGroupItem
                 key={value}
                 value={value}
-                className={`${CHOICE} h-16 flex-col gap-0`}
+                className={cn(CHOICE, "h-16 flex-col gap-0")}
               >
                 <span className="text-xl font-semibold tabular-nums">
                   {value}
@@ -131,11 +133,14 @@ function FocusPicker({ id, ctx }: { id: string; ctx: PluginContext }) {
             ))}
             <ToggleGroupItem
               value="pomodoro"
-              className={`${CHOICE} col-span-2`}
+              className={cn(CHOICE, "col-span-2")}
             >
               Pomodoro
             </ToggleGroupItem>
-            <ToggleGroupItem value="custom" className={`${CHOICE} col-span-2`}>
+            <ToggleGroupItem
+              value="custom"
+              className={cn(CHOICE, "col-span-2")}
+            >
               Custom
             </ToggleGroupItem>
           </ToggleGroup>
@@ -167,7 +172,7 @@ function FocusPicker({ id, ctx }: { id: string; ctx: PluginContext }) {
             >
               <ToggleGroupItem
                 value="off"
-                className={`${CHOICE} h-auto min-h-14`}
+                className={cn(CHOICE, "h-auto min-h-14")}
               >
                 Off
               </ToggleGroupItem>
@@ -177,7 +182,10 @@ function FocusPicker({ id, ctx }: { id: string; ctx: PluginContext }) {
                 <ToggleGroupItem
                   key={option.id}
                   value={option.id}
-                  className={`${CHOICE} h-auto min-h-14 flex-col gap-1 px-1 py-2 text-center text-xs leading-tight whitespace-normal`}
+                  className={cn(
+                    CHOICE,
+                    "h-auto min-h-14 flex-col gap-1 px-1 py-2 text-center text-xs leading-tight whitespace-normal",
+                  )}
                 >
                   {createElement(SOUND_ICON[option.id])}
                   {option.label}
