@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.0
+
+### Minor Changes
+
+- 207dc83: Dotflowy admins with write access can use MCP to mark feedback complete or reopen it without notifying the reporter.
+
 ## 3.31.6
 
 ### Patch Changes
