@@ -16,6 +16,20 @@ The body already reserves the device's safe area for the entire outline.
 The toolbar adds 12px on each side inside that area so it doesn't count
 the space for system controls twice.
 
+The installed iPhone Duo app places the same actions below the system
+controls on the outer display and the landscape inner display. Search sits
+120pt above the bottom with all three actions present. The keyboard hides
+the group. The portrait inner display, Safari (which owns its own sidebar)
+and unrecognized window sizes keep the usual header.
+
+Use the known standalone outer window sizes, not the editor breakpoint.
+On iOS 27.2 WebKit excludes the 84pt column from the layout viewport and
+reports zero side inset. Extend the paint area without widening the editor,
+keep the scale stable across folds and forward document taps only when
+they land on a visible action. When WebKit includes the column as a safe
+inset, use ordinary fixed buttons instead. [Duet](https://github.com/JayFarei/duet)
+doesn't handle the excluded column for us, so we don't need its runtime.
+
 Quick add is the first action in More. It opens within the tap so a phone
 can focus the draft. The + in the outline still adds a row in place.
 Home from a deep page and Quick add each cost an extra tap. In exchange the

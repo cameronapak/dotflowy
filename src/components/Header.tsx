@@ -3,6 +3,7 @@ import { Fragment, lazy, Suspense, useContext, type ReactNode } from "react";
 import type { PluginContext } from "../plugins/types";
 
 import { embedded } from "../data/outline-api";
+import { useDuoRail } from "../hooks/use-duo-rail";
 import { useIsMobile } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { HeaderAppMenu, HeaderViewMenu } from "./header-more-menu";
@@ -36,14 +37,16 @@ export function Header({
   actionNodeId: string | null;
 }) {
   const mobile = useIsMobile();
+  const rail = useDuoRail();
   const inline = useContext(InlineEmbed);
   const { headerSlots } = usePluginChrome();
   return (
     <>
-      {mobile ? (
+      {mobile || rail ? (
         // Reserve the toolbar's height for Spotlight before its chunk arrives.
         <Suspense fallback={<header className="outline-header h-15" />}>
           <MobileGlassHeader
+            rail={rail}
             leading={children}
             slots={
               inline

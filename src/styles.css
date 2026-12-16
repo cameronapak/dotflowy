@@ -965,6 +965,69 @@ body:has(.outline-shell) {
   max-width: 100%;
 }
 
+/* Installed iPhone Duo (ADR 0076). Keep the editor in its own viewport,
+   and paint only the actions in the system column. */
+html[data-duo-outside] {
+  width: calc(100vw + 84px);
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+html[data-duo-outside] body {
+  width: 100vw;
+  overflow: visible;
+}
+
+html[data-duo-outside][data-duo-rail="left"] body {
+  margin-left: 84px;
+}
+
+[data-duo-outside] .outline-shell {
+  overflow: visible;
+}
+
+[data-duo-outside] :is(.outline-header, .mobile-glass-header) {
+  position: static;
+  overflow: visible;
+}
+
+[data-duo-rail] .mobile-glass-header-trailing {
+  position: fixed;
+  top: calc(100vh - 120px);
+  transform: translateY(-50%);
+  flex-direction: column;
+  z-index: 2;
+}
+
+[data-duo-outside] .mobile-glass-header-trailing {
+  position: absolute;
+  --rail-edge: -60px;
+}
+
+[data-duo-rail="right"] .mobile-glass-header-trailing {
+  right: var(--rail-edge, 24px);
+}
+
+[data-duo-rail="left"] .mobile-glass-header-trailing {
+  left: var(--rail-edge, 24px);
+}
+
+[data-duo-rail] .mobile-glass-header-trailing .glass-header-solid-group {
+  flex-direction: column;
+  height: auto;
+  padding-block: 4px;
+  gap: 4px;
+}
+
+[data-duo-rail] .mobile-glass-header-trailing button {
+  width: 49px;
+  height: 49px;
+}
+
+[data-duo-editing] .mobile-glass-header-trailing {
+  visibility: hidden;
+}
+
 .mobile-glass-header-trailing > [data-slot="button"],
 .mobile-glass-header .glass-header-solid-group > [data-slot="button"] {
   border-radius: 50%;
