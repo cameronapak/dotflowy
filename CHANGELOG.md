@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.3
+
+### Patch Changes
+
+- 80c9425: Screen readers can now identify the focus timer, Pomodoro round dots and protection icons. Short paragraphs and headings also wrap more evenly.
+
 ## 3.31.2
 
 ### Patch Changes
