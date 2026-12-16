@@ -1,4 +1,5 @@
-import type { CSSProperties, Ref } from "react";
+import { motion } from "motion/react";
+import { useState, type CSSProperties, type Ref } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
 import { cn } from "@/lib/utils";
@@ -6,6 +7,8 @@ import { cn } from "@/lib/utils";
 import type { MenuEntry } from "../plugins/types";
 
 import { useMenuActiveItem } from "./use-menu-active-item";
+
+const PAGE_SIZE = 24;
 
 export function MenuList({
   entries,
@@ -16,6 +19,7 @@ export function MenuList({
   style,
   ref,
   inDock = false,
+  paginate = false,
   label = "Suggestions",
   className,
 }: {
@@ -29,9 +33,14 @@ export function MenuList({
   style?: CSSProperties;
   ref?: Ref<HTMLDivElement>;
   inDock?: boolean;
+  paginate?: boolean;
   label?: string;
   className?: string;
 }) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // ArrowUp can wrap straight to the last match. Keep the active row mounted
+  // and follow it only on navigation or filtering, never on page append.
+  const end = paginate ? Math.max(limit, activeIndex + 1) : entries.length;
   const { itemRef, onItemPointerMove } = useMenuActiveItem({
     activeIndex,
     itemCount: entries.length,
@@ -58,12 +67,14 @@ export function MenuList({
             {emptyLabel ?? "No results"}
           </div>
         ) : (
-          entries.map((entry, i) => (
+          entries.slice(0, end).map((entry, i) => (
             <ActionButton
               key={entry.key}
               ref={itemRef(i)}
 
               role="option"
+              aria-posinset={i + 1}
+              aria-setsize={entries.length}
               aria-selected={i === activeIndex}
               className={cn(
                 // Clear the scroll-fade mask when scrolling the active option.
@@ -82,6 +93,15 @@ export function MenuList({
               {entry.render(i === activeIndex)}
             </ActionButton>
           ))
+        )}
+        {end < entries.length && (
+          <motion.div
+            key={end}
+            aria-hidden
+            className="h-px"
+            viewport={{ once: true }}
+            onViewportEnter={() => setLimit(end + PAGE_SIZE)}
+          />
         )}
       </div>
     </div>

@@ -191,6 +191,7 @@ export function useMenus({
       {isOpen && open && (
         <TypingSuggestions getEditor={getEl} onDismiss={close}>
           <MenuList
+            paginate
             entries={entries}
             activeIndex={open.activeIndex}
             emptyLabel={spec?.emptyLabel}
@@ -204,6 +205,7 @@ export function useMenus({
   ) : isOpen && open ? (
     createPortal(
       <MenuList
+        paginate
         entries={entries}
         activeIndex={open.activeIndex}
         emptyLabel={spec?.emptyLabel}

@@ -143,7 +143,7 @@ export default definePlugin({
         const matches = (
           q ? all.filter((t) => t.slice(1).toLowerCase().includes(q)) : all
         ).filter((t) => t.toLowerCase() !== inProgress);
-        return matches.slice(0, 8).map((tag) => ({
+        return matches.map((tag) => ({
           key: tag,
           render: () => tagOption(tag),
           replacement: tag + " ",

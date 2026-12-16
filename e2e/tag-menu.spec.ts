@@ -53,6 +53,44 @@ test("typing #<query> lists matching existing tags; picking one completes it", a
   ).toBeVisible();
 });
 
+test("scrolling # suggestions reaches and inserts the last tag", async ({
+  page,
+}) => {
+  const tags = Array.from({ length: 60 }, (_, i) => `#project-${i + 10}`);
+  await seedOutline(page, [
+    { id: "b", parentId: null, prevSiblingId: null, text: "File notes under" },
+    { id: "a", parentId: null, prevSiblingId: "b", text: tags.join(" ") },
+  ]);
+  await openSeededOutline(page, { anchorId: "b" });
+  const editor = text(page, "b");
+  await placeCaret(editor, "end");
+  await page.keyboard.type(" #");
+  const list = page.getByRole("listbox", { name: "Suggestions" });
+  const options = list.getByRole("option");
+  await expect(options.first()).toHaveText("#project-10");
+  expect(await options.count()).toBeLessThan(tags.length);
+  await list.hover();
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, 2400);
+      return options.count();
+    })
+    .toBe(tags.length);
+  await page.mouse.wheel(0, 2400);
+  const last = list.getByText("#project-69", { exact: true });
+  await expect(last).toBeInViewport();
+  await last.click();
+  await expect(editor).toHaveText("File notes under #project-69");
+  await expect(editor).toBeFocused();
+
+  // Wrapping must reach the final match even before the user scrolls.
+  await page.keyboard.type("#proj");
+  await page.keyboard.press("ArrowUp");
+  await expect(last).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveText("File notes under #project-69 #project-69");
+});
+
 test("/tag types the # and opens the tag menu", async ({ page }) => {
   await load(page);
 
