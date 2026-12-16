@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.31.4
+
+### Patch Changes
+
+- 86d45ab: Fixed extra space beside Today, Search and More when system controls occupy the right edge of the screen.
+
 ## 3.31.3
 
 ### Patch Changes
