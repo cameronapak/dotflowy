@@ -235,14 +235,11 @@ test("paste choices disable cyclic mirrors and leave child-bearing nodes inline"
   await caretAtEnd(page, REF);
   await page.keyboard.press("ControlOrMeta+v");
   const menu = page.getByRole("menu", { name: "Paste as" });
-  await expect(
-    menu.getByRole("menuitem", { name: "Mirror node" }),
-  ).toBeDisabled();
-  await expect(menu).toContainText("A mirror here would create a cycle.");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
+  await expect(chipIn(page, REF)).toContainText("Project Phoenix");
+  await page.keyboard.type("continued");
+  await expect(text(page, REF)).toHaveText("Project Phoenix continued");
   await expect(menu).toHaveCount(0);
-  await expect(chipIn(page, REF)).toBeVisible();
+  await expect(text(page, TARGET)).toHaveText("Project Phoenix");
 
   await caretAtEnd(page, "blank");
   await page.keyboard.press("ControlOrMeta+v");
@@ -259,7 +256,9 @@ test("paste choices disable cyclic mirrors and leave child-bearing nodes inline"
     menu.getByRole("menuitem", { name: "Mirror node" }),
   ).toBeDisabled();
   await expect(menu).toContainText("A mirror here would create a cycle.");
-  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
   await expect(chipIn(page, "indirect")).toBeVisible();
 });
 

@@ -5,6 +5,7 @@ import type { AfterPasteInput, PluginContext } from "../types";
 import { isMirrorsEnabled } from "../../data/flags";
 import { mirrorReplacementReason } from "../../data/mutations";
 import { parseNodeLinks } from "../../data/node-links";
+import { wouldMirrorCycle } from "../../data/tree";
 import { getTreeIndex, useTreeIndex } from "../../data/tree-store";
 import {
   DropdownMenu,
@@ -100,7 +101,8 @@ export function offerNodePasteChoice(
     !tree.byId.has(targetId) ||
     !node ||
     node.mirrorOf ||
-    tree.childrenByParent.get(nodeId)?.length
+    tree.childrenByParent.get(nodeId)?.length ||
+    wouldMirrorCycle(tree, targetId, nodeId)
   )
     return false;
   ctx.openOverlay(

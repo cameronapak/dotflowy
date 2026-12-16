@@ -88,8 +88,9 @@ and daily's **"Mirror to Today"** (no picker, target = today's note). Daily keep
 link, preserving the node id, parent, sibling order, and local view state. This
 avoids deleting/recreating a location that may already have URLs or backlinks.
 `NodeCommands.onReplaceWithMirror` rechecks the live tree, effective lock,
-plugin protection, unchanged pasted text, and absence of children. The menu
-disables Mirror with a reason if replacement would cycle, or if the destination
+plugin protection, unchanged pasted text, and absence of children. Self and
+ancestor links skip the menu. When open, the menu disables Mirror with a
+reason if replacement would cycle, or if the destination
 already has mirrors: converting such a source would introduce mirror chains.
 Replacement checks reachable source descendants through existing mirrors too,
 not only physical ancestry, so an indirect expansion cycle is refused.

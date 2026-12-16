@@ -48,6 +48,8 @@ link lands in a row or zoomed title with no prior text and no children, a
 nonmodal **Paste as** menu offers **Link to node** and **Mirror node**. The link
 is already saved: choosing Link, Escape, or clicking away leaves it inline.
 Pasting into existing text or a node with children stays inline without a menu.
+Links to the same node or an ancestor also stay inline so typing continues in
+the editor when a mirror would necessarily include itself.
 Quick-add stays inline because it captures a draft, not an existing outline
 location. Literal paste and the mirrors-off rollback path do not open the menu.
 The existing overlay and `NodeCommands` mutation boundary own the interaction;
