@@ -69,20 +69,13 @@ function nextIndex(key: string, index: number, count: number): number | null {
 
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (event.defaultPrevented) return;
-  const vertical = event.currentTarget.ariaOrientation === "vertical";
-  const key =
-    vertical && event.key === "ArrowUp"
-      ? "ArrowLeft"
-      : vertical && event.key === "ArrowDown"
-        ? "ArrowRight"
-        : event.key;
   const all = [
     ...event.currentTarget.querySelectorAll<HTMLElement>(
       "button:not(:disabled), a[href]",
     ),
   ];
   const index = all.findIndex((control) => control === event.target);
-  const next = index < 0 ? null : nextIndex(key, index, all.length);
+  const next = index < 0 ? null : nextIndex(event.key, index, all.length);
   if (next === null) return;
   event.preventDefault();
   all[next]?.focus();
@@ -93,12 +86,10 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
  * Search and More, leaving the bottom of the outline clear for editing.
  */
 export default function MobileGlassHeader({
-  rail,
   leading,
   slots,
   getCtx,
 }: {
-  rail: boolean;
   leading: ReactNode;
   slots: HeaderSlotSpec[];
   getCtx?: () => PluginContext;
@@ -110,7 +101,6 @@ export default function MobileGlassHeader({
     <header className="outline-header">
       <div
         role="toolbar"
-        aria-orientation={rail ? "vertical" : "horizontal"}
         aria-label="Outline toolbar"
         className="mobile-glass-header"
         // Capture: React Aria's sheet triggers stop key propagation.

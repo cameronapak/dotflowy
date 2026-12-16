@@ -236,61 +236,6 @@ test("header actions keep their normal padding inside the safe area", async ({
   }
 });
 
-test("only the installed Duo moves actions into the lower system column", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 382, height: 678 });
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "userAgent", { value: "iPhone" });
-    Object.defineProperty(navigator, "standalone", {
-      value: !!sessionStorage.installed,
-    });
-    Object.defineProperty(window, "outerWidth", {
-      get: () =>
-        innerWidth === 382 || innerWidth === 867 ? innerWidth + 84 : innerWidth,
-    });
-    Object.defineProperty(window, "outerHeight", { get: () => innerHeight });
-  });
-  await seedOutline(page, STANDARD_TREE);
-  await openSeededOutline(page, { anchorId: "alpha" });
-  const search = page.getByRole("button", { name: "Search", exact: true });
-  const center = () =>
-    search.evaluate((el) => {
-      const rect = el.getBoundingClientRect();
-      return [rect.x + rect.width / 2, rect.y + rect.height / 2];
-    });
-  await expect.poll(center).toEqual([304, 30]);
-  await page.evaluate(() => {
-    sessionStorage.installed = "yes";
-  });
-  await page.reload();
-  await expect.poll(center).toEqual([417.5, 558]);
-  await page.setViewportSize({ width: 867, height: 669 });
-  await expect.poll(center).toEqual([902.5, 549]);
-  await page.setViewportSize({ width: 669, height: 951 });
-  await expect.poll(center).toEqual([591, 30]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(center).toEqual([312, 30]);
-  await page.setViewportSize({ width: 382, height: 678 });
-  await expect.poll(center).toEqual([417.5, 558]);
-  // Outside the layout viewport WebKit delivers the touch to <html>.
-  await page.evaluate(() => {
-    const root = document.documentElement;
-    const touch = { clientX: 418, clientY: 558 };
-    for (const type of ["touchstart", "touchend"]) {
-      root.dispatchEvent(
-        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
-          touches: [touch],
-          changedTouches: [touch],
-        }),
-      );
-    }
-  });
-  await expect(
-    page.getByRole("combobox", { name: "Find nodes and actions" }),
-  ).toBeVisible();
-});
-
 test("Today respects Daily preferences and the calendar makes room for the keyboard", async ({
   page,
 }) => {

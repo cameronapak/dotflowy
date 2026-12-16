@@ -35,12 +35,7 @@ export default function MenuSheetContent({
   const popup = useRef<HTMLDivElement>(null);
   // The sheet rests on the visible viewport, which iOS shrinks for a docked
   // keyboard and pans to reveal a field, not on the layout viewport.
-  const viewport = useKeyboardViewport();
-  // WebKit can report a negative viewport height after folding a Duo.
-  const { height, offsetTop } =
-    viewport.height > 0 || !document.documentElement.dataset.duoRail
-      ? viewport
-      : { height: document.documentElement.clientHeight, offsetTop: 0 };
+  const { height, offsetTop } = useKeyboardViewport();
   const below = Math.max(
     0,
     document.documentElement.clientHeight - offsetTop - height,

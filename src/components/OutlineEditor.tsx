@@ -4079,7 +4079,7 @@ function BreadcrumbTrail({
 
   // Narrow screens (ADR 0076): Back to the direct parent plus an ancestor menu.
   // The focused node itself is the page title right below, so it is dropped.
-  if (isMobile || renderGlassBreadcrumb) {
+  if (isMobile) {
     if (!renderGlassBreadcrumb) return null;
     const ancestors = trail.slice(0, -1);
     return renderGlassBreadcrumb({
