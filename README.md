@@ -171,6 +171,7 @@ on Cloudflare.
 | Doc                                      | What's in it                                                                                    |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [Architecture](./docs/architecture.md)   | The data model, persistence + sync design, the plugin system, the stack, and the project layout |
+| [App design](./DESIGN.md)                | Design tokens, desktop and phone interactions, and accessibility checks                         |
 | [Deploying](./docs/deploying.md)         | Self-hosting on Cloudflare Workers, auth + signup configuration                                 |
 | [Agents (MCP)](./docs/mcp.md)            | Connecting AI agents to your outline over the Model Context Protocol                            |
 | [Command line (CLI)](./cli/README.md)    | Installation, browser login, commands, and scripting                                            |

@@ -23,7 +23,7 @@ an external editor.
 Drawer, which the app already depended on. `menu-sheet-content.tsx` is the one
 owner every narrow-screen sheet goes through. The sheet floats 8px above the
 screen's bottom edge with all corners rounded. It uses the theme's popover
-color in light mode and the dock's raised surface in dark mode. The backdrop
+color in light mode and the [raised chrome surface](../../DESIGN.md#elevation--depth) in dark mode. The backdrop
 dims the page without blurring it during the slide. The sheet sizes to its
 content, up to the screen height less the top safe
 area. Find opens at that full height because its results grow while typing.

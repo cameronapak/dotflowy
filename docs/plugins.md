@@ -4,6 +4,8 @@ The editor is a clean core extended by **plugins**: modules compiled into the bu
 
 Read [ADR 0001](./adr/0001-plugin-architecture.md) before adding a seam, and [ADR 0031](./adr/0031-two-lane-plugin-trust.md) before giving a plugin new privileges. Widget-mode tokens: [ADR 0006](./adr/0006-react-token-widgets.md).
 
+For plugin controls, menus and inline marks, follow the [app design guide](../DESIGN.md).
+
 - **`types.ts`** — the typed contract (`definePlugin`, `El`/`WidgetEl`, `TokenSpec`, `InteractionSpec`, `CommandSpec`, `KeymapSpec`, `SlotSpec`, `HeaderSlotSpec`, `SubheaderSlotSpec`, `ExternalDropTargetSpec`, `NodeProtection`, `ViewTransform`, `MenuSpec`, `InputSpec`, the Seam-J `Search*` types, `PluginContext`).
 - **`index.ts`** — the one explicit ordered array `plugins = [todos, provenance, code, links, embeds, nodeLinks, routeBible, tags, emphasis, highlight, spoiler, quote, daily, scribble, presentation, focus]`. Add a plugin = add a folder + one line. Array order is the precedence tiebreak and dispatch order. `editorFeaturePlugins` maps the reviewed optional plugins to their account preference keys.
 - **`registry.ts`** — derives the token regex, dispatch, transforms, menus, commands, keymaps, slots, protection, search providers, and input chain from that array. Optional Bible, Daily, and Embeds editor seams refresh when account preferences change; widget registration, protection, and preloads remain unconditional. React consumers read dynamic slots and commands through `usePluginChrome`. The core consumes these and stays generic.

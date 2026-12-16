@@ -1,11 +1,12 @@
 # Contributing to Dotflowy
 
 Thanks for hacking on Dotflowy. This is the practical "get it running and ship a
-change" guide. Two companion docs go deeper:
+change" guide. Companion docs go deeper:
 
 - **[`README.md`](./README.md)** — what Dotflowy is, at a glance. Read it
   first, then **[`docs/architecture.md`](./docs/architecture.md)** for the data
   model, the sync design, and the project layout.
+- **[App design](./DESIGN.md)** covers shared controls, themes and what to check on phones and desktop.
 - **[`AGENTS.md`](./AGENTS.md)** (symlinked as `CLAUDE.md`) — always-on
   identity, guardrails, and pointers. Task landmines live in the doc each
   pointer names.

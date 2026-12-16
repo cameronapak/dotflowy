@@ -77,7 +77,7 @@ per OS version; chasing them would rot). Two de-duplications keep it from readin
 right below it. On platforms without an accessory bar (Android, desktop-touch) the same floating capsule still
 reads well — it assumes no system bar beneath it, unlike a flat full-width edge bar.
 
-**Solid surface.** The capsule uses the dock's opaque surface and the
+**Solid surface.** The capsule uses the [header's opaque surface](../../DESIGN.md#elevation--depth) and the
 shared soft chrome shadow (ADR 0076, issue #581); nothing behind it is blurred.
 Keep the surface separate from the horizontally scrolling controls so its edge
 stays intact. Native buttons retain their existing tap, selection, focus, and
