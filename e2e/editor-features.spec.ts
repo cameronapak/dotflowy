@@ -145,7 +145,7 @@ for (const enabled of [undefined, true, false]) {
     await expect(stream).toBeDisabled();
     await expect(stream).not.toBeChecked();
     await expect(stream).toHaveAccessibleDescription(
-      /We're working to bring it back/,
+      /We’re working to bring it back/,
     );
     await expect(
       page.getByRole("radio", { name: "Fold", exact: true }),

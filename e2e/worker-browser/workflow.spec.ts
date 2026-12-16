@@ -1203,7 +1203,7 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
     page.getByText("Keep access through refresh tokens when you are away."),
   ).toBeVisible();
   await expect(
-    page.getByText("Send feedback when you ask and view what you've sent."),
+    page.getByText("Send feedback when you ask and view what you’ve sent."),
   ).toBeVisible();
   await expect(
     page.getByText("This admin connection can also read the feedback inbox."),
