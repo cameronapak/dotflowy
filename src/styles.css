@@ -1807,8 +1807,10 @@ h2 span.protection-indicator {
    into the left gutter, not into the gap before the text. Its period stays on
    one axis, even when the ordinal gains digits. */
 .outline-row .bullet:has(.bullet-number) {
-  width: var(--number-width);
-  margin-inline-start: calc(16px - var(--number-width));
+  --number-width: calc((var(--number-digits) + 1) * 1ch);
+  /* The 16px bullet slot plus 8px row padding end at the chevron. */
+  width: min(24px, var(--number-width));
+  margin-inline-start: calc(16px - min(24px, var(--number-width)));
   justify-content: flex-end;
   height: var(--reading-line-box);
   margin-top: 3px;
@@ -1822,9 +1824,12 @@ h2 span.protection-indicator {
     min-height: 0;
   }
 
-  .outline-row:has(.bullet-number) .collapse-toggle {
-    font-size: var(--reading-font-size);
-    left: calc(-16px + 16px - var(--number-width));
+  .bullet-number {
+    /* Fit tabular digits (~0.625em each) and the period in 20px plus padding. */
+    font-size: min(
+      var(--reading-font-size),
+      32px / (var(--number-digits) + 0.4)
+    );
   }
 }
 

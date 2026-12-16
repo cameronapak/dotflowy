@@ -234,9 +234,9 @@ function RowChrome({
 }: RowChromeProps) {
   const textRef = useRef<HTMLSpanElement | null>(null);
   const ordinal = useNodeOrdinal(instance.id);
-  const numberStyle: CSSProperties & { "--number-width"?: string } = {
-    "--number-width":
-      ordinal === undefined ? undefined : `${String(ordinal).length + 1}ch`,
+  const numberStyle: CSSProperties & { "--number-digits"?: number } = {
+    "--number-digits":
+      ordinal === undefined ? undefined : String(ordinal).length,
   };
   const {
     syncedRef,

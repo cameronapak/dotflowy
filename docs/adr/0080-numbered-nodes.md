@@ -11,8 +11,9 @@ source's Kind but gets its own position-local number.
 
 The number is right-aligned and its handle grows leftward into the gutter,
 leaving the same content column as bullets, paragraphs, and quotes. On desktop
-the collapse chevron moves left with that handle so their hit targets do not
-overlap. A numbered zoom title keeps the row's content column and gap, with
+the collapse chevron stays on the same axis as a bullet row's chevron. The
+handle stops at that target's edge (24px wide at most), and wider numbers
+shrink to fit. A numbered zoom title keeps the row's content column and gap, with
 the existing larger, bold title typography applied to both the number and
 the text. The number hangs outside the text so wrapped lines share one edge.
 Desktop number targets fit their digit count and line box, without reserving
