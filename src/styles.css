@@ -921,8 +921,7 @@ body:has(.outline-shell) {
   justify-content: space-between;
   gap: 8px;
   min-height: 60px;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px
-    max(12px, env(safe-area-inset-left));
+  padding: 8px 12px;
   background: var(--background);
   color: var(--foreground);
 }

@@ -12,6 +12,10 @@ Higher contrast adds a ring. Daily off and narrow inline embeds omit Today.
 Back leads to Home at the top level. From deeper pages the breadcrumb menu
 lists Home first. At Home there is no leading control.
 
+The body already reserves the device's safe area for the entire outline.
+The toolbar adds 12px on each side inside that area so it doesn't count
+the space for system controls twice.
+
 Quick add is the first action in More. It opens within the tap so a phone
 can focus the draft. The + in the outline still adds a row in place.
 Home from a deep page and Quick add each cost an extra tap. In exchange the

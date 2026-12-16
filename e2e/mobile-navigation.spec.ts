@@ -215,6 +215,27 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
   );
 });
 
+test("header actions keep their normal padding inside the safe area", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Safe area emulation requires CDP");
+  await page.setViewportSize({ width: 466, height: 678 });
+  await seedOutline(page, STANDARD_TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const actions = page.getByRole("group", { name: "Actions", exact: true });
+  const session = await page.context().newCDPSession(page);
+  for (const right of [0, 83]) {
+    await session.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { right },
+    });
+    const gap = await actions.evaluate(
+      (el) => innerWidth - el.getBoundingClientRect().right,
+    );
+    expect(gap).toBe(right + 12);
+  }
+});
+
 test("Today respects Daily preferences and the calendar makes room for the keyboard", async ({
   page,
 }) => {
