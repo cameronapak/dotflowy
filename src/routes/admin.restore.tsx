@@ -161,8 +161,9 @@ function AdminRestore() {
               spellCheck={false}
             />
             <span className="text-xs text-muted-foreground">
-              A prior restore returns a <code>previousBookmark</code>; paste it
-              here to reverse it. A bookmark overrides the time above.
+              To undo a restore, paste its{" "}
+              <code className="font-sans font-medium">previousBookmark</code>.
+              This overrides the time above.
             </span>
           </label>
 

@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import Fuse, { type FuseResultMatch, type IFuseOptions } from "fuse.js";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -1250,7 +1251,7 @@ function SwitcherDialog({
       onOpenChange={changeOpen}
       onAfterClose={afterPaletteClose}
     >
-      {content}
+      <FindSheetBody open={open}>{content}</FindSheetBody>
     </MenuSheetContent>
   ) : (
     <CommandDialog
@@ -1266,6 +1267,13 @@ function SwitcherDialog({
     </CommandDialog>
   );
 }
+
+// The drawer stays mounted during dismissal. Keep its last results in place
+// while the closed switcher clears its query and releases the search index.
+const FindSheetBody = memo(
+  ({ children }: { open: boolean; children: ReactNode }) => children,
+  (_, next) => !next.open,
+);
 
 /** One Find door: the desktop magnifier and Cmd+K open the same palette. */
 export function FindButton() {

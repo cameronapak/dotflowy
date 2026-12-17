@@ -245,6 +245,10 @@ test.describe("mobile", () => {
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(380); // visible bottom
     const input = page.getByPlaceholder(/Search nodes and commands/);
     await expect(input).toBeFocused();
+    // The center can be within half a pixel before the entry slide finishes.
+    await expect
+      .poll(() => dialog.evaluate((el) => el.getAnimations().length))
+      .toBe(0);
     const inputTop = (await input.boundingBox())!.y;
     // Phones scroll the scope tabs and shortcuts away with the results.
     const list = dialog.locator("[data-find-scroll]");

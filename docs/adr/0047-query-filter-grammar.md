@@ -5,6 +5,12 @@ letter, so `#123` and `#---` search as ordinary text, including in saved queries
 So do six- and eight-character hex colors containing a digit, such as `#ff5733`.
 Tags match whole names regardless of case, like autocomplete: `#3D` matches
 `#3d` but not `#3Design`. The editor preserves the spelling in each note.
+Clicking an inline tag toggles that term in the current view. A second click
+removes it, keeping other terms. Clicking an excluded tag switches it to
+included, using the same replacement and `OR` rules as Find.
+The tag stylesheet rings every inline occurrence of an included tag, including
+when opening a saved query. Only a click that adds a tag animates a copy toward
+the filter pill. Reduced motion keeps the ring without the flight or fade.
 
 **Exact text amendment ([ADR 0102](./0102-exact-text-search.md)).** Core adds
 three text terms beside quotes: `word:` (whole word), `case:` (exact case), and

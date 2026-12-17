@@ -149,7 +149,11 @@ function McpConsent() {
               </p>
             </>
           ) : (
-            !error && <p role="status">Loading connection request…</p>
+            !error && (
+              <p role="status" className="min-h-[2lh]">
+                Loading connection request…
+              </p>
+            )
           )}
           {error && (
             <p role="alert" className="text-destructive">

@@ -17,7 +17,6 @@ import { buildViewFilter, composeHidden } from "../plugins/registry";
 import { openNodeSwitcher } from "./node-switcher-opener";
 import { filterTermLabel } from "./query-filter-chips";
 import {
-  addTermToFilter,
   bindQueryFilterNav,
   openFilterInput,
   writeQuery,
@@ -27,10 +26,7 @@ import { Button } from "./ui/button";
 
 // The `?q=` filter is CORE chrome (the query grammar, ADR 0047 §6). Find is the
 // only search box; this file owns the applied-filter pill, the route hook, and
-// the empty-filter recovery. The tags plugin only contributes a `#tag` term on
-// chip click (Seam B, via {@link addTermToFilter}). Re-exported here so this
-// file is the single filter surface.
-export { addTermToFilter };
+// the empty-filter recovery. Inline tags use toggleTagFilter in query-filter-nav.
 
 /** Mounted only for an empty filter: full-index recovery reads never subscribe
  * the nonempty editor to unrelated keystrokes. Counts are undimmed render paths

@@ -178,8 +178,7 @@ export interface FilterQuery {
  * Split a raw query into its SURFACE tokens (re-serializable), respecting
  * quotes: a `"` toggles quote mode so spaces inside a phrase don't end the
  * token. `-"a b"`, `"a b"`, `#tag`, `is:todo`, and `OR` each come back as one
- * token. Also the source of truth for the tag-chip AND-in dedup (so a chip
- * click adds exactly one token and never duplicates an existing one).
+ * token.
  */
 export function tokenizeQuery(q: string | undefined): string[] {
   if (!q) return [];
@@ -204,6 +203,29 @@ export function tokenizeQuery(q: string | undefined): string[] {
     out.push(q.slice(start, i));
   }
   return out;
+}
+
+/** Find and inline chips replace both polarities of a term. Empty removes it. */
+export function setFilterTerm(tokens: string[], term: string, next: string) {
+  const removing = new Set<number>();
+  let replaced = false;
+  const updated = tokens
+    .map((token, i) => {
+      if (token.replace(/^-/, "").toLowerCase() !== term.toLowerCase())
+        return token;
+      if (next && !replaced) {
+        replaced = true;
+        return next;
+      }
+      removing.add(i);
+      // Removing an OR operand also removes one adjoining OR, not its peer.
+      if (tokens[i - 1] === "OR" && !removing.has(i - 1)) removing.add(i - 1);
+      else if (tokens[i + 1] === "OR") removing.add(i + 1);
+      return token;
+    })
+    .filter((_, i) => !removing.has(i));
+  if (next && !replaced) updated.push(next);
+  return updated.join(" ");
 }
 
 const TAG_TOKEN_RE = new RegExp(`^${TAG_PATTERN}$`, "u");

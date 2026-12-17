@@ -1,3 +1,4 @@
+import { useSearch } from "@tanstack/react-router";
 import { useRef } from "react";
 import { createPortal } from "react-dom";
 
@@ -6,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/plugins/kit";
 
 import { useDismissable } from "../../components/use-dismissable";
+import { parseFilterQuery } from "../../data/filter-query";
 import {
   TAG_COLORS,
   clearTagColor,
@@ -24,7 +26,20 @@ import {
 export function TagColorStyles() {
   const rows = useTagColorRows();
   const overrides = tagColorsCss(rows);
-  return <style data-tag-colors>{overrides}</style>;
+  const query = useSearch({ strict: false, select: (search) => search.q });
+  // CSS attribute matching with `i` only folds ASCII. Use the same lowercase
+  // key as the query parser so non-Latin tags light up across spellings too.
+  const active = parseFilterQuery(query).groups.flatMap(({ terms }) =>
+    terms.flatMap((term) =>
+      term.type === "tag" && !term.negated
+        ? [`[data-tag-key="${CSS.escape(term.tag.slice(1))}"]`]
+        : [],
+    ),
+  );
+  const ring = active.length
+    ? `${active.join(",")}{outline: 1.5px solid currentColor;outline-offset:-1px;box-shadow:inset 0 0 0 2em color-mix(in oklab,currentColor 12%,transparent)}`
+    : "";
+  return <style data-tag-colors>{overrides + ring}</style>;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { useNavigate } from "@tanstack/react-router";
 
-import { tokenizeQuery } from "../data/filter-query";
+import { setFilterTerm, tokenizeQuery } from "../data/filter-query";
 import { openNodeSwitcher } from "./node-switcher-opener";
 
 // The `?q=` filter is CORE chrome now (the query grammar, ADR 0047 §6). This
@@ -28,6 +28,7 @@ export function bindQueryFilterNav(
  *  root. `replace` avoids spamming history on live-as-you-type edits. */
 export function writeQuery(q: string, opts?: { replace?: boolean }) {
   if (!navigateRef) return;
+  document.querySelector("[data-tag-flight]")?.remove();
   const trimmed = q.trim();
   const nextSearch = trimmed ? { q: trimmed } : {};
   const replace = opts?.replace ?? false;
@@ -43,23 +44,56 @@ export function writeQuery(q: string, opts?: { replace?: boolean }) {
     });
 }
 
-/** Write the query from a token list (the tag-chip AND-in dedup path). */
-export function writeQueryTokens(tokens: string[]) {
-  writeQuery(tokens.join(" "));
-}
-
-/** AND a term (a `#tag`, `is:todo`, ...) into the active filter, deduped against
- *  the surface tokens already in `?q=`. Used by the tags plugin's chip click
- *  (Seam B) -- the plugin only knows "add this term", the grammar is core. */
-export function addTermToFilter(term: string) {
+export async function toggleTagFilter(name: string, chip: HTMLElement) {
   const current = tokenizeQuery(
     new URLSearchParams(window.location.search).get("q") ?? undefined,
   );
-  if (term.startsWith("#")) {
-    const tag = term.toLowerCase();
-    if (current.some((token) => token.toLowerCase() === tag)) return;
-  } else if (current.includes(term)) return;
-  writeQueryTokens([...current, term]);
+  const tag = "#" + name;
+  const active = current.some(
+    (token) => token.toLowerCase() === tag.toLowerCase(),
+  );
+  const query = setFilterTerm(current, tag, active ? "" : tag);
+  if (active || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return writeQuery(query);
+
+  // Filtering can move or unmount the source row. Measure before navigating,
+  // then aim at the pill once the new route has rendered it.
+  const from = chip.getBoundingClientRect();
+  const { color, font } = getComputedStyle(chip);
+  await writeQuery(query);
+  requestAnimationFrame(() => {
+    const to = document
+      .querySelector("[data-filter-pill]")
+      ?.getBoundingClientRect();
+    if (!to?.width || new URLSearchParams(location.search).get("q") !== query)
+      return;
+    const copy = document.createElement("span");
+    copy.textContent = tag;
+    copy.inert = true;
+    copy.dataset.tagFlight = "";
+    copy.className =
+      "pointer-events-none fixed z-50 flex items-center justify-center rounded-4xl border border-current bg-background px-2 wrap-anywhere";
+    Object.assign(copy.style, {
+      color,
+      font,
+      left: `${from.left}px`,
+      top: `${from.top}px`,
+      width: `${from.width}px`,
+      height: `${from.height}px`,
+    });
+    document.body.append(copy);
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    const flight = copy.animate(
+      [
+        { transform: "none", opacity: 1 },
+        { opacity: 0.95, offset: 0.6 },
+        { transform: `translate(${dx}px,${dy}px) scale(0.7)`, opacity: 0 },
+      ],
+      { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+    );
+    flight.onfinish = flight.oncancel = () => copy.remove();
+  });
 }
 
 /** Cmd+F, the More menu, and the filter pill all open the one search box,

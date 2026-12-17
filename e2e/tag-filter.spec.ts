@@ -6,8 +6,13 @@ import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 // filters through the core's delegated interaction dispatch (Seam B).
 
 const TAGGED_TREE: SeedNode[] = [
-  { id: "a", parentId: null, prevSiblingId: null, text: "Buy milk #work" },
-  { id: "b", parentId: null, prevSiblingId: "a", text: "Call mom" },
+  {
+    id: "a",
+    parentId: null,
+    prevSiblingId: null,
+    text: "Buy milk #work #home",
+  },
+  { id: "b", parentId: null, prevSiblingId: "a", text: "Call mom #home" },
   { id: "c", parentId: null, prevSiblingId: "b", text: "Ship it #Work" },
 ];
 
@@ -19,13 +24,16 @@ async function load(page: Page) {
   await openSeededOutline(page, { anchorId: "a" });
 }
 
-test("a #tag chip filters to matches; Clear restores the view and closes the subheader", async ({
+test("a tag chip toggles only its own filter, regardless of case", async ({
   page,
 }) => {
   await load(page);
 
   // The chip is decorated by the tags plugin's token render.
-  await page.locator('.tag[data-tag="work"]').first().click();
+  const work = row(page, "a").locator('[data-tag="work"]');
+  const home = row(page, "a").locator('[data-tag="home"]');
+  const otherWork = row(page, "c").getByText("#Work", { exact: true });
+  await work.click();
 
   // The click AND-s the tag into the URL-driven filter (tags plugin).
   await expect(page).toHaveURL(/q=%23work/);
@@ -33,15 +41,15 @@ test("a #tag chip filters to matches; Clear restores the view and closes the sub
   // "Filter", not "Tag filter".
   await expect(page.getByRole("search", { name: "Filter" })).toBeVisible();
 
-  // Matching nodes stay; the untagged one is pruned out of the render.
+  // Matching nodes stay; the nonmatching one is pruned out of the render.
   await expect(row(page, "a").first()).toBeVisible();
   await expect(row(page, "c").first()).toBeVisible();
   await expect(row(page, "b")).toHaveCount(0);
 
-  await row(page, "c").getByText("#Work", { exact: true }).click();
-  await expect(page).toHaveURL(/q=%23work$/);
-
-  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(work).toHaveCSS("outline-style", "solid");
+  await expect(otherWork).toHaveCSS("outline-style", "solid");
+  await expect(home).toHaveCSS("outline-style", "none");
+  await otherWork.click();
   await expect(page).not.toHaveURL(/q=/);
   await expect(row(page, "b")).toBeVisible();
   await expect(
@@ -50,6 +58,19 @@ test("a #tag chip filters to matches; Clear restores the view and closes the sub
 
   const subheader = page.locator('[aria-label="Active filters"]');
   await expect(subheader).toBeHidden();
+
+  await work.click();
+  await home.click();
+  await expect(row(page, "c")).toHaveCount(0);
+  await work.click();
+  await expect(page).toHaveURL(/q=%23home$/);
+  await expect(work).toHaveCSS("outline-style", "none");
+  await expect(home).toHaveCSS("outline-style", "solid");
+  await expect(row(page, "b")).toBeVisible();
+  await expect(row(page, "c")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(row(page, "c")).toBeVisible();
 });
 
 test("tags at formatting boundaries keep their own nodes when clicked", async ({
@@ -101,7 +122,7 @@ test("inline tags and Bible chips fit their text at matching heights at every re
       id: "child",
       parentId: "project",
       prevSiblingId: null,
-      text: "A regular node #important John 3:16",
+      text: "A regular node #important John 3:16 #customer-feedback-from-enterprise-onboarding",
     },
   ]);
   await openSeededOutline(page, { path: "/project", anchorId: "child" });
@@ -156,4 +177,14 @@ test("inline tags and Bible chips fit their text at matching heights at every re
       boxes.find((box) => !box.title)!.height,
     );
   }
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const longTag = row(page, "child").getByText(
+    "#customer-feedback-from-enterprise-onboarding",
+    { exact: true },
+  );
+  await expect(longTag).toBeInViewport({ ratio: 1 });
+  expect(await longTag.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 });

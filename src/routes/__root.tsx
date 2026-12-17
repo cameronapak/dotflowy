@@ -5,6 +5,7 @@ import "../instrument.client";
 import "../demo/install";
 import type { ReactNode } from "react";
 
+import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import {
   Outlet,
   createRootRoute,
@@ -162,8 +163,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       {
         name: "viewport",
-        content:
-          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+        content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       { title: APP_TITLE },
       { name: "description", content: APP_DESCRIPTION },
@@ -353,6 +353,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="en" className="[scrollbar-gutter:stable]">
       <head>
+        <link
+          rel="preload"
+          href={geistLatin}
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
         {/* SVG tab icon — theme-swapped in place by noFlashThemeScript. */}
         <link
           rel="icon"

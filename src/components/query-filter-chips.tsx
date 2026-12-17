@@ -12,7 +12,11 @@ import {
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-import { hasQuerySyntax, tokenizeQuery } from "../data/filter-query";
+import {
+  hasQuerySyntax,
+  setFilterTerm,
+  tokenizeQuery,
+} from "../data/filter-query";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -236,25 +240,7 @@ function QueryShortcut({
 
   function choose(term: string, next: string) {
     edited.current = true;
-    const removing = new Set<number>();
-    let replaced = false;
-    const updated = tokens
-      .map((token, i) => {
-        if (token.replace(/^-/, "").toLowerCase() !== term.toLowerCase())
-          return token;
-        if (next && !replaced) {
-          replaced = true;
-          return next;
-        }
-        removing.add(i);
-        // Removing an OR operand also removes one adjoining OR, not its peer.
-        if (tokens[i - 1] === "OR" && !removing.has(i - 1)) removing.add(i - 1);
-        else if (tokens[i + 1] === "OR") removing.add(i + 1);
-        return token;
-      })
-      .filter((_, i) => !removing.has(i));
-    if (next && !replaced) updated.push(next);
-    onChange(updated.join(" "));
+    onChange(setFilterTerm(tokens, term, next));
   }
 
   const selected = active[0];

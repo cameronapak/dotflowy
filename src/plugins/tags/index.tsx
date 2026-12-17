@@ -2,7 +2,7 @@
 // the delegated chip click -> filter and right-click -> color picker. Seam H:
 // `#` autocomplete. The `?q=` filter itself is CORE now (the query grammar +
 // Find and the applied-filter pill, ADR 0047 §6 and 0089) -- this plugin only contributes
-// `#tag` terms to it (chip click, `addTermToFilter`) and the `#`-token
+// `#tag` terms to it (chip click, `toggleTagFilter`) and the `#`-token
 // predicate; the pure tag layer (parse/normalize/collect) stays in
 // src/data/tags.ts and the color side-collection in src/data/tag-colors.ts
 // (Seam E). This folder wires them.
@@ -10,7 +10,7 @@
 import { TagIcon } from "@/lib/icons";
 import { Badge } from "@/plugins/kit";
 
-import { addTermToFilter } from "../../components/query-filter-nav";
+import { toggleTagFilter } from "../../components/query-filter-nav";
 import { collectTagCorpus, TAG_PATTERN } from "../../data/tags";
 import {
   definePlugin,
@@ -29,7 +29,11 @@ function tagEl(tok: string): El {
   const name = tok.slice(1);
   return {
     tag: "span",
-    attrs: { class: TAG_CHIP_CLASS, "data-tag": name },
+    attrs: {
+      class: TAG_CHIP_CLASS,
+      "data-tag": name,
+      "data-tag-key": name.toLowerCase(),
+    },
     children: [tok],
   };
 }
@@ -94,7 +98,7 @@ export default definePlugin({
     },
   ],
 
-  // Seam B: a chip click AND-s the tag into the filter; a chip's mousedown
+  // Seam B: a chip click toggles the tag in the filter; a chip's mousedown
   // blocks the editing caret (it's inside contentEditable); right-click on a
   // chip opens the color picker. (The old filter-pill recolor died with the
   // pills, amended ADR 0047 §6 -- inline chip recolor stays.)
@@ -107,7 +111,7 @@ export default definePlugin({
         if (!name) return;
         e.preventDefault();
         e.stopPropagation();
-        addTermToFilter("#" + name);
+        void toggleTagFilter(name, el);
       },
       onContextMenu: openColorMenu,
     },
@@ -117,7 +121,7 @@ export default definePlugin({
   // the tag PREDICATE (exact `#tag` equality) is a native parser term, and the
   // applied-filter pill is core subheader chrome (`query-filter`).
   // This plugin no longer owns a Seam-G `buildFilter` or the subheader slot; it
-  // only contributes the `#tag` term on chip click (Seam B, `addTermToFilter`).
+  // only toggles the `#tag` term on chip click (Seam B, `toggleTagFilter`).
 
   // Seam H: `#` autocomplete over existing tags (read live from the tree). New
   // tags are made by just finishing typing -- no "create" row, so the menu only
