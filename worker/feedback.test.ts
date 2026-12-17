@@ -790,6 +790,35 @@ test("the persistent rolling quota is atomic under concurrency, excludes retries
   ).toEqual({ n: 11 });
 });
 
+test("Pro gets 50 reports and admin access raises the same rolling allowance to 100", async () => {
+  const user = await account("unlimited");
+  const admin = { ...env, ADMIN_USER_IDS: user.user.id };
+  for (let i = 0; i < 50; i++) {
+    expect((await submit(user, draft())).status).toBe(201);
+  }
+  expect((await submit(user, draft())).status).toBe(429);
+  for (let i = 50; i < 100; i++) {
+    expect((await submit(user, draft(), { env: admin })).status).toBe(201);
+  }
+  expect((await submit(user, draft(), { env: admin })).status).toBe(429);
+
+  // After losing admin access, 51 reports must expire before another fits.
+  const base = Math.floor(Date.now() / 1000) * 1000 - 3600000;
+  await env.DB.prepare(
+    `UPDATE feedback_submissions SET created_at = ?1 + (id -
+      (SELECT MIN(id) FROM feedback_submissions WHERE user_id = ?2)) * 1000 + 123
+      WHERE user_id = ?2`,
+  )
+    .bind(base, user.user.id)
+    .run();
+  const blocked = await submit(user, draft());
+  const retry = new Date(base + 86400000 + 51000).toUTCString();
+  expect(blocked.headers.get("Retry-After")).toBe(retry);
+  expect(await blocked.json()).toMatchObject({
+    message: expect.stringContaining(retry),
+  });
+});
+
 test("agent retry IDs survive a server version change without resaving or re-emailing", async () => {
   const user = await account();
   const background: Promise<unknown>[] = [];

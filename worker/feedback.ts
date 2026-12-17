@@ -19,7 +19,7 @@ import {
   type FeedbackReply,
   type FeedbackReplyMode,
 } from "../src/data/feedback-admin";
-import { permissionsFor } from "../src/data/permissions";
+import { isPaidPlan, permissionsFor } from "../src/data/permissions";
 import { PLAN_LABELS } from "../src/data/plans";
 import { sendEmail, type EmailEnv } from "./email";
 import { getPrincipal, sessionRole } from "./plan";
@@ -108,7 +108,12 @@ export type FeedbackSession = { user: { id: string; email: string } } | null;
 
 class FeedbackHttpError extends Schema.TaggedError<FeedbackHttpError>()(
   "FeedbackHttpError",
-  { status: Schema.Number, error: Schema.String, message: Schema.String },
+  {
+    status: Schema.Number,
+    error: Schema.String,
+    message: Schema.String,
+    retryAfter: Schema.optionalKey(Schema.String),
+  },
 ) {}
 
 const fail = (status: number, error: string, message: string) =>
@@ -135,11 +140,15 @@ const database = <A>(operation: () => Promise<A>) =>
 
 const respond = (program: Effect.Effect<Response, FeedbackHttpError>) =>
   program.pipe(
-    Effect.catchTag("FeedbackHttpError", (error) =>
-      Effect.succeed(
-        json({ error: error.error, message: error.message }, error.status),
-      ),
-    ),
+    Effect.catchTag("FeedbackHttpError", (error) => {
+      const response = json(
+        { error: error.error, message: error.message },
+        error.status,
+      );
+      if (error.retryAfter)
+        response.headers.set("Retry-After", error.retryAfter);
+      return Effect.succeed(response);
+    }),
   );
 
 const decodeBody = Effect.fn("Feedback.decode")(function* <A>(
@@ -263,15 +272,16 @@ export const saveFeedback = Effect.fn("Feedback.save")(
             "Ideas and questions require Pro or Founding.",
           ),
         );
+      const limit = principal.admin ? 100 : isPaidPlan(plan) ? 50 : 10;
+      const windowMs = 86400000;
       // One SQLite statement makes count+insert atomic under concurrent requests.
-      // Ten accepted submissions per rolling 24h; retries never consume quota.
       const now = Date.now();
       const result = yield* database(() =>
         env.DB.prepare(`
         INSERT INTO feedback_submissions
           (user_id, request_id, payload_hash, plan, kind, message, app_version, browser, route_category, created_at)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-        WHERE (SELECT COUNT(*) FROM feedback_submissions WHERE user_id = ?1 AND created_at > ?11) < 10
+        WHERE (SELECT COUNT(*) FROM feedback_submissions WHERE user_id = ?1 AND created_at > ?11) < ?12
         ON CONFLICT(user_id, request_id) DO NOTHING
       `)
           .bind(
@@ -285,7 +295,8 @@ export const saveFeedback = Effect.fn("Feedback.save")(
             input.context.browser ?? null,
             input.context.routeCategory ?? null,
             now,
-            now - 86400000,
+            now - windowMs,
+            limit,
           )
           .run(),
       );
@@ -304,13 +315,29 @@ export const saveFeedback = Effect.fn("Feedback.save")(
       // A concurrent duplicate (even at quota) must return its original receipt.
       const concurrent = yield* existing();
       if (concurrent) return yield* replay(concurrent);
-      return yield* Effect.fail(
-        fail(
+      // A downgrade can leave more than `limit` reports in the window.
+      const boundary = yield* database(() =>
+        env.DB.prepare(`SELECT created_at FROM feedback_submissions WHERE user_id = ?
+          ORDER BY created_at DESC LIMIT 1 OFFSET ?`)
+          .bind(userId, limit - 1)
+          .first<number>("created_at"),
+      );
+      if (boundary === null)
+        return yield* fail(
           429,
           "rate_limited",
-          "Feedback limit reached. Wait 24 hours and retry.",
-        ),
-      );
+          "Feedback limit reached. Retry shortly.",
+        );
+      // HTTP dates have second precision. Never suggest a time before expiry.
+      const retryAfter = new Date(
+        Math.ceil((boundary + windowMs) / 1000) * 1000,
+      ).toUTCString();
+      return yield* new FeedbackHttpError({
+        status: 429,
+        error: "rate_limited",
+        message: `Feedback limit reached. Retry at ${retryAfter}.`,
+        retryAfter,
+      });
     }),
 );
 

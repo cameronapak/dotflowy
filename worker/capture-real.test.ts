@@ -5033,8 +5033,8 @@ test("MCP feedback shares browser storage and limits, while inbox triage require
     route_category: null,
   });
   expect(stored?.app_version).toMatch(/^\d+\.\d+\.\d+/);
-  // Eight browser reports and the two MCP reports share one rolling quota.
-  for (let i = 0; i < 8; i++) {
+  // The pre-upgrade report and paid question count toward Founding's 50.
+  for (let i = 0; i < 48; i++) {
     const browser = await mf.dispatchFetch("http://localhost/api/feedback", {
       method: "POST",
       headers: { cookie, "content-type": "application/json" },
@@ -5096,7 +5096,7 @@ test("MCP feedback shares browser storage and limits, while inbox triage require
       limit: 100,
     }),
   );
-  expect(fullHistory.result.structuredContent.submissions).toHaveLength(10);
+  expect(fullHistory.result.structuredContent.submissions).toHaveLength(50);
   expect(fullHistory.result.structuredContent.hasMore).toBe(false);
   expect(
     fullHistory.result.structuredContent.submissions.some(

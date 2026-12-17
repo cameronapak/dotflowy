@@ -287,8 +287,12 @@ is included; browser details and a coarse route
 category are opt-in. Never automatically attach outline content, screenshots,
 full URLs, query strings, or node identifiers. Show a review before sending,
 keep failed drafts in memory, and reuse an account-scoped idempotency key for
-retries. A persistent rolling quota permits ten accepted reports per 24 hours;
-retries don't count. Schema and streamed byte limits bound the input, and
+retries. Each account can send 10 reports on Free, 50 on Pro or Founding, or
+100 as an admin on any plan per rolling 24 hours. The current role and plan
+set the limit without resetting the count. Only newly accepted reports count.
+At capacity the Worker returns the next available time in `Retry-After` and
+the agent error. The app shows the date and time in the user's time zone.
+Schema and streamed byte limits bound the input, and
 expected errors never log report text.
 
 `/admin/feedback` renders the admin-only `GET /api/admin/feedback` inbox, with
