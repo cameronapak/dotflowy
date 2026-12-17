@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.7
+
+### Patch Changes
+
+- 4ba7e3e: A swiped row now stays exactly where it was after the selection bar closes, instead of drifting a pixel or two.
+
 ## 3.32.6
 
 ### Patch Changes
