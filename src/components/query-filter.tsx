@@ -145,7 +145,7 @@ export function QueryFilterEmptyState({ viewCtx }: { viewCtx: ViewContext }) {
 
 /** The `?q=` filter state + route writers. Reads route state directly (no bridge
  *  needed) and owns the window-level Escape clear. */
-export function useQueryFilter() {
+function useQueryFilter() {
   const params = useParams({ strict: false });
   const rootId = params.nodeId ?? null;
   const navigate = useNavigate();

@@ -102,7 +102,7 @@ export function unlockSounds() {
 
 /** Only the tab holding this browser lock announces/persists a clock transition.
  * Pure timestamp math also catches up correctly after a suspended tab resumes. */
-export function tick() {
+function tick() {
   now = Date.now();
   for (const notify of clockListeners) notify();
   const advance = () => {

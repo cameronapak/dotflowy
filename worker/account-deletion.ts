@@ -58,7 +58,7 @@ interface StripeCancelEnv {
  * nothing but can still successfully charge later — deletion must kill it too.
  * Don't "unify" this list with plan.ts's. Exported for the unit test.
  */
-export const BILLABLE_SUBSCRIPTION_STATUSES = [
+const BILLABLE_SUBSCRIPTION_STATUSES = [
   "active",
   "trialing",
   "past_due",

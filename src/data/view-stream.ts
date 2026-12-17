@@ -141,7 +141,7 @@ export function setStreamView(next: StreamView | null): void {
   for (const l of listeners) l();
 }
 
-export function getStreamView(): StreamView | null {
+function getStreamView(): StreamView | null {
   return view;
 }
 

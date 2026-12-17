@@ -181,7 +181,7 @@ export function flattenDateLinks(text: string, today = localDateKey()): string {
 }
 
 /** English weekday names, Sunday-first (matches `Date#getDay`). */
-export const WEEKDAY_NAMES = [
+const WEEKDAY_NAMES = [
   "sunday",
   "monday",
   "tuesday",
@@ -376,7 +376,7 @@ const LEGACY_ISO_WEEK_KEY_RE = /^(\d{4})-W(\d{2})$/;
 
 const MS_PER_DAY = 86_400_000;
 
-export const WEEK_STARTS = ["sunday", "monday"] as const;
+const WEEK_STARTS = ["sunday", "monday"] as const;
 export type WeekStart = (typeof WEEK_STARTS)[number];
 export const DEFAULT_WEEK_START: WeekStart = "monday";
 

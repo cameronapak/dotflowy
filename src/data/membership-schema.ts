@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
-export const PaidPlanSchema = Schema.Literals(["unlimited", "founding"]);
-export const WelcomeSchema = Schema.Struct({
+const PaidPlanSchema = Schema.Literals(["unlimited", "founding"]);
+const WelcomeSchema = Schema.Struct({
   id: Schema.String,
   plan: PaidPlanSchema,
 });

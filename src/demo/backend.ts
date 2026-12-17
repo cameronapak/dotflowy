@@ -42,7 +42,7 @@ import { demoSeed } from "./outline";
 
 /** The `name` the landing page gives its demo iframe. It survives a reload
  *  inside the frame, which the `/demo` path does not (zooming changes it). */
-export const DEMO_FRAME_NAME = "dotflowy-demo";
+const DEMO_FRAME_NAME = "dotflowy-demo";
 
 /** Demo mode is chosen once, at boot: a `/demo` URL, or a reload inside the
  *  landing page's named iframe. A top-level tab never inherits it by name,

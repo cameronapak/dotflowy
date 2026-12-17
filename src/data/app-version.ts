@@ -49,7 +49,7 @@ export function noteServerVersion(version: string | undefined): void {
   for (const l of listeners) l();
 }
 
-export function isUpdateAvailable(): boolean {
+function isUpdateAvailable(): boolean {
   return updateAvailable;
 }
 

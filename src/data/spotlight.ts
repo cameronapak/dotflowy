@@ -89,11 +89,11 @@ const onKeyDown = () => document.body.classList.remove(SPOTLIGHT_FADE);
 // -- centering (ADR 0060) ----------------------------------------------------
 
 /** Frequent keyboard navigation snaps; a pointer jump can afford a short ease. */
-export const KEYBOARD_SLIDE_MS = 0;
-export const POINTER_SLIDE_MS = 200;
+const KEYBOARD_SLIDE_MS = 0;
+const POINTER_SLIDE_MS = 200;
 
 /** The breathing-room grow/collapse: one beat, matching the old CSS ease. */
-export const BREATH_MS = 200;
+const BREATH_MS = 200;
 
 let tweenRaf = 0;
 let alignmentEpoch = 0;
@@ -237,7 +237,7 @@ function animateBreath(
  * Desktop: vertical center of the visual viewport.
  * Mobile: top of the visual viewport, just below the sticky header.
  */
-export function centerScrollDelta(
+function centerScrollDelta(
   rowTop: number,
   rowHeight: number,
   viewTop: number,
@@ -314,7 +314,7 @@ const onFocusIn = (e: FocusEvent) => {
 /** Scroll `el` onto the spotlight align (center on desktop, just below the
  *  sticky header on mobile). No-op when the engine is off, the breath tween
  *  is running, or the element has no box yet. */
-export function centerElement(el: HTMLElement, ms: number): void {
+function centerElement(el: HTMLElement, ms: number): void {
   if (!installed || breathAnimating || navigationOwnsScroll || !el.isConnected)
     return;
   const rect = el.getBoundingClientRect();

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 /** Shared descriptors stay independent of the browser's command registry. */
-export type ActionScope = "global" | "node";
+type ActionScope = "global" | "node";
 
 export interface CommandCenterAction {
   id: string;

@@ -134,11 +134,6 @@ function findRow(pred: (r: DailyRow) => boolean): DailyRow | undefined {
   return getRows().find(pred);
 }
 
-/** The container node id, or null if it hasn't been created yet. */
-export function getContainerId(): string | null {
-  return findRow((r) => r.key === CONTAINER_KEY)?.nodeId ?? null;
-}
-
 /** The node id mapped to any scaffold key, including a day's local date key. */
 export function getMappedId(key: string): string | null {
   return findRow((r) => r.key === key)?.nodeId ?? null;

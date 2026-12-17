@@ -40,10 +40,10 @@ export interface SelectionFormatActions {
   createLink: (() => void) | null;
 }
 
-export const BOLD: MarkerPair = { pre: "**", post: "**" };
-export const ITALIC: MarkerPair = { pre: "*", post: "*" };
-export const STRIKE: MarkerPair = { pre: "~~", post: "~~" };
-export const UNDER: MarkerPair = { pre: "~", post: "~" };
+const BOLD: MarkerPair = { pre: "**", post: "**" };
+const ITALIC: MarkerPair = { pre: "*", post: "*" };
+const STRIKE: MarkerPair = { pre: "~~", post: "~~" };
+const UNDER: MarkerPair = { pre: "~", post: "~" };
 const HIGHLIGHT: MarkerPair = { pre: "==", post: "==" };
 const SPOILER: MarkerPair = { pre: "||", post: "||" };
 

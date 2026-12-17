@@ -607,7 +607,7 @@ export function setExternalEmbeds(enabled: boolean): Promise<void> {
   return save;
 }
 
-export class WeekStartMigrationError extends Data.TaggedError(
+class WeekStartMigrationError extends Data.TaggedError(
   "WeekStartMigrationError",
 )<{ cause: unknown }> {
   get message() {

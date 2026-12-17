@@ -99,7 +99,7 @@ interface CaptureDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function ApiKeysDialog(props: CaptureDialogProps) {
+function ApiKeysDialog(props: CaptureDialogProps) {
   return <CaptureDialog {...props} setup={false} />;
 }
 

@@ -27,7 +27,7 @@ interface DemoBullet {
 }
 
 /** A plugin side-collection row, as `/api/kv` stores it. */
-export interface DemoKvRow {
+interface DemoKvRow {
   key: string;
   value: unknown;
 }

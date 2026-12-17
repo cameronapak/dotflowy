@@ -835,7 +835,7 @@ export function planAddSubtree(
 export const DAILY_CONTAINER_TEXT = "Daily";
 
 /** `YYYY-MM-DD`, the daily index's key shape. */
-export const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const WEEKDAYS = [
   "Sunday",

@@ -22,7 +22,7 @@ import { toast } from "sonner";
 /** Max consecutive re-establish attempts before we stop retrying and flip to the
  *  visible "reload" state. Bounds the recovery so a DETERMINISTICALLY poisonous
  *  frame (one that re-poisons every snapshot) can't hot-loop snapshot fetches. */
-export const SYNC_RECOVERY_BUDGET = 3;
+const SYNC_RECOVERY_BUDGET = 3;
 
 /** A failure arriving this long after the previous one is a NEW streak, not a
  *  continuation: the intervening recovery evidently held, so its spent budget
@@ -30,7 +30,7 @@ export const SYNC_RECOVERY_BUDGET = 3;
  *  would flip the give-up toast on its 4th ever transient glitch even though
  *  each recovered fine. Mirrors the transport's reset-after-stable
  *  (`STABLE_AFTER`, realtime.ts) one layer up. */
-export const SYNC_STREAK_RESET_AFTER = Duration.seconds(60);
+const SYNC_STREAK_RESET_AFTER = Duration.seconds(60);
 
 /** Backoff floor + cap between re-establish attempts (jitter-free; the failure is
  *  rare and self-inflicted, so plain exponential is enough — no thundering herd). */

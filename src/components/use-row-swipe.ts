@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef } from "react";
  * - Chevrons, links, chips, and other controls keep their own gestures.
  */
 
-export type SwipeAction = "select" | "unselect";
+type SwipeAction = "select" | "unselect";
 
 // Movement (px) before the gesture picks an axis.
 const SLOP = 10;

@@ -76,7 +76,7 @@ const roleRules = (admin: boolean, scope: CallerScope) => ({
   readFeedback: admin && scope !== "capture",
 });
 
-export function rulesFor(principal: Principal) {
+function rulesFor(principal: Principal) {
   const paid = isPaidPlan(principal.plan);
   const { scope } = principal;
   return {

@@ -21,7 +21,7 @@ export type RestorePoint =
 /** The rolling window Cloudflare PITR retains (30 days). A time outside it can't
  *  be resolved to a bookmark, so we reject it at the boundary with a clean 400
  *  rather than let `getBookmarkForTime` throw a 500 deep in the DO. */
-export const RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Small clock-skew grace so an operator pasting "now" (or a timestamp a few
  *  seconds ahead of the Worker's clock) isn't rejected as "in the future". */

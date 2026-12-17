@@ -6,7 +6,7 @@ export const FeedbackKind = Schema.Literals(["bug", "idea", "question"]);
 export type FeedbackKind = typeof FeedbackKind.Type;
 
 /** Only coarse categories cross the boundary, never a URL or node identifier. */
-export const FeedbackRoute = Schema.Literals(["outline", "settings", "other"]);
+const FeedbackRoute = Schema.Literals(["outline", "settings", "other"]);
 
 export const FeedbackContext = Schema.Struct({
   appVersion: Schema.String.check(
@@ -61,7 +61,7 @@ export const FeedbackHistory = Schema.Struct({
 });
 export type FeedbackHistory = typeof FeedbackHistory.Type;
 
-export class FeedbackClientError extends Schema.TaggedError<FeedbackClientError>()(
+class FeedbackClientError extends Schema.TaggedError<FeedbackClientError>()(
   "FeedbackClientError",
   { message: Schema.String },
 ) {}

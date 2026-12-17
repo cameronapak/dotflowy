@@ -35,7 +35,7 @@ import { childrenOf } from "./tree";
 import { getViewRootId } from "./view-state";
 import { instanceIdForKey } from "./visible-order";
 
-export type { ActionScope, CommandCenterAction } from "./command-center-types";
+export type { CommandCenterAction } from "./command-center-types";
 
 /**
  * Command center (ADR 0034): the ONE unified row descriptor the Cmd+K palette
@@ -112,7 +112,7 @@ export async function copyAsMarkdown(
  * so the caret returns to the bullet after the overlay closes (ADR 0033/0034);
  * Delete / Zoom / the Move+Mirror dialogs deliberately don't.
  */
-export function buildNodeVerbActions(
+function buildNodeVerbActions(
   node: Node,
   index: TreeIndex,
   bridge: NodeActionBridge,
@@ -293,7 +293,7 @@ export function buildNodeVerbActions(
  * specs too, but they already appear above as node VERBS, so only the paragraph
  * spec crosses over -- no row is doubled.
  */
-export function buildCommandSpecActions(
+function buildCommandSpecActions(
   node: Node,
   bridge: NodeActionBridge,
   rowKey?: string,

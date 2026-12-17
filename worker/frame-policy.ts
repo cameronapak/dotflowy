@@ -6,12 +6,12 @@
  * screen to steal clicks. Local landing dev frames the Vite app server
  * (`VITE_DEMO_APP_URL`), which never runs this Worker.
  */
-export const FRAME_ANCESTORS = "frame-ancestors 'self' https://dotflowy.com";
+const FRAME_ANCESTORS = "frame-ancestors 'self' https://dotflowy.com";
 
 /** `/embed` and `/embed/<node>` alone open to ChatGPT and the widget sandbox
  *  it nests the frame in (ADR 0101). That page signs in only with a ticket
  *  from its parent; login and OAuth consent keep the policy above. */
-export const EMBED_FRAME_ANCESTORS =
+const EMBED_FRAME_ANCESTORS =
   "frame-ancestors https://chatgpt.com https://*.web-sandbox.oaiusercontent.com";
 
 /** The asset response with the frame policy attached (asset headers are

@@ -49,7 +49,7 @@ export const ProCodeAction = Schema.Union([
   }),
 ]);
 export type ProCodeAction = typeof ProCodeAction.Type;
-export const ProCode = Schema.Struct({
+const ProCode = Schema.Struct({
   ...Reward.fields,
   label: Schema.String,
   reason: Schema.String,
@@ -58,7 +58,7 @@ export const ProCode = Schema.Struct({
   redeemedBy: Schema.NullOr(Schema.String),
   status: Schema.Literals(["unused", "used", "expired", "revoked"]),
 });
-export type ProCode = typeof ProCode.Type;
+type ProCode = typeof ProCode.Type;
 export const ProCodes = Schema.Struct({
   codes: Schema.Array(ProCode),
   next: Schema.NullOr(Schema.String),

@@ -95,7 +95,6 @@ import { APP_VERSION } from "./version";
 
 // Re-exported so worker/index.ts can hand the DO stub over without importing
 // the planner module directly.
-export type { ChangeOp, Node };
 
 /**
  * The slice of the per-user DO a tool needs. `DurableObjectStub<UserOutlineDO>`
@@ -131,7 +130,7 @@ export interface OutlineStore {
 
 /** A tool execution failure — surfaces as an `isError` tool result (the MCP
  *  shape for "the tool ran and refused"), never a protocol-level error. */
-export class ToolError extends Data.TaggedError("ToolError")<{
+class ToolError extends Data.TaggedError("ToolError")<{
   reason: string;
   stale?: true;
 }> {
@@ -168,7 +167,7 @@ export type AfterTextWrite = (
   }>,
 ) => void;
 
-export type ToolPermission = Extract<
+type ToolPermission = Extract<
   PermissionPath,
   "agent.use" | "outline.write" | "admin.readFeedback"
 >;

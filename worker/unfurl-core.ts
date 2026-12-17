@@ -7,7 +7,7 @@
  * unfurl.ts (CF runtime only).
  */
 
-export const MAX_TITLE_LEN = 300;
+const MAX_TITLE_LEN = 300;
 
 /** True iff `s` is a well-formed http(s) URL. The route uses this for the only
  *  400 (a missing / non-http(s) `url` param); every other "can't get a title"

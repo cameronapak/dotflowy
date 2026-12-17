@@ -15,17 +15,13 @@ import { NodeSchema } from "../src/data/wire-schema";
  *  doesn't know rather than guessing at a partial read. */
 export const SNAPSHOT_VERSION = 2;
 
-export function isSupportedSnapshotVersion(version: number): boolean {
-  return version === 1 || version === SNAPSHOT_VERSION;
-}
-
 /**
  * A kv side-collection row exactly as the DO's SQLite stores it: `value` stays
  * the RAW stored JSON TEXT (never parsed on export, inserted verbatim on
  * restore), so a snapshot round-trips the kv table byte-for-byte and this
  * module never needs to know any side-collection's shape.
  */
-export const SnapshotKvRowSchema = Schema.Struct({
+const SnapshotKvRowSchema = Schema.Struct({
   collection: Schema.String,
   key: Schema.String,
   value: Schema.String,

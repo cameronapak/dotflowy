@@ -46,7 +46,7 @@ export type { SavedQueryRow };
 
 const KV = "saved-queries";
 
-export const savedQueriesCollection = createCollection(
+const savedQueriesCollection = createCollection(
   queryCollectionOptions({
     id: "saved-queries",
     queryKey: ["kv", KV],
@@ -79,7 +79,7 @@ function liveRows(): SavedQueryRow[] {
 /** Save the current query, name defaulting to the query text (ADR 0048
  *  decision 3). No-op on an empty query or one already saved (idempotent, so a
  *  double-save can't create a duplicate). Returns the row id, or null. */
-export function saveQuery(query: string, name?: string): string | null {
+function saveQuery(query: string, name?: string): string | null {
   const q = normalizeQuery(query);
   if (!q) return null;
   const existing = findSavedQuery(liveRows(), q);
@@ -102,7 +102,7 @@ export function saveQuery(query: string, name?: string): string | null {
 }
 
 /** Remove every saved row matching this (trimmed) query -- the pin's unsave. */
-export function unsaveQuery(query: string): void {
+function unsaveQuery(query: string): void {
   const q = normalizeQuery(query);
   if (!q) return;
   for (const row of liveRows()) {

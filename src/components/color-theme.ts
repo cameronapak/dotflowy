@@ -152,7 +152,7 @@ function applyLocal(id: ColorThemeId) {
 }
 
 /** This device's last custom theme, so Custom reopens it (one slot). */
-export function lastCustomTheme(): ColorThemeId | null {
+function lastCustomTheme(): ColorThemeId | null {
   const cached = decodeCustomCache(localStorage.getItem(CUSTOM_THEME_KEY));
   return Option.isSome(cached) && isCustomThemeId(cached.value.id)
     ? cached.value.id

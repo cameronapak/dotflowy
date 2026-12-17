@@ -25,7 +25,7 @@ import type { ChangeFrame, ChangeOp } from "../src/data/wire-schema";
  *  from `MAX_BATCH_NODES` (worker/mcp-tools.ts), which caps one MCP
  *  add_subtree *request* — this caps a committed batch's storage/broadcast
  *  granularity, whatever its source. */
-export const MAX_FRAME_OPS = 500;
+const MAX_FRAME_OPS = 500;
 
 /**
  * Whether a client cursor can replay retained changes without crossing a full

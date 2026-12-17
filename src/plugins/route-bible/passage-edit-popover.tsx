@@ -67,7 +67,7 @@ function selectClassName(extra = ""): string {
   return `border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 rounded-md border px-2 text-sm outline-none transition-colors focus-visible:ring-3 ${extra}`;
 }
 
-export function submitBiblePassageEdit(
+function submitBiblePassageEdit(
   nodeId: string,
   oldToken: string,
   input: string,
@@ -103,7 +103,7 @@ export function openBiblePassageEditPopover(
   );
 }
 
-export function BiblePassageEditPopover({
+function BiblePassageEditPopover({
   token,
   x,
   y,

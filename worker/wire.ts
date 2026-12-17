@@ -27,9 +27,7 @@ import {
   OutlineSeqSchema,
   WeekStartSchema,
 } from "../src/data/wire-schema";
-
-export { NodeSchema } from "../src/data/wire-schema";
-export type { ChangeOp, Node } from "../src/data/wire-schema";
+export type { Node } from "../src/data/wire-schema";
 
 // --- Request-body schemas (the /api/nodes + /api/kv trust boundary) ----------
 

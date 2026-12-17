@@ -15,7 +15,7 @@ import {
 } from "../src/data/pro-reward";
 import { sessionRole } from "./plan";
 
-export const REWARD_DAYS_MS = 30 * 86400_000;
+const REWARD_DAYS_MS = 30 * 86400_000;
 const BILLABLE =
   "'active','trialing','past_due','unpaid','incomplete','paused'";
 type Env = IdentityEnv & { DB: D1Database; STRIPE_SECRET_KEY?: string };

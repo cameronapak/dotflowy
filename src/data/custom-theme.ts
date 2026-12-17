@@ -23,7 +23,7 @@ export interface CustomThemeSeed {
   second?: { h: number; c: number };
 }
 
-export const CUSTOM_PREFIX = "custom:1:";
+const CUSTOM_PREFIX = "custom:1:";
 export const MAX_CHROMA = 0.25;
 export const MIN_CHROMA = 0.03;
 
@@ -134,7 +134,7 @@ function rgb(color: Lch): number[] {
   );
 }
 
-export function toHex(color: Lch): string {
+function toHex(color: Lch): string {
   return `#${rgb(color)
     .map((v) => v.toString(16).padStart(2, "0"))
     .join("")}`;

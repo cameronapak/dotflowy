@@ -30,7 +30,7 @@ import { childrenOf, trueSourceOf, type TreeIndex } from "./tree";
 
 /** Where a `[[nodeId]]` link resolves for the export projection. Derives from
  *  one place instead of being scattered as literals (ADR 0037). */
-export const DEFAULT_APP_ORIGIN = "https://app.dotflowy.com";
+const DEFAULT_APP_ORIGIN = "https://app.dotflowy.com";
 
 export interface OpmlExportOptions {
   /** `<head><title>` — the ONLY head element (no `ownerEmail`: a privacy leak

@@ -341,7 +341,7 @@ export function countForest(forest: readonly MdNode[]): number {
  *  inserting one makes it vanish), so they become its prepended CHILDREN. */
 export type MdPastePlacement = "sibling" | "child-prepend";
 
-export interface MdPasteInsert {
+interface MdPasteInsert {
   id: string;
   parentId: string | null;
   prevSiblingId: string | null;

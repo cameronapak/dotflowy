@@ -11,7 +11,7 @@
 
 import { releases } from "virtual:dotflowy-changelog";
 
-export type { Bump, ChangelogEntry, Release } from "./changelog";
+export type { Bump, Release } from "./changelog";
 export { hasBreaking, unseenCount } from "./changelog";
 
 export { releases };

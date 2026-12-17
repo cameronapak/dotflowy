@@ -33,10 +33,7 @@ import {
 // --- sorted sibling placement -----------------------------------------------
 // The placement decision now lives in `date-links.ts` (shared with the Worker,
 // decision 9). Re-exported so existing client callers + tests import it here.
-export {
-  sortedInsertAfterId,
-  type ScaffoldSibling,
-} from "../../data/date-links";
+export { sortedInsertAfterId } from "../../data/date-links";
 
 // --- week badge formatting --------------------------------------------------
 
@@ -67,7 +64,7 @@ export function formatWeekRelative(
 // --- one-time flat -> nested migration plan ---------------------------------
 
 /** One day the migration must reparent, with the week it belongs under. */
-export interface DayPlacement {
+interface DayPlacement {
   nodeId: string;
   dayKey: string;
   weekKey: string;

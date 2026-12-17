@@ -18,8 +18,6 @@ import type { FilterOperator } from "../data/filter-query";
 import type { Node, TreeIndex } from "../data/tree";
 import type { ViewStream } from "../data/view-stream";
 
-export type { FilterOperator } from "../data/filter-query";
-
 // --- Seam A: inline token + decorator (D6) ---------------------------------
 //
 // A token plugin contributes a regex SOURCE FRAGMENT (not a standalone RegExp)
@@ -365,7 +363,7 @@ export interface AutoformatResult {
   before?(ctx: PluginContext): void;
 }
 
-export interface InputSpec {
+interface InputSpec {
   /** Decide the replacement string for a paste, or null to defer. */
   onPaste?: (input: PasteInput) => string | null;
   /**

@@ -48,7 +48,7 @@ export function knownSourceApp(origin: string): SourceApp | null {
 // ignores the AI icon preference and stay out of `is:agent`, like the CLI below. The Worker stamps
 // them only from the authenticated key's server-owned `captureSource`; MCP
 // callers cannot claim them, and generic API keys stay unattributed.
-export const CAPTURE_SOURCES = ["Sandbar Stream", "Apple Shortcut"] as const;
+const CAPTURE_SOURCES = ["Sandbar Stream", "Apple Shortcut"] as const;
 
 export type CaptureSource = (typeof CAPTURE_SOURCES)[number];
 

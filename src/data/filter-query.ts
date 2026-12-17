@@ -32,7 +32,7 @@ import { rowKeyFor } from "./visible-order";
 /** The minimal context a dynamic `values` factory reads (autocomplete, a later
  *  slice). Kept tiny on purpose -- an operator's values shouldn't need the whole
  *  PluginContext. */
-export interface FilterOperatorContext {
+interface FilterOperatorContext {
   index: TreeIndex;
 }
 
@@ -115,7 +115,7 @@ export function buildFilterOperatorMap(
 
 /** A free-text or quoted-phrase term: case-insensitive substring over
  *  `flattenInline(node.text)` or over a link's domain (ADR 0103). */
-export interface TextTerm {
+interface TextTerm {
   type: "text";
   value: string;
   negated: boolean;
@@ -125,7 +125,7 @@ export interface TextTerm {
  *  parse time. `/pattern/` (case-insensitive; only patterns
  *  {@link compilePattern} accepts), `word:` (whole word, case-insensitive), and
  *  `case:` (exact case) all parse to this term. `source` is the query text. */
-export interface PatternTerm {
+interface PatternTerm {
   type: "pattern";
   source: string;
   regex: RegExp;
@@ -135,14 +135,14 @@ export interface PatternTerm {
 /** A `site:` term: a link, bare URL, or embed whose host is `domain` or one of
  *  its subdomains. A domain without a dot, such as `github`, matches any host
  *  with that label (github.com, github.io). */
-export interface SiteTerm {
+interface SiteTerm {
   type: "site";
   domain: string;
   negated: boolean;
 }
 
 /** A whole tag, lowercased once for comparison with each node's tags. */
-export interface TagTerm {
+interface TagTerm {
   type: "tag";
   tag: string;
   negated: boolean;
@@ -150,7 +150,7 @@ export interface TagTerm {
 
 /** A `key:value` term. Resolved against the operator map at eval time; an
  *  unresolved key/value degrades to a free-text match over `raw` (§2). */
-export interface OperatorTerm {
+interface OperatorTerm {
   type: "operator";
   key: string;
   /** Lower-cased value, or null for the bare `key:` form. */
@@ -160,10 +160,10 @@ export interface OperatorTerm {
   negated: boolean;
 }
 
-export type Term = TextTerm | PatternTerm | SiteTerm | TagTerm | OperatorTerm;
+type Term = TextTerm | PatternTerm | SiteTerm | TagTerm | OperatorTerm;
 
 /** A group of OR-ed terms (one or more). */
-export interface QueryGroup {
+interface QueryGroup {
   terms: Term[];
 }
 
@@ -244,7 +244,7 @@ const WORD_CHAR =
  *  backtrack badly: patterns over 100 characters, backreferences, more than two
  *  unbounded repeats (`.*.*.*x` is cubic), and a repeated group that holds a
  *  quantifier or `|` (`(a+)+`, `((a)+)*`, `(a|aa)+`). */
-export const MAX_PATTERN_LENGTH = 100;
+const MAX_PATTERN_LENGTH = 100;
 const MAX_UNBOUNDED_REPEATS = 2;
 
 function isUnsafePattern(source: string): boolean {
@@ -288,7 +288,7 @@ function isUnsafePattern(source: string): boolean {
 }
 
 /** Compile a `/pattern/` body, or null when it is invalid or unsafe. */
-export function compilePattern(source: string): RegExp | null {
+function compilePattern(source: string): RegExp | null {
   if (source.length > MAX_PATTERN_LENGTH || isUnsafePattern(source))
     return null;
   try {
@@ -504,11 +504,7 @@ export function nodeMatches(
 
 /** Content comes from the source; position, collapse, and mirror identity stay
  * on the instance. A missing source keeps the instance's stored fields. */
-export function queryNode(
-  index: TreeIndex,
-  node: Node,
-  mirrorsEnabled = true,
-): Node {
+function queryNode(index: TreeIndex, node: Node, mirrorsEnabled = true): Node {
   if (!mirrorsEnabled || node.mirrorOf === null) return node;
   const source = index.byId.get(trueSourceOf(index, node.id));
   if (!source) return node;

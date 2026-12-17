@@ -65,7 +65,7 @@ export function exitEmptyQuoteOnEnter(
 }
 
 /** A plain, unmodified Backspace or a software keyboard's backward delete. */
-export function isBackspaceIntent(e: Event): boolean {
+function isBackspaceIntent(e: Event): boolean {
   if (e instanceof KeyboardEvent)
     return (
       e.key === "Backspace" &&

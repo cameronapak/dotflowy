@@ -78,7 +78,7 @@ export class OpmlEmpty extends Data.TaggedError("OpmlEmpty")<
 /** ~20 MB of UTF-16 units. The real 17k-node Workflowy export is ~2 MB, so
  *  this is a 10x safety margin, not a product limit — the node ceiling in
  *  {@link planOpmlImport} is the real bound. */
-export const DEFAULT_MAX_OPML_LENGTH = 20 * 1024 * 1024;
+const DEFAULT_MAX_OPML_LENGTH = 20 * 1024 * 1024;
 
 /** App-UI import ceiling: 50,000 post-split nodes (ADR 0037). */
 export const OPML_APP_MAX_NODES = 50_000;

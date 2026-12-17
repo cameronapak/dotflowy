@@ -36,7 +36,7 @@ import { replaceTokenInNode } from "../token-kit";
 /** Splice the recolored (or un-highlighted, with `color: null`) run over the
  *  old one in the node's LIVE text. Exported for tests; pure except the one
  *  tree read + the onTextChange write. */
-export function applyHighlightEdit(
+function applyHighlightEdit(
   nodeId: string,
   oldRun: string,
   color: HighlightColor | null,
@@ -89,7 +89,7 @@ const ROW_CLASS =
  * (right-click), clamped on screen, dismissed on outside pointerdown or
  * Escape -- TagColorMenu's mechanics on a Bear-shaped body.
  */
-export function HighlightColorMenu({
+function HighlightColorMenu({
   token,
   x,
   y,

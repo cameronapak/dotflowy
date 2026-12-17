@@ -45,7 +45,7 @@ type DisplayAs = "link" | "plain" | "embed";
  *  A mirror row edits its SOURCE node (`mirrorOf`), matching where the text
  *  lives. Display conversions use the existing kind command and leave children
  *  untouched. Cancel pending metadata before applying the explicit edit. */
-export function submitLinkEdit(
+function submitLinkEdit(
   nodeId: string,
   oldToken: string,
   label: string,
@@ -175,7 +175,7 @@ export function openLinkEditPopover(
  *  by offset, otherwise we fall back to the first occurrence of the selected
  *  text; if neither matches (the line was edited out from under us) the create
  *  is dropped rather than corrupting the line. No url = no link (Cancel-like). */
-export function submitLinkCreate(
+function submitLinkCreate(
   args: {
     nodeId: string;
     source: string;
@@ -251,7 +251,7 @@ export function openLinkCreatePopover(
  * picker), so it owns its own positioning + dismiss on desktop. Below 768px,
  * the shared native sheet owns gestures, keyboard accommodation and dismissal.
  */
-export function LinkEditPopover({
+function LinkEditPopover({
   label: initialLabel,
   url: initialUrl,
   x,

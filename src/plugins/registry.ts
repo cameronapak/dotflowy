@@ -96,7 +96,7 @@ for (const spec of allTokenSpecs) {
 // preserving the per-node hot path (D6). Empty set => a regex that never
 // matches, so a plugin-less core simply renders escaped plain text.
 /** The one combined token regex (links | code | tags | ...). Global + unicode. */
-export let tokenRegex = new RegExp("(?!)", "gu");
+let tokenRegex = new RegExp("(?!)", "gu");
 
 /** Map a combined-regex match back to the spec whose named group matched. */
 function specForMatch(m: RegExpMatchArray): TokenSpec | null {
@@ -452,7 +452,7 @@ export let commandSpecs: CommandSpec[] = [];
  *  defining `runMany`. The selection actions menu lists the core's own Copy +
  *  Delete + Move, then these (todos' To-do, daily's Send to Today). Array order
  *  preserved. */
-export let selectionCommandSpecs: CommandSpec[] = [];
+let selectionCommandSpecs: CommandSpec[] = [];
 
 // --- Seam D: per-bullet keymap ---------------------------------------------
 
@@ -509,13 +509,13 @@ export function slotsAt(position: SlotPosition): readonly SlotSpec[] {
 
 /** Every plugin's header slots, in array order. The core renders these into the
  *  header's action cluster (the daily "Today" button). */
-export let headerSlots: HeaderSlotSpec[] = [];
+let headerSlots: HeaderSlotSpec[] = [];
 
 // --- Seam F (subheader): contextual chrome below the header -----------------
 
 /** Every plugin's subheader slots, in array order. The core renders non-null
  *  results into one collapsible muted band below the header. */
-export let subheaderSlots: SubheaderSlotSpec[] = [];
+let subheaderSlots: SubheaderSlotSpec[] = [];
 
 // --- Seam M: external structural drop targets ------------------------------
 
@@ -597,15 +597,6 @@ export function useIsProtected(nodeId: string): boolean {
 let aliasProviders: NonNullable<PluginDef["searchAliases"]>[] = [];
 let actionProviders: NonNullable<PluginDef["searchActions"]>[] = [];
 let annotationProviders: NonNullable<PluginDef["searchAnnotation"]>[] = [];
-
-/** Extra fuzzy-match terms for `node`, contributed by plugins that recognize it
- *  (the daily plugin's relative date label). Empty for an ordinary node. The
- *  pickers key Fuse on these but never highlight them -- the row still displays
- *  `node.text`. */
-export function searchAliases(node: Node): string[] {
-  if (aliasProviders.length === 0) return [];
-  return aliasProviders.flatMap((fn) => fn(node));
-}
 
 /** Virtual (non-node) rows for the Cmd+K switcher, built from the live query.
  *  Each runs an action on pick (daily's create-today-if-absent). Composed across

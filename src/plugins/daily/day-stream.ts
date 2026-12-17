@@ -47,7 +47,7 @@ function dayDiff(a: string, b: string): number {
 
 /** An Empty day (CONTEXT.md): nothing written. A day whose only children are
  *  blank leaves, like a seeded entry line nobody typed in, counts as empty. */
-export function isDayEmpty(index: TreeIndex, dayId: string): boolean {
+function isDayEmpty(index: TreeIndex, dayId: string): boolean {
   return childrenOf(index, dayId).every(
     (child) =>
       child.text.trim() === "" &&

@@ -68,7 +68,7 @@ export type TagColorRow = Schema.Schema.Type<typeof tagColorSchema>;
 
 const KV = "tag-colors";
 
-export const tagColorsCollection = createCollection(
+const tagColorsCollection = createCollection(
   queryCollectionOptions({
     id: "tag-colors",
     queryKey: ["kv", KV],

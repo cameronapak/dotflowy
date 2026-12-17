@@ -13,7 +13,6 @@ import { spliceToken } from "./token-splice";
 // data modules can import it without dragging this file's DOM helpers into the
 // Workers-types compilation. Re-exported here so token-plugin consumers are
 // undisturbed.
-export { spliceToken };
 
 export function mdPunct(s: string): El {
   return { tag: "span", attrs: { class: "md-punct" }, children: [s] };

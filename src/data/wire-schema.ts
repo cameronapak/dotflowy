@@ -45,7 +45,7 @@ export const OutlineSeqSchema = Schema.Int.check(
 );
 
 /** A committed batch of ops at a monotonic sequence number. */
-export const ChangeFrameSchema = Schema.Struct({
+const ChangeFrameSchema = Schema.Struct({
   seq: OutlineSeqSchema,
   ops: Schema.Array(ChangeOpSchema),
   /** Transport correlation only: absent means an old client or external writer. */

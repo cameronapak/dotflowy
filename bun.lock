@@ -9,7 +9,6 @@
         "@better-auth/mcp": "~1.7.26",
         "@better-auth/oauth-provider": "~1.7.26",
         "@better-auth/stripe": "~1.7.26",
-        "@floating-ui/react-dom": "^2.1.9",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/geist-mono": "^5.3.0",
         "@fontsource/redacted-script": "^5.3.0",
@@ -20,8 +19,6 @@
         "@rgrove/parse-xml": "^5.0.0",
         "@sentry/cloudflare": "^10.74.0",
         "@sentry/react": "^10.74.0",
-        "@tanstack/db": "^0.9.2",
-        "@tanstack/offline-transactions": "^1.0.56",
         "@tanstack/query-core": "^5.103.0",
         "@tanstack/query-db-collection": "^1.2.15",
         "@tanstack/react-db": "^0.4.1",
@@ -700,8 +697,6 @@
     "@tanstack/history": ["@tanstack/history@1.162.5", "", {}, "sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA=="],
 
     "@tanstack/hotkeys": ["@tanstack/hotkeys@0.8.0", "", { "dependencies": { "@tanstack/store": "^0.11.0" } }, "sha512-vqH7X9nb0MTJ/O08++dB5bP9jgj4+BIPOUu/U+6myG86lDsirZSVSobpq5UQpE7nBuk62i8eIYeOhd+OMl/UrA=="],
-
-    "@tanstack/offline-transactions": ["@tanstack/offline-transactions@1.0.56", "", { "dependencies": { "@tanstack/db": "0.9.2" }, "peerDependencies": { "@react-native-community/netinfo": ">=11.0.0", "react-native": ">=0.70.0" }, "optionalPeers": ["@react-native-community/netinfo", "react-native"] }, "sha512-ImQb/Uuj2gNTgyuTFBSX8iZqDpkIsiyFtlXB03X0xpY7XpXnU04/utpwK8pfuMbuhGyt8fVtTHHfU3aHY8SAaQ=="],
 
     "@tanstack/pacer-lite": ["@tanstack/pacer-lite@0.2.2", "", {}, "sha512-eQ1MyLKCHyXiH7NbdmB80W77OhiMgGBUb+qDx/8WMGbwg5Lf/NlfD0TfNYAqY77i8V3AxoDoYdICrQE5ADw4Yw=="],
 

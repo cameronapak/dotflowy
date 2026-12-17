@@ -43,7 +43,7 @@ const MARKER_LEN = 2;
  *  A visible marker (vs silent omission) lets the agent be useful about it
  *  ("there's a spoiler here I can't read") and stops it hallucinating across a
  *  gap. See ADR 0043. */
-export const SPOILER_SENTINEL = "[spoiler]";
+const SPOILER_SENTINEL = "[spoiler]";
 
 function spoilerRegex(): RegExp {
   return new RegExp(SPOILER_PATTERN, "gu");

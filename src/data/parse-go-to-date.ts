@@ -304,7 +304,7 @@ export function pickerDateSuggestions(
 
 /** `[[` picker primary label: near relatives stay short; everything else is
  *  the full weekday date Cmd+K / day titles use ({@link formatDateFull}). */
-export function pickerDateLabel(key: string, today = localDateKey()): string {
+function pickerDateLabel(key: string, today = localDateKey()): string {
   const short = formatDateLabel(key, today);
   if (short === "Today" || short === "Yesterday" || short === "Tomorrow") {
     return short;
@@ -314,6 +314,6 @@ export function pickerDateLabel(key: string, today = localDateKey()): string {
 
 /** Near relatives stay short ("Go to Tomorrow"); everything else uses the full
  *  weekday date the day node's title uses. */
-export function goToDateLabel(key: string, today = localDateKey()): string {
+function goToDateLabel(key: string, today = localDateKey()): string {
   return `Go to ${pickerDateLabel(key, today)}`;
 }
