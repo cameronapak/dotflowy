@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.6
+
+### Patch Changes
+
+- ab6298e: On supported iPhone layouts, slash commands scroll behind the translucent arrows and Done button. Scroll to the end to tap the last command above the bar.
+
 ## 3.32.5
 
 ### Patch Changes
