@@ -43,9 +43,14 @@ the visual viewport positions the bar:
 **Keep wrapped typing visible.** While mounted for editing, `MobileActionsBar` reveals
 the collapsed outline caret after focus, input, composition end, and viewport resize,
 using a coalesced animation frame after decoration. This covers both list rows and the
-zoomed title, including text taller than the visible band. Scroll the window by the
+zoomed title, including text taller than the visible band. Scroll the outline by the
 minimum distance needed to keep the caret between the header and toolbar, with up to
 8px of breathing room, reduced when a landscape keyboard leaves barely one line.
+If native panning exposed the whole caret, don't scroll just to add breathing room.
+Wait to show the toolbar and reveal the caret while its frame starts above the
+screen: Safari can pan fixed elements before publishing the new viewport offset.
+Below 140px of visible height, use the compact layout in [ADR 0077](./0077-screen-height-editor-shell.md).
+Below 44px, omit the toolbar rather than shrink its touch targets.
 Start after the toolbar mounts and observe its frame size to reconcile late viewport
 commits. Measure bounds from the rendered frame, not raw `visualViewport.offsetTop`:
 after rotation, Safari can report that offset in a different coordinate space from

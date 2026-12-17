@@ -28,6 +28,7 @@ export function TypingSuggestions({
   const reducedMotion = useReducedMotion();
   const editor = getEditor();
   const capture = editor?.closest<HTMLElement>(".quick-add-popup");
+  const short = !capture && height < 140;
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -46,14 +47,16 @@ export function TypingSuggestions({
         else if (y < top) capture.scrollTop += y - top;
         return;
       }
-      if (!scroller) return;
+      if (!scroller || height < 76) return;
       // Use the resting height and safe-area margin, not an animated rect.
+      const frameRect = body.parentElement!.getBoundingClientRect();
+      if (frameRect.top < -1) return;
       const margin = parseFloat(getComputedStyle(body).marginBottom);
-      const bottom = offsetTop + height - body.offsetHeight - margin;
+      const bottom = frameRect.bottom - body.offsetHeight - margin;
       // The keyboard can shrink the viewport before the calendar collapses.
       // Don't start a smooth scroll that would clip the line above the outline.
       // The resize observer retries with the new bounds after collapse.
-      const top = Math.max(offsetTop, scroller.getBoundingClientRect().top);
+      const top = Math.max(frameRect.top, scroller.getBoundingClientRect().top);
       const lineBottom = top + parseFloat(getComputedStyle(editor).lineHeight);
       if (bottom < lineBottom) return;
       const delta = y - Math.max(bottom - 8, lineBottom);
@@ -101,14 +104,23 @@ export function TypingSuggestions({
         className="typing-suggestions"
         data-exiting={!present ? "" : undefined}
         inert={!present}
-        initial={{ opacity: 0, y: 8 }}
+        initial={{ opacity: 0, y: capture ? 8 : "100%" }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 8 }}
-        transition={{ duration: reducedMotion ? 0 : 0.12, ease: "easeOut" }}
+        exit={{
+          opacity: 0,
+          y: 8,
+          transition: { duration: reducedMotion ? 0 : 0.12 },
+        }}
+        transition={{
+          duration: reducedMotion ? 0 : capture ? 0.12 : 0.32,
+          ease: "easeInOut",
+        }}
         style={{
-          maxHeight: typingSuggestionsHeight(height),
+          maxHeight: short
+            ? Math.max(0, height < 76 ? height : height - 32)
+            : typingSuggestionsHeight(height),
           marginBottom:
-            height + offsetTop >= window.innerHeight
+            !short && height + offsetTop >= window.innerHeight
               ? "env(safe-area-inset-bottom)"
               : 0,
         }}

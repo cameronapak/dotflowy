@@ -10,7 +10,7 @@ import type {
   PluginContext,
 } from "../plugins/types";
 
-import { useIsMobile } from "../hooks/use-mobile";
+import { useCompactSuggestions } from "../hooks/use-mobile";
 import { menuSpecs } from "../plugins/registry";
 import { caretOffset, caretPosition, wrap } from "./caret-menu-utils";
 import { decorate, readSource, setCaretOffset } from "./inline-code";
@@ -68,7 +68,7 @@ export function useMenus({
   onTextChange: (text: string) => void;
 }) {
   const [open, setOpen] = useState<MenuOpen | null>(null);
-  const mobile = useIsMobile();
+  const mobile = useCompactSuggestions();
 
   const spec: MenuSpec | null = open
     ? (menuSpecs.find((s) => s.id === open.specId) ?? null)

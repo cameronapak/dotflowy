@@ -8,7 +8,10 @@ Below 768px, the View and App menus ([ADR 0072](./0072-split-header-view-and-app
 Quick-add destinations, and the Settings theme menu use the shadcn Drawer (Base UI Drawer). The narrow-screen link form uses
 the same owner. Typing suggestions (`/`, `#`, and
 `[[`) use a compact results panel above the keyboard instead. At 768px and above,
-the existing anchored menus and popovers remain unchanged.
+the existing anchored menus and popovers remain unchanged except for typing
+suggestions on coarse-pointer screens up to 500px tall. Landscape phones use
+the keyboard panel there too. When only one line fits, the panel takes the
+toolbar's place beside the caret ([ADR 0077](./0077-screen-height-editor-shell.md)).
 
 This supersedes the original Base UI drawers, the later React Aria Sheet, and
 the Liquidglass Sheet Cameron chose after trying a lab. In December 2026 he

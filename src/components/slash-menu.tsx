@@ -6,7 +6,7 @@ import type { Node } from "../data/schema";
 import type { CommandSpec, PluginContext } from "../plugins/types";
 
 import { CORE_COMMANDS } from "../data/core-commands";
-import { useIsMobile } from "../hooks/use-mobile";
+import { useCompactSuggestions } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { caretOffset, caretPosition, wrap } from "./caret-menu-utils";
 import { decorate, readSource, setCaretOffset } from "./inline-code";
@@ -75,7 +75,7 @@ export function useSlashMenu({
 }) {
   const { commandSpecs } = usePluginChrome();
   const [state, setState] = useState<SlashState | null>(null);
-  const mobile = useIsMobile();
+  const mobile = useCompactSuggestions();
 
   const items = state
     ? filterCommands(node, state.query, commandSpecs, ctx(), commandFilter)

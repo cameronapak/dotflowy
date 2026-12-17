@@ -50,11 +50,13 @@ to reading and selection gestures. Dismissing the keyboard must not request
 focus or reopen it. Glass styling, spotlight's focus band, and native focus
 semantics remain intact.
 
-If the keyboard leaves less space than the chrome, toolbar, and one text line
-combined, inner scrolling cannot expose that line between them. Native viewport
-panning remains available; the app does not hide chrome or resize the shell to
-manufacture that space. Synthetic viewport tests must distinguish this boundary
-from caret-reveal failures in a band that can fit a line.
+When the keyboard leaves less than 140px for chrome, toolbar and text, hide
+the header during editing and remove the toolbar's vertical padding. Below
+76px, put controls beside the caret without narrowing the outline. Rewrapping
+the virtual rows during rotation can otherwise move the active line twice.
+Keep the shell at its original height. Safari's default `resizes-visual` pans
+the page natively. In the iOS 27.3 simulator `resizes-content` clipped the
+bottom line before the keyboard moved and `overlays-content` covered it.
 
 The alternative of leaving the document scrollable requires sticky chrome to
 negotiate Safari's independent viewport movement. A measured spacer and

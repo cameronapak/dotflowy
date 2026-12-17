@@ -153,9 +153,8 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     for (const viewport of [
       { width: 1024, height: 768, visible: 368 },
       { width: 844, height: 390, visible: 180 },
-      // Leave one text line between normal-flow chrome and the toolbar.
-      // Smaller bands require native viewport panning, absent from this mock.
       { width: 874, height: 338, visible: 144 },
+      { width: 874, height: 338, visible: 78 },
     ]) {
       await page.setViewportSize(viewport);
       await page.evaluate((height) => {
@@ -193,6 +192,45 @@ test.describe("mobile actions bar (coarse pointer)", () => {
         .toBe(true);
       await expect(last).toBeFocused();
     }
+    await page.keyboard.insertText(" /");
+    const picker = page.locator(".typing-suggestions");
+    await expect(picker).toBeVisible();
+    await expect
+      .poll(() =>
+        picker.evaluate((panel) => {
+          const rect = panel.getBoundingClientRect();
+          const caret = getSelection()!.getRangeAt(0).getBoundingClientRect();
+          return (
+            caret.top >= 0 &&
+            caret.bottom <= rect.top &&
+            rect.height >= 44 &&
+            rect.bottom <= 78
+          );
+        }),
+      )
+      .toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, "height", {
+        configurable: true,
+        value: 46,
+      });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    await expect
+      .poll(() =>
+        picker.evaluate((panel) => {
+          const rect = panel.getBoundingClientRect();
+          const caret = getSelection()!.getRangeAt(0).getBoundingClientRect();
+          return (
+            caret.top >= 0 &&
+            caret.bottom <= 46 &&
+            rect.height >= 44 &&
+            rect.bottom <= 46 &&
+            (caret.right < rect.left || caret.left > rect.right)
+          );
+        }),
+      )
+      .toBe(true);
   });
 
   test("opening the keyboard reveals the caret after the toolbar mounts", async ({
@@ -218,7 +256,11 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     const input = text(page, "row-20");
     await placeCaret(input, 5);
     await expect(bar(page)).toHaveCount(0);
-    await input.evaluate(() => {
+    // Safari pans fixed elements before publishing the new offsetTop.
+    await page.addStyleTag({
+      content: "div:has(> [data-mobile-bar]) {transform: translateY(-300px)}",
+    });
+    const initialBottom = await input.evaluate(() => {
       document
         .querySelector(".outline-scroll")!
         .scrollBy(
@@ -230,6 +272,27 @@ test.describe("mobile actions bar (coarse pointer)", () => {
         value: 537,
       });
       visualViewport!.dispatchEvent(new Event("resize"));
+      return getSelection()!.getRangeAt(0).getBoundingClientRect().bottom;
+    });
+    await expect(bar(page)).toBeAttached();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(bar(page)).toBeHidden();
+    expect(
+      await input.evaluate(
+        () => getSelection()!.getRangeAt(0).getBoundingClientRect().bottom,
+      ),
+    ).toBeCloseTo(initialBottom, 0);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, "offsetTop", {
+        configurable: true,
+        value: 300,
+      });
+      visualViewport!.dispatchEvent(new Event("scroll"));
     });
     await expect(bar(page)).toBeVisible();
     await expect

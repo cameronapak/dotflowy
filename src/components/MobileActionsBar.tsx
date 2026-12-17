@@ -358,14 +358,17 @@ export function MobileActionsBar({
       // React commit. Wait for that commit rather than chase stale geometry.
       if (
         viewport &&
-        (Math.abs(parseFloat(frame.style.top) - viewport.offsetTop) > 1 ||
+        (frameRect.top < -1 ||
+          Math.abs(parseFloat(frame.style.top) - viewport.offsetTop) > 1 ||
           Math.abs(frameRect.height - viewport.height) > 1)
       )
         return;
       // Safari can report offsetTop in layout coordinates while client rects
       // are relative to the visible band. Keep both bounds in rendered coords.
-      let bottom = Math.min(frameRect.bottom, bar.getBoundingClientRect().top);
-      let top = Math.max(
+      const bottom = frame.hasAttribute("data-alongside")
+        ? frameRect.bottom
+        : Math.min(frameRect.bottom, bar.getBoundingClientRect().top);
+      const top = Math.max(
         frameRect.top,
         document.querySelector(".outline-chrome")?.getBoundingClientRect()
           .bottom ?? 0,
@@ -378,20 +381,19 @@ export function MobileActionsBar({
       // A landscape Safari keyboard can leave barely one line above the bar.
       // Reduce breathing room before giving up on revealing that line.
       const gap = Math.min(8, Math.max(0, (bottom - top - caretHeight) / 2));
-      top += gap;
-      bottom -= gap;
       // The last row needs real scroll range, not just a scroll request. Keep
       // the reservation for this editing session so Safari cannot clamp it away.
       scroller.style.setProperty(
         "--outline-keyboard-space",
-        `${Math.max(0, scroller.getBoundingClientRect().bottom - bottom)}px`,
+        `${Math.max(0, scroller.getBoundingClientRect().bottom - bottom + gap)}px`,
       );
       if (bottom - top < caretHeight) return;
+      // Don't nudge a line that Safari already exposed just to add padding.
       const delta =
         y > bottom
-          ? y - bottom
+          ? y - bottom + gap
           : y - caretHeight < top
-            ? y - caretHeight - top
+            ? y - caretHeight - top - gap
             : 0;
       if (Math.abs(delta) >= 1)
         scroller.scrollBy({ top: delta, behavior: "instant" });
@@ -445,8 +447,35 @@ export function MobileActionsBar({
     };
   }, [editing, findFocusedId]);
   useLayoutEffect(() => {
-    reconcileCaret.current?.();
-  }, [height, offsetTop]);
+    // WebKit pans fixed elements before publishing visualViewport.offsetTop.
+    // Don't paint the bar above the caret while the two disagree.
+    const frame = barRef.current?.parentElement;
+    if (!frame) return;
+    // With only one line, put controls in the opposite half of the screen.
+    // Narrowing the outline would rewrap and remeasure every virtual row.
+    const place = () => {
+      const editor = document.activeElement;
+      if (height < 76 && editor instanceof HTMLElement) {
+        frame.dataset.alongside =
+          caretPosition(editor).x < window.innerWidth / 2 ? "right" : "left";
+      } else delete frame.dataset.alongside;
+    };
+    place();
+    if (height < 76) document.addEventListener("selectionchange", place);
+    if (frame.getBoundingClientRect().top < -1)
+      frame.removeAttribute("data-aligned");
+    const raf = requestAnimationFrame(() => {
+      frame.toggleAttribute(
+        "data-aligned",
+        frame.getBoundingClientRect().top >= -1,
+      );
+      reconcileCaret.current?.();
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("selectionchange", place);
+    };
+  }, [editing, height, offsetTop]);
 
   // Presence gate: a mouse user never mounts the bar. Visibility gate: no bar
   // without a focused bullet, so every action has a valid target by construction.
@@ -458,20 +487,24 @@ export function MobileActionsBar({
     // Follow viewport changes directly, without a second CSS animation lagging
     // behind the keyboard's own animation.
     <div
-      className="pointer-events-none fixed inset-x-0 z-40 flex items-end justify-center px-3"
+      data-short-keyboard={
+        height < 140 ? (offsetTop >= 60 ? "panned" : "collapse") : undefined
+      }
+      className="pointer-events-none invisible fixed inset-x-0 z-40 flex items-end justify-center px-3 data-aligned:visible"
       style={{
         top: offsetTop,
         height,
         paddingLeft: "max(12px, env(safe-area-inset-left))",
         paddingRight: "max(12px, env(safe-area-inset-right))",
         paddingBottom:
-          height + offsetTop >= window.innerHeight
+          height >= 140 && height + offsetTop >= window.innerHeight
             ? "env(safe-area-inset-bottom)"
             : undefined,
       }}
     >
       <div
         ref={barRef}
+        hidden={height < 44}
         role="toolbar"
         aria-label={formatActive ? "Format selection" : "Editing actions"}
         data-mobile-bar
