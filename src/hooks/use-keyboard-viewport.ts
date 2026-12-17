@@ -24,6 +24,9 @@ export function softwareKeyboardOpen(viewport: VisualViewport): boolean {
 export function useKeyboardViewport() {
   const { height } = useViewportSize();
   const [offsetTop, setOffsetTop] = useState(0);
+  const [zoomed, setZoomed] = useState(
+    () => (globalThis.visualViewport?.scale ?? 1) !== 1,
+  );
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -32,6 +35,7 @@ export function useKeyboardViewport() {
     let raf = 0;
     const update = () => {
       raf = 0;
+      setZoomed(vv.scale !== 1);
       // Match Adobe's sizing policy: pinch zoom must not move the toolbar frame.
       if (vv.scale > 1) return;
       setOffsetTop(Math.max(0, vv.offsetTop));
@@ -51,5 +55,5 @@ export function useKeyboardViewport() {
     };
   }, []);
 
-  return { height, offsetTop };
+  return { height, offsetTop, zoomed };
 }

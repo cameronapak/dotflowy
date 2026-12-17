@@ -195,6 +195,36 @@ test.describe("narrow-screen drawers", () => {
     await expect(editor(page)).toBeFocused();
   });
 
+  test("commands extend behind the iPhone accessory but the selected row clears it", async ({
+    page,
+  }) => {
+    await load(page);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "userAgent", { value: "iPhone" });
+      Object.defineProperty(window, "outerWidth", { value: 402 });
+      Object.defineProperty(window, "outerHeight", { value: 874 });
+    });
+    await editor(page).tap();
+    await setVisualViewport(page, 384, 302);
+    await page.keyboard.type("/");
+    await expect(suggestions(page)).toHaveCSS("opacity", "1");
+    const bottom = () =>
+      suggestions(page).evaluate((el) => el.getBoundingClientRect().bottom);
+    // Synthetic Safari coordinates verify layout, not native WebKit painting.
+    await expect.poll(bottom).toBe(302 + 484);
+    await page.keyboard.press("ArrowUp");
+    const last = page.getByRole("option").last();
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(() => last.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(302 + 384);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "scale", { value: 1.5 });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    await expect.poll(bottom).toBe(302 + 384);
+  });
+
   test("typing suggestions replace the toolbar, scroll options, and dismiss outside", async ({
     page,
   }) => {
@@ -777,7 +807,8 @@ test.describe("narrow-screen drawers", () => {
     await load(page);
     await editor(page).tap();
     await page.keyboard.type("/");
-    await expect(drawer(page)).toBeVisible();
+    // Measure the touch origin after the option finishes sliding into place.
+    await settleDrawer(page);
     const scroll = page.locator(".typing-suggestions-scroll");
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollHeight > el.clientHeight))

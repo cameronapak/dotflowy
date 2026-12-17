@@ -82,6 +82,23 @@ per OS version; chasing them would rot). Two de-duplications keep it from readin
 right below it. On platforms without an accessory bar (Android, desktop-touch) the same floating capsule still
 reads well — it assumes no system bar beneath it, unlike a flat full-width edge bar.
 
+**Scrolling behind the accessory.** While the outline shows typing suggestions,
+the list replaces the toolbar. WebKit clips fixed layers at the visual viewport.
+Use an absolute portal at the native pan offset and allow overflow on the body
+only while that portal is open. Keep the root and editor shell locked (ADR 0077).
+Extend the panel and its scroll tail equally so the caret keeps its space and
+the last command and keyboard highlight can clear the glass.
+
+WebKit exposes no accessory bounds. The iOS 27.3 simulator measurements below
+are in CSS pixels from the web content origin. Require a matching portrait
+screen, mode and visual height at normal scale. Other geometries, landscape,
+pinch zoom and Quick add retain the existing fixed frame.
+
+| Outer size       | Safari height | Installed height | Keyboard starts |
+| ---------------- | ------------: | ---------------: | --------------: |
+| Duo 466 × 678    |           272 |              306 |             374 |
+| 17 Pro 402 × 874 |           384 |              416 |             484 |
+
 **Solid surface.** The capsule uses the [header's opaque surface](../../DESIGN.md#elevation--depth) and the
 shared soft chrome shadow (ADR 0076, issue #581); nothing behind it is blurred.
 Keep the surface separate from the horizontally scrolling controls so its edge

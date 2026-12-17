@@ -3191,6 +3191,17 @@ body:has([data-alongside="left"]) > .typing-suggestions-viewport {
   pointer-events: none;
 }
 
+/* WebKit clips fixed layers at the accessory and the body at its layout edge.
+   Let only the portal paint past that edge. The root and shell stay locked. */
+body:has(> .typing-suggestions-viewport[data-underlap]) {
+  overflow: visible;
+}
+
+.typing-suggestions-viewport[data-underlap] {
+  position: absolute;
+  overflow: clip;
+}
+
 .typing-suggestions {
   width: 100%;
   display: flex;
@@ -3209,7 +3220,10 @@ body:has([data-alongside="left"]) > .typing-suggestions-viewport {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-block: calc(4px + var(--scroll-fade-size));
+  padding-bottom: var(--accessory-underlap);
+  --edge: calc(4px + var(--scroll-fade-size));
+  scroll-padding-block: var(--edge)
+    calc(var(--edge) + var(--accessory-underlap));
 }
 
 .typing-suggestions [role="option"] {

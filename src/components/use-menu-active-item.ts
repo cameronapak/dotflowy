@@ -48,11 +48,11 @@ export function useMenuActiveItem({
     // out of a fixed accessory. Arrow navigation should move only the option list.
     const option = item.getBoundingClientRect();
     const viewport = body.getBoundingClientRect();
-    const padding = parseFloat(getComputedStyle(body).scrollPaddingTop);
-    if (option.top < viewport.top + padding)
-      body.scrollTop += option.top - viewport.top - padding;
-    else if (option.bottom > viewport.bottom - padding)
-      body.scrollTop += option.bottom - viewport.bottom + padding;
+    const style = getComputedStyle(body);
+    const top = viewport.top + parseFloat(style.scrollPaddingTop);
+    const bottom = viewport.bottom - parseFloat(style.scrollPaddingBottom);
+    if (option.top < top) body.scrollTop += option.top - top;
+    else if (option.bottom > bottom) body.scrollTop += option.bottom - bottom;
   }, [activeIndex, itemCount]);
 
   return {

@@ -3,13 +3,42 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { getOutlineScroller } from "../data/outline-scroll";
-import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
+import {
+  softwareKeyboardOpen,
+  useKeyboardViewport,
+} from "../hooks/use-keyboard-viewport";
 import { caretPosition } from "./caret-menu-utils";
 
 /** Three 44px rows and the list's 8px padding, leaving an editing line on
  * unusually short visual viewports. Also used to budget Quick-add's draft. */
 export function typingSuggestionsHeight(height: number) {
   return Math.max(0, Math.min(140, height - 48));
+}
+
+// WebKit doesn't expose the accessory frame. Only extend to a measured
+// keyboard edge for a matching portrait viewport (iOS 27.3, ADR 0030).
+function accessoryUnderlap(height: number) {
+  const vv = window.visualViewport;
+  if (
+    !vv ||
+    !navigator.userAgent.includes("iPhone") ||
+    !softwareKeyboardOpen(vv)
+  )
+    return 0;
+  const standalone = matchMedia("(display-mode: standalone)").matches;
+  if (
+    window.outerWidth === 466 &&
+    window.outerHeight === 678 &&
+    Math.round(height) === (standalone ? 306 : 272)
+  )
+    return 374 - height;
+  if (
+    window.outerWidth === 402 &&
+    window.outerHeight === 874 &&
+    Math.round(height) === (standalone ? 416 : 384)
+  )
+    return 484 - height;
+  return 0;
 }
 
 /** A keyboard accessory, not a dialog. It never locks the page or moves focus. */
@@ -22,13 +51,14 @@ export function TypingSuggestions({
   getEditor: () => HTMLElement | null;
   onDismiss: () => void;
 }) {
-  const { height, offsetTop } = useKeyboardViewport();
+  const { height, offsetTop, zoomed } = useKeyboardViewport();
   const bodyRef = useRef<HTMLDivElement>(null);
   const present = useIsPresent();
   const reducedMotion = useReducedMotion();
   const editor = getEditor();
   const capture = editor?.closest<HTMLElement>(".quick-add-popup");
   const short = !capture && height < 140;
+  const underlap = capture || zoomed ? 0 : accessoryUnderlap(height);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -78,7 +108,16 @@ export function TypingSuggestions({
       cancelAnimationFrame(frame);
       resize.disconnect();
     };
-  }, [present, editor, capture, height, offsetTop, children, reducedMotion]);
+  }, [
+    present,
+    editor,
+    capture,
+    height,
+    offsetTop,
+    underlap,
+    children,
+    reducedMotion,
+  ]);
 
   useEffect(() => {
     if (!present) return;
@@ -94,10 +133,17 @@ export function TypingSuggestions({
     return () => document.removeEventListener("pointerdown", dismissOutside);
   }, [present, editor, onDismiss]);
 
+  const frameStyle = {
+    // A slash can mount the portal after Safari has already panned.
+    top: underlap ? window.visualViewport?.offsetTop : offsetTop,
+    height: height + underlap,
+    "--accessory-underlap": `${underlap}px`,
+  };
   return createPortal(
     <div
       className="typing-suggestions-viewport"
-      style={{ top: offsetTop, height }}
+      data-underlap={underlap || undefined}
+      style={frameStyle}
     >
       <motion.div
         ref={bodyRef}
@@ -118,9 +164,9 @@ export function TypingSuggestions({
         style={{
           maxHeight: short
             ? Math.max(0, height < 76 ? height : height - 32)
-            : typingSuggestionsHeight(height),
+            : typingSuggestionsHeight(height) + underlap,
           marginBottom:
-            !short && height + offsetTop >= window.innerHeight
+            !underlap && !short && height + offsetTop >= window.innerHeight
               ? "env(safe-area-inset-bottom)"
               : 0,
         }}
