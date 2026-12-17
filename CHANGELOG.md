@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.4
+
+### Patch Changes
+
+- d836b8c: Editing a low bullet in Safari no longer scrolls the outline twice as the keyboard opens. In landscape, the toolbar and suggestions leave room for the line you're typing.
+
 ## 3.32.3
 
 ### Patch Changes
