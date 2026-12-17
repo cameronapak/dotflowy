@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.3
+
+### Patch Changes
+
+- 0de84e8: Fixed clipped breadcrumbs and toolbar buttons in the installed desktop app when the title bar is collapsed.
+
 ## 3.32.2
 
 ### Patch Changes
