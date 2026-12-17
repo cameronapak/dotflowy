@@ -42,7 +42,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
   // closes the band, scroll the outline by each frame's height change so the
   // rows below stay where they are instead of sliding under the finger.
   const bandRef = useRef<HTMLDivElement>(null);
-  const anchorRows = useRef({ active: false, height: 0 });
+  const anchorRows = useRef({ active: false, height: 0, carry: 0 });
   const followBand = useCallback((latest?: { height?: string | number }) => {
     const band = bandRef.current;
     const anchor = anchorRows.current;
@@ -51,8 +51,18 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     // still holds the previous frame's. "auto" (reduced motion) is NaN here.
     const animated = Number(latest?.height);
     const height = Number.isFinite(animated) ? animated : band.offsetHeight;
-    if (anchor.active)
-      getOutlineScroller()?.scrollBy(0, height - anchor.height);
+    const scroller = anchor.active ? getOutlineScroller() : null;
+    if (scroller) {
+      // scrollTop snaps to whole pixels, so each frame's fractional step is
+      // rounded. Carry what didn't move into the next frame; otherwise the
+      // rounding adds up and the rows end a pixel or two from where they were.
+      // A larger shortfall means the scroller hit its end; don't replay that.
+      const want = height - anchor.height + anchor.carry;
+      const before = scroller.scrollTop;
+      scroller.scrollBy(0, want);
+      const rest = want - (scroller.scrollTop - before);
+      anchor.carry = Math.abs(rest) < 1 ? rest : 0;
+    }
     anchor.height = height;
   }, []);
   // The band initially uses its natural document height until the layout effects
@@ -144,6 +154,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         anchorRows.current.active = !!contentRef.current?.querySelector(
           "[data-subheader-anchor-rows]",
         );
+        if (!anchorRows.current.active) anchorRows.current.carry = 0;
         if (snapOpen) setBand((current) => ({ ...current, snapOpen: false }));
       }}
       className="overflow-hidden bg-background"
