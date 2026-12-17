@@ -1,5 +1,13 @@
 # dotflowy
 
+## 3.32.5
+
+### Patch Changes
+
+- 5cd1c95: Active tags stand out throughout the outline. Click a tag to see it move toward the filter bar, then click it again to remove just that filter.
+
+  Long tags wrap on narrow screens. You can pinch to zoom, and Find keeps its results in place while the sheet closes.
+
 ## 3.32.4
 
 ### Patch Changes
