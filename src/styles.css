@@ -644,8 +644,15 @@
     -webkit-app-region: no-drag;
   }
 
+  /* In the native row, only individual controls need a surface. */
+  .outline-header-desktop .desktop-tools {
+    padding-block: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
   .outline-header-desktop button {
-    max-height: env(titlebar-area-height, 100%);
+    max-height: min(28px, calc(env(titlebar-area-height) - 6px));
   }
 
   /* The full-window presentation covers the outline's draggable header. */
