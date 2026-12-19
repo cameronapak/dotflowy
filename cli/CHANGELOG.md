@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.6.0
+
+### Minor Changes
+
+- 29dba51: Download a standalone Linux x64 (glibc) CLI from the GitHub Release without installing Node or Bun. It shares your existing login with the npm CLI. Verify the archive with its `.sha256` file before extracting it.
+
 ## 0.5.2
 
 ### Patch Changes
