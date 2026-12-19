@@ -1,5 +1,14 @@
 # dotflowy
 
+## 3.33.0
+
+### Minor Changes
+
+- cf8b0d7: Hover over a source icon to see when the note was created and find other notes from that app. When Amp supplies a conversation link, you can also open the original thread with its existing access permissions.
+- cf8b0d7: Select a note’s source icon to find other notes from that app, or type `from:` in Find to choose a source. Save searches like `from:sandbar` or `from:amp release` to use them again.
+- b72c7ce: Turn on Day Stream in Settings → Experiments to scroll between daily notes. The calendar keeps the day in view as you scroll. Choose whether to show, fold, or skip empty days. Browsing a date never creates a note.
+- cf8b0d7: Connect Voicenotes in Settings → Experiments on Pro or Founding. Each new AI summary lands in your Daily note as an expandable bullet. Select its waveform or search `from:voicenotes` to find it again.
+
 ## 3.32.11
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.8.0
+
+### Minor Changes
+
+- cf8b0d7: Pass `--source-url` with `--source-app Amp` when creating notes to link back to the original Amp conversation.
+
 ## 0.7.1
 
 ### Patch Changes
