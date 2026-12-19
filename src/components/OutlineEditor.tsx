@@ -269,6 +269,7 @@ import {
   ResponsiveMenuItem as DropdownMenuItem,
   ResponsiveMenuTrigger as DropdownMenuTrigger,
 } from "./ui/responsive-menu";
+import { Separator } from "./ui/separator";
 import { Sheet, SheetContent } from "./ui/sheet";
 import { atLineStart } from "./use-bullet-keymap";
 import { useCompletionTransition } from "./use-completion-transition";
@@ -324,7 +325,7 @@ const ROW_ESTIMATE = 36;
 // of the next section's title peeks above the bottom of a section's page.
 const STREAM_CHUNK = 14;
 const STREAM_PEEK = 96;
-const STREAM_ESTIMATE = { title: 72, placeholder: 120, fold: 44, end: 0 };
+const STREAM_ESTIMATE = { title: 72, placeholder: 120, fold: 44, end: 60 };
 
 /** Reveal one node within the horizontal outline canvas without moving the
  * window vertically. The row, not only its text, is the readable unit. */
@@ -1059,30 +1060,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    let height = scroller.clientHeight;
     const measure = () => {
-      // Resizing changes estimates for unmounted days too. Preserve the
-      // focused row before those page heights change underneath its caret.
-      if (
-        stream &&
-        scroller.clientHeight !== height &&
-        !titleAnchorRef.current &&
-        !heldRef.current
-      ) {
-        const focused =
-          document.activeElement?.closest<HTMLElement>("li[data-index]");
-        const item =
-          focused?.parentElement === listRef.current
-            ? itemsRef.current[Number(focused.dataset.index)]
-            : undefined;
-        if (item && focused)
-          heldRef.current = {
-            key: item.key,
-            top: focused.getBoundingClientRect().top,
-            scrollY: scroller.scrollTop,
-          };
-      }
-      height = scroller.clientHeight;
       const el = listRef.current;
       if (el)
         setScrollMargin(
@@ -1090,7 +1068,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
             scroller.getBoundingClientRect().top +
             scroller.scrollTop,
         );
-      setViewportHeight(height);
+      setViewportHeight(scroller.clientHeight);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -1199,7 +1177,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           above +=
             prior.kind === "row" ? ROW_ESTIMATE : STREAM_ESTIMATE[prior.kind];
         }
-        return Math.max(0, streamPage - above);
+        return Math.max(
+          i < items.length - 1 ? STREAM_ESTIMATE.end : 0,
+          streamPage - above,
+        );
       },
     }),
     [items, sectionStarts, streamPage],
@@ -1296,8 +1277,19 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       const focused =
         document.activeElement?.closest<HTMLElement>("li[data-index]");
       const editing = document.activeElement?.matches(".node-text");
-      if (editing && focused) return item.index < Number(focused.dataset.index);
-      return item.start < (instance.scrollOffset ?? 0);
+      const offset = instance.scrollOffset ?? 0;
+      if (editing && focused) {
+        // Streams keep an offscreen editor mounted. Once the reader has
+        // scrolled away, that editor no longer owns the viewport.
+        const row = instance.measurementsCache[Number(focused.dataset.index)];
+        if (
+          row &&
+          row.end > offset &&
+          row.start < offset + (instance.scrollRect?.height ?? 0)
+        )
+          return item.index < row.index;
+      }
+      return item.start < offset;
     };
     return () => {
       virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
@@ -1432,7 +1424,62 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const streamRef = useRef(stream);
   const snapshotRef = useRef(streamSnapshot);
   const rangeRef = useRef(range);
+  const previousWindow = useRef({ virtualItems, viewportHeight });
   useLayoutEffect(() => {
+    // A synced branch change or a resize can move rows without a single
+    // ResizeObserver delivery. Recover their position from the last paint.
+    const previous = previousWindow.current;
+    const resized = previous.viewportHeight !== viewportHeight;
+    const scroller = scrollRef.current;
+    const held = heldRef.current;
+    if (held && !rowIndex.has(held.key)) {
+      // A prepend can coincide with a placeholder becoming a title, or
+      // reverting on rollback. The section still owns the same position.
+      const old = itemsRef.current.find((item) => item.key === held.key);
+      const replacement =
+        old?.kind === "placeholder" || old?.kind === "title"
+          ? sectionStarts.get(old.section)
+          : undefined;
+      if (replacement !== undefined) held.key = items[replacement]!.key;
+      else heldRef.current = null;
+    }
+    if (
+      stream &&
+      scroller &&
+      !titleAnchorRef.current &&
+      !heldRef.current &&
+      // A reorder moves the dropped row, not the reading position.
+      (resized || items.length !== itemsRef.current.length)
+    ) {
+      const scrollY = scroller.scrollTop;
+      const focus = findFocusedId();
+      const visible = previous.virtualItems.filter(({ index, start, end }) => {
+        const old = itemsRef.current[index];
+        return (
+          old &&
+          old.kind !== "end" &&
+          old.kind !== "fold" &&
+          rowIndex.has(old.key) &&
+          end > scrollY &&
+          start < scrollY + previous.viewportHeight
+        );
+      });
+      const reading =
+        visible.find((row) => row.key === focus) ??
+        visible.find((row) => row.start >= scrollY) ??
+        visible[0];
+      if (
+        reading &&
+        (resized || rowIndex.get(String(reading.key)) !== reading.index)
+      ) {
+        heldRef.current = {
+          key: String(reading.key),
+          top: scroller.getBoundingClientRect().top + reading.start - scrollY,
+          scrollY,
+        };
+      }
+    }
+    previousWindow.current = { virtualItems, viewportHeight };
     itemsRef.current = items;
     sectionStartsRef.current = sectionStarts;
     streamRef.current = stream;
@@ -1606,7 +1653,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       scroller.scrollBy({ top: delta, behavior: "instant" });
     if (held) held.scrollY = scroller.scrollTop;
     if (anchor?.focusKey) {
-      const focus = refs.get(anchor.focusKey);
+      const focus =
+        items[i]?.kind === "placeholder" && items[i].key === anchor.focusKey
+          ? el?.querySelector<HTMLElement>("[data-stream-entry]")
+          : refs.get(anchor.focusKey);
       if (focus) {
         focus.focus({ preventScroll: true });
         placeCaretAtEnd(focus);
@@ -1628,23 +1678,70 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       if (inView) setStreamView({ anchor: stream.anchor, inView });
     };
     let touching = false;
+    let swiping = false;
     let pointing = false;
     let settle = 0;
     resetScrollGestureRef.current = () => {
       touching = false;
+      swiping = false;
       pointing = false;
       deferPrependRef.current = false;
       window.clearTimeout(settle);
     };
-    const markGesture = () => {
-      releaseTitle();
+    const markGesture = (event: WheelEvent | TouchEvent) => {
+      swiping = event.type === "touchmove";
+      // A passive wheel listener can already see the new position. Release
+      // the landing before notifying the virtualizer or its synchronous
+      // render will pull the reader back to the title.
+      if (releaseTitle()) observeScrollRef.current?.(scroller.scrollTop, true);
       // The user scrolling ends a `?day=` restore: the URL follows them now.
       restoringDayRef.current = null;
+      // A continuous wheel gesture can outlast the whole loaded window.
+      // Load ahead without waiting for idle, except during touch or drag.
+      if ("deltaY" in event && event.deltaY < 0 && !touching && !pointing) {
+        deferPrependRef.current = false;
+        maybeExtend();
+      }
     };
     const onSettled = () => {
       if (touching || pointing) return;
+      swiping = false;
       deferPrependRef.current = false;
       maybeExtend();
+    };
+    const settleGesture = () => {
+      window.clearTimeout(settle);
+      // A mobile keyboard can still send text to a virtualized editor after
+      // a swipe. End editing without picking a new destination for the user.
+      const editor = document.activeElement;
+      if (
+        swiping &&
+        getEditorFeatures().dayStream &&
+        editor instanceof HTMLElement &&
+        editor.isContentEditable &&
+        scroller.contains(editor)
+      ) {
+        const rect = editor.getBoundingClientRect();
+        const bounds = scroller.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const bottom = viewport
+          ? viewport.offsetTop + viewport.height
+          : innerHeight;
+        if (
+          rect.bottom <= Math.max(bounds.top, viewport?.offsetTop ?? 0) ||
+          rect.top >= Math.min(bounds.bottom, bottom)
+        ) {
+          editor.blur();
+          // WebKit can still insert text at a retained selection after blur.
+          const selection = window.getSelection();
+          if (selection && editor.contains(selection.anchorNode))
+            selection.removeAllRanges();
+        }
+      }
+      // At the loaded edge there's no more momentum to interrupt. Give the
+      // next swipe room even if it arrives before the idle timer would fire.
+      if (swiping && scroller.scrollTop === 0) onSettled();
+      else settle = window.setTimeout(onSettled, 180);
     };
     const onScroll = () => {
       // A scrollbar drag or keyboard scroll can continue without another
@@ -1663,19 +1760,18 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       deferPrependRef.current = true;
       publish();
       maybeExtend();
-      window.clearTimeout(settle);
-      settle = window.setTimeout(onSettled, 180);
+      settleGesture();
     };
     const onTouchStart = () => {
       touching = true;
+      swiping = false;
       heldRef.current = null;
       deferPrependRef.current = true;
       window.clearTimeout(settle);
     };
     const onTouchEnd = () => {
       touching = false;
-      window.clearTimeout(settle);
-      settle = window.setTimeout(onSettled, 180);
+      settleGesture();
     };
     const onEdit = (e: Event) => {
       if (!(e.target instanceof HTMLElement && e.target.isContentEditable))
@@ -1756,8 +1852,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     };
     const onPointerEnd = () => {
       pointing = false;
-      window.clearTimeout(settle);
-      settle = window.setTimeout(onSettled, 180);
+      settleGesture();
     };
     window.addEventListener("pointerdown", onPointer, true);
     window.addEventListener("pointerup", onPointerEnd, true);
@@ -1932,6 +2027,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // its seeded entry line. The typed text moves into the new row, and the
   // caret follows it.
   const writingRef = useRef(new Set<string>());
+  const [drafts] = useState(() => new Map<string, string>());
   // Typing holds still waiting on a day's creation; unmount cancels them.
   const holdsRef = useRef(new Set<() => void>());
   useEffect(() => {
@@ -1950,7 +2046,6 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       // nowhere, so a fast typist loses nothing. The hold belongs to this one
       // editing interaction: a click, or focus landing anywhere else, ends it
       // and leaves the caret where the user put it.
-      let held = "";
       let holding = true;
       const hold = (e: KeyboardEvent) => {
         const active = document.activeElement;
@@ -1958,7 +2053,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         if (active && active !== document.body) return endHold();
         if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
         e.preventDefault();
-        held += e.key;
+        drafts.set(section, (drafts.get(section) ?? "") + e.key);
       };
       const onFocusIn = (e: FocusEvent) => {
         if (e.target !== el) endHold();
@@ -1968,11 +2063,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         holding = false;
         document.removeEventListener("keydown", hold, true);
         document.removeEventListener("pointerdown", endHold, true);
+        document.removeEventListener("wheel", endHold, true);
         document.removeEventListener("focusin", onFocusIn, true);
         holdsRef.current.delete(endHold);
       };
       document.addEventListener("keydown", hold, true);
       document.addEventListener("pointerdown", endHold, true);
+      document.addEventListener("wheel", endHold, {
+        capture: true,
+        passive: true,
+      });
       document.addEventListener("focusin", onFocusIn, true);
       holdsRef.current.add(endHold);
       const release = () => {
@@ -1984,8 +2084,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       };
       const finish = (entryId: string) => {
         const keepCaret = release();
-        const text = (el.textContent ?? "") + held;
-        setViewSectionRoot(stream.resolve(section));
+        const text = drafts.get(section) ?? "";
+        drafts.delete(section);
         setExpanded((prev) =>
           prev.has(section) ? prev : new Set(prev).add(section),
         );
@@ -1995,6 +2095,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         if (mounted && mounted !== document.activeElement)
           mounted.textContent = text;
         if (keepCaret) {
+          setViewSectionRoot(stream.resolve(section));
           commands.setPendingFocus(entryId, text.length);
           if (mounted) {
             mounted.focus();
@@ -2013,12 +2114,15 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         finish(entryId);
         return;
       }
+      const placeholder =
+        itemsRef.current[sectionStartsRef.current.get(section)!];
       void stream.create(section).then((created) => {
         if (created) finish(created.entryId);
-        else release();
+        else if (release() && !el.isConnected)
+          jumpToSection(section, placeholder?.key);
       });
     },
-    [stream, commands, refs, pendingFocus],
+    [stream, commands, refs, pendingFocus, drafts, jumpToSection],
   );
 
   const renderStreamItem = (
@@ -2063,20 +2167,26 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           {...shell}
         >
           <StreamPlaceholderTitle stream={stream} section={item.section} />
-          <StreamEntryLine section={item.section} onWrite={writeIntoSection} />
+          <StreamEntryLine
+            section={item.section}
+            title={stream.placeholderTitle(item.section)}
+            drafts={drafts}
+            onWrite={writeIntoSection}
+          />
         </StreamShell>
       );
     }
     if (item.kind === "end") {
-      // Top the section up to one screen, minus a peek of the next title.
+      // Short days already have room for the divider in their page filler.
+      const hasNext = index < items.length - 1;
       const first = sectionStarts.get(item.section);
       const cache = virtualizer.measurementsCache;
       const from = first === undefined ? undefined : cache[first];
       const to = cache[index];
-      const pad =
-        from && to
-          ? Math.max(0, Math.round(streamPage - (to.start - from.start)))
-          : 0;
+      const pad = Math.max(
+        hasNext ? STREAM_ESTIMATE.end : 0,
+        from && to ? Math.round(streamPage - (to.start - from.start)) : 0,
+      );
       return (
         <StreamShell
           key={item.key}
@@ -2088,9 +2198,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           {item.emptyNodeId ? (
             <StreamEntryLine
               section={item.section}
+              title={stream.placeholderTitle(item.section)}
+              drafts={drafts}
               onWrite={writeIntoSection}
             />
           ) : null}
+          {hasNext ? <Separator className="absolute bottom-4" /> : null}
         </StreamShell>
       );
     }
@@ -2150,7 +2263,13 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         <DailyNavigationProgress />
       </div>
       {!embedded && presentationReady && !spotlight && <InstallInvitation />}
-      <div className="outline-scroll" ref={scrollRef}>
+      {/* Native anchoring can already have moved a focused row by the time
+          the stream measures it, applying the same correction twice. */}
+      <div
+        className="outline-scroll"
+        ref={scrollRef}
+        style={stream ? { overflowAnchor: "none" } : undefined}
+      >
         {/* Tag chips live inside the bullets' contentEditable, so the click that
           filters is captured here (mousedown blocks the editing caret). */}
         <div

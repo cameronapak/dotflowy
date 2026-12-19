@@ -11,12 +11,18 @@
 // + the day + the optional seed. The fast path (today already in the local
 // replica) stays synchronous-quick with no scaffold round-trip. See daily-index.ts.
 
+import { Effect } from "effect";
 import { toast } from "sonner";
 
 import type { PluginContext } from "../types";
 
 import { setRestoreProgress } from "../../components/history-restore-opener";
-import { getAppliedSeq, resyncNodes } from "../../data/collection";
+import { waitForPendingWritesE } from "../../data/api";
+import {
+  getAppliedSeq,
+  resyncNodes,
+  waitForSeqStrictE,
+} from "../../data/collection";
 import {
   dayKeyToScaffoldChain,
   dayKeyToWeekKey,
@@ -75,15 +81,20 @@ function hasNode(id: string): boolean {
 /** One atomic claim for a scaffold/day key: the authoritative id, whether this
  *  caller won it, and whether its node row is already local. The fast path (a
  *  known-and-present mapping) skips the network round-trip entirely. */
-async function claimScaffoldNode(
-  key: string,
-): Promise<{ id: string; won: boolean; present: boolean }> {
+type ScaffoldClaim = {
+  key: string;
+  id: string;
+  won: boolean;
+  present: boolean;
+};
+
+async function claimScaffoldNode(key: string): Promise<ScaffoldClaim> {
   const existing = getMappedId(key);
   if (existing && hasNode(existing))
-    return { id: existing, won: false, present: true };
+    return { key, id: existing, won: false, present: true };
   const candidate = createId();
   const { winner, won } = await claimMapping(key, candidate);
-  return { id: winner, won, present: hasNode(winner) };
+  return { key, id: winner, won, present: hasNode(winner) };
 }
 
 // --- scaffold cascade (issue #271): Daily > YYYY > Month > Week > Day --------
@@ -158,15 +169,16 @@ type GetOrCreateResult = { id: string } | { id: null; cause: unknown };
  * parents-first + the sorted-inserted day + the optional seed.
  */
 async function materializeNewDay(
-  container: { id: string; won: boolean; present: boolean },
-  day: { id: string; won: boolean; present: boolean },
-  key: string,
+  container: ScaffoldClaim,
+  day: ScaffoldClaim,
+  indexedSeq: number,
   seedEntryLine: boolean,
-  expectedSeq: number,
 ): Promise<GetOrCreateResult> {
   // The day is absent -> derive + claim its Y/M/W chain (concurrently). A
   // non-calendar key (defensive) lands the day directly under the container.
-  const chain = dayKeyToScaffoldChain(key, getEditorFeatures().weekStart);
+  const { key } = day;
+  const { weekStart } = getEditorFeatures();
+  const chain = dayKeyToScaffoldChain(key, weekStart);
   const levels = chain
     ? await Promise.all([
         claimScaffoldNode(chain.yearKey),
@@ -176,11 +188,44 @@ async function materializeNewDay(
     : null;
   const [year, month, week] = levels ?? [null, null, null];
 
+  // Re-drain after each wait: typing can enqueue another edit during an echo
+  // or index read. Peer nodes sync without their KV identities, so only use
+  // an index fetched at the applied cursor. Bound the entire preparation,
+  // never retry the guarded batch itself.
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const acknowledged = yield* waitForPendingWritesE;
+      const applied = getAppliedSeq();
+      if (applied < acknowledged) {
+        yield* waitForSeqStrictE(acknowledged);
+        return false;
+      }
+      if (applied !== indexedSeq) {
+        yield* Effect.tryPromise(() => refreshDailyIndex({ strict: true }));
+        indexedSeq = applied;
+        return false;
+      }
+      return true;
+    }).pipe(
+      Effect.repeat({ until: (ready) => ready }),
+      Effect.timeout("8 seconds"),
+    ),
+  );
+  const claimed = [container, day, ...(levels ?? [])];
+  if (
+    getEditorFeatures().weekStart !== weekStart ||
+    getAppliedSeq() !== indexedSeq ||
+    claimed.some(
+      (c) => getMappedId(c.key) !== c.id || getKeyForNode(c.id) !== c.key,
+    )
+  )
+    return {
+      id: null,
+      cause: new Error("Calendar changed during day creation"),
+    };
+
   // One resync when any lost-claim node isn't local yet; materialization below
   // (upsert under the claimed id) is what guarantees correctness, so no waits.
-  const claimed = [container, day, year, month, week].filter(
-    (c): c is { id: string; won: boolean; present: boolean } => c != null,
-  );
   if (claimed.some((c) => !c.won && !c.present)) resyncNodes();
 
   const parentId = chain && week ? week.id : container.id;
@@ -222,7 +267,7 @@ async function materializeNewDay(
     // Seed the entry line in the SAME batch when a write-intent surface asked.
     if (seedEntryLine && !hasChildInLiveCollection(day.id))
       appendChild(day.id, null, "");
-  }, expectedSeq);
+  }, indexedSeq);
   // Phantom-success guard (#233): the optimistic overlay makes `hasNode(day.id)`
   // true the instant the batch applies, so returning the id off it would let a
   // caller `setMapping` + navigate to a day that VANISHES on a failed send. Gate
@@ -491,10 +536,10 @@ export async function getOrCreateDayResult(
     // With nothing in flight, the genuinely-durable fast path runs untouched.
     const joined = inFlightDays.get(key);
     if (joined) return joined;
-    // Canonicalization uses the server's index, not this replica. Refresh once
-    // afterward so placement and legacy migration see its updated mappings
-    // along with days created on other devices.
+    // Capture BEFORE the GET: even a change during the read can make its
+    // mappings too old for placement after the claims.
     await ensureWeekStartCanonical();
+    const indexedSeq = getAppliedSeq();
     await refreshDailyIndex();
     // Container + this day: independent per-key atomic claims, run concurrently
     // (finding 2/8a). The claim winner is authoritative; a loser reuses it.
@@ -505,7 +550,6 @@ export async function getOrCreateDayResult(
     // Nest any legacy flat days before placing this one (issue #271) -- its own
     // inline batch (deliberate: the new day must land in the migrated scaffold).
     await ensureDailyMigrated(container.id);
-    const expectedSeq = getAppliedSeq();
     // An EXISTING day (pre-migration flat OR already nested): reuse it, heal a
     // blank title + optional seed, and DO NOT mint Y/M/W scaffold beside it --
     // placement is the migration's job (finding 3).
@@ -523,9 +567,8 @@ export async function getOrCreateDayResult(
     const creating = materializeNewDay(
       container,
       day,
-      key,
+      indexedSeq,
       opts?.seedEntryLine ?? false,
-      expectedSeq,
     ).catch((cause): GetOrCreateResult => ({ id: null, cause }));
     inFlightDays.set(key, creating);
     void creating.finally(() => {
@@ -661,9 +704,7 @@ export async function getOrCreateScaffold(
     if (inFlight) return inFlight;
 
     const creating = (async (): Promise<GetOrCreateResult> => {
-      const claimed = [container, year, month, week].filter(
-        (c): c is { id: string; won: boolean; present: boolean } => c != null,
-      );
+      const claimed = [container, year, month, week].filter((c) => c != null);
       if (claimed.some((c) => !c.won && !c.present)) resyncNodes();
 
       const { persisted } = runStructuralTracked(() => {

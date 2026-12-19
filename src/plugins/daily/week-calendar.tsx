@@ -89,7 +89,7 @@ export function useVisibleDay() {
 }
 
 export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
-  const { weekStart, weekStrip } = useEditorFeatures();
+  const { dayStream, weekStart, weekStrip } = useEditorFeatures();
   useDateRouteAlias();
   const { dayKey, inStream } = useVisibleDay();
 
@@ -152,12 +152,18 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   if (!weekStrip || !dayKey || !visibleWeek || days.length !== 7) return null;
 
   const today = localDateKey();
-  const monthKey = weekKeyToMonthKey(visibleWeek);
-  const monthYear = monthKey
-    ? `${monthLabel(monthKey)} ${monthKeyToYearKey(monthKey)}`
-    : "";
-  const weekRange = weekLabel(visibleWeek);
   const paged = offset !== 0;
+  // A week can straddle months. Open the picker on the date we're showing.
+  const followDay = dayStream && inStream && !paged;
+  const monthKey = followDay
+    ? dayKey.slice(0, 7)
+    : weekKeyToMonthKey(visibleWeek);
+  const label = followDay
+    ? formatDateFull(dayKey)
+    : monthKey
+      ? `${monthLabel(monthKey)} ${monthKeyToYearKey(monthKey)}`
+      : "";
+  const weekRange = weekLabel(visibleWeek);
 
   const iconBtn =
     "flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:size-11";
@@ -187,6 +193,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           {monthKey ? (
             <MonthPickerButton
               monthKey={monthKey}
+              label={label}
               selectedDayKey={dayKey}
               weekStart={weekStart}
               getCtx={getCtx}
@@ -197,7 +204,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
               data-testid="week-calendar-month"
               className="truncate text-xs font-medium text-foreground"
             >
-              {monthYear}
+              {label}
             </span>
           )}
           <span

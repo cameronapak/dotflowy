@@ -3,15 +3,19 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   mockKeyboardViewport,
   openSeededOutline,
+  outlineRevealed,
   placeCaret,
+  recordDailyWrites,
   seedOutline,
   STANDARD_TREE,
   text,
   type ApiNode,
 } from "./fixtures";
 
-// Keep the stream journeys for its return, but do not enable a test-only bypass.
-test.skip(true, "Day stream is temporarily unavailable (ADR 0070)");
+const experiment = {
+  key: "experiment:day-stream",
+  value: { key: "experiment:day-stream", enabled: true },
+};
 
 // ADR 0070: a zoomed day note continues into the days around it. Fixed days far
 // from "now", so the stream around them is all Empty days but these two.
@@ -19,9 +23,8 @@ const DAY = "2030-06-12";
 const PREV = "2030-06-11";
 const NEXT = "2030-06-13";
 
-/** Model Done before navigation,
- * then restore the synthetic keyboard used by these caret-reveal journeys. */
-async function tapToday(page: Page) {
+/** The phone hides the week strip while the keyboard is up. Model Done. */
+async function dismissKeyboard(page: Page) {
   await page.evaluate(() => {
     Object.defineProperty(visualViewport, "height", {
       configurable: true,
@@ -29,6 +32,10 @@ async function tapToday(page: Page) {
     });
     visualViewport!.dispatchEvent(new Event("resize"));
   });
+}
+
+async function tapToday(page: Page) {
+  await dismissKeyboard(page);
   await page.getByRole("button", { name: "Today's daily note" }).tap();
   await page.evaluate(() => {
     Object.defineProperty(visualViewport, "height", {
@@ -47,6 +54,7 @@ const TREE = [
   { id: "dentist", parentId: "prev-day", prevSiblingId: null, text: "Dentist" },
 ];
 const KV = {
+  "account-prefs": [experiment],
   "daily-index": [
     { key: DAY, value: { key: DAY, nodeId: "the-day" } },
     { key: PREV, value: { key: PREV, nodeId: "prev-day" } },
@@ -225,6 +233,55 @@ test.describe("day navigation on touch", () => {
 
   test.beforeEach(async ({ page }) => mockKeyboardViewport(page));
 
+  test("swiping a focused entry out of view ends editing", async ({ page }) => {
+    await openDay(page);
+    await dismissKeyboard(page);
+    await expect(section(page, PREV, "title")).toBeAttached();
+    const editor = text(page, "standup");
+    await editor.tap();
+    await expect(editor).toBeFocused();
+    const scroll = page.locator(".outline-scroll");
+    await scroll.evaluate((el) => {
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      el.dispatchEvent(new Event("touchmove", { bubbles: true }));
+      el.scrollBy(0, -40);
+    });
+    await expect(editor).toBeInViewport();
+    await expect(editor).toBeFocused();
+    await scroll.evaluate((el) => {
+      el.dispatchEvent(new Event("touchend", { bubbles: true }));
+      el.scrollBy(0, -innerHeight);
+    });
+    await expect(editor).not.toBeInViewport();
+    await expect(page.locator('[contenteditable="true"]:focus')).toHaveCount(0);
+    await page.keyboard.insertText("x");
+    await expect(editor).toHaveText("Standup");
+  });
+
+  test("a second swipe can pass the loaded edge without waiting for idle", async ({
+    page,
+  }) => {
+    await openDay(page);
+    await dismissKeyboard(page);
+    await expect(section(page, PREV, "title")).toBeAttached();
+    await text(page, "standup").tap();
+    const scroll = page.locator(".outline-scroll");
+    await scroll.evaluate(async (el) => {
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      el.dispatchEvent(new Event("touchmove", { bubbles: true }));
+      el.scrollTop = 0;
+      await new Promise(requestAnimationFrame);
+      el.dispatchEvent(new Event("touchend", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+    });
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(844);
+    await scroll.dispatchEvent("touchend");
+  });
+
   for (const spotlight of [false, true]) {
     test(`Today owns the title until editing takes over, spotlight ${spotlight}`, async ({
       page,
@@ -304,6 +361,7 @@ test.describe("day navigation on touch", () => {
       await page.setViewportSize({ width: 390, height: 868 });
       await seated();
 
+      await dismissKeyboard(page);
       await pill(page, PREV).tap();
       await expect(section(page, PREV, "title")).toBeInViewport();
       await controller.injectExternalChange([
@@ -429,6 +487,7 @@ test.describe("day navigation on touch", () => {
         )
         .toBe("Entry 79 appended");
       await last.evaluate((el) => el.blur());
+      await dismissKeyboard(page);
       await pill(page, PREV).tap();
       await expect(page).toHaveURL(/day=2030-06-11/);
       // The node snapshot can beat daily-index on a cold direct focus=last
@@ -484,7 +543,7 @@ test.describe("day navigation on touch", () => {
         localStorage.setItem("dotflowy:spotlight", String(enabled));
       }, spotlight);
       await openSeededOutline(page, { anchorId: "alpha" });
-      // Hold the stream's settle until the covered caret is ready.
+      await page.getByRole("button", { name: "Today's daily note" }).waitFor();
       await page.clock.pauseAt(new Date("2030-06-12T12:00:01"));
       await tapToday(page);
       const editor = text(page, "standup");
@@ -504,7 +563,9 @@ test.describe("day navigation on touch", () => {
       // The fixture reserves 300px of the layout viewport for the keyboard.
       await page.setViewportSize({
         width: 390,
-        height: Math.ceil(caretBottom + 8 + 300),
+        // Aim inside the 58px toolbar even if the title gains a 26px line
+        // between focus and measurement. Verify actual coverage below.
+        height: Math.ceil(caretBottom + 32 + 300),
       });
       const caretClear = () =>
         editor.evaluate((el) => {
@@ -586,7 +647,7 @@ test.describe("day navigation on touch", () => {
         localStorage.setItem("dotflowy:spotlight", String(enabled));
       }, spotlight);
       await openSeededOutline(page, { anchorId: "alpha" });
-      // Paused, no stream settle (180ms) can load days before the race below.
+      await page.getByRole("button", { name: "Today's daily note" }).waitFor();
       await page.clock.pauseAt(new Date("2030-06-12T12:00:01"));
       await tapToday(page);
       const editor = text(page, "standup");
@@ -620,7 +681,7 @@ test.describe("day navigation on touch", () => {
         width: 390,
         height: Math.ceil(
           await editor.evaluate(
-            (el) => el.getBoundingClientRect().bottom + 8 + 300,
+            (el) => el.getBoundingClientRect().bottom + 32 + 300,
           ),
         ),
       });
@@ -774,6 +835,7 @@ test.describe("touch momentum", () => {
               value: { key, nodeId: id },
             })),
             "account-prefs": [
+              experiment,
               {
                 key: "daily:empty-days",
                 value: { key: "daily:empty-days", emptyDays: "fold" },
@@ -1063,6 +1125,7 @@ test("a pill scrolls the stream, and the URL and strip follow the day in view", 
   page,
 }) => {
   await openDay(page);
+  const writes = recordDailyWrites(page);
 
   await pill(page, PREV).click();
   await expect(page.locator("li[data-node-id=dentist]")).toBeInViewport();
@@ -1072,7 +1135,242 @@ test("a pill scrolls the stream, and the URL and strip follow the day in view", 
 
   await pill(page, DAY).click();
   await expect(page).toHaveURL(/\/the-day$/);
+
+  // Wheel through an empty day and back without a click to drive navigation.
+  const next = section(page, NEXT, "placeholder");
+  const distance =
+    (await next.boundingBox())!.y -
+    (await section(page, DAY, "title").boundingBox())!.y;
+  await page.locator(".outline-scroll").hover();
+  await page.mouse.wheel(0, distance);
+  await expect(page).toHaveURL(/\/the-day\?day=2030-06-13$/);
+  await expect(pill(page, NEXT)).toHaveAttribute("data-selected", "");
+  const calendar = page.getByTestId("week-calendar-month");
+  await expect(calendar).toHaveText("Thursday, June 13, 2030");
+  await page.mouse.wheel(0, -distance);
+  await expect(page).toHaveURL(/\/the-day$/);
+  await expect(calendar).toHaveText("Wednesday, June 12, 2030");
+  expect(writes).toEqual([]);
 });
+
+test("mixed days keep the reader and caret in place across late layout changes", async ({
+  page,
+}) => {
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    key: `2030-06-${12 + i}`,
+    id: `day-${i}`,
+  }));
+  const fixture = await seedOutline(
+    page,
+    days.flatMap(({ id }, i) => [
+      {
+        id,
+        parentId: null,
+        prevSiblingId: i ? `day-${i - 1}` : null,
+        text: `Log ${i}`,
+      },
+      {
+        id: `intro-${i}`,
+        parentId: id,
+        prevSiblingId: null,
+        text: "Trip planning",
+        isTask: true,
+      },
+      {
+        id: `video-${i}`,
+        parentId: id,
+        prevSiblingId: `intro-${i}`,
+        kind: "embed" as const,
+        text: "https://www.youtube.com/watch?v=M7lc1UVf-VE",
+      },
+      {
+        id: `branch-${i}`,
+        parentId: id,
+        prevSiblingId: `video-${i}`,
+        text: "Survey",
+        collapsed: true,
+      },
+      ...Array.from({ length: 10 }, (_, k) => ({
+        id: `point-${i}-${k}`,
+        parentId: `branch-${i}`,
+        prevSiblingId: k ? `point-${i}-${k - 1}` : null,
+        text: `Trail marker ${k}`,
+        kind: "numbered" as const,
+      })),
+      {
+        id: `notes-${i}`,
+        parentId: id,
+        prevSiblingId: `branch-${i}`,
+        text: "Evening review",
+        kind: "paragraph" as const,
+      },
+      {
+        id: `end-${i}`,
+        parentId: id,
+        prevSiblingId: `notes-${i}`,
+        text: "Weather and trail conditions. ".repeat(i % 2 ? 1 : 80),
+      },
+    ]),
+    {
+      kv: {
+        "daily-index": days.map(({ key, id }) => ({
+          key,
+          value: { key, nodeId: id },
+        })),
+        "account-prefs": [
+          experiment,
+          {
+            key: "external-embeds",
+            value: { key: "external-embeds", enabled: true },
+          },
+        ],
+      },
+    },
+  );
+  let showPreview!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    showPreview = resolve;
+  });
+  await page.route("**/api/embeds?**", async (route) => {
+    await ready;
+    await route.fulfill({
+      json: {
+        embed: {
+          provider: "youtube",
+          src: "https://www.youtube.com/embed/M7lc1UVf-VE",
+          width: 480,
+          height: 360,
+          title: "Trail",
+        },
+      },
+    });
+  });
+  await page.route("https://www.youtube.com/embed/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "Trail" }),
+  );
+  await openSeededOutline(page, { path: "/day-0", anchorId: "intro-0" });
+  await outlineRevealed(page);
+  const writes = recordDailyWrites(page);
+  const scroller = page.locator(".outline-scroll");
+  const notes = text(page, "notes-0");
+  const top = () => notes.evaluate((el) => el.getBoundingClientRect().top);
+  // Measure the wheel distance only after the first prepend and the
+  // placeholder's own measurement, before releasing the delayed provider.
+  await expect(section(page, PREV, "placeholder")).toBeAttached();
+  const video = page.locator('li[data-node-id="video-0"]');
+  await expect
+    .poll(() =>
+      video.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return (
+          box.height > 100 &&
+          Math.abs(
+            el.nextElementSibling!.getBoundingClientRect().top - box.bottom,
+          ) < 2
+        );
+      }),
+    )
+    .toBe(true);
+  await placeCaret(text(page, "intro-0"), "end");
+  const start = (await scroller.boundingBox())!.y;
+  await expect
+    .poll(async () =>
+      Math.abs((await section(page, DAY, "title").boundingBox())!.y - start),
+    )
+    .toBeLessThan(2);
+  await page.mouse.move(20, start + 100);
+  await page.mouse.wheel(0, Math.round((await top()) - start - 28));
+  await expect.poll(top).toBeLessThan(start + 32);
+  const y = await top();
+  const stable = () =>
+    expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(2);
+  const offset = await scroller.evaluate((el) => el.scrollTop);
+  showPreview();
+  const media = page.locator('[data-node-body="video-0"]');
+  await expect
+    .poll(async () => (await media.boundingBox())!.height)
+    .toBeGreaterThan(400);
+  // The iframe can grow a frame before the virtualizer measures it.
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(offset);
+  await stable();
+  const branch = await page.evaluate(async () => {
+    const nodes: ApiNode[] = await fetch("/api/nodes").then((r) => r.json());
+    return nodes.find((n) => n.id === "branch-0")!;
+  });
+  await fixture.injectExternalChange([
+    { op: "update", value: { ...branch, collapsed: false } },
+  ]);
+  await expect(text(page, "point-0-9")).toBeAttached();
+  await stable();
+  await placeCaret(notes, "end");
+  await fixture.injectExternalChange([{ op: "update", value: branch }]);
+  await expect(text(page, "point-0-9")).not.toBeAttached();
+  await stable();
+  await expect(notes).toBeFocused();
+  await page.mouse.click(20, start + 100);
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ ...size, height: size.height - 60 });
+  await expect
+    .poll(() => scroller.evaluate((el) => el.clientHeight))
+    .toBeLessThan(size.height - start - 50);
+  await stable();
+  await page.setViewportSize(size);
+  await stable();
+  const divider = section(page, DAY, "end").getByRole("separator");
+  await expect(divider).toBeAttached();
+  const end = (await text(page, "end-0").boundingBox())!;
+  const rule = (await divider.boundingBox())!;
+  expect(rule.y).toBeGreaterThan(end.y + end.height);
+  expect(rule.y).toBeLessThan(
+    (await section(page, NEXT, "title").boundingBox())!.y,
+  );
+  expect(writes).toEqual([]);
+});
+
+for (const failure of ["claim", "batch"]) {
+  test(`typing again after a failed ${failure} saves the entire Empty day draft`, async ({
+    page,
+  }) => {
+    const controller = await seedOutline(page, TREE, { kv: KV });
+    await openSeededOutline(page, { path: "/the-day" });
+    await pill(page, NEXT).click();
+    const entry = page.locator(`[data-stream-entry="${NEXT}"]`);
+    if (failure === "batch") controller.failNextWrite();
+    else
+      await page.route("**/api/kv?**", (route) => {
+        if (route.request().postDataJSON()?.key === NEXT)
+          return route.fulfill({ status: 400, json: { error: "rejected" } });
+        return route.fallback();
+      });
+    await entry.click();
+    await page.keyboard.insertText("Meet");
+    await expect(
+      page.getByText("Couldn't create that daily note"),
+    ).toBeVisible();
+    await expect(entry).toHaveText("Meet");
+    await expect(entry).toHaveAccessibleName(/Thursday, June 13, 2030/);
+    await expect(entry).toBeInViewport();
+    await expect(entry).toBeFocused();
+    if (failure === "claim") await page.unroute("**/api/kv?**");
+    await page.keyboard.insertText(" at noon");
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const nodes: ApiNode[] = await fetch("/api/nodes").then((r) =>
+            r.json(),
+          );
+          return nodes.filter((n) => n.text === "Meet at noon").length;
+        }),
+      )
+      .toBe(1);
+    await page.reload();
+    await expect(
+      page.locator(".node-text").filter({ hasText: "Meet at noon" }),
+    ).toHaveCount(1);
+  });
+}
 
 test("writing in an Empty day creates its note and keeps every keystroke", async ({
   page,
@@ -1102,33 +1400,41 @@ test("writing in an Empty day creates its note and keeps every keystroke", async
   await page.keyboard.type("!");
   await expect(active).toHaveText("Gym at 7!");
   const written = page.locator(".node-text").filter({ hasText: /^Gym at 7!$/ });
+  // Moving the pointer restores the header after typing.
+  await page.mouse.move(100, 100);
   await page.getByRole("button", { name: "Turn off Scribble mode" }).click();
   await expect(written).not.toHaveCSS("font-family", '"Redacted Script"');
 });
 
-test("a click elsewhere while an Empty day is being created keeps typing there", async ({
-  page,
-}) => {
-  await openDay(page);
-  const claim = await holdClaim(page, NEXT);
-  await pill(page, NEXT).click();
-  await page.locator(`[data-stream-entry="${NEXT}"]`).click();
-  await page.keyboard.type("X");
-  await claim.claimSeen;
+for (const key of [NEXT, "week:2030-06-10"]) {
+  test(`a click elsewhere while claiming ${key} keeps typing and commands there`, async ({
+    page,
+  }) => {
+    await openDay(page);
+    const claim = await holdClaim(page, key);
+    await pill(page, NEXT).click();
+    await page.locator(`[data-stream-entry="${NEXT}"]`).click();
+    await page.keyboard.type("X");
+    await claim.claimSeen;
 
-  // The user moves on before the day exists.
-  await pill(page, DAY).click();
-  await placeCaret(text(page, "standup"), "end");
-  await page.keyboard.type("Z");
-  claim.release();
+    // The user moves on before the day exists.
+    await pill(page, DAY).click();
+    await placeCaret(text(page, "standup"), "end");
+    await page.keyboard.type("Z");
+    claim.release();
 
-  await expect(section(page, NEXT, "title")).toBeAttached();
-  await expect(text(page, "standup")).toHaveText("StandupZ");
-  await expect(text(page, "standup")).toBeFocused();
-  await expect(
-    page.locator(".node-text").filter({ hasText: /^X$/ }),
-  ).toHaveCount(1);
-});
+    await expect(section(page, NEXT, "title")).toBeAttached();
+    await expect(text(page, "standup")).toHaveText("StandupZ");
+    await expect(text(page, "standup")).toBeFocused();
+    await expect(
+      page.locator(".node-text").filter({ hasText: /^X$/ }),
+    ).toHaveCount(1);
+    // Completing the other day's creation must not retarget commands either.
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.type("!");
+    await expect(text(page, "standup")).toHaveText("StandupZ!");
+  });
+}
 
 test("a filter sends commands back to the zoom root, not the last day touched", async ({
   page,
@@ -1163,11 +1469,21 @@ test("a cold link to ?day= opens on that day and keeps it in the URL", async ({
   await expect(page).toHaveURL(new RegExp(`/the-day\\?day=${LATER}$`));
 });
 
+test("a stale daily index cannot turn a deleted note URL into an Empty day", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE, { kv: KV });
+  await page.goto("/the-day");
+  await expect(page.getByText(/That bullet doesn’t exist/)).toBeVisible();
+  await expect(section(page, DAY, "placeholder")).toHaveCount(0);
+});
+
 test("a calendar pick past the stream's reach navigates there", async ({
   page,
 }) => {
   const FAR = "2030-09-12"; // beyond the stream's 60-day reach from June 12
   await openDay(page);
+  const writes = recordDailyWrites(page);
   await page.getByTestId("week-calendar-month").click();
   const picker = page.getByTestId("week-calendar-month-picker");
   for (const month of ["July", "August", "September"]) {
@@ -1176,9 +1492,10 @@ test("a calendar pick past the stream's reach navigates there", async ({
   }
   await picker.locator(`[data-day-key="${FAR}"]`).click();
 
-  await expect(page).not.toHaveURL(/\/the-day/);
-  await expect(section(page, FAR, "title")).toBeInViewport();
+  await expect(page).toHaveURL(/\/2030-09-12$/);
+  await expect(section(page, FAR, "placeholder")).toBeInViewport();
   await expect(pill(page, FAR)).toHaveAttribute("data-selected", "");
+  expect(writes).toEqual([]);
 });
 
 test("typing stays local and scrolling reuses day-stream layout and content", async ({
@@ -1325,6 +1642,7 @@ test("typing stays local and scrolling reuses day-stream layout and content", as
 
   // A real geometry change must still update empty-day page heights, including
   // a small resize that does not change the virtualizer's rendered range.
+  await page.mouse.move(100, 100);
   await pill(page, NEXT).click();
   const following = section(page, "2030-06-14", "placeholder");
   const gap = () =>

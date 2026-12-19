@@ -102,7 +102,6 @@ import {
   setWeekStart,
   useEditorFeatures,
   type AppearanceToggle,
-  type DailyToggle,
   type EditorFeature,
   type EmptyDaysMode,
 } from "../data/editor-features";
@@ -878,7 +877,7 @@ function DataSection() {
 /** Daily notes options (ADR 0070). Week start stays available while Daily notes
  *  is off (ADR 0068); the presentation options are disabled until it is on.
  *  Account-wide and optimistic; a failed save rolls back and says so. */
-function DailyNotesOptions() {
+function useDailyOptions() {
   const preferences = useEditorFeatures();
   const [saving, setSaving] = useState(false);
   const disabled = !preferences.ready || !preferences.daily || saving;
@@ -892,8 +891,11 @@ function DailyNotesOptions() {
       )
       .finally(() => setSaving(false));
   };
-  const toggle = (option: DailyToggle, label: string) => (enabled: boolean) =>
-    save(() => setDailyToggle(option, enabled), label);
+  return { preferences, disabled, save };
+}
+
+function DailyNotesOptions() {
+  const { preferences, disabled, save } = useDailyOptions();
   return (
     <>
       <SettingsOptionRow
@@ -932,43 +934,6 @@ function DailyNotesOptions() {
         />
       </SettingsOptionRow>
       <SettingsOptionRow
-        title="Day stream"
-        description={
-          <span id="day-stream-status">
-            Temporarily unavailable because scrolling between days can jump or
-            skip. We’re working to bring it back. Daily notes still open one day
-            at a time.
-          </span>
-        }
-      >
-        <SettingsSwitchTarget>
-          <Switch
-            aria-label="Day stream"
-            aria-describedby="day-stream-status"
-            checked={preferences.dayStream}
-            disabled
-          />
-        </SettingsSwitchTarget>
-      </SettingsOptionRow>
-      <SettingsOptionRow
-        title="Empty days"
-        description="How the day stream shows days with nothing written."
-      >
-        <Segmented<EmptyDaysMode>
-          label="Empty days"
-          value={preferences.emptyDays}
-          disabled={disabled || !preferences.dayStream}
-          onChange={(mode) =>
-            save(() => setEmptyDaysMode(mode), "how empty days show")
-          }
-          options={[
-            { value: "show", label: "Show" },
-            { value: "fold", label: "Fold" },
-            { value: "skip", label: "Skip" },
-          ]}
-        />
-      </SettingsOptionRow>
-      <SettingsOptionRow
         title="Week strip"
         description="Show the week’s days above a daily note."
       >
@@ -977,7 +942,9 @@ function DailyNotesOptions() {
             aria-label="Week strip"
             checked={preferences.weekStrip}
             disabled={disabled}
-            onCheckedChange={toggle("weekStrip", "the week strip")}
+            onCheckedChange={(on) =>
+              save(() => setDailyToggle("weekStrip", on), "the week strip")
+            }
           />
         </SettingsSwitchTarget>
       </SettingsOptionRow>
@@ -1480,7 +1447,7 @@ function AppearanceSection() {
  *  existing connection keeps working until it is disconnected (ADR 0097). */
 function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   const hash = useLocation({ select: (location) => location.hash });
-  const preferences = useEditorFeatures();
+  const { preferences, disabled, save } = useDailyOptions();
   const [saving, setSaving] = useState(false);
   const [streamOpen, setStreamOpen] = useState(hash === "sandbar-stream");
   const [stream, setStream] = useState<
@@ -1492,7 +1459,9 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   const [savingFont, setSavingFont] = useState(false);
   // Which experiment rows show their options. A link to one opens it.
   const [open, setOpen] = useState<string[]>(
-    hash === "sandbar-stream" || hash === "allo-font" ? [hash] : [],
+    hash === "sandbar-stream" || hash === "allo-font" || hash === "day-stream"
+      ? [hash]
+      : [],
   );
   const setRowOpen = (id: string, on: boolean) =>
     setOpen((current) =>
@@ -1523,7 +1492,11 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         if (toLocation.pathname !== "/settings") return;
         const { hash } = toLocation;
         if (hash === "sandbar-stream") setStreamOpen(true);
-        if (hash === "sandbar-stream" || hash === "allo-font")
+        if (
+          hash === "sandbar-stream" ||
+          hash === "allo-font" ||
+          hash === "day-stream"
+        )
           setRowOpen(hash, true);
       }),
     [router],
@@ -1677,6 +1650,43 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
             <div className="p-4">
               <TypefacePicker value={typeface} />
             </div>
+          </CollapsibleSettingRow>
+          <CollapsibleSettingRow
+            id="day-stream"
+            title="Day Stream"
+            description={
+              preferences.daily
+                ? "Scroll between Daily notes. Browsing empty days won’t create notes."
+                : "Turn on Daily notes in Plugins to use Day Stream."
+            }
+            switchLabel="Try Day Stream"
+            optionsLabel="Day Stream options"
+            checked={preferences.dayStream}
+            expandable={preferences.dayStream}
+            disabled={disabled}
+            onCheckedChange={(on) => {
+              setRowOpen("day-stream", on);
+              save(() => setDailyToggle("dayStream", on), "Day Stream");
+            }}
+          >
+            <SettingsOptionRow
+              title="Empty days"
+              description="Show every day, group consecutive empty days, or skip them."
+            >
+              <Segmented<EmptyDaysMode>
+                label="Empty days"
+                value={preferences.emptyDays}
+                disabled={disabled || !preferences.dayStream}
+                onChange={(mode) =>
+                  save(() => setEmptyDaysMode(mode), "how empty days show")
+                }
+                options={[
+                  { value: "show", label: "Show" },
+                  { value: "fold", label: "Fold" },
+                  { value: "skip", label: "Skip" },
+                ]}
+              />
+            </SettingsOptionRow>
           </CollapsibleSettingRow>
         </Accordion>
       </Section>

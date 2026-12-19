@@ -66,7 +66,11 @@ const cfDev = process.env.DOTFLOWY_CF_DEV === "true";
 // they never ship to the CDN on a tokenless build.
 const build: BuildEnvironmentOptions = {};
 if (sentryAuthToken) build.sourcemap = true;
-if (e2eBundleDir) build.outDir = e2eBundleDir;
+if (e2eBundleDir) {
+  build.outDir = e2eBundleDir;
+  // The Day Stream render guard identifies components by name via React DevTools.
+  build.rolldownOptions = { output: { keepNames: true } };
+}
 
 // SPA mode: no SSR. This sidesteps localStorage-on-server entirely,
 // which matters because TanStack DB's localStorage collection reads

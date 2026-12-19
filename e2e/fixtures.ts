@@ -146,6 +146,19 @@ export async function placeCaret(
   }, at);
 }
 
+/** Browsing must leave both note batches and daily-index claims untouched. */
+export function recordDailyWrites(page: Page) {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() !== "POST") return;
+    if (url.pathname === "/api/nodes") writes.push("nodes");
+    if (url.pathname === "/api/kv" && url.searchParams.get("op") === "claim")
+      writes.push("claim");
+  });
+  return writes;
+}
+
 /** Hold Daily's real claim boundary to exercise capture before its destination exists. */
 export async function holdDailyClaims(page: Page) {
   let release!: () => void;

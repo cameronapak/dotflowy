@@ -193,7 +193,10 @@ let cached: { rootId: string; stream: ViewStream; sig: string } | null = null;
 export function dayStreamFor(rootId: string): ViewStream | null {
   const features = getEditorFeatures();
   const dateRoute = isDayRoute(rootId);
-  if (!features.dayStream && !dateRoute) return null;
+  // Only date routes may stand in for missing nodes. A deleted note can
+  // still have a daily-index mapping or be the cached stream anchor.
+  if (!dateRoute && (!features.dayStream || !getTreeIndex().byId.has(rootId)))
+    return null;
   // The index can drop a row for a moment while a claim re-syncs it (a
   // quick-add into today). A day root keeps its day through that gap, so the
   // stream does not collapse to one day and lose the scroll position.

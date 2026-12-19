@@ -104,7 +104,7 @@ The node identified with one local calendar day. It owns that day's captured and
 _Avoid_: day page, journal entry (that names a child, not the dated parent)
 
 **Day stream**:
-How a zoomed Daily note reads: one page per calendar day, continuing into the days before and after it, so scrolling steps through days in order. Shown only for day notes, never for weeks, months, years, or the Daily container.
+An optional way to read Daily notes: one page per calendar day, continuing into the days before and after it, so scrolling steps through days in order. Shown only for day notes, never for weeks, months, years, or the Daily container.
 _Avoid_: day view, journal, feed, timeline
 
 **Empty day**:

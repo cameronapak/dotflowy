@@ -66,7 +66,7 @@ test("Cmd+K plugin settings stay reachable when disabled and share Settings pref
   await page.getByRole("button", { name: "Daily notes options" }).click();
   await expect(external).toBeHidden();
   await expect(
-    page.getByRole("switch", { name: "Day stream", exact: true }),
+    page.getByRole("switch", { name: "Try Day Stream", exact: true }),
   ).not.toBeChecked();
   await expect(
     page.getByRole("switch", { name: "Week strip", exact: true }),
@@ -102,10 +102,6 @@ test("feature switches default on and save independently across reloads", async 
   await expect(bible).toBeEnabled();
   await expect(bible).not.toBeChecked();
   await expect(daily).toBeChecked();
-  await page.getByRole("button", { name: "Daily notes options" }).click();
-  await expect(
-    page.getByRole("switch", { name: "Day stream", exact: true }),
-  ).toBeDisabled();
   await daily.click();
   await expect(daily).toBeEnabled();
   await page.reload();
@@ -113,10 +109,13 @@ test("feature switches default on and save independently across reloads", async 
   await expect(daily).toBeEnabled();
   await expect(bible).not.toBeChecked();
   await expect(daily).not.toBeChecked();
+  await expect(
+    page.getByRole("switch", { name: "Try Day Stream" }),
+  ).toBeDisabled();
 });
 
 for (const enabled of [undefined, true, false]) {
-  test(`Day stream stays unavailable with saved preference ${enabled}`, async ({
+  test(`Day Stream requires a fresh opt-in with legacy preference ${enabled}`, async ({
     page,
   }) => {
     const stored =
@@ -132,36 +131,26 @@ for (const enabled of [undefined, true, false]) {
       route.fulfill({ json: [] }),
     );
     await seedOutline(page, TREE, { kv: { "account-prefs": stored } });
-    await page.goto("/settings#daily");
+    await page.goto("/settings#experiments");
     const stream = page.getByRole("switch", {
-      name: "Day stream",
+      name: "Try Day Stream",
       exact: true,
     });
     // Route mounting uses the test deadline, not an assertion's 5s budget.
     await stream.waitFor({ state: "visible" });
-    await expect(
-      page.getByRole("switch", { name: "Week strip", exact: true }),
-    ).toBeEnabled();
-    await expect(stream).toBeDisabled();
+    await expect(stream).toBeEnabled();
     await expect(stream).not.toBeChecked();
-    await expect(stream).toHaveAccessibleDescription(
-      /We’re working to bring it back/,
-    );
+    await stream.click();
     await expect(
       page.getByRole("radio", { name: "Fold", exact: true }),
-    ).toBeDisabled();
-    // Refreshes and reloads cannot restore a prior opt-in.
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    ).toBeEnabled();
     await page.reload();
-    await stream.waitFor({ state: "visible" });
-    await expect(stream).toBeDisabled();
+    await expect(stream).toBeChecked();
+    await stream.click();
+    await expect(stream).toBeEnabled();
+    await page.reload();
+    await expect(stream).toBeEnabled();
     await expect(stream).not.toBeChecked();
-    await page.keyboard.press("ControlOrMeta+k");
-    await page.getByPlaceholder(/Search nodes and commands/).fill("Day stream");
-    await expect(
-      page.getByRole("option", { name: /Turn (on|off) Day stream/ }),
-    ).toHaveCount(0);
-    await page.keyboard.press("Escape");
     const prefs = await page.evaluate(() =>
       fetch("/api/kv?collection=account-prefs").then((r) => r.json()),
     );

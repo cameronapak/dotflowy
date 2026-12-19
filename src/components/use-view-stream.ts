@@ -5,12 +5,13 @@
 
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
-import type { Node } from "../data/tree";
+import type { Node, TreeIndex } from "../data/tree";
 import type { VisibleRow } from "../data/visible-order";
 
 import { isMirrorsEnabled } from "../data/flags";
 import {
   getStructureRev,
+  getTreeFieldChangesSince,
   getTreeIndex,
   subscribeTree,
 } from "../data/tree-store";
@@ -84,7 +85,7 @@ const EMPTY_SNAPSHOT: StreamSnapshot = {
 
 /** Build the stream's sections and rows for `before` sections ahead of the
  *  anchor and `after` past it. Rebuilt only on a structural change, a stream
- *  signal, or a change in what is loaded -- never on a keystroke. */
+ *  signal, a change in what is loaded, or a section entering/leaving a fold or skip. */
 export function useStreamBuild(
   stream: ViewStream | null,
   before: number,
@@ -94,6 +95,8 @@ export function useStreamBuild(
 ): StreamSnapshot {
   const cache = useRef<{
     rev: number;
+    index: TreeIndex;
+    foldable: Map<string, { key: string; empty: boolean }>;
     version: number;
     stream: ViewStream | null;
     before: number;
@@ -104,6 +107,7 @@ export function useStreamBuild(
   } | null>(null);
   const getSnapshot = useCallback(() => {
     const rev = getStructureRev();
+    const index = getTreeIndex();
     const c = cache.current;
     if (
       c &&
@@ -114,14 +118,33 @@ export function useStreamBuild(
       c.after === after &&
       c.isHidden === isHidden &&
       c.expanded === expanded
-    )
-      return c.snapshot;
+    ) {
+      if (!stream || !c.foldable.size || c.index === index) return c.snapshot;
+      // A peer can fill or clear a seeded entry without a structural edit.
+      // Check only changed children; a missed batch requires a full read.
+      const changes = getTreeFieldChangesSince(c.index);
+      if (
+        changes &&
+        !changes.some(({ before, after }) => {
+          if (before.text === after.text || after.parentId === null)
+            return false;
+          const section = c.foldable.get(after.parentId);
+          return (
+            section && section.empty !== stream.isEmpty(section.key, index)
+          );
+        })
+      ) {
+        c.index = index;
+        return c.snapshot;
+      }
+    }
     let snapshot = EMPTY_SNAPSHOT;
+    const foldable = new Map<string, { key: string; empty: boolean }>();
     if (stream) {
       const { keys, atStart, atEnd } = stream.keys(before, after);
       snapshot = {
         ...buildStream(
-          getTreeIndex(),
+          index,
           stream,
           keys,
           isHidden,
@@ -131,9 +154,21 @@ export function useStreamBuild(
         atStart,
         atEnd,
       };
+      // Include omitted roots too. Focus expands the working section, so
+      // editing locally never rechecks its siblings or hides the caret.
+      if (stream.emptyMode !== "show") {
+        const shown = new Set(snapshot.sections.map((section) => section.key));
+        for (const key of keys) {
+          if (stream.pinned(key) || expanded.has(key)) continue;
+          const id = stream.resolve(key);
+          if (id !== null) foldable.set(id, { key, empty: !shown.has(key) });
+        }
+      }
     }
     cache.current = {
       rev,
+      index,
+      foldable,
       version: streamVersion,
       stream,
       before,

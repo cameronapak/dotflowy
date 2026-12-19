@@ -275,17 +275,21 @@ export function getDailyRows(): DailyRow[] {
  *    sorted insertion silently skipping it. `utils.refetch()` re-pulls the kv.
  * A new-day creation is rare (~once/day), so one kv GET on that path is cheap.
  */
-export async function refreshDailyIndex(): Promise<void> {
+export async function refreshDailyIndex(opts?: {
+  strict: boolean;
+}): Promise<void> {
   ensureStarted();
-  // Best-effort: a network failure here must NOT block day creation (the caller
-  // proceeds with whatever mappings it has), but a silent swallow hid the cause
-  // of a misplaced day (finding 2) -- so warn, don't rethrow.
+  // Initial lookup is best-effort. After a cursor change we cannot sort new
+  // siblings safely with cached mappings, so propagate a failed refresh.
   await dailyIndexCollection
     .toArrayWhenReady()
     .catch((err) => console.warn("daily: index readiness failed", err));
   await dailyIndexCollection.utils
-    .refetch()
-    .catch((err) => console.warn("daily: index refetch failed", err));
+    .refetch({ throwOnError: true })
+    .catch((err) => {
+      if (opts?.strict) throw err;
+      console.warn("daily: index refetch failed", err);
+    });
 }
 
 function getRows(): DailyRow[] {

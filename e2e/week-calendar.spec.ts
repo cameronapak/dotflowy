@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   openSeededOutline,
+  recordDailyWrites,
   seedOutline,
   STANDARD_TREE,
   type SeedNode,
@@ -33,8 +34,8 @@ async function clientNavigate(page: Page, path: string) {
 // Day stream off. Inside the stream a pill scrolls instead of navigating; the
 // day-stream spec covers that (ADR 0070).
 const DAY_STREAM_OFF = {
-  key: "daily:day-stream",
-  value: { key: "daily:day-stream", enabled: false },
+  key: "experiment:day-stream",
+  value: { key: "experiment:day-stream", enabled: false },
 };
 
 async function load(
@@ -174,20 +175,6 @@ test("Sunday preference starts the strip and month picker on Sunday", async ({
   ).toHaveText("S");
 });
 
-/** Record every write a daily get-or-create makes: node batches and
- *  daily-index claims. Browsing must leave both untouched (issue #608). */
-function recordWrites(page: Page) {
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (request.method() !== "POST") return;
-    if (url.pathname === "/api/nodes") writes.push("nodes");
-    if (url.pathname === "/api/kv" && url.searchParams.get("op") === "claim")
-      writes.push("claim");
-  });
-  return writes;
-}
-
 /** Two frames, so an async write a click started has had time to send. */
 async function settle(page: Page) {
   await page.evaluate(
@@ -218,7 +205,7 @@ test("clicking a day with no note opens it empty, writes nothing, and typing cre
 
   await clientNavigate(page, "/the-day");
   await expect(strip(page)).toBeVisible();
-  const writes = recordWrites(page);
+  const writes = recordDailyWrites(page);
 
   // The day is addressed by its date until it has a note.
   await pill(page, NEW).click();
@@ -630,7 +617,7 @@ test("the month picker opens a day with no note without writing", async ({
 
   await clientNavigate(page, "/the-day");
   await expect(strip(page)).toBeVisible();
-  const writes = recordWrites(page);
+  const writes = recordDailyWrites(page);
 
   await page.getByTestId("week-calendar-month").click();
   await page.getByTestId("month-picker-next").click();

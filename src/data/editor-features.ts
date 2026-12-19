@@ -34,7 +34,8 @@ const KEYS = {
   focusSessions: "editor-feature:focus",
   externalEmbeds: "external-embeds",
   weekStart: "daily:week-start",
-  dayStream: "daily:day-stream",
+  // A pre-suspension daily:day-stream opt-in is not consent to the experiment.
+  dayStream: "experiment:day-stream",
   weekStrip: "daily:week-strip",
   emptyDays: "daily:empty-days",
   focus: "focus:settings",
@@ -277,9 +278,9 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   lastAlloSettingsValue = alloSettingsValue;
   const focus =
     focusRow?.key === KEYS.focus ? focusRow.settings : DEFAULT_FOCUS_SETTINGS;
-  // Temporarily suspend the stream, including saved opt-ins, without changing
-  // account data. Keep the preference schema for its eventual return (ADR 0070).
-  const dayStream = false;
+  const streamRow = rows.find((r) => r.key === KEYS.dayStream);
+  const dayStream =
+    ready && streamRow?.key === KEYS.dayStream && streamRow.enabled;
   // Missing rows mean the defaults (ADR 0070).
   const weekStrip =
     weekStripRow && "enabled" in weekStripRow ? weekStripRow.enabled : true;
@@ -470,8 +471,6 @@ export async function setDailyToggle(
   option: DailyToggle,
   enabled: boolean,
 ): Promise<void> {
-  // Stale actions must not overwrite the retained stream preference either.
-  if (option === "dayStream") return;
   await loadEditorFeatures();
   const key = KEYS[option];
   const transaction = collection.has(key)

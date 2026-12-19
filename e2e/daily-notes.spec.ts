@@ -10,12 +10,14 @@ import {
   weekLabel,
   yearLabel,
 } from "../src/data/date-links";
-import { KvClaimBody } from "../worker/wire";
+import { KvClaimBody, NodesPostBody } from "../worker/wire";
 import {
+  holdDailyClaims,
   openSeededOutline,
   placeCaret,
   seedOutline,
   STANDARD_TREE,
+  type ApiNode,
   type SeedNode,
 } from "./fixtures";
 
@@ -145,6 +147,104 @@ test("Today creates the Daily container + today's note and zooms in", async ({
   // Today's badge wears the distinct (primary) treatment -- the data hook the
   // variant swap sets only when the key is today.
   await expect(badge).toHaveAttribute("data-daily-today", "");
+});
+
+test("Today waits for typing queued during an earlier edit's echo", async ({
+  page,
+}) => {
+  const server = await seedOutline(page, STANDARD_TREE);
+  await openSeededOutline(page, { anchorId: "alpha" });
+  const gate = await holdDailyClaims(page);
+  const release = server.holdChanges();
+  const batches: (number | undefined)[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/nodes"))
+      batches.push(
+        Schema.decodeUnknownSync(NodesPostBody)(req.postDataJSON()).expectedSeq,
+      );
+  });
+  await todayButton(page).click();
+  await gate.seen;
+  await placeCaret(rowLi(page, "Alpha").locator(".node-text"), "end");
+  const type = async (letter: string) => {
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.keyboard.type(letter);
+    await saved;
+  };
+  await type("A");
+  const lastClaim = page.waitForResponse(
+    (r) =>
+      r.url().includes("op=claim") &&
+      Schema.decodeUnknownSync(KvClaimBody)(
+        r.request().postDataJSON(),
+      ).key.startsWith("week:"),
+  );
+  gate.release();
+  await (await lastClaim).finished();
+  await expect(rowLi(page, "AlphaA")).toBeVisible();
+  await type("B");
+  release(1);
+  // A round trip through the page while the second echo is still withheld.
+  await expect(rowLi(page, "AlphaAB")).toBeVisible();
+  release();
+  await expect.poll(() => batches).toEqual([2]);
+  await expect(page.locator("h2.zoomed-title .node-text")).toBeVisible();
+});
+
+test("Today sorts a new week before a peer week synced during claims", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date(2030, 5, 3, 12));
+  const server = await seedOutline(
+    page,
+    [
+      { id: "daily", text: "Daily", parentId: null, prevSiblingId: null },
+      { id: "year", text: "2030", parentId: "daily", prevSiblingId: null },
+      { id: "month", text: "June", parentId: "year", prevSiblingId: null },
+    ],
+    {
+      kv: {
+        "daily-index": Object.entries({
+          container: "daily",
+          "2030": "year",
+          "2030-06": "month",
+        }).map(([key, nodeId]) => ({ key, value: { key, nodeId } })),
+      },
+    },
+  );
+  await openSeededOutline(page, { anchorId: "month" });
+  const nodes: ApiNode[] = await page.evaluate(() =>
+    fetch("/api/nodes").then((r) => r.json()),
+  );
+  const month = nodes.find((n) => n.id === "month")!;
+  const gate = await holdDailyClaims(page);
+  await todayButton(page).click();
+  await gate.seen;
+  // The peer's mapping is in KV, but only its node arrives over the socket.
+  await page.evaluate(async () => {
+    const key = "week:2030-06-10";
+    await fetch("/api/kv?collection=daily-index", {
+      method: "POST",
+      body: JSON.stringify({ rows: [{ key, value: { key, nodeId: "peer" } }] }),
+    });
+  });
+  await server.injectExternalChange([
+    {
+      op: "insert",
+      value: { ...month, id: "peer", text: "Peer week", parentId: month.id },
+    },
+  ]);
+  await expect(rowLi(page, "Peer week")).toBeVisible();
+  gate.release();
+  await expect(page.locator("h2.zoomed-title .node-text")).toContainText(
+    "2030",
+  );
+  const saved: ApiNode[] = await page.evaluate(() =>
+    fetch("/api/nodes").then((r) => r.json()),
+  );
+  const week = saved.find((n) => n.text === weekLabel("week:2030-06-03"));
+  expect(week?.prevSiblingId).toBeNull();
+  expect(saved.find((n) => n.id === "peer")?.prevSiblingId).toBe(week?.id);
 });
 
 test("/today seeds an entry line and lands the caret on it (write-intent, ADR 0041)", async ({
