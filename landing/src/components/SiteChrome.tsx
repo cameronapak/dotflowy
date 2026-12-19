@@ -85,9 +85,12 @@ export function LinkButton({
 export function Nav() {
   const stars = useGithubStars();
   return (
-    <header>
+    <header className="site-header">
       <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-6">
-        <a href="/" className="flex items-center">
+        <a
+          href="/"
+          className="flex min-h-11 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
           <Logo className="h-5 w-auto" />
         </a>
         <nav className="flex items-center gap-1 sm:gap-2">
@@ -95,7 +98,7 @@ export function Nav() {
             href="/changelog"
             variant="ghost"
             size="sm"
-            className="min-h-10 px-2.5"
+            className="min-h-11 px-2.5"
           >
             What&apos;s new
           </LinkButton>
@@ -105,21 +108,19 @@ export function Nav() {
             external
             variant="ghost"
             size="sm"
-            className="min-h-10 min-w-10 gap-1.5 px-2.5 max-[359px]:hidden sm:min-w-0 sm:pr-2.5 sm:pl-2"
+            className="min-h-11 min-w-11 gap-1.5 px-2.5 max-[360px]:hidden sm:min-w-0 sm:ps-2 sm:pe-2.5"
           >
             <Star className="size-4" />
-            <span className="hidden sm:inline">Star on GitHub</span>
-            {stars != null && (
-              <span className="text-muted-foreground tabular-nums">
-                {stars.toLocaleString()}
-              </span>
-            )}
+            <span className="sr-only sm:not-sr-only">Star on GitHub</span>
+            <span className="hidden min-w-[3ch] text-muted-foreground tabular-nums sm:inline">
+              {stars?.toLocaleString()}
+            </span>
           </LinkButton>
           <LinkButton
             href={APP_URL}
             variant="outline"
             size="sm"
-            className="min-h-10 px-3"
+            className="min-h-11 px-3"
           >
             Sign in
           </LinkButton>
@@ -129,8 +130,9 @@ export function Nav() {
   );
 }
 
+const copyrightYear = new Date().getFullYear();
+
 export function Footer() {
-  const year = new Date().getFullYear();
   return (
     <footer className="border-t border-border/60">
       <div className="mx-auto max-w-5xl px-6 py-10 text-sm text-muted-foreground [&_a:hover]:text-foreground">
@@ -211,7 +213,7 @@ export function Footer() {
                 width={244}
                 height={83}
                 loading="lazy"
-                className="h-auto w-[183px]"
+                className="h-auto w-45.75"
               />
             </picture>
             <span>
@@ -246,10 +248,10 @@ export function Footer() {
             <a href={`${APP_URL}/privacy`}>Privacy</a>
           </div>
         </div>
-        <p className="mt-5 text-xs">
-          © {year} Faith Tools Software Solutions, LLC
+        <p className="mt-5 text-xs text-pretty">
+          © {copyrightYear} Faith Tools Software Solutions, LLC
         </p>
-        <p className="mt-2 text-xs leading-relaxed">
+        <p className="mt-2 text-xs leading-relaxed text-pretty">
           All product names and logos are trademarks of their respective owners.
           Dotflowy is an independent, open-source project and is not affiliated
           with, sponsored by, or endorsed by them.

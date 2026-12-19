@@ -15,11 +15,11 @@ function formatDate(date: string): string {
   });
 }
 
-const BUMP_PILL: Record<Bump, string> = {
+const BUMP_PILL = {
   major: "bg-foreground text-background",
   minor: "bg-secondary text-secondary-foreground",
   patch: "border border-border bg-transparent text-muted-foreground",
-};
+} satisfies Record<Bump, string>;
 
 function InlineMarkdown({ source }: { source: string }) {
   return (
@@ -63,17 +63,17 @@ function ReleaseBlock({ release }: { release: Release }) {
         {release.entries.map((entry, i) => (
           <li
             key={i}
-            className="col-span-2 grid grid-cols-subgrid items-start text-[15px]"
+            className="text-release-note col-span-2 grid grid-cols-subgrid items-start"
           >
             <span
               className={cn(
-                "mt-0.5 inline-flex h-5 items-center justify-center rounded-md px-1.5 text-[11px] font-medium",
+                "text-2xs mt-0.5 inline-flex h-5 items-center justify-center rounded-md px-1.5 font-medium",
                 BUMP_PILL[entry.bump],
               )}
             >
               {BUMP_LABEL[entry.bump]}
             </span>
-            <span className="min-w-0 whitespace-pre-line text-muted-foreground">
+            <span className="min-w-0 wrap-anywhere whitespace-pre-line text-muted-foreground">
               <InlineMarkdown source={entry.summary} />
             </span>
           </li>

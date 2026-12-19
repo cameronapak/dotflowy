@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import {
   Outlet,
   createRootRoute,
@@ -49,6 +50,13 @@ export const Route = createRootRoute({
       { name: "twitter:image", content: `${URL}/og.png` },
     ],
     links: [
+      {
+        rel: "preload",
+        href: geistLatin,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
       // Same marks as the app (../public). The SVG pair follows the OS theme.
       {
         rel: "icon",
