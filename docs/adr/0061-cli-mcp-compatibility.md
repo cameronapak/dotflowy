@@ -45,8 +45,8 @@ neither a date nor timezone is supplied.
 
 Distribution targets an npm package exposing `dotflowy`, supporting Node.js 22+
 on macOS, Linux, and Windows. Development and tests use Bun; users do not need it.
-Standalone binaries and Homebrew are deferred. The npm name `dotflowy` was
-available when checked, but has not been reserved or published.
+Linux x64 (glibc) also has a standalone build of the same entry point and
+credential store ([ADR 0062](./0062-automated-cli-releases.md)). Homebrew is deferred.
 
 Login uses browser-based OAuth authorization code with PKCE and a temporary
 loopback callback listener, validates state, and times out abandoned attempts.
