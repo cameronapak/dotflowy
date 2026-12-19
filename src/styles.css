@@ -2569,7 +2569,7 @@ body.dragging-active * {
   flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-compact);
   min-width: 0;
   /* A glanceable trail, never a scroll surface. Labels share the available
      space and ellipsize; Home, separators, and the ancestor menu stay fixed. */
@@ -2584,10 +2584,39 @@ body.dragging-active * {
   flex: 0 1 auto;
 }
 
-/* Preserve the top-level context rather than shrinking a short name such as
-   Daily to only an ellipsis when later labels are long. */
-.breadcrumb > .crumb:first-of-type {
-  flex-shrink: 0;
+/* Reserve a separator and a short name like Daily. Longer names share
+   the remaining space with the return path, even at large text sizes. */
+.crumb-wide > .crumb:first-child {
+  min-width: 48px;
+}
+
+.crumb-wide {
+  display: contents;
+}
+
+.crumb-compact {
+  display: none;
+}
+
+/* The title below already names the current page. Give the parent the
+   remaining space when the toolbar leaves too little room for a trail. */
+@container trail (width < 26rem) {
+  .crumb-wide,
+  .breadcrumb > .crumb:last-child {
+    display: none;
+  }
+
+  .crumb-compact {
+    display: contents;
+  }
+
+  .breadcrumb > .crumb .crumb-link {
+    max-width: none;
+  }
+
+  .desktop-tools .breadcrumb:not(:has(> .crumb + .crumb)) {
+    padding-inline-end: 0;
+  }
 }
 
 .breadcrumb .sep {
@@ -2630,6 +2659,16 @@ body.dragging-active * {
   flex: 0 0 auto;
 }
 
+.breadcrumb button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+}
+
+/* Home sits flush against the clipped edge of the trail. */
+.breadcrumb > button:focus-visible {
+  outline-offset: -2px;
+}
+
 .breadcrumb .crumb-collapsed {
   flex: 0 0 auto;
 }
@@ -2649,6 +2688,28 @@ body.dragging-active * {
 
 .breadcrumb .crumb-ellipsis:hover {
   @apply text-primary-ink;
+}
+
+.breadcrumb .crumb-ellipsis svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* Tablets and landscape phones use the desktop trail. Extend the hit area
+   into the header padding without taking space from the editor. */
+@media (pointer: coarse) {
+  .breadcrumb {
+    margin-block: -6px;
+  }
+
+  .breadcrumb .crumb-link,
+  .breadcrumb > button {
+    min-height: 44px;
+  }
+
+  .breadcrumb .crumb-ellipsis {
+    @apply touch-hitbox;
+  }
 }
 
 /* The hidden-ancestors panel is now the shared Base UI dropdown menu (portaled

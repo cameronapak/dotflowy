@@ -4047,17 +4047,7 @@ function ZoomedTitle({
   );
 }
 
-/**
- * The breadcrumb trail above a zoomed node. Mirrors Workflowy: when the trail
- * is deep, the middle ancestors collapse into a single "…" control that reveals
- * the hidden crumbs in a dropdown, keeping the row on one line. We always keep
- * the first ancestor after Home (top-level context) and the immediate parent;
- * everything between them collapses. Each crumb truncates with ellipsis when
- * its text is long.
- */
-const LEADING = 1;
-const TRAILING = 2;
-
+/** The trail includes the current page, whose title also appears below it. */
 function BreadcrumbTrail({
   trail,
   rootId,
@@ -4069,12 +4059,7 @@ function BreadcrumbTrail({
 }) {
   const isMobile = useIsMobile();
   const renderGlassBreadcrumb = useContext(MobileBreadcrumb);
-  // Only collapse when at least two crumbs would be hidden — folding a single
-  // crumb into a "…" saves no space.
-  const collapse = trail.length > LEADING + TRAILING + 1;
-  const lead = collapse ? trail.slice(0, LEADING) : trail;
-  const hidden = collapse ? trail.slice(LEADING, trail.length - TRAILING) : [];
-  const tail = collapse ? trail.slice(trail.length - TRAILING) : [];
+  const earlier = trail.slice(0, -2);
 
   // Narrow screens (ADR 0076): Back to the direct parent plus an ancestor menu.
   // The focused node itself is the page title right below, so it is dropped.
@@ -4089,7 +4074,7 @@ function BreadcrumbTrail({
       onNavigate: (id) => onNavigate(id, rootId),
       renderMenu: (trigger) => (
         <CollapsedCrumbs
-          hidden={ancestors.slice(0, -1)}
+          hidden={earlier}
           rootId={rootId}
           onNavigate={onNavigate}
           trigger={trigger}
@@ -4098,6 +4083,17 @@ function BreadcrumbTrail({
     });
   }
 
+  // With room, keep the top-level context and fold only two or more
+  // intervening ancestors. The compact trail puts all of them in the menu.
+  const collapse = earlier.length > 2;
+  const renderCrumb = (ancestor: Node) => (
+    <Crumb
+      key={ancestor.id}
+      ancestor={ancestor}
+      rootId={rootId}
+      onNavigate={onNavigate}
+    />
+  );
   return (
     <nav className="breadcrumb" aria-label="Breadcrumb">
       {/* Zooming out: the current root is the pivot (title -> list item). */}
@@ -4110,29 +4106,28 @@ function BreadcrumbTrail({
       >
         <HomeIcon />
       </Button>
-      {lead.map((ancestor) => (
-        <Crumb
-          key={ancestor.id}
-          ancestor={ancestor}
-          rootId={rootId}
-          onNavigate={onNavigate}
-        />
-      ))}
-      {hidden.length > 0 && (
-        <CollapsedCrumbs
-          hidden={hidden}
-          rootId={rootId}
-          onNavigate={onNavigate}
-        />
+      {earlier.length > 0 && (
+        <>
+          <span className="crumb-wide">
+            {(collapse ? earlier.slice(0, 1) : earlier).map(renderCrumb)}
+            {collapse && (
+              <CollapsedCrumbs
+                hidden={earlier.slice(1)}
+                rootId={rootId}
+                onNavigate={onNavigate}
+              />
+            )}
+          </span>
+          <span className="crumb-compact">
+            <CollapsedCrumbs
+              hidden={earlier}
+              rootId={rootId}
+              onNavigate={onNavigate}
+            />
+          </span>
+        </>
       )}
-      {tail.map((ancestor) => (
-        <Crumb
-          key={ancestor.id}
-          ancestor={ancestor}
-          rootId={rootId}
-          onNavigate={onNavigate}
-        />
-      ))}
+      {trail.slice(-2).map(renderCrumb)}
     </nav>
   );
 }
@@ -4146,14 +4141,16 @@ function Crumb({
   rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
 }) {
+  const label = crumbLabel(ancestor);
   return (
     <span className="crumb">
       <ChevronRightIcon className="sep" size={13} />
       <ActionButton
         className="crumb-link"
+        title={label}
         onClick={() => onNavigate(ancestor.id, rootId)}
       >
-        {crumbLabel(ancestor)}
+        {label}
       </ActionButton>
     </span>
   );
@@ -4168,7 +4165,7 @@ function Crumb({
  * titled `**Sprint goals**` wore its asterisks in the trail.
  *
  * Flattening rather than RENDERING the markup is the deliberate call. A crumb is
- * 12px wayfinding chrome that ellipsis-truncates; bold and code chips inside it
+ * wayfinding chrome that ellipsis-truncates; bold and code chips inside it
  * compete with the trail's own hierarchy. More decisively, a title can hold the
  * whole inline grammar — `[[node-links]]`, date tokens, `==highlights==` with a
  * leading colour emoji, `||spoilers||` — so a renderer covering only the four

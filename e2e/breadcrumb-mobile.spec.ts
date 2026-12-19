@@ -22,8 +22,9 @@ test("desktop breadcrumbs truncate without scrolling and keep ancestor navigatio
   page,
 }) => {
   await page.setViewportSize({ width: 1168, height: 691 });
+  const title = "Daily reflections and conference planning for the whole team";
   await seedOutline(page, [
-    { id: "daily", parentId: null, prevSiblingId: null, text: "Daily" },
+    { id: "daily", parentId: null, prevSiblingId: null, text: title },
     {
       id: "day",
       parentId: "daily",
@@ -53,14 +54,36 @@ test("desktop breadcrumbs truncate without scrolling and keep ancestor navigatio
       await expect(page).toHaveURL(new RegExp(`/${path}$`));
       await page.locator(".zoomed-title .node-text").waitFor();
     }
-    for (const width of [1168, 768]) {
+    for (const [width, size] of [
+      [1168, "100%"],
+      [768, "100%"],
+      [768, "200%"],
+    ] as const) {
       await page.setViewportSize({ width, height: 691 });
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = value;
+      }, size);
+      if (size === "200%") {
+        const parent = path === "n0" ? "Builder Conference" : "Level 6";
+        const labels = nav.locator(".crumb-link:visible");
+        await expect(labels).toHaveCount(1);
+        await expect(labels).toContainText(parent);
+        expect(
+          await labels.evaluate((el) =>
+            parseFloat(getComputedStyle(el).fontSize),
+          ),
+        ).toBeGreaterThanOrEqual(24);
+      } else {
+        await expect(nav.getByRole("button", { name: title })).toBeVisible();
+      }
       await expect
         .poll(() =>
           nav.evaluate((el) => {
             el.scrollLeft = el.scrollWidth;
             const bounds = el.getBoundingClientRect();
-            const links = Array.from(el.querySelectorAll(".crumb-link"));
+            const links = Array.from(el.querySelectorAll(".crumb-link")).filter(
+              (link) => link.getClientRects().length > 0,
+            );
             return {
               scrollLeft: el.scrollLeft,
               labelsVisible: links.every((link) => {
@@ -82,11 +105,12 @@ test("desktop breadcrumbs truncate without scrolling and keep ancestor navigatio
   }
 
   await nav.getByRole("button", { name: "Show hidden breadcrumbs" }).click();
+  await expect(page.getByRole("menuitem", { name: title })).toBeVisible();
   await page
     .getByRole("menuitem", { name: "Sunday, November 8, 2026" })
     .click();
   await expect(page).toHaveURL(/\/day$/);
-  await nav.getByRole("button", { name: "Daily", exact: true }).click();
+  await nav.getByRole("button", { name: title, exact: true }).click();
   await expect(page).toHaveURL(/\/daily$/);
   await nav.getByRole("button").first().click();
   await expect(page).toHaveURL(/\/$/);

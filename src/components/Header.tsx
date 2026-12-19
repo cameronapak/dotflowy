@@ -42,7 +42,9 @@ export function Header({
     <>
       {mobile ? (
         // Reserve the toolbar's height for Spotlight before its chunk arrives.
-        <Suspense fallback={<header className="outline-header h-15" />}>
+        <Suspense
+          fallback={<header className="outline-header mobile-glass-header" />}
+        >
           <MobileGlassHeader
             leading={children}
             slots={
@@ -57,8 +59,10 @@ export function Header({
         <header className="outline-header outline-header-desktop">
           <div className="outline-header-row mx-auto flex max-w-180 items-center gap-3 px-6 py-3">
             {children && (
-              <div className="desktop-tools flex min-w-0 items-center">
-                {children}
+              <div className="@container/trail min-w-0 flex-1">
+                <div className="desktop-tools flex w-fit max-w-full items-center">
+                  {children}
+                </div>
               </div>
             )}
             <div className="desktop-tools ms-auto flex shrink-0 items-center gap-1">
