@@ -1,5 +1,13 @@
 # dotflowy
 
+## 3.32.11
+
+### Patch Changes
+
+- aa7029d: Breadcrumbs now respect larger text sizes. When space is tight, the parent stays visible and earlier ancestors move into the three-dot menu. Breadcrumbs are easier to tap and see when using a keyboard, and the outline stays in place while the mobile toolbar loads.
+- 54fa9eb: The CLI, MCP and Sandbar guides fit better on narrow screens with larger text. The MCP section links are easier to tap, Copy buttons stay put after copying, and landing page buttons respect reduced motion.
+- 861cba7: When you zoom out with Show completed off, the bullet you just completed stays visible until you move focus away, then fades out. Dotflowy skips the zoom animation when the title is offscreen or the return bullet is inside a collapsed branch. On mobile, the Back button highlights when pressed.
+
 ## 3.32.10
 
 ### Patch Changes
