@@ -49,7 +49,7 @@ function git(dir: string, ...args: string[]) {
   return result.out;
 }
 
-/** A formatted plugin manifest with a short array, as oxfmt writes it. */
+/** A formatted plugin manifest with a short array. */
 const pluginSource = (version: string) =>
   `{\n  "name": "dotflowy",\n  "version": "${version}",\n  "countries": ["US"]\n}\n`;
 
@@ -188,6 +188,19 @@ echo "$*" >> .test-bin/calls
     expect(git(dir, "rev-parse", "HEAD")).toBe(sha);
   }
 }, 30000);
+
+test("an interrupted Git lookup fails CLI release selection", () => {
+  const dir = fixture();
+  const gitBin = join(dir, ".test-bin/git");
+  writeFileSync(gitBin, "#!/bin/sh\nkill -TERM $$\n");
+  chmodSync(gitBin, 0o755);
+  const result = run(dir, [
+    process.execPath,
+    join(ROOT, "cli/scripts/reconcile-release.ts"),
+    "--source",
+  ]);
+  expect(result.code).toBe(1);
+});
 
 test("a missing CLI release must finish before another bump", () => {
   const dir = fixture();

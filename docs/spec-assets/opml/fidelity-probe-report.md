@@ -112,8 +112,8 @@ Throwaway probe (`fidelity-probe.ts`, this directory — run from a scratch dir 
 - `due <time startYear="2026" startMonth="7" startDay="8">Wed, Jul 8, 2026</time> `
   → `due Wed, Jul 8, 2026 `
 - `bullet with a multi-line note  ⟨note⟩ note line one with a link <a href="https://example.com/notes?x=1&y=2">https://example.com/notes?x=1&y=2</a>
-note line two after a hard newline
-`
+  note line two after a hard newline
+  `
   → `bullet with a multi-line note  ⟨note-bullets⟩ note line one with a link [https://example.com/notes?x=1&y=2](https://example.com/notes?x=1&y=2) ⏎ note line two after a hard newline`
 - `tagged #dotflowy #import-test and a mention <mention id="2544228" by="2544228" ts="130585935"> </mention>  and a tag-style time @work`
   → `tagged #dotflowy #import-test and a mention @mention(2544228)  and a tag-style time @work`

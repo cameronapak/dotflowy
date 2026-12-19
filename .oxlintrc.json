@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
   "extends": ["./node_modules/outtrue/configs/recommended.json"],
   "settings": { "outtrue": { "primitives": "src/components/ui" } },
   "plugins": ["typescript", "unicorn", "oxc", "react"],
@@ -113,14 +113,10 @@
     "landing/src/routeTree.gen.ts",
     ".agents/**",
     ".claude/**",
-    ".codex/**",
     ".commandcode/**",
-    ".cursor/**",
-    ".humanlayer/**",
     ".impeccable/**",
     ".shipstudio/**",
     ".superset/**",
-    ".zed/**",
     "tools/oxlint/anti-slop/**",
     ".wrangler/"
   ]

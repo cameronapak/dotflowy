@@ -16,7 +16,7 @@ const result = Bun.spawnSync(
 
 if (result.exitCode !== 0) {
   process.stderr.write(result.stderr);
-  process.exit(result.exitCode);
+  process.exit(result.exitCode ?? 1);
 }
 
 // SAFETY: `npm pack --json` owns this documented report shape; all consumed fields are checked below.
@@ -58,6 +58,7 @@ for (const path of files) {
     path.startsWith("test/") ||
     path.startsWith("scripts/") ||
     path.startsWith(".changeset/") ||
+    path.endsWith(".tsbuildinfo") ||
     path.startsWith("tsconfig")
   ) {
     throw new Error(`npm package unexpectedly includes ${path}`);

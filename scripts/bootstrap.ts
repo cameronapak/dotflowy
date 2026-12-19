@@ -1,13 +1,6 @@
 /**
  * `bun run bootstrap` makes the current checkout dev-ready, wherever it came
- * from: a fresh clone, a Claude Code worktree, or a Codex app worktree.
- *
- * It is the harness-agnostic half of what the `WorktreeCreate` hook used to do
- * inline. Both harnesses now call this one script, so their bootstrap can't
- * drift:
- *   - Claude Code  -> `.claude/hooks/create-worktree.ts` (after `git worktree add`)
- *   - Codex app    -> `.codex/environments/environment.toml` `[setup] script`
- *   - a bare clone -> a human typing `bun run bootstrap`
+ * from: a fresh clone or a worktree created by Claude Code or Superset.
  *
  * Three steps, each idempotent:
  *   1. Copy every `.worktreeinclude` entry from the BASE repo into this
@@ -24,8 +17,7 @@
  *     matters: a worktree branched off an old commit may not contain
  *     `scripts/bootstrap.ts` at all, and a hook that shelled into the
  *     worktree's own copy would abort worktree creation outright.
- *   - Neither harness injects a path to the base repo (see openai/codex#13576),
- *     so `git rev-parse --git-common-dir` is the only portable way to find it.
+ *   - `git rev-parse --git-common-dir` finds the base repo from any worktree.
  */
 import {
   cpSync,

@@ -23,7 +23,7 @@ Dotflowy's sole admin and had to remember their URLs. Admins now get one
    and shows creation, expiry and first-redemption history (0087).
 3. **The server supplies the capability.** `GET /api/account-capabilities`
    returns `{ admin }` from `isAdminSession` for the current session, `private,
-no-store`, and 401 without a session. The client never names an admin
+   no-store`, and 401 without a session. The client never names an admin
    email or ID, and admin status never derives from membership or the owner
    bridge. `AdminAccessProvider` (inside the auth gate) shares the answer with
    the menus, Find, and the `/admin` layout route. It is not persisted, and it

@@ -107,7 +107,7 @@ function git(...args: string[]): string {
   });
   if (result.exitCode !== 0) {
     process.stderr.write(result.stderr);
-    process.exit(result.exitCode);
+    process.exit(result.exitCode ?? 1);
   }
   return result.stdout.toString();
 }
@@ -148,7 +148,7 @@ if (import.meta.main) {
       stderr: "inherit",
     },
   );
-  if (status.exitCode !== 0) process.exit(status.exitCode);
+  if (status.exitCode !== 0) process.exit(status.exitCode ?? 1);
 
   // SAFETY: Changesets owns this output file; only the optional release names are read below.
   const report = JSON.parse(readFileSync(output, "utf8")) as {

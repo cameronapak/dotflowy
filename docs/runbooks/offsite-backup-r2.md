@@ -21,7 +21,7 @@ Ticket [#221](https://github.com/cameronapak/dotflowy/issues/221), research in
   DO per day; a same-day re-run overwrites, never duplicates. `<doName>` is the
   DO name (`user.id`, or `default` for the owner-bridge account).
 - **Snapshot shape** (`worker/backup.ts`, version-stamped): `{ version,
-exportedAt, seq, nodes, kv }`. kv `value`s stay the raw stored JSON TEXT, so a
+  exportedAt, seq, nodes, kv }`. kv `value`s stay the raw stored JSON TEXT, so a
   restore round-trips the kv table byte-for-byte.
 - Per-user failures are contained (try/catch + Sentry + `console.error`); the
   sweep always finishes the list and logs `ok/total` to Workers Logs.

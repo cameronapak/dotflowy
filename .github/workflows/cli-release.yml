@@ -41,7 +41,7 @@ jobs:
           package-manager-cache: false
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version-file: package.json
       # A later source merge may already be on main. Never package that
       # unversioned code under the previous candidate's version.
       - name: Check out the commit that introduced the CLI version

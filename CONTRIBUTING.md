@@ -38,8 +38,8 @@ production (`SIGNUP_OPEN` in `wrangler.jsonc`). Set `SIGNUP_OPEN=false` in
 
 ### Worktrees provision themselves
 
-Worktrees skip the two commands above. Both supported agent harnesses run
-`scripts/bootstrap.ts` when they create one, which copies the entries listed in
+Claude Code and Superset run `scripts/bootstrap.ts` when they create a worktree.
+It copies the entries listed in
 `.worktreeinclude` (e.g. `.dev.vars`, `.codegraph`) from the base repo, then
 runs `bun install` and `bun run setup`. A fresh worktree can run `typecheck`,
 `lint`, and `test` immediately.
@@ -47,10 +47,7 @@ runs `bun install` and `bun run setup`. A fresh worktree can run `typecheck`,
 - **Claude Code** (`claude --worktree`, or an agent running with
   `isolation: "worktree"`) — the `WorktreeCreate` hook
   (`.claude/hooks/create-worktree.ts`, wired up in `.claude/settings.json`).
-- **Codex app** — the `[setup] script` in `.codex/environments/environment.toml`,
-  which the app runs when it creates a worktree for a task. Committed, so it
-  applies to every clone. Codex CLI has no worktree lifecycle at all; run
-  `bun run bootstrap` yourself after `git worktree add`.
+- **Superset** runs `.superset/setup.sh` through `.superset/config.json`.
 
 Anywhere else — a plain clone included — `bun run bootstrap` does the same
 three steps by hand. It's idempotent, and it never overwrites a file the
@@ -509,12 +506,12 @@ release fails. Check the production workflow before calling a change live.
 Use these commands for focused checks and to reproduce CI failures:
 
 ```sh
-bun run fmt:check       # oxfmt
-bun run lint            # oxlint over src + worker + CLI source, tests, and scripts
-bun run typecheck       # tsrs over the app (DOM libs)
-bun run typecheck:worker # tsrs over worker/ (workers-types)
-bun run typecheck:test  # tsrs over the unit tests (bun types)
-bun run typecheck:e2e   # tsrs over app Playwright specs and fixtures, no browser
+bun run fmt:check       # Bun formatter with .oxfmtrc.json
+bun run lint            # Bun lint over src, worker, contracts and CLI
+bun run typecheck       # app (DOM libs)
+bun run typecheck:worker # worker/ (workers-types)
+bun run typecheck:test  # unit tests (Bun types)
+bun run typecheck:e2e   # app Playwright specs and fixtures, no browser
 bun run check:effect    # errors-only Effect diagnostics (install CLI deps first)
 bun run test            # bun test — unit tests plus the Miniflare Worker suite (src + worker/)
 bun test scripts/pre-push.test.ts scripts/release.test.ts scripts/shortcut.test.ts scripts/heavy-lane.test.ts
@@ -524,18 +521,20 @@ bunx changeset          # describe your change for the changelog (see below)
 bun run check:changeset # verify the committed branch carries that decision
 ```
 
-The root, landing, and CLI packages pin standalone `tsrs` to
-`0.25.0-ts7.1.0-beta`, which bundles the TypeScript **7.1 beta** checker. They
-use its default mode, not `--fast`, and keep their separate compiler programs.
-The CLI build also uses tsrs to emit JavaScript. The `typescript` dependencies
-remain available for editor and tool integrations; they do not choose the
-checker used by these scripts. The required `bun run lint` still runs Oxlint
-1.92.0 without type-aware rules. It includes Outtrue’s recommended preset.
+CI and orb setup read the Bun version from the root `package.json`. Each
+typecheck uses `bun check -i` with its own tsconfig and ignored incremental
+cache. Pass `--force` to recheck every file. The CLI uses `bun build --check`
+to emit separate JavaScript modules for Node. Editors and other tools can still use `typescript`.
+
+`bun run fmt` formats files with Bun. The pre-commit hook uses `lint-staged`
+to keep unstaged edits out of partially staged files. The required `bun run lint`
+runs `bun lint --no-script` with `.oxlintrc.json` and Outtrue’s recommended preset.
 Shared controls live in [the UI index](src/components/ui/INDEX.md). Plugins
 consume the subset exported by `src/plugins/kit.ts`.
 
 `bun run lint:promises [base]` reports floating promises as warnings using
-`oxlint-tsgolint` 7.0.2005. Install CLI dependencies as below for CLI changes.
+`bun lint --no-script --type-aware`. `--no-script` bypasses the root `lint` script.
+Install CLI dependencies as below for CLI changes.
 It checks whole JS/TS files in the normal lint paths changed since the merge
 base with `origin/main` (or the supplied ref), including staged, unstaged and
 non-ignored untracked files. Use `HEAD` for local edits only. Git and tool
@@ -547,7 +546,7 @@ Findings can predate the diff. Check who handles rejection and whether the
 caller depends on completion. Note confirmed defects and intentional exceptions
 in review before considering a gate. Don't add `void` just to silence a warning.
 
-`check:effect` runs the pinned Effect language service separately from tsrs,
+`check:effect` runs the pinned Effect language service separately from `bun check`,
 without modifying installed tools. It catches valid TypeScript that fails to
 run an Effect, including a discarded call or `yield` where `yield*` is needed.
 CI runs it against the app, Worker, and unit and CLI test programs; warnings
@@ -555,14 +554,11 @@ and style suggestions are not gating. To run it locally, first install CLI deps
 with `bun install --cwd cli --frozen-lockfile`; the first run downloads the
 diagnostic binary into Bun's cache.
 
-The adoption checks on Linux x64 matched project-owned file membership and
-deliberate-error diagnostics against the previous compilers for all seven
-programs (app, Worker, unit tests, e2e, landing, CLI source, and CLI tests).
-Both compilers reject the probes, but tsrs returns exit code 2 where the previous
-TypeScript 7 compiler returned 1. Treat any nonzero status as failure. This is
-bounded diagnostic coverage, not exhaustive TypeScript compatibility. macOS
-and Windows execution still need the existing CLI CI matrix; local Linux
-builds do not establish compatibility on those platforms.
+When changing checkers, compare project-owned file membership and introduce a
+deliberate type error in each program (app, Worker, unit tests, e2e, landing,
+CLI source and CLI tests). Check that a warm cache catches the error and
+clears it after the fix. Treat any nonzero status as failure. The CLI matrix
+also checks the built package on Linux and Windows with Node 22 and 24.
 
 Then **run the app**: before calling an observable change done, drive it in
 `bun run cf:dev` — or exercise it through an e2e spec — and confirm the
@@ -813,8 +809,6 @@ fails rather than moving a conflicting tag.
   otherwise the code is the doc.
 - **After `bun add` of a React-importing package**, clear `node_modules/.vite`
   if the dev server dies on an invalid hook call.
-- **The Codex app rewrites `.codex/environments/environment.toml`** and drops
-  comments. Put no load-bearing explanation there.
 - **Capture a repeated incantation** in a `package.json` script or a config
   file. Reach for `scripts/*.ts` only when there is no config home.
 

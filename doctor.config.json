@@ -1,7 +1,6 @@
 {
   "ignore": {
     "files": [
-      "repos/**",
       "src/components/ui/sheet.tsx",
       "src/components/ui/skeleton.tsx",
       "src/components/ui/tooltip.tsx",

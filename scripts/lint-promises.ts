@@ -19,11 +19,11 @@ const files = (tracked + untracked)
     (path) => /\.[cm]?[jt]sx?$/.test(path) && path !== "src/routeTree.gen.ts",
   );
 
-// Without paths Oxlint scans the entire repository.
+// Without paths Bun scans the entire repository.
 if (!files.length) {
   console.log("No changed JS or TS files in lint scope.");
   process.exit(0);
 }
 
 console.log(`Checking changed files for floating promises: ${files.length}`);
-await $`oxlint --type-aware -A all -W typescript/no-floating-promises -f stylish ${files}`;
+await $`bun lint --no-script --type-aware -A all -W typescript/no-floating-promises -f stylish ${files}`;

@@ -10,11 +10,7 @@
 //
 // Everything chatty is redirected to stderr, because stdout IS the return value.
 //
-// The dev-ready half (copy `.worktreeinclude`, install, setup) lives in
-// `scripts/bootstrap.ts` so the Codex app's worktree setup script
-// (`.codex/environments/environment.toml`) runs the exact same steps. Only the
-// `git worktree add` below is Claude-specific: Codex creates its own worktree
-// before running its setup script.
+// `scripts/bootstrap.ts` shares the copy, install and setup steps with Superset.
 
 let input: { name?: unknown; cwd?: unknown };
 try {

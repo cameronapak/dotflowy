@@ -18,7 +18,7 @@
  */
 import { $ } from "bun";
 import { Schema } from "effect";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -134,19 +134,13 @@ function record(dir: string): Record<string, number> {
     }
     for (const child of suite.suites ?? []) visit(child, file);
   };
-  const walk = (path: string) => {
-    for (const name of readdirSync(path)) {
-      const entry = join(path, name);
-      if (statSync(entry).isDirectory()) walk(entry);
-      else if (name === "results.json") {
-        const report = Schema.decodeUnknownSync(Report)(
-          JSON.parse(readFileSync(entry, "utf8")),
-        );
-        for (const suite of report.suites) visit(suite, suite.file);
-      }
-    }
-  };
-  walk(dir);
+  const reports = new Bun.Glob("**/results.json");
+  for (const entry of reports.scanSync({ cwd: dir, dot: true })) {
+    const report = Schema.decodeUnknownSync(Report)(
+      JSON.parse(readFileSync(join(dir, entry), "utf8")),
+    );
+    for (const suite of report.suites) visit(suite, suite.file);
+  }
   if (milliseconds.size === 0) {
     throw new Error(`No Chromium results.json reports under ${dir}`);
   }

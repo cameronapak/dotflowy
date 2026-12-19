@@ -3,7 +3,6 @@
   "ignorePatterns": [
     ".agents/**",
     ".scratch/**",
-    ".vscode/**",
     ".wrangler/**",
     "dist/**",
     "src/routeTree.gen.ts",

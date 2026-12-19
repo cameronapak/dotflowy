@@ -44,7 +44,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Format check
         run: bun run fmt:check
@@ -70,7 +70,7 @@ jobs:
         run: bun run test:contract
       - name: Release automation tests
         run: |
-          bunx --no-install oxlint scripts/release.ts scripts/release.test.ts scripts/check-source-changesets.ts scripts/lint-promises.ts scripts/pre-push.ts scripts/pre-push.test.ts scripts/shortcut.ts scripts/shortcut.test.ts scripts/heavy-lane.ts scripts/heavy-lane.test.ts scripts/e2e-shards.ts scripts/e2e-shards.test.ts scripts/cf-dev.ts
+          bun lint --no-script scripts/release.ts scripts/release.test.ts scripts/check-source-changesets.ts scripts/lint-promises.ts scripts/pre-push.ts scripts/pre-push.test.ts scripts/shortcut.ts scripts/shortcut.test.ts scripts/heavy-lane.ts scripts/heavy-lane.test.ts scripts/e2e-shards.ts scripts/e2e-shards.test.ts scripts/cf-dev.ts
           bun test scripts/pre-push.test.ts
           bun test scripts/release.test.ts
           bun test scripts/shortcut.test.ts
@@ -131,7 +131,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Install Worker browser
         run: |
@@ -168,7 +168,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Install Chromium
         run: |
@@ -225,7 +225,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Install WebKit
         run: |

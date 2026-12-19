@@ -32,26 +32,15 @@ const ROOT = resolve(import.meta.dir, "..");
 /** Docs that must exist and carry content. A silent skip would pass an empty file. */
 const REQUIRED = ["AGENTS.md", "README.md", "CONTRIBUTING.md"];
 
-/** Source trees whose comments cite AGENTS.md sections by title. */
-const CODE_DIRS = ["src", "worker", "e2e", "scripts"];
-const CODE_EXT = /\.(ts|tsx|js|jsx)$/;
-
-function walk(rel: string, keep: RegExp): string[] {
-  const out: string[] = [];
-  const abs = join(ROOT, rel);
-  if (!existsSync(abs)) return out;
-  for (const e of readdirSync(abs, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name.startsWith(".")) continue;
-    const next = `${rel}/${e.name}`;
-    if (e.isDirectory()) out.push(...walk(next, keep));
-    else if (keep.test(e.name)) out.push(next);
-  }
-  return out;
+function files(pattern: string): string[] {
+  return [...new Bun.Glob(pattern).scanSync({ cwd: ROOT })]
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => !file.includes("/node_modules/"));
 }
 
-const skillDocs = walk(".agents/skills", /\.md$/);
-const docTargets = [...REQUIRED, ...walk("docs", /\.md$/), ...skillDocs];
-const codeTargets = CODE_DIRS.flatMap((d) => walk(d, CODE_EXT));
+const skillDocs = files(".agents/skills/**/*.md");
+const docTargets = [...REQUIRED, ...files("docs/**/*.md"), ...skillDocs];
+const codeTargets = files("{src,worker,e2e,scripts}/**/*.{ts,tsx,js,jsx}");
 
 const adrNumbers = new Set(
   readdirSync(join(ROOT, "docs/adr"))

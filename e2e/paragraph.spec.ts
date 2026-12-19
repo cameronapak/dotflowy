@@ -349,6 +349,15 @@ test("numbered typing, splitting, exiting, marker reveal, and undo keep node ide
   await page.keyboard.press("Backspace");
   await expect(paragraphGlyph(page, "literal")).toBeVisible();
   await expect(text(page, "literal")).toHaveText("1. literal");
+  // Reload discards queued edits. Wait for the list break and final edit in the saved outline.
+  await expect
+    .poll(() => page.evaluate(async () => (await fetch("/api/nodes")).json()))
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: "Outside list", kind: "paragraph" }),
+        expect.objectContaining({ id: "literal", text: "1. literal" }),
+      ]),
+    );
   await page.reload();
   await text(page, "p").waitFor({ state: "visible" });
   await expect(row(page, "b").locator(".bullet-number")).toHaveText("1.");
