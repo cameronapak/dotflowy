@@ -35,7 +35,10 @@ import {
   planWeekStartMigration,
   type DailyIndexRow,
 } from "../src/data/week-start-migration";
-import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
+import {
+  sameAuthoring,
+  WeekStartPreferenceSchema,
+} from "../src/data/wire-schema";
 import {
   OutlineBackupQueue,
   SNAPSHOT_VERSION,
@@ -55,6 +58,23 @@ import { NodeChangesSchema } from "./wire";
 // from, so the DO can't drift from what the client sends. Re-export the two the
 // existing importers (worker/index.ts) resolve from here.
 export type { ChangeOp, Node };
+
+function changesAuthoring(
+  current: readonly Node[],
+  ops: readonly ChangeOp[],
+): boolean {
+  const updates = new Map<string, Node>();
+  for (const op of ops) {
+    if (op.op !== "update") return true;
+    const previous = updates.get(op.value.id);
+    if (previous && !sameAuthoring(previous, op.value)) return true;
+    updates.set(op.value.id, op.value);
+  }
+  return current.some((node) => {
+    const next = updates.get(node.id);
+    return next && !sameAuthoring(node, next);
+  });
+}
 
 /** A row as stored in the DO's SQLite — booleans are 0/1 integers, and there is
  *  no `owner` column: the DO instance *is* the owner scope. */
@@ -131,6 +151,7 @@ interface HelloMessage {
   type: "hello";
   since: number | null;
   numbered?: boolean;
+  clientId?: string;
 }
 
 /** How many recent change frames the DO retains for reconnect replay. A client
@@ -329,6 +350,24 @@ export class UserOutlineDO extends DurableObject<Env> {
         );
       },
     },
+    {
+      version: 7,
+      up: (sql) => {
+        sql.exec("ALTER TABLE changelog ADD COLUMN patchId TEXT");
+        sql.exec(
+          "CREATE UNIQUE INDEX changelog_patch ON changelog(patchId) WHERE patchId IS NOT NULL",
+        );
+      },
+    },
+    {
+      version: 8,
+      up: (sql) => {
+        // Older frames cannot prove they changed only browsing state.
+        sql.exec(
+          "ALTER TABLE changelog ADD COLUMN authoring INTEGER NOT NULL DEFAULT 1",
+        );
+      },
+    },
   ];
 
   /** Run every migration newer than the recorded schema version, each atomically
@@ -509,6 +548,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     allowLockChanges = false,
     supportsNumbered = true,
     baseSeq?: number,
+    batchId?: string,
   ): number | null | "stale" | "locked" | "upgrade" {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
@@ -517,6 +557,14 @@ export class UserOutlineDO extends DurableObject<Env> {
       // cap probes and node writes, so rejection has no observable side effect.
       if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
         return "stale" as const;
+      // A peer may have joined the halves again. Check the original commit
+      // before deciding whether the split still fits the current outline.
+      const patchId = batchId === undefined ? undefined : `batch:${batchId}`;
+      if (patchId !== undefined) {
+        if (baseSeq === undefined) return "stale" as const;
+        const prior = this.lookupReceipt(patchId, baseSeq);
+        if (prior) return prior;
+      }
       const current = this.getNodes();
       // Earlier writes from this page are already in its optimistic view.
       // Across peer edits only replay a split we can prove still fits.
@@ -564,6 +612,7 @@ export class UserOutlineDO extends DurableObject<Env> {
             : this.putNode(op.value),
         ),
         clientId,
+        { patchId, before: current },
       );
     });
     if (
@@ -573,6 +622,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       frames === "upgrade"
     )
       return frames;
+    if ("seq" in frames) return frames.seq;
     return this.broadcastChange(frames);
   }
 
@@ -654,7 +704,8 @@ export class UserOutlineDO extends DurableObject<Env> {
           "CALENDAR_CHANGED: retry against the current Week start",
         );
       }
-      const violation = validateLockedWrite(this.getNodes(), ops);
+      const current = this.getNodes();
+      const violation = validateLockedWrite(current, ops);
       if (violation) throw new Error(`NODE_LOCKED: ${violation.reason}`);
       const out: ChangeOp[] = [];
       for (const op of ops) {
@@ -664,7 +715,7 @@ export class UserOutlineDO extends DurableObject<Env> {
             : this.putNode(op.value),
         );
       }
-      return this.recordChange(out);
+      return this.recordChange(out, undefined, { before: current });
     });
     if (frames === "stale") return frames;
     return this.broadcastChange(frames);
@@ -788,9 +839,12 @@ export class UserOutlineDO extends DurableObject<Env> {
             : this.putNode(op.value),
         ),
         undefined,
-        previousWeekStart !== weekStart ||
-          plan.upserts.length > 0 ||
-          plan.deletes.length > 0,
+        {
+          forceFrame:
+            previousWeekStart !== weekStart ||
+            plan.upserts.length > 0 ||
+            plan.deletes.length > 0,
+        },
       );
       const seq = frames.at(-1)?.seq ?? this.currentSeq();
       return {
@@ -1007,14 +1061,30 @@ export class UserOutlineDO extends DurableObject<Env> {
     return frames.length > 0;
   }
 
+  private lookupReceipt(id: string, since: number) {
+    const prior = this.readRows<{ seq: number }>(
+      "SELECT seq FROM changelog WHERE patchId = ?",
+      id,
+    )[0];
+    if (prior) return prior;
+    // A missing receipt only proves a first attempt while the entire
+    // interval in which it could have committed remains replayable.
+    if (!this.canResume(since, this.currentSeq())) return "stale" as const;
+  }
+
   patchNodes(
     updates: readonly PatchUpdate[],
     clientId?: string,
     allowLockChanges = false,
     supportsNumbered = true,
+    receipt?: (typeof NodesPatchBody.Type)["receipt"],
   ): number | "locked" | "upgrade" | "stale" {
     this.assertWritable();
     const frames = this.ctx.storage.transactionSync(() => {
+      if (receipt) {
+        const prior = this.lookupReceipt(receipt.id, receipt.since);
+        if (prior) return prior;
+      }
       const current = this.getNodes();
       if (
         !supportsNumbered &&
@@ -1031,7 +1101,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         return "upgrade" as const;
       if (validateLockedPatches(current, updates, allowLockChanges))
         return "locked" as const;
-      // A lost acknowledgement may retry an already committed text value.
+      // Legacy clients without receipts may retry an already committed value.
       const expected = new Map(
         updates
           .filter((u) => u.expectedText !== undefined)
@@ -1049,7 +1119,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         expected.delete(node.id);
       }
       if (expected.size) return "stale" as const;
-      const ops: ChangeOp[] = [];
+      const ops: Extract<ChangeOp, { op: "update" }>[] = [];
       for (const u of updates) {
         const sets: string[] = [];
         const vals: SqlVal[] = [];
@@ -1073,10 +1143,14 @@ export class UserOutlineDO extends DurableObject<Env> {
         )[0] as NodeRow | undefined;
         if (row) ops.push({ op: "update", value: rowToNode(row) });
       }
-      return this.recordChange(ops, clientId);
+      return this.recordChange(ops, clientId, {
+        patchId: receipt?.id,
+        before: current,
+      });
     });
     if (frames === "locked" || frames === "upgrade" || frames === "stale")
       return frames;
+    if ("seq" in frames) return frames.seq;
     return this.broadcastChange(frames);
   }
 
@@ -1137,22 +1211,35 @@ export class UserOutlineDO extends DurableObject<Env> {
   private recordChange(
     ops: ChangeOp[],
     clientId?: string,
-    forceFrame = false,
+    {
+      forceFrame = false,
+      patchId,
+      before,
+    }: {
+      forceFrame?: boolean;
+      patchId?: string;
+      before?: readonly Node[];
+    } = {},
   ): ChangeFrame[] {
     let frames = planChangeFrames(ops, this.currentSeq(), undefined, clientId);
-    if (!frames.length && forceFrame) {
+    // A missing target may be restored before retry. Persist the receipt even
+    // when there was no row to update, using the normal replay window.
+    if (!frames.length && (forceFrame || patchId !== undefined)) {
       const seq = this.currentSeq() + 1;
       const frame: ChangeFrame =
         clientId === undefined ? { seq, ops: [] } : { seq, ops: [], clientId };
       frames = [frame];
     }
     if (!frames.length) return frames;
+    const authoring = before ? changesAuthoring(before, ops) : ops.length > 0;
     for (const f of frames) {
       this.sql.exec(
-        "INSERT INTO changelog (seq, ops, clientId) VALUES (?, ?, ?)",
+        "INSERT INTO changelog (seq, ops, clientId, patchId, authoring) VALUES (?, ?, ?, ?, ?)",
         f.seq,
         JSON.stringify(f.ops),
         f.clientId ?? null,
+        f === frames.at(-1) ? (patchId ?? null) : null,
+        authoring ? 1 : 0,
       );
     }
     const finalSeq = frames[frames.length - 1]?.seq;
@@ -1249,7 +1336,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     const hello = this.parseHello(raw);
     if (!hello || this.expired(ws)) return;
     ws.serializeAttachment(hello.numbered === true);
-    const frame = this.initialFrame(hello.since);
+    const frame = this.initialFrame(hello.since, hello.clientId);
     ws.send(
       JSON.stringify(
         hello.numbered === true ? frame : legacyNumberedFrame(frame),
@@ -1289,6 +1376,20 @@ export class UserOutlineDO extends DurableObject<Env> {
     }
   }
 
+  private canResume(since: number, seq: number): boolean {
+    if (since === seq) return true;
+    const oldest =
+      this.sql
+        .exec<{ m: number | null }>("SELECT MIN(seq) AS m FROM changelog")
+        .toArray()[0]?.m ?? null;
+    return canResumeChangelog(
+      since,
+      seq,
+      oldest,
+      Number(this.metaValue("resume_floor") ?? 0),
+    );
+  }
+
   /**
    * The frame to send right after a `hello`. If the client's `since` cursor is
    * still inside the retained changelog window, send just the gap (`resume`);
@@ -1299,49 +1400,51 @@ export class UserOutlineDO extends DurableObject<Env> {
    * talking to. It rides here rather than on `change` frames because a reconnect
    * is exactly when a days-old tab meets a newer Worker (ADR 0046).
    */
-  private initialFrame(since: number | null): ServerMessage {
+  private initialFrame(since: number | null, clientId?: string): ServerMessage {
     const seq = this.currentSeq();
-    if (since !== null) {
-      const oldest =
-        this.sql
-          .exec<{ m: number | null }>("SELECT MIN(seq) AS m FROM changelog")
-          .toArray()[0]?.m ?? null;
-      const resumeFloor = Number(
-        this.sql
-          .exec<{ value: string }>(
-            "SELECT value FROM meta WHERE key = 'resume_floor'",
-          )
-          .toArray()[0]?.value ?? 0,
+    if (since !== null && this.canResume(since, seq)) {
+      const rows = this.sql
+        .exec<{ seq: number; ops: string; clientId: string | null }>(
+          "SELECT seq, ops, clientId FROM changelog WHERE seq > ? ORDER BY seq",
+          since,
+        )
+        .toArray();
+      return {
+        type: "resume",
+        seq,
+        changes: rows.map((r) => {
+          // SAFETY: the ops column is only ever written by recordChange as JSON.stringify(ChangeOp[]).
+          const ops = JSON.parse(r.ops) as ChangeOp[];
+          return r.clientId === null
+            ? { seq: r.seq, ops }
+            : { seq: r.seq, ops, clientId: r.clientId };
+        }),
+        serverVersion: APP_VERSION,
+        calendar: { weekStart: this.currentWeekStart() },
+      };
+    }
+    // A snapshot loses the individual authors of intermediate changes. Only
+    // forced recovery needs this bounded scan; a failed resume has a gap.
+    let historyFloor = seq;
+    if (since === null && Schema.is(Schema.String)(clientId)) {
+      const { oldest, peer } = this.sql
+        .exec<{ oldest: number | null; peer: number | null }>(
+          `SELECT MIN(seq) AS oldest,
+                MAX(seq) FILTER (WHERE authoring AND clientId IS NOT ?) AS peer
+         FROM changelog`,
+          clientId,
+        )
+        .one();
+      historyFloor = Math.max(
+        oldest === null ? seq : oldest - 1,
+        peer ?? 0,
+        Number(this.metaValue("resume_floor") ?? 0),
       );
-      // Resumable iff the client is already current (nothing to send) or the
-      // next frame it needs (since + 1) is retained, without crossing the last
-      // full snapshot replacement.
-      const canResume = canResumeChangelog(since, seq, oldest, resumeFloor);
-      if (canResume) {
-        const rows = this.sql
-          .exec<{ seq: number; ops: string; clientId: string | null }>(
-            "SELECT seq, ops, clientId FROM changelog WHERE seq > ? ORDER BY seq",
-            since,
-          )
-          .toArray();
-        return {
-          type: "resume",
-          seq,
-          changes: rows.map((r) => {
-            // SAFETY: the ops column is only ever written by recordChange as JSON.stringify(ChangeOp[]).
-            const ops = JSON.parse(r.ops) as ChangeOp[];
-            return r.clientId === null
-              ? { seq: r.seq, ops }
-              : { seq: r.seq, ops, clientId: r.clientId };
-          }),
-          serverVersion: APP_VERSION,
-          calendar: { weekStart: this.currentWeekStart() },
-        };
-      }
     }
     return {
       type: "snapshot",
       seq,
+      historyFloor,
       nodes: this.getNodes(),
       serverVersion: APP_VERSION,
       calendar: { weekStart: this.currentWeekStart() },

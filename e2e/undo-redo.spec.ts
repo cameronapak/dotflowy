@@ -173,6 +173,213 @@ test("a recovery snapshot holding only this tab's unechoed writes preserves hist
   );
 });
 
+test("typing and Undo follow a restored cursor in the same tab", async ({
+  page,
+}) => {
+  const server = await seedOutline(page, STANDARD_TREE);
+  await page.goto("/");
+  const alpha = page.locator(
+    'li[data-node-id="alpha"] > .outline-row .node-text',
+  );
+  await expect(alpha).toHaveText("Alpha");
+  const original: ApiNode[] = await page.evaluate(async () =>
+    (await fetch("/api/nodes")).json(),
+  );
+  const type = async (letter: string) => {
+    await placeCaret(alpha, "end");
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.keyboard.type(letter);
+    return (await saved).request().postDataJSON().receipt.since;
+  };
+  await type("B");
+  await type("C");
+  server.sendSnapshot(original, 0, 0);
+  await expect(alpha).toHaveText("Alpha");
+  expect(await type("D")).toBe(0);
+  await expect(alpha).toHaveText("AlphaD");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(alpha).toHaveText("Alpha");
+});
+
+test("a snapshot between two local writes preserves Undo", async ({ page }) => {
+  const server = await seedOutline(page, STANDARD_TREE);
+  const release = server.holdChanges();
+  await page.goto("/");
+  const alpha = page.locator(
+    'li[data-node-id="alpha"] > .outline-row .node-text',
+  );
+  await placeCaret(alpha, "end");
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.keyboard.type("B");
+  await saved;
+  await page.route(
+    "**/api/nodes",
+    async (route) => {
+      server.sendSnapshot(undefined, 0); // No peer writes since the initial load.
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const second = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.keyboard.type("C");
+  await second;
+  release();
+  await expect(alpha).toHaveText("AlphaBC");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(alpha).toHaveText("Alpha");
+});
+
+test("a covered insertion cannot claim a peer clearing its text", async ({
+  page,
+}) => {
+  const server = await seedOutline(page, STANDARD_TREE);
+  server.holdChanges();
+  await page.goto("/");
+  await placeCaret(
+    page.locator('li[data-node-id="charlie"] > .outline-row .node-text'),
+    "end",
+  );
+  await page.keyboard.press("Enter");
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.keyboard.type("C");
+  await saved;
+  const recovered = page.waitForEvent("console", (m) =>
+    m.text().includes('"event":"applied","mode":"snapshot"'),
+  );
+  server.sendSnapshot(undefined, 0);
+  await recovered;
+  const nodes: ApiNode[] = await page.evaluate(async () =>
+    (await fetch("/api/nodes")).json(),
+  );
+  expect(nodes.some((n) => n.text === "C")).toBe(true);
+  server.sendSnapshot(
+    nodes.map((n) => (n.text === "C" ? { ...n, text: "" } : n)),
+  );
+  await expect(page.getByText("C", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(
+    page.getByText("History cleared", { exact: true }),
+  ).toBeVisible();
+});
+
+for (const timing of ["before", "after"]) {
+  test(`a write rejected ${timing} a matching peer snapshot cannot claim it`, async ({
+    page,
+  }) => {
+    const server = await seedOutline(page, STANDARD_TREE);
+    await page.goto("/");
+    const alpha = page.locator(
+      'li[data-node-id="alpha"] > .outline-row .node-text',
+    );
+    await placeCaret(alpha, "end");
+    const nodes: ApiNode[] = await page.evaluate(async () =>
+      (await fetch("/api/nodes")).json(),
+    );
+    const peer = nodes.map((n) =>
+      n.id === "alpha" ? { ...n, text: "AlphaB", collapsed: true } : n,
+    );
+    await page.route(
+      "**/api/nodes",
+      async (route) => {
+        if (timing === "after") {
+          const applied = page.waitForEvent("console", (m) =>
+            m.text().includes('"event":"applied","mode":"snapshot"'),
+          );
+          server.sendSnapshot(peer);
+          await applied;
+        }
+        await route.fulfill({ status: 409 });
+      },
+      {
+        times: 1,
+      },
+    );
+    await page.keyboard.type("B");
+    await expect(
+      page.getByText("Couldn’t save your changes", { exact: true }),
+    ).toBeVisible();
+    if (timing === "before") server.sendSnapshot(peer);
+    await expect(page.locator('li[data-node-id="alpha-1"]')).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(
+      page.getByText("History cleared", { exact: true }),
+    ).toBeVisible();
+    await expect(alpha).toHaveText("AlphaB");
+  });
+}
+
+test("a later collapse acknowledgement cannot mask a peer text frame", async ({
+  page,
+}) => {
+  const server = await seedOutline(page, STANDARD_TREE);
+  const releaseText = server.holdChanges();
+  await page.goto("/");
+  const alpha = page.locator(
+    'li[data-node-id="alpha"] > .outline-row .node-text',
+  );
+  await placeCaret(alpha, "end");
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.keyboard.type("B");
+  await saved;
+  const nodes: ApiNode[] = await page.evaluate(async () =>
+    (await fetch("/api/nodes")).json(),
+  );
+  await server.injectExternalChange([
+    {
+      op: "update",
+      value: { ...nodes.find((n) => n.id === "alpha")!, text: "Peer" },
+    },
+  ]);
+  const collapsed = page.waitForResponse(
+    (r) => r.request().method() === "PATCH",
+  );
+  await page
+    .locator('li[data-node-id="alpha"] > .outline-row > .collapse-toggle')
+    .click();
+  await collapsed;
+  releaseText(2);
+  await expect(alpha).toHaveText("Peer");
+  await expect(page.locator('li[data-node-id="alpha-1"]')).toHaveCount(0);
+  releaseText();
+});
+
+for (const surface of ["row", "title"]) {
+  test(`a snapshot restoring an old echo repaints the ${surface} before the next keystroke`, async ({
+    page,
+  }) => {
+    const server = await seedOutline(page, STANDARD_TREE);
+    await page.goto(surface === "title" ? "/alpha" : "/");
+    const alpha = page.locator(
+      surface === "title"
+        ? ".zoomed-title-text"
+        : 'li[data-node-id="alpha"] > .outline-row .node-text',
+    );
+    await placeCaret(alpha, "end");
+    const saved = () =>
+      page.waitForResponse((r) => r.request().method() === "PATCH");
+    await Promise.all([saved(), page.keyboard.type("b")]);
+    const nodes: ApiNode[] = await page.evaluate(async () =>
+      (await fetch("/api/nodes")).json(),
+    );
+    server.holdChanges();
+    await Promise.all([saved(), page.keyboard.type("c")]);
+    await expect(alpha).toHaveText("Alphabc");
+    server.sendSnapshot(nodes);
+    await expect(alpha).toHaveText("Alphab");
+    await expect(alpha).toBeFocused();
+    await Promise.all([saved(), page.keyboard.type("z")]);
+    await expect(alpha).toHaveText("Alphabz");
+    await expect
+      .poll(async () => {
+        const stored: ApiNode[] = await page.evaluate(async () =>
+          (await fetch("/api/nodes")).json(),
+        );
+        return stored.find((n) => n.id === "alpha")?.text;
+      })
+      .toBe("Alphabz");
+  });
+}
+
 test("external collapse during a pending text write preserves history", async ({
   page,
 }) => {

@@ -455,7 +455,7 @@ function handleNodes(
         return json(supportsNumbered ? nodes : nodes.map(legacyNumberedNode));
       }
       case "POST": {
-        const { ops, nodes, clientId, expectedSeq, baseSeq } =
+        const { ops, nodes, clientId, expectedSeq, baseSeq, batchId } =
           yield* decodeBody(request, NodesPostBody);
         // Atomic-batch path: a single structural mutation arrives as a list of
         // ops and persists as ONE DO frame (one seq, one broadcast). Reply with
@@ -494,6 +494,7 @@ function handleNodes(
                 scope("outline.lock"),
                 supportsNumbered,
                 baseSeq,
+                batchId,
               ) as Promise<number | null | "stale" | "locked" | "upgrade">,
           );
           if (seq === "upgrade")
@@ -529,7 +530,7 @@ function handleNodes(
         return json({ ok: true });
       }
       case "PATCH": {
-        const { updates, clientId } = yield* decodeBody(
+        const { updates, clientId, receipt } = yield* decodeBody(
           request,
           NodesPatchBody,
         );
@@ -541,6 +542,7 @@ function handleNodes(
               clientId,
               scope("outline.lock"),
               supportsNumbered,
+              receipt,
             ) as Promise<number | "locked" | "upgrade" | "stale">,
         );
         if (seq === "stale") return yield* Effect.fail(new StaleOutlineWrite());

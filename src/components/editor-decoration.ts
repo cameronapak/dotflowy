@@ -48,14 +48,11 @@ export function useStoredTextDecoration({
   node,
   syncedRef,
   composingRef,
-  keepFocusedPrefix = false,
 }: {
   ref: RefObject<HTMLElement | null>;
   node: { id: string; text: string };
   syncedRef: RefObject<string | null>;
   composingRef: RefObject<boolean>;
-  /** Preserve the title's existing prefix hold; rows must accept local shrinks. */
-  keepFocusedPrefix?: boolean;
 }) {
   // Run after every render: focus, history, and composition are not reactive
   // dependencies. A skipped echo must not mark the DOM as synced (ADR 0010).
@@ -71,7 +68,6 @@ export function useStoredTextDecoration({
         rendered: node.text,
         live: getLiveNode(node.id)?.text,
         echoed: echoedTextFor(node.id),
-        heldDom: keepFocusedPrefix ? readSource(el) : null,
       })
     ) {
       return;

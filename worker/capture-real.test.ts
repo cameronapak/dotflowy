@@ -2400,7 +2400,7 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     .getSetCookie()
     .map((value) => value.split(";")[0])
     .join("; ");
-  const patch = (updates: unknown[]) =>
+  const patch = (updates: unknown[], receipt?: { id: string; since: number }) =>
     mf.dispatchFetch("http://localhost/api/nodes", {
       method: "PATCH",
       headers: {
@@ -2408,7 +2408,7 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
         origin: "http://localhost",
         cookie,
       },
-      body: JSON.stringify({ updates }),
+      body: JSON.stringify({ updates, receipt }),
     });
   const before = (await fixture<Inspection>("inspect", { userId })).snapshot;
   const rejected = await patch([
@@ -2453,6 +2453,67 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     origin: null,
   });
   expect(after.some((node) => node.id === "forged-id")).toBe(false);
+
+  // Lose the reply, then let a peer reverse either field before the retry.
+  for (const peer of [{ text: "Updated content" }, { completed: false }]) {
+    const start = (await fixture<Inspection>("inspect", { userId })).snapshot;
+    const receipt = { id: randomUUID(), since: start.seq };
+    const updates = [
+      {
+        id: nodeId,
+        expectedText: "Updated content",
+        changes: { text: "Edited", completed: true },
+      },
+    ];
+    const original = await patch(updates, receipt);
+    expect(original.status).toBe(200);
+    expect((await patch([{ id: nodeId, changes: peer }])).status).toBe(200);
+    const retry = await patch(updates, receipt);
+    expect(await retry.json()).toEqual(await original.json());
+    const saved = (await fixture<Inspection>("inspect", { userId })).snapshot;
+    expect(saved.seq).toBe(start.seq + 2);
+    expect(saved.nodes.find((n) => n.id === nodeId)).toMatchObject(peer);
+  }
+
+  // The first attempt finds no row. A peer restores the same ID before retry.
+  const restored = after.find((node) => node.id === nodeId)!;
+  await fixture("delete", { userId, nodeId });
+  const missing = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const receipt = { id: randomUUID(), since: missing.seq };
+  const updates = [{ id: nodeId, changes: { completed: true } }];
+  const first = await patch(updates, receipt);
+  expect(first.status).toBe(200);
+  const batchId = randomUUID();
+  const restore = () =>
+    mf.dispatchFetch("http://localhost/api/nodes", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+        cookie,
+      },
+      body: JSON.stringify({
+        ops: [{ op: "insert", value: restored }],
+        clientId: userId,
+        baseSeq: missing.seq + 1,
+        batchId,
+      }),
+    });
+  const original = await restore();
+  expect(original.status).toBe(200);
+  const ack = await original.json();
+  expect(await (await restore()).json()).toEqual(ack);
+  expect(await (await patch(updates, receipt)).json()).toEqual(
+    await first.json(),
+  );
+  const saved = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(saved.nodes.find((node) => node.id === nodeId)?.completed).toBe(false);
+  await fixture("delete", { userId, nodeId });
+  const deleted = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(await (await restore()).json()).toEqual(ack);
+  const retried = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(retried.seq).toBe(deleted.seq);
+  expect(retried.nodes).toEqual(deleted.nodes);
 });
 
 test("feedback widget config requires the pinned real session, not email, admin status or a claimed identity", async () => {
@@ -4216,6 +4277,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   socket.send(JSON.stringify({ type: "hello", since: null, numbered: true }));
   expect(await initial).toMatchObject({ type: "snapshot" });
   const changed = message();
+  const liveId = randomUUID();
   const edit = await mf.dispatchFetch(`${base}/nodes`, {
     headers: { ...headers, "content-type": "application/json" },
     method: "POST",
@@ -4223,7 +4285,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       ops: [
         {
           op: "insert",
-          value: createNode({ id: randomUUID(), text: "Live note" }),
+          value: createNode({ id: liveId, text: "Live note" }),
         },
       ],
     }),
@@ -4233,6 +4295,40 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     type: "change",
     ops: [{ op: "insert", value: { text: "Live note" } }],
   });
+  // A forced snapshot must classify MCP changes just like live Undo does.
+  const snapshot = () => {
+    const frame = message();
+    socket.send(
+      JSON.stringify({
+        type: "hello",
+        since: null,
+        numbered: true,
+        clientId: "reader",
+      }),
+    );
+    return frame;
+  };
+  const { seq } = Schema.decodeUnknownSync(
+    Schema.Struct({ seq: Schema.Number }),
+  )(await snapshot());
+  for (const [changes, historyFloor] of [
+    [{ collapsed: true }, seq],
+    [{ text: "Revised" }, seq + 2],
+  ] as const) {
+    const delta = message();
+    expect(
+      await feedbackCall(first.access_token, "update_node", {
+        nodeId: liveId,
+        ...changes,
+        sourceApp: "test",
+      }),
+    ).not.toHaveProperty("result.isError", true);
+    expect(await delta).toMatchObject({
+      type: "change",
+      ops: [{ value: changes }],
+    });
+    expect(await snapshot()).toMatchObject({ type: "snapshot", historyFloor });
+  }
   socket.close();
   expect(
     (await mf.dispatchFetch(`${origin}/api/nodes`, { headers })).status,

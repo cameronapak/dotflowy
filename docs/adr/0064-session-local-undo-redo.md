@@ -73,6 +73,22 @@ rejects replay unless its sequence still matches the state used to plan it.
 Guarded replay does not retry a lost acknowledgement; an uncertain outcome
 clears history and refreshes server truth instead of claiming nothing changed.
 
+Matching text cannot rule out intervening edits. On forced recovery the page sends
+its write client ID with `since: null`. The DO returns `historyFloor`, the latest
+of the last peer authoring sequence, the cursor before the oldest retained frame,
+and the restore boundary. Clear history below that floor or on a cursor rewind.
+Field patches and batches (including MCP) compare the same authoring fields as
+live replay, so collapsing a row alone does not invalidate another tab's Undo.
+An unresumable reconnect clears history too. This decision depends on committed
+frames, not the timing of HTTP responses. Do not keep a copy of every send while
+the socket is down. Older servers omit the floor, so compare against synced rows
+and conservatively clear history on any authoring difference, even a local edit.
+Dropping a no-op capture restores the unread notice and the previous redo stack.
+
+DO migration 8 marks older frames conservatively as authoring;
+new PATCHes compare the same authoring fields as Undo so browsing alone does not
+clear history. The ID only correlates writes within the authenticated outline.
+
 Draft consolidation folds contiguous steps. If an independent outline action
 interrupts drafting, that action remains a separate undo step in its original
 order; consolidation must not rewind it along with the draft.

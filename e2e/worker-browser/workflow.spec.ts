@@ -538,6 +538,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
   const protocol: unknown[] = [];
   let dropChanges = false;
   let offline: Promise<void> | undefined;
+  let snapshots = 0;
   let recoveryHeld = false;
   let recoverySnapshots = 0;
   let deliveredSnapshots = 0;
@@ -567,6 +568,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
         await snapshotGate;
       }
       socket.send(raw);
+      if (frame.type === "snapshot") snapshots++;
       if (
         frame.type === "change" &&
         frame.ops.some(
@@ -792,6 +794,13 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     await page.reload();
     await expect(editor(page, suffix.id)).toHaveText("B");
     await expect(editor(page, tail.id)).toHaveText("C");
+    expect(
+      await page.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith("dotflowy:draft:"))
+          .map((key) => localStorage.getItem(key)),
+      ),
+    ).toContain("BxC");
     expect((await inspect()).nodes).toEqual(saved.nodes);
 
     // Splitting D-peer only needs to relink EF, not rewrite its text.
@@ -819,6 +828,67 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
       prevSiblingId: right.id,
     });
     await expect(editor(page, newer.id)).toHaveText("EF!");
+
+    // Miss our echo and a peer edit. A third tab restores our exact text,
+    // so the gap snapshot alone cannot identify who last edited the row.
+    const third = await context.newPage();
+    await third.goto(origin);
+    await expect(editor(third, "a")).toHaveText("A");
+    dropChanges = true;
+    await placeCaret(editor(page, "a"), "end");
+    await page.keyboard.type("b");
+    await expect(editor(peer, "a")).toHaveText("Ab");
+    await placeCaret(editor(peer, "a"), "end");
+    await peer.keyboard.type("c");
+    await expect(editor(third, "a")).toHaveText("Abc");
+    dropChanges = false;
+    const beforeRecovery = snapshots;
+    await placeCaret(editor(third, "a"), "end");
+    await third.keyboard.press("Backspace");
+    await expect.poll(() => snapshots).toBeGreaterThan(beforeRecovery);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(
+      page.getByText("History cleared", { exact: true }),
+    ).toBeVisible();
+    await expect(editor(page, "a")).toHaveText("Ab");
+
+    // Lose the split response after a peer has joined the halves back together.
+    let releaseReply!: () => void;
+    const joined = new Promise<void>((resolve) => {
+      releaseReply = resolve;
+    });
+    await third.route(
+      "**/api/nodes",
+      async (route) => {
+        await route.fetch();
+        await joined;
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    await placeCaret(editor(third, "a"), 1);
+    await third.keyboard.press("Enter");
+    try {
+      await expect(editor(peer, "a")).toHaveText("A");
+      const half = (await inspect()).nodes.find(
+        (node) => node.prevSiblingId === "a",
+      )!;
+      await placeCaret(editor(peer, half.id), 0);
+      // Demote the bullet, delete the marker, then join the text.
+      for (let i = 0; i < 3; i++) await peer.keyboard.press("Backspace");
+      await expect(editor(page, "a")).toHaveText("Ab");
+    } finally {
+      releaseReply();
+    }
+    const retry = await third.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/nodes"),
+    );
+    expect(retry.status()).toBe(200);
+    await third.reload();
+    await expect(editor(third, "a")).toHaveText("Ab");
+    expect(
+      (await inspect()).nodes.find((node) => node.prevSiblingId === "a")?.id,
+    ).toBe(suffix.id);
   } finally {
     releaseSnapshot();
     await writeFile(

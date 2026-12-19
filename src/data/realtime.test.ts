@@ -7,6 +7,7 @@ import type { ServerMessage, SyncEvent } from "./realtime";
 import type { SyncDiagnostic } from "./sync-diagnostics";
 
 import { backoffMillis, createSyncStream } from "./realtime";
+import { getWriteClientId } from "./write-origin";
 
 // realtime.ts derives the socket URL from window.location; bun test has no DOM.
 Object.assign(globalThis, {
@@ -192,9 +193,7 @@ function withHarness(
   );
 }
 
-const helloOf = (
-  ws: FakeWebSocket,
-): { type: string; since: number | null; numbered: boolean } => {
+const helloOf = (ws: FakeWebSocket) => {
   const first = ws.sent[0];
   if (first === undefined) throw new Error("no hello frame was sent");
   // SAFETY: the stream's first send is the JSON hello frame it serializes itself.
@@ -202,6 +201,7 @@ const helloOf = (
     type: string;
     since: number | null;
     numbered: boolean;
+    clientId?: string;
   };
 };
 
@@ -233,6 +233,7 @@ describe("createSyncStream", () => {
             type: "hello",
             since: null,
             numbered: true,
+            clientId: getWriteClientId(),
           });
           // Another acknowledged write times out while recovery is connecting.
           // It must not cancel the connection already fetching server truth.

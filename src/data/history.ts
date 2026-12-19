@@ -6,6 +6,7 @@ import type { TreeIndex } from "./tree";
 import { isSyncReady, nodesCollection, nodesLoadError } from "./collection";
 import { appRuntime } from "./runtime";
 import { instanceIdForKey } from "./visible-order";
+import { AUTHORING_FIELDS, sameAuthoring } from "./wire-schema";
 
 export interface HistoryLocation {
   rootId: string | null;
@@ -247,6 +248,7 @@ export function capture(
     label: options.label ?? (tag?.startsWith("text:") ? "typing" : "edit"),
   };
   undoStack.push(entry);
+  const noticeBackup = clearedExternally;
   clearedExternally = false;
   const overflow =
     undoStack.length > MAX_ENTRIES ? undoStack.shift() : undefined;
@@ -261,6 +263,7 @@ export function capture(
     // older asynchronous failure. Refused/coalesced captures return a no-op.
     if (epoch !== atEpoch || undoStack.at(-1) !== entry) return;
     undoStack.pop();
+    clearedExternally = noticeBackup;
     if (overflow) undoStack.unshift(overflow);
     redoStack.length = 0;
     redoStack.push(...redoBackup);
@@ -297,21 +300,6 @@ export interface RestorePlan {
   focusId: string | null;
   /** Roll the stack bookkeeping back after a failed (rolled-back) apply. */
   revert: () => void;
-}
-
-/** Only authoring fields participate in undo. Browsing and metadata remain live. */
-const AUTHORING_FIELDS = [
-  "parentId",
-  "prevSiblingId",
-  "text",
-  "isTask",
-  "completed",
-  "mirrorOf",
-  "kind",
-] as const satisfies readonly (keyof Node)[];
-
-export function sameAuthoring(a: Node, b: Node): boolean {
-  return AUTHORING_FIELDS.every((key) => a[key] === b[key]);
 }
 
 /**

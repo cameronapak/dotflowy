@@ -11,7 +11,6 @@ test("a render the store has already moved past does not repaint", () => {
       rendered: "K",
       live: "Ke",
       echoed: undefined,
-      heldDom: null,
     }),
   ).toBe(true);
 });
@@ -23,7 +22,6 @@ test("stored text that is news to the DOM repaints", () => {
       rendered: "Kept",
       live: "Kept",
       echoed: "K",
-      heldDom: null,
     }),
   ).toBe(false);
   // A node the store does not hold has no newer text to wait for.
@@ -32,7 +30,6 @@ test("stored text that is news to the DOM repaints", () => {
       rendered: "Kept",
       live: undefined,
       echoed: undefined,
-      heldDom: null,
     }),
   ).toBe(false);
 });
@@ -43,14 +40,6 @@ test("an echo of this editor's own text does not repaint", () => {
       rendered: "Ke",
       live: "Ke",
       echoed: "Ke",
-      heldDom: null,
     }),
   ).toBe(true);
-});
-
-test("a title holds text typed ahead of the stored prefix", () => {
-  const title = { rendered: "Ke", live: "Ke", echoed: undefined };
-  expect(keepsFocusedDom({ ...title, heldDom: "Keep" })).toBe(true);
-  expect(keepsFocusedDom({ ...title, heldDom: "Other" })).toBe(false);
-  expect(keepsFocusedDom({ ...title, heldDom: "Ke" })).toBe(false);
 });

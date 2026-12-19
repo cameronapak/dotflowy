@@ -21,6 +21,7 @@ import type { ServerMessage } from "./wire-schema";
 import { outlineApi } from "./outline-api";
 import { logSyncDiagnostic } from "./sync-diagnostics";
 import { ServerMessageSchema } from "./wire-schema";
+import { getWriteClientId } from "./write-origin";
 
 // Re-export the wire types so this module stays the client's import surface for
 // them (collection.ts, api.ts, structural.ts, ... all import from './realtime').
@@ -217,7 +218,14 @@ export const createSyncStream = (
           const run = Effect.gen(function* () {
             const pull = yield* Socket.readerString(socket);
             yield* writer
-              .write(JSON.stringify({ type: "hello", since, numbered: true }))
+              .write(
+                JSON.stringify({
+                  type: "hello",
+                  since,
+                  numbered: true,
+                  clientId: force ? getWriteClientId() : undefined,
+                }),
+              )
               .pipe(Effect.ignore);
             while (true) {
               const batch = yield* pull;

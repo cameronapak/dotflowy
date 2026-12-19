@@ -39,6 +39,7 @@ export const NodesPostBody = Schema.Struct({
   clientId: Schema.optional(Schema.String),
   expectedSeq: Schema.optional(OutlineSeqSchema),
   baseSeq: Schema.optional(OutlineSeqSchema),
+  batchId: Schema.optional(Schema.String.check(Schema.isUUID())),
 });
 
 // Unknown fields remain ignored. Node identity and write-once provenance are
@@ -48,6 +49,12 @@ export const NodeChangesSchema = NodeSchema.mapFields((fields) =>
 );
 
 export const NodesPatchBody = Schema.Struct({
+  receipt: Schema.optional(
+    Schema.Struct({
+      id: Schema.String.check(Schema.isUUID()),
+      since: OutlineSeqSchema,
+    }),
+  ),
   updates: Schema.Array(
     Schema.Struct({
       id: Schema.String,

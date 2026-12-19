@@ -259,10 +259,16 @@ function toNode(n: SeedNode): ApiNode {
 }
 
 export interface SeedOutlineController {
+  /** Pause change frames without blocking HTTP responses or snapshots. */
+  holdChanges(): (count?: number) => void;
   /** Commit and broadcast a change not made by this page. */
   injectExternalChange(ops: readonly ApiChangeOp[]): Promise<number>;
   /** Reconcile the socket, optionally replacing server truth without deltas. */
-  sendSnapshot(nodes?: readonly ApiNode[]): void;
+  sendSnapshot(
+    nodes?: readonly ApiNode[],
+    historyFloor?: number,
+    restoredSeq?: number,
+  ): void;
   /** Hold initial/reconnect snapshots until the returned release runs. */
   holdSnapshots(): () => void;
   /** Reject the next structural REST write before it mutates the store. */
@@ -337,6 +343,7 @@ export async function seedOutline(
   let seq = 0;
   let socket: WebSocketRoute | null = null;
   let snapshotGate: Promise<void> | null = null;
+  let heldChanges: string[] | null = null;
   const broadcast = (
     ops: readonly ApiChangeOp[],
     extraDelayMs = 0,
@@ -349,7 +356,10 @@ export async function seedOutline(
         ? { type: "change", seq: at, ops }
         : { type: "change", seq: at, ops, clientId },
     );
-    const deliver = () => socket?.send(frame);
+    const deliver = () => {
+      if (heldChanges) heldChanges.push(frame);
+      else socket?.send(frame);
+    };
     const delay = echoDelayMs + extraDelayMs;
     if (delay > 0) setTimeout(deliver, delay);
     else deliver();
@@ -614,6 +624,14 @@ export async function seedOutline(
   );
 
   return {
+    holdChanges() {
+      const frames: string[] = [];
+      heldChanges = frames;
+      return (count = frames.length) => {
+        for (const frame of frames.splice(0, count)) socket?.send(frame);
+        if (!frames.length) heldChanges = null;
+      };
+    },
     async injectExternalChange(ops) {
       for (const op of ops) {
         if (op.op === "delete") store.delete(op.key);
@@ -621,16 +639,17 @@ export async function seedOutline(
       }
       return broadcast(ops);
     },
-    sendSnapshot(nodes) {
+    sendSnapshot(nodes, historyFloor, restoredSeq) {
       if (nodes) {
         store.clear();
         for (const node of nodes) store.set(node.id, node);
-        seq++;
+        seq = restoredSeq ?? seq + 1;
       }
       socket?.send(
         JSON.stringify({
           type: "snapshot",
           seq,
+          historyFloor,
           nodes: [...store.values()],
           serverVersion: opts.serverVersion,
         }),

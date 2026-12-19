@@ -23,6 +23,21 @@ export const NodeSchema = Schema.Struct({
 });
 export type Node = Schema.Schema.Type<typeof NodeSchema>;
 
+/** Undo and recovery ignore browsing and metadata changes. */
+export const AUTHORING_FIELDS = [
+  "parentId",
+  "prevSiblingId",
+  "text",
+  "isTask",
+  "completed",
+  "mirrorOf",
+  "kind",
+] as const satisfies readonly (keyof Node)[];
+
+export function sameAuthoring(a: Node, b: Node): boolean {
+  return AUTHORING_FIELDS.every((key) => a[key] === b[key]);
+}
+
 /** One node mutation in a change frame, discriminated on `op`. Upserts carry the
  *  full node; deletes carry just the key. */
 const InsertOp = Schema.Struct({
@@ -92,6 +107,8 @@ const serverVersion = Schema.optional(Schema.String);
 const SnapshotMessage = Schema.Struct({
   type: Schema.Literal("snapshot"),
   seq: OutlineSeqSchema,
+  /** Earliest cursor from which this page can prove it missed no peer edit. */
+  historyFloor: Schema.optional(OutlineSeqSchema),
   nodes: Schema.Array(NodeSchema),
   serverVersion,
   calendar,

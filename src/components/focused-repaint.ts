@@ -8,7 +8,6 @@ export function keepsFocusedDom({
   rendered,
   live,
   echoed,
-  heldDom,
 }: {
   /** The text of the render this effect belongs to. */
   rendered: string;
@@ -16,8 +15,6 @@ export function keepsFocusedDom({
   live: string | undefined;
   /** The last text the sync channel echoed for this node. */
   echoed: string | undefined;
-  /** The DOM's text when the editor holds a typed-ahead prefix (titles), else null. */
-  heldDom: string | null;
 }): boolean {
   // A keystroke landed between this render's commit and its effect. The DOM
   // and the store both hold the newer text, and the next render is on its way.
@@ -25,13 +22,5 @@ export function keepsFocusedDom({
   // leave the caret one place back, so every later character lands before it.
   if (live !== undefined && live !== rendered) return true;
   // The network reflecting this editor's own keystrokes back.
-  if (echoed === rendered) return true;
-  if (
-    heldDom !== null &&
-    heldDom !== rendered &&
-    heldDom.startsWith(rendered)
-  ) {
-    return true;
-  }
-  return false;
+  return echoed === rendered;
 }

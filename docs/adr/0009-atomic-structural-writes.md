@@ -42,6 +42,11 @@ corrupted; the damage clustered in create/delete-heavy areas.)
   the saved source and its immediate follower has not moved. Relink that follower using its live
   text. Other stale structural edits roll back. History still requires an exact `expectedSeq` match. Older
   clients that omit both preconditions retain the previous behavior.
+- **P5 (recognize retries):** ordinary browser batches keep a `batchId` UUID across transport
+  attempts. The final frame stores `batch:<uuid>` in the same indexed receipt column as PATCH
+  (ADR 0010). Return its sequence before checking whether a split still fits: a peer may have
+  joined the halves after the original commit. With no receipt, require replay coverage from
+  `baseSeq` so eviction cannot turn a retry into a new write. Guarded history stays single-attempt.
 
 Field generations and structural writes now share that send order. Each structural submission
 closes the open field generation before reserving its position. Otherwise an earlier PATCH could

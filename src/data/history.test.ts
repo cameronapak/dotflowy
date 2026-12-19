@@ -8,6 +8,7 @@ import {
   finishHistoryScope,
   getHistoryState,
   redo,
+  takeClearedNotice,
   undo,
 } from "./history";
 import { buildTreeIndex, createNode } from "./tree";
@@ -108,6 +109,13 @@ test("undo and redo move one entry between the stacks; capture and drop manage r
   const drop = capture(idx, "a");
   drop();
   expect(undo(idx)).toBeNull();
+
+  capture(idx);
+  clearHistory(true);
+  capture(idx)();
+  expect(getHistoryState().canUndo).toBe(true);
+  expect(takeClearedNotice()).toBe(true);
+  expect(takeClearedNotice()).toBe(false);
 });
 
 // Storing a starved node source as an empty snapshot makes the next Cmd+Z

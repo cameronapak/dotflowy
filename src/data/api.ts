@@ -9,6 +9,7 @@ import {
   type FieldUpdate,
   type NodesError,
   NodesFetch,
+  NodesResponseError,
   runPromise,
   sendBatchE,
   updateNodesE,
@@ -50,7 +51,36 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
 
   let pendingWrites = 0;
   let acknowledgedSeq = 0;
+  let timeline = 0;
   const drained = Latch.makeUnsafe(true);
+
+  function rewindWrites(seq: number) {
+    timeline++;
+    acknowledgedSeq = seq;
+    currentGen = null;
+  }
+
+  // A restore can happen while queued or after the server commits but before
+  // HTTP returns. Neither case may install a receipt from the discarded future.
+  function onTimeline(
+    submitted: number,
+    request: Effect.Effect<{ seq: number }, NodesError>,
+  ) {
+    const check = Effect.suspend(() =>
+      submitted === timeline
+        ? Effect.void
+        : Effect.fail(new NodesResponseError({ status: 409 })),
+    );
+    return check.pipe(
+      Effect.andThen(request),
+      Effect.tap(() => check),
+      Effect.tap(({ seq }) =>
+        Effect.sync(() => {
+          acknowledgedSeq = Math.max(acknowledgedSeq, seq);
+        }),
+      ),
+    );
+  }
 
   function trackWrite<A>(
     effect: Effect.Effect<A, NodesError>,
@@ -121,15 +151,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     expectedSeq?: number,
     baseSeq?: number,
   ): Effect.Effect<{ seq: number }, NodesError> =>
-    enqueueWrite(
-      sendBatchE(ops, expectedSeq, baseSeq).pipe(
-        Effect.tap(({ seq }) =>
-          Effect.sync(() => {
-            acknowledgedSeq = Math.max(acknowledgedSeq, seq);
-          }),
-        ),
-      ),
-    );
+    enqueueWrite(onTimeline(timeline, sendBatchE(ops, expectedSeq, baseSeq)));
 
   const createNodes = (nodes: Node[]): Promise<void> =>
     runPromise(enqueueWrite(createNodesE(nodes)));
@@ -174,6 +196,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   // must precede arming the flush, and why `yieldNow` buys exact same-tick parity).
 
   interface FieldGen {
+    since: number;
     /** Field-wise last-write-wins merge accumulated for this generation. */
     pending: Map<string, FieldUpdate>;
     /** The one promise every caller of this generation shares (shared-fate). */
@@ -201,13 +224,17 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
    * generation first, without letting a later structural write overtake it.
    */
   function startFieldFlush(gen: FieldGen): Promise<void> {
+    const submitted = timeline;
     const flush = Effect.flatMap(Effect.yieldNow, () =>
       Effect.suspend(() => {
         // An older fenced generation must not detach a newer open generation.
         if (currentGen === gen) currentGen = null;
         if (gen.pending.size === 0) return Effect.void;
         const updates = [...gen.pending.values()];
-        return updateNodesE(updates).pipe(
+        return onTimeline(
+          submitted,
+          updateNodesE(updates, Math.max(gen.since, acknowledgedSeq)),
+        ).pipe(
           Effect.tapError(() =>
             Effect.sync(() => {
               for (const { id, changes, expectedText } of updates) {
@@ -218,7 +245,6 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
           ),
           Effect.tap(({ seq }) =>
             Effect.sync(() => {
-              acknowledgedSeq = Math.max(acknowledgedSeq, seq);
               onFieldAck?.(updates, seq);
             }),
           ),
@@ -229,14 +255,14 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     return runPromise(enqueueWrite(flush, false));
   }
 
-  function updateNodes(updates: FieldUpdate[]): Promise<void> {
+  function updateNodes(updates: FieldUpdate[], since = 0): Promise<void> {
     // Join the open generation, or open one. Assign `currentGen` and merge BEFORE
     // arming the flush, so its reservation follows this field submission and the
     // eventual drain includes this caller's changes.
     let gen = currentGen;
     const fresh = !gen;
     if (!gen) {
-      gen = { pending: new Map(), promise: Promise.resolve() };
+      gen = { since, pending: new Map(), promise: Promise.resolve() };
       currentGen = gen;
     }
     for (const u of updates) {
@@ -260,6 +286,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     updateNodes,
     deleteNodes,
     persistBatchE,
+    rewindWrites,
     setFieldAckListener,
     waitForPendingWrites,
     waitForPendingWritesE,
@@ -272,6 +299,7 @@ export const {
   updateNodes,
   deleteNodes,
   persistBatchE,
+  rewindWrites,
   setFieldAckListener,
   waitForPendingWrites,
   waitForPendingWritesE,

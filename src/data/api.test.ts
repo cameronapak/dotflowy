@@ -52,6 +52,29 @@ const ok = (seq: number): Response =>
   new Response(JSON.stringify({ seq }), { status: 200 });
 const op = (key: string): ChangeOp => ({ op: "delete", key });
 
+test("a restore discards late acknowledgements and queued writes from the previous outline", async () => {
+  const queue = controlledQueue();
+  const acks: number[] = [];
+  queue.setFieldAckListener((_, seq) => acks.push(seq));
+  const first = queue.updateNodes(
+    [{ id: "x", changes: { collapsed: true } }],
+    8,
+  );
+  await queue.requestsArrived(1);
+  const queued = queue.persistBatch([op("x")]);
+  queue.rewindWrites(1);
+  queue.at(0).resolve(ok(9));
+  for (const result of await Promise.allSettled([first, queued])) {
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: { status: 409 },
+    });
+  }
+  expect(queue.pending).toHaveLength(1);
+  expect(acks).toEqual([]);
+  expect(await queue.waitForPendingWrites()).toBe(1);
+});
+
 test("a blocked outline cannot merge, acknowledge or delay another outline's writes", async () => {
   const a = controlledQueue();
   const b = controlledQueue();

@@ -3828,7 +3828,6 @@ function ZoomedTitle({
     node,
     syncedRef,
     composingRef,
-    keepFocusedPrefix: true,
   });
 
   // The `/` palette (Seam C) on the zoomed title too, mirroring OutlineRow --

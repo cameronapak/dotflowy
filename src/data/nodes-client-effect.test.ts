@@ -21,10 +21,29 @@ function stubResponses(make: () => Response) {
   return { requestBodies, withStub };
 }
 
-test("PATCH returns only the sequence from the Worker's acknowledgement", async () => {
-  const { withStub } = stubResponses(() => Response.json({ ok: true, seq: 0 }));
-  expect(await runPromise(withStub(updateNodesE([])))).toEqual({ seq: 0 });
-});
+test.each(["PATCH", "POST"])(
+  "%s retries reuse one receipt, but a new edit gets its own",
+  async (method) => {
+    const receipts: unknown[] = [];
+    const send = Effect.provideService(NodesFetch, async (_, init) => {
+      const body = JSON.parse(String(init.body));
+      receipts.push(
+        method === "PATCH"
+          ? body.receipt
+          : { id: body.batchId, since: body.baseSeq },
+      );
+      if (receipts.length === 1) throw new TypeError("lost reply");
+      return Response.json({ ok: true, seq: 0 });
+    });
+    const edit = () =>
+      method === "PATCH" ? updateNodesE([], 0) : sendBatchE([], undefined, 0);
+    expect(await runPromise(send(edit()))).toEqual({ seq: 0 });
+    await runPromise(send(edit()));
+    expect(receipts[1]).toEqual(receipts[0]);
+    expect(receipts[2]).not.toEqual(receipts[0]);
+    expect(receipts[0]).toMatchObject({ id: expect.any(String), since: 0 });
+  },
+);
 
 describe("sendBatchE", () => {
   test.each([200, 403])(

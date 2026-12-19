@@ -29,8 +29,8 @@ import { getWriteClientId } from "./write-origin";
  *    promise rejects: network drop, abort) retry. A received response — even a
  *    5xx — resolves the fetch, so the `res.ok` check sits AFTER `retry` and is
  *    NOT retried (a 500 is deterministic; retrying amplifies a broken write).
- *    Retries retain the original text or structural base. Absolute writes
- *    alone are not idempotent across an intervening peer edit. Guarded
+ *    PATCH and structural retries reuse a receipt id to return the original
+ *    sequence without overwriting an intervening peer edit. Guarded
  *    history restores do NOT retry: a committed first attempt advances seq,
  *    so retrying its precondition would misreport success as a stale failure.
  *  - Timeout: `Effect.timeoutOrElse` turns a stall into a typed `NodesTimeoutError`.
@@ -69,13 +69,18 @@ export type FieldUpdate = {
 /** Request bodies /api/nodes accepts, one shape per verb. */
 type NodesRequestBody =
   | { nodes: Node[]; clientId: string }
-  | { updates: FieldUpdate[]; clientId: string }
+  | {
+      updates: FieldUpdate[];
+      clientId: string;
+      receipt: { id: string; since: number };
+    }
   | { ids: string[]; clientId: string }
   | {
       ops: ChangeOp[];
       clientId: string;
       expectedSeq?: number;
       baseSeq?: number;
+      batchId?: string;
     };
 
 const decodeAck = Schema.decodeUnknownEffect(
@@ -232,8 +237,17 @@ export const createNodesE = (nodes: Node[]): Effect.Effect<void, NodesError> =>
 /** Field-edit PATCH (text, completed, …) — one or more `{ id, changes }`. */
 export const updateNodesE = (
   updates: FieldUpdate[],
+  since: number,
 ): Effect.Effect<{ seq: number }, NodesError> =>
-  request("PATCH", { updates, clientId: getWriteClientId() }, decodeSeq);
+  request(
+    "PATCH",
+    {
+      updates,
+      clientId: getWriteClientId(),
+      receipt: { id: crypto.randomUUID(), since },
+    },
+    decodeSeq,
+  );
 
 /** Delete nodes by id. */
 export const deleteNodesE = (ids: string[]): Effect.Effect<void, NodesError> =>
@@ -256,7 +270,10 @@ export const sendBatchE = (
     clientId: getWriteClientId(),
   };
   if (expectedSeq !== undefined) body.expectedSeq = expectedSeq;
-  else if (baseSeq !== undefined) body.baseSeq = baseSeq;
+  else if (baseSeq !== undefined) {
+    body.baseSeq = baseSeq;
+    body.batchId = crypto.randomUUID();
+  }
   return request("POST", body, decodeSeq);
 };
 
