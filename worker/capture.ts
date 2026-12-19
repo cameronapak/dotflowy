@@ -4,7 +4,7 @@ import { Data, Effect, Schema } from "effect";
 
 import type { CallerScope } from "../src/data/permissions";
 import type { CaptureSource } from "../src/data/source-apps";
-import type { CaptureResult } from "./capture-input";
+import type { CaptureInput, CaptureResult } from "./capture-input";
 import type { UserOutlineDO } from "./outline-do";
 
 import { bareHttpUrl } from "../src/data/links";
@@ -169,6 +169,7 @@ interface CaptureOwner {
   stillAuthorized: () => Promise<boolean>;
   /** Set only by an authenticated external connection (ADR 0097). */
   origin?: CaptureSource;
+  summary?: CaptureInput["summary"];
 }
 
 /** The authenticated half of capture: Markdown intake into one daily note,
@@ -182,7 +183,7 @@ export const saveCapture = (
   fingerprintOverride?: string,
 ) =>
   Effect.gen(function* () {
-    const normalized = normalizeCapture(input);
+    const normalized = owner.summary ?? normalizeCapture(input);
     if (!normalized)
       return yield* Effect.fail(
         fail(
@@ -216,6 +217,7 @@ export const saveCapture = (
           text: normalized.text,
           fingerprint,
           origin: owner.origin,
+          summary: owner.summary,
         },
         nodeLimitForPlan(plan),
       ),
@@ -236,7 +238,7 @@ export const saveCapture = (
       );
     }
     // Title lookup must never turn a committed save into a failure.
-    if (!result.replayed) {
+    if (!result.replayed && !owner.summary) {
       ctx.waitUntil(
         Effect.runPromise(
           Effect.gen(function* () {
@@ -297,7 +299,7 @@ export const handleCaptureRequest = Effect.fn("Capture.request")(
         const key = yield* Effect.promise(() =>
           authenticateCaptureKey(env.DB, authorization, Date.now()),
         );
-        if (!key)
+        if (!key || key.captureSource === "voicenotes")
           return yield* Effect.fail(
             fail(
               401,
@@ -420,7 +422,10 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
           const entry = (yield* Effect.promise(() =>
             listCaptureKeys(env.DB, userId),
           )).find((key) => key.id === input.id);
-          if (entry?.captureSource === "sandbar-stream")
+          if (
+            entry?.captureSource === "sandbar-stream" ||
+            entry?.captureSource === "voicenotes"
+          )
             yield* requireCaptureConnectionPlan(env, userId, "session");
           const rotated = yield* Effect.promise(() =>
             rotateCaptureKey(env.DB, userId, input, Date.now()),
@@ -454,7 +459,7 @@ export const handleCaptureKeys = Effect.fn("Capture.keys")(
               "Capture connections require Capture only access.",
             );
         }
-        if (input.captureConnection?.source === "sandbar-stream") {
+        if (input.captureConnection && "timeZone" in input.captureConnection) {
           yield* requireCaptureConnectionPlan(env, userId, "session");
           const { timeZone } = input.captureConnection;
           yield* Effect.try({

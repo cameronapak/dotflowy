@@ -24,6 +24,10 @@ allowed on locked nodes; it does not unlock them or permit content changes.
 Tools that create nodes require `sourceApp`: the app the agent runs in, such as
 `Claude`, `ChatGPT`, or `Cursor`. Pick a listed app or give any name. The editor
 shows that app's logo on each node the call creates, and `is:agent` finds them.
+With `sourceApp: "Amp"`, creation tools also accept `sourceUrl` when Amp supplies
+the current conversation's exact `https://ampcode.com/threads/T-<uuid>` URL.
+Omit it when unavailable. Never generate a share link or change permissions.
+The icon offers to open the thread or find Amp notes. Without a link it opens Find directly.
 See [ADR 0081](./adr/0081-source-app-attribution.md).
 
 For terminal access, use the [Dotflowy CLI](../cli/README.md). Settings →
@@ -254,6 +258,13 @@ Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete
 `is:mirror`, `is:agent`, `has:link`, `highlight:`, and `highlight:COLOR`.
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.
 Date ranges, sorting expressions, and parentheses are not supported.
+
+`from:` matches the recorded source exactly, ignoring case. Use the app name
+with spaces replaced by hyphens (`from:amp`, `from:claude`, `from:claude-code`,
+`from:dotflowy-cli`), or `from:sandbar` and `from:shortcut` for captures.
+`from:claude` excludes Claude Code. Use `from:"MCP Inspector"` for an unlisted
+legacy client. `from:amp release` requires both on the same note. `is:agent`
+checks AI authorship separately and excludes captures and Dotflowy CLI.
 
 Search covers the whole outline by default. Supply `nodeId` to include that node
 and its reachable descendants, including mirrored subtrees. Collapse and

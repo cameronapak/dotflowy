@@ -1959,6 +1959,22 @@ h2 span.protection-indicator {
   margin-top: calc(var(--reading-line-box) / 2 - 6.75px);
 }
 
+/* Paint outside the logo without shifting the text or widening its hitbox. */
+:is(.outline-row, .zoomed-title):hover [data-origin],
+button:is([aria-expanded="true"], :focus-visible) > [data-origin] {
+  --source-fill: color-mix(in oklch, var(--foreground) 9%, var(--background));
+}
+@media (pointer: coarse) {
+  [data-origin] {
+    --source-fill: color-mix(in oklch, var(--foreground) 7%, var(--background));
+  }
+}
+button > [data-origin] {
+  border-radius: 5px;
+  background: var(--source-fill, transparent);
+  box-shadow: 0 0 0 3px var(--source-fill, transparent);
+}
+
 /*
  * The zoomed title's source mark is the row mark scaled up with the title's
  * 1.4x type: at 17px text the row draws an 18px logo in a 20px slot with a 7px

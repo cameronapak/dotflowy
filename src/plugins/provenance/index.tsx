@@ -8,8 +8,8 @@
 // name like "Claude" = an agent made it over MCP, from the write tool's required
 // `sourceApp`, stamped server-side at the one write choke point in
 // worker/outline-ops.ts). Provenance is set at creation and only ever READ here
-// — never a semantic branch, purely display. `origin` never changes after
-// birth; only the shared account appearance preference is subscribed to.
+// for the source mark and Find. `origin` never changes after
+// birth. Private conversation links sync separately from editable fields.
 //
 // Visual (ADR 0081): the source app's own logo just before the text, so a reader
 // sees WHICH app wrote a node, not only that an agent did. Muted and the same
@@ -19,13 +19,26 @@
 // icons replaces every mark with a muted multi-sparkle. Static, no animation.
 // The app name + creation time show on hover in either style.
 
+import { useRef, useState } from "react";
+
+import { openNodeSwitcher } from "@/components/node-switcher-opener";
+import { ExternalLinkIcon, SearchIcon } from "@/lib/icons";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/plugins/kit";
+import {
+  Button,
+  buttonVariants,
+  Popover,
+  PopoverTrigger,
+  PopoverTitle,
+  PopoverContent,
+} from "@/plugins/kit";
 
 import type { Node } from "../../data/tree";
 
 import { useEditorFeatures } from "../../data/editor-features";
+import { AMP_THREAD_URL, sourceValue } from "../../data/source-apps";
+import { useSourceLink } from "../../data/source-links";
 import { definePlugin } from "../types";
 import { PROVENANCE_FILTER_OPERATORS } from "./filter-operators";
 import { markFor, provenanceLabel, SourceAppGlyph } from "./marks";
@@ -43,14 +56,44 @@ function ProvenanceMark({
   placement: "row" | "title";
 }) {
   const { aiAppIcons } = useEditorFeatures();
-  if (!node.origin) return null;
-  const label = `${provenanceLabel(node.origin)} · ${relativeTime(node.createdAt)}`;
-  const mark = markFor(node.origin, aiAppIcons);
+  const url = useSourceLink(node.id);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const { origin } = node;
+  if (!origin) return null;
+  const linked = origin === "Amp" && url && AMP_THREAD_URL.test(url);
+  const findLabel = `Find all notes from ${origin}`;
+  const find = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+    openNodeSwitcher({ query: `from:${sourceValue(origin)}` });
+  };
+  const label = `${provenanceLabel(origin)} · ${relativeTime(node.createdAt)}`;
+  const mark = markFor(origin, aiAppIcons);
   return (
-    <Tooltip>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!linked && details.reason === "trigger-press") {
+          details.cancel();
+          find();
+          return;
+        }
+        setOpen(next);
+      }}
+    >
       {/* Avoid an inline baseline adding height to this floated trigger:
           only the first text line should wrap around the source mark. */}
-      <TooltipTrigger className="flex">
+      <PopoverTrigger
+        openOnHover
+        delay={350}
+        closeDelay={150}
+        className="touch-hitbox flex cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        ref={trigger}
+        aria-label={linked ? "Amp source actions" : findLabel}
+        aria-description={label}
+        onClick={(event) => event.stopPropagation()}
+      >
         <span
           role="img"
           className={cn([
@@ -67,11 +110,40 @@ function ProvenanceMark({
         >
           <SourceAppGlyph mark={mark} placement={placement} />
         </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        <p>{label}</p>
-      </TooltipContent>
-    </Tooltip>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-fit max-w-[calc(100vw-1rem)] gap-0 rounded-2xl p-1.5"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <PopoverTitle className="px-3 py-2 text-xs text-muted-foreground">
+          {label}
+        </PopoverTitle>
+        {linked && (
+          <a
+            className={cn(
+              buttonVariants({ variant: "ghost" }),
+              "min-h-9 justify-start rounded-xl pointer-coarse:min-h-11",
+            )}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
+          >
+            <ExternalLinkIcon aria-hidden="true" />
+            Open original conversation
+          </a>
+        )}
+        <Button
+          variant="ghost"
+          className="h-auto min-h-9 justify-start rounded-xl text-start wrap-anywhere whitespace-normal pointer-coarse:min-h-11"
+          onClick={find}
+        >
+          <SearchIcon aria-hidden="true" />
+          {findLabel}
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -96,9 +168,6 @@ export default definePlugin({
     },
   ],
 
-  // Query filter (ADR 0047 §4): `is:agent` -- nodes an agent created over MCP
-  // (`origin` non-null), an axis Workflowy can't offer. Provenance owns the
-  // field, so it owns the operator; it joins the `is` key alongside the core
-  // kind values and todos' `is:complete` without collision.
+  // `from:` names a source; `is:agent` independently checks authorship.
   filterOperators: PROVENANCE_FILTER_OPERATORS,
 });

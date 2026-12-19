@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import type { CaptureSource } from "../src/data/source-apps";
+import type { SubtreeInput } from "./outline-ops";
 
 import { dayKeyToScaffoldChain } from "../src/data/date-links";
 import {
@@ -35,7 +36,7 @@ export const ApiKeyCreateBody = Schema.Struct({
   captureConnection: Schema.optionalKey(
     Schema.Union([
       Schema.Struct({
-        source: Schema.Literal("sandbar-stream"),
+        source: Schema.Literals(["sandbar-stream", "voicenotes"]),
         timeZone: Schema.String.check(
           Schema.isMinLength(1),
           Schema.isMaxLength(100),
@@ -69,8 +70,8 @@ export interface CaptureInput {
   date: string;
   text: string;
   fingerprint: string;
-  /** A non-AI external source such as "Sandbar Stream", stamped write-once
-   *  into `Node.origin`; null for the person's own captures (ADR 0097). */
+  /** A formatted summary is a single sourced root, not a Markdown paste. */
+  summary?: SubtreeInput;
   origin?: CaptureSource;
 }
 

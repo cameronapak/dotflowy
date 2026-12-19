@@ -17,6 +17,7 @@ import { Route as CliRouteImport } from './routes/cli'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as SandbarRouteImport } from './routes/sandbar'
 import { Route as TryRouteImport } from './routes/try'
+import { Route as VoicenotesRouteImport } from './routes/voicenotes'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +59,11 @@ const TryRoute = TryRouteImport.update({
   path: '/try',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VoicenotesRoute = VoicenotesRouteImport.update({
+  id: '/voicenotes',
+  path: '/voicenotes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -68,6 +74,7 @@ export interface FileRoutesByFullPath {
   '/mcp': typeof McpRoute
   '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
+  '/voicenotes': typeof VoicenotesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -78,6 +85,7 @@ export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
   '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
+  '/voicenotes': typeof VoicenotesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -89,6 +97,7 @@ export interface FileRoutesById {
   '/mcp': typeof McpRoute
   '/sandbar': typeof SandbarRoute
   '/try': typeof TryRoute
+  '/voicenotes': typeof VoicenotesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -101,6 +110,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/sandbar'
     | '/try'
+    | '/voicenotes'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -111,6 +121,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/sandbar'
     | '/try'
+    | '/voicenotes'
   id:
     | '__root__'
     | '/'
@@ -121,6 +132,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/sandbar'
     | '/try'
+    | '/voicenotes'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -132,6 +144,7 @@ export interface RootRouteChildren {
   McpRoute: typeof McpRoute
   SandbarRoute: typeof SandbarRoute
   TryRoute: typeof TryRoute
+  VoicenotesRoute: typeof VoicenotesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -192,6 +205,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/voicenotes': {
+      id: '/voicenotes'
+      path: '/voicenotes'
+      fullPath: '/voicenotes'
+      preLoaderRoute: typeof VoicenotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -204,6 +224,7 @@ const rootRouteChildren: RootRouteChildren = {
   McpRoute: McpRoute,
   SandbarRoute: SandbarRoute,
   TryRoute: TryRoute,
+  VoicenotesRoute: VoicenotesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

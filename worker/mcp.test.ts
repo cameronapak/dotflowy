@@ -884,6 +884,9 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   for (const t of list.result.tools) {
     const required: string[] = t.inputSchema.required ?? [];
     expect(required.includes("sourceApp")).toBe(creating.includes(t.name));
+    expect("sourceUrl" in (t.inputSchema.properties ?? {})).toBe(
+      creating.includes(t.name),
+    );
   }
   // Published as "a listed app, or any name": the enum offers the logos.
   const field = list.result.tools.find((t: any) => t.name === "add_node")
@@ -917,6 +920,21 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   expect(
     (await send({ text: "x", sourceApp: "apple shortcut" })).error.code,
   ).toBe(-32602);
+  const url =
+    "https://ampcode.com/threads/T-12345678-1234-4321-8765-123456789abc";
+  for (const [sourceApp, sourceUrl] of [
+    ["Claude", url],
+    ["Amp", url + "?share=true"],
+    ["Amp", url + "#message"],
+    ["Amp", url.replace("https:", "http:")],
+    ["Amp", url.replace("ampcode.com", "ampcode.com.example")],
+    ["Amp", url.replace("ampcode.com", "user@ampcode.com")],
+    ["Amp", url.slice(0, -1)],
+  ] as const) {
+    const rejected = await send({ text: "x", sourceApp, sourceUrl });
+    expect(rejected.result.isError).toBe(true);
+    expect(JSON.stringify(rejected)).not.toContain(sourceUrl);
+  }
   expect(fake.batches).toHaveLength(0);
 
   // A listed app is stored in its canonical spelling whatever the casing; an

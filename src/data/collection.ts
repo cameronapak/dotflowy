@@ -23,6 +23,7 @@ import { appRuntime } from "./runtime";
 import { persistOrNotify } from "./save-failure";
 import { nodeSchema } from "./schema";
 import { chainDisagreements } from "./sibling-chain";
+import { publishSourceLinks } from "./source-links";
 import { logSyncDiagnostic } from "./sync-diagnostics";
 import {
   decideSyncRecovery,
@@ -561,6 +562,7 @@ export const nodesCollection = createCollection({
         // Publish it first so date semantics and mappings cross the boundary
         // before migrated nodes become visible to render and event handlers.
         if (msg.calendar) publishCalendarSync(msg.calendar);
+        publishSourceLinks(msg);
         if (msg.type === "snapshot") {
           if (msg.seq < appliedSeq) {
             rewindWrites(msg.seq);

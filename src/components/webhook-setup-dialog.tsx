@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { CheckIcon, CopyIcon, LockIcon, WarningIcon } from "@/lib/icons";
+import {
+  AudioWaveIcon,
+  CheckIcon,
+  CopyIcon,
+  LockIcon,
+  WarningIcon,
+} from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 import type { PlanName } from "../data/plans";
@@ -90,16 +96,23 @@ function Disclosure({
   );
 }
 
-export function StreamSetupDialog({
+export function WebhookSetupDialog({
+  source,
   open,
   onOpenChange,
   plan,
 }: {
+  source: "voicenotes" | "sandbar-stream";
   open: boolean;
   onOpenChange: (open: boolean) => void;
   plan: PlanName | null;
 }) {
   const { data: session } = useSession();
+  const voice = source === "voicenotes";
+  const name = voice ? "Voicenotes" : "Sandbar Stream";
+  const about = voice
+    ? "Independent integration by Dotflowy. Not affiliated with Voicenotes."
+    : ABOUT;
   const subscribed = plan !== null && isPaidPlan(plan);
   const [keys, setKeys] = useState<CaptureKeyEntry[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -124,8 +137,7 @@ export function StreamSetupDialog({
   const [nudge, setNudge] = useState(false);
   const copiedTimer = useRef<number | undefined>(undefined);
   const primary = useRef<HTMLButtonElement>(null);
-  const connections =
-    keys?.filter((key) => key.captureSource === "sandbar-stream") ?? [];
+  const connections = keys?.filter((key) => key.captureSource === source) ?? [];
   const connection =
     connections.find((key) => key.id === selected) ?? connections[0];
   const webhookUrl = connection
@@ -224,11 +236,11 @@ export function StreamSetupDialog({
         body: JSON.stringify(
           action === "create"
             ? {
-                name: "Sandbar Stream",
+                name,
                 permission: "capture",
                 expiry,
                 captureConnection: {
-                  source: "sandbar-stream",
+                  source,
                   timeZone: timeZone.trim(),
                 },
               }
@@ -250,7 +262,9 @@ export function StreamSetupDialog({
             current?.filter((key) => key.id !== connection?.id) ?? null,
         );
         toast.success(
-          "Disconnected. Turn off Send interactions in Stream too.",
+          voice
+            ? "Disconnected. Remove the webhook in Voicenotes too."
+            : "Disconnected. Turn off Send interactions in Stream too.",
         );
       } else {
         // SAFETY: POST/PATCH /api/keys returns this one-time secret contract.
@@ -263,7 +277,11 @@ export function StreamSetupDialog({
           ...(current ?? []).filter((key) => key.id !== body.entry.id),
         ]);
         setSelected(body.entry.id);
-        setSecret(`Authorization: Bearer ${body.key}`);
+        setSecret(
+          voice
+            ? `${window.location.origin}/api/integrations/voicenotes?token=${encodeURIComponent(body.key)}`
+            : `Authorization: Bearer ${body.key}`,
+        );
         setIssuedCapture(body.entry.lastCaptureAt);
         setHeaderCopied(false);
         setNudge(false);
@@ -274,7 +292,7 @@ export function StreamSetupDialog({
     } catch (cause) {
       setError(
         !response || response.ok
-          ? "Couldn't confirm the result. It may have worked. Refresh before trying again. If the header was lost, replace the key."
+          ? "Couldn't confirm the result. It may have worked. Refresh before trying again. If you lost the secret, replace the key."
           : cause instanceof Error
             ? cause.message
             : "Couldn't update your connection.",
@@ -347,7 +365,32 @@ export function StreamSetupDialog({
   );
 
   const zone = connection?.captureTimeZone ?? timeZone;
-  const howItWorks = (
+  const summaryFacts = (
+    <>
+      <li>
+        Every new AI summary goes to your Daily note, even without a tag.
+        Dotflowy saves the title and summary, not the transcript.
+      </li>
+      <li>
+        Regenerating a summary can add another bullet. Your edits stay intact.
+      </li>
+      <li>
+        Keep the URL private. Anyone with it can add summaries, but can’t read
+        or edit your notes.
+      </li>
+    </>
+  );
+  const howItWorks = voice ? (
+    <Disclosure summary="How it works">
+      <ul className="flex list-disc flex-col gap-1.5 ps-5 text-muted-foreground">
+        {summaryFacts}
+        <li>
+          Delivery day uses {zone}. No backfill or edit sync. Up to 10,000
+          characters per summary.
+        </li>
+      </ul>
+    </Disclosure>
+  ) : (
     <Disclosure summary="How it works">
       <ul className="flex list-disc flex-col gap-1.5 ps-5 text-muted-foreground">
         <li>Stream sends everything you save, including questions.</li>
@@ -415,35 +458,43 @@ export function StreamSetupDialog({
     body = (
       <>
         <ol className="flex flex-col gap-5">
-          <li className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="stream-url">
-                <span
-                  aria-hidden="true"
-                  className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
-                >
-                  1
-                </span>
-                Webhook URL
-              </Label>
-              {copyFeedback("url")}
-            </div>
-            {urlField}
-            <p className="text-xs text-muted-foreground">
-              In Stream, open Settings → Other Tools → Developer (Webhook) and
-              paste it as the URL.
-            </p>
-          </li>
+          {!voice && (
+            <li className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="stream-url">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
+                  >
+                    1
+                  </span>
+                  Webhook URL
+                </Label>
+                {copyFeedback("url")}
+              </div>
+              {urlField}
+              <p className="text-xs text-muted-foreground">
+                In Stream, open Settings → Other Tools → Developer (Webhook) and
+                paste it as the URL.
+              </p>
+            </li>
+          )}
           <li className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="stream-header">
-                <span
-                  aria-hidden="true"
-                  className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
-                >
-                  2
-                </span>
-                Authorization header
+                {voice ? (
+                  "Private webhook URL"
+                ) : (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="flex size-5 items-center justify-center rounded-full text-xs ring-1 ring-border"
+                    >
+                      2
+                    </span>
+                    Authorization header
+                  </>
+                )}
               </Label>
               {copyFeedback("header")}
             </div>
@@ -459,7 +510,10 @@ export function StreamSetupDialog({
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupButton
-                  aria-label="Copy authorization header"
+                  ref={voice ? primary : undefined}
+                  aria-label={
+                    voice ? "Copy webhook URL" : "Copy authorization header"
+                  }
                   onClick={() => void copy("header", secret)}
                 >
                   {headerCopied ? <CheckIcon /> : <CopyIcon />}
@@ -472,16 +526,23 @@ export function StreamSetupDialog({
               Shown once. Copy it before you close.
             </p>
             <p className="text-xs text-muted-foreground">
-              Turn on Send extra headers and paste it. Then turn on Send
-              interactions.
+              {voice ? (
+                <>
+                  In Voicenotes, open Settings → Integrations → Webhooks. Paste
+                  this URL, select only <strong>Summary creation</strong> and
+                  save. Leave recording events off so Voicenotes doesn’t send
+                  transcripts.
+                </>
+              ) : (
+                "Turn on Send extra headers and paste it. Then turn on Send interactions."
+              )}
             </p>
           </li>
         </ol>
         {connection.lastCaptureAt !== null &&
         connection.lastCaptureAt !== issuedCapture ? (
           <Status tone="ok">
-            Capture received {dateTime(connection.lastCaptureAt)}. It’s in
-            today’s Daily note.
+            Delivery received {dateTime(connection.lastCaptureAt)}.
           </Status>
         ) : (
           <Status tone="idle">Waiting for your first capture</Status>
@@ -492,7 +553,8 @@ export function StreamSetupDialog({
               className="mt-0.5 size-4 shrink-0"
               aria-hidden="true"
             />
-            You haven’t copied the header. It won’t be shown again.
+            You haven’t copied the {voice ? "URL" : "header"}. It won’t be shown
+            again.
           </p>
         )}
       </>
@@ -547,10 +609,16 @@ export function StreamSetupDialog({
             {expired ? "Expired" : "Expires"} {day(connection.expiresAt)}
           </p>
         </div>
-        <div className="flex flex-col gap-1">
-          {urlField}
-          {copyFeedback("url")}
-        </div>
+        {voice ? (
+          <p className="text-sm text-muted-foreground">
+            Lost the private URL? Replace the key to get a new one.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {urlField}
+            {copyFeedback("url")}
+          </div>
+        )}
         {plan === "free" && (
           <Button
             onClick={() => {
@@ -568,9 +636,13 @@ export function StreamSetupDialog({
           >
             {confirm === "replace" && lifetime}
             <p>
-              {confirm === "replace"
-                ? "The old header stops working now. Paste the new one into Stream. Your URL stays the same."
-                : "Captures stop now. Turn off Send interactions in Stream too. Notes already saved stay."}
+              {voice
+                ? confirm === "replace"
+                  ? "The old URL stops working immediately. Paste the new URL into Voicenotes."
+                  : "New summaries stop now. Remove the webhook in Voicenotes too. Saved notes stay."
+                : confirm === "replace"
+                  ? "The old header stops working now. Paste the new one into Stream. Your URL stays the same."
+                  : "Captures stop now. Turn off Send interactions in Stream too. Notes already saved stay."}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -596,7 +668,7 @@ export function StreamSetupDialog({
           </section>
         )}
         {howItWorks}
-        <p className="text-xs text-muted-foreground">{ABOUT}</p>
+        <p className="text-xs text-muted-foreground">{about}</p>
       </>
     );
     footer = confirm ? null : (
@@ -625,8 +697,14 @@ export function StreamSetupDialog({
     body = (
       <>
         <ul className="flex list-disc flex-col gap-1 ps-5">
-          <li>Stream sends everything you save, including questions.</li>
-          <li>Each capture is sent once. Missed sends don’t come back.</li>
+          {voice ? (
+            summaryFacts
+          ) : (
+            <>
+              <li>Stream sends everything you save, including questions.</li>
+              <li>Each capture is sent once. Missed sends don’t come back.</li>
+            </>
+          )}
         </ul>
         <Disclosure
           summary={`Today's Daily note · ${timeZone.trim() || "Set timezone"} · key lasts ${expiry === "30d" ? "30" : "90"} days`}
@@ -655,11 +733,13 @@ export function StreamSetupDialog({
             </p>
           )}
         </Disclosure>
-        <p className="hidden text-xs text-muted-foreground pointer-fine:block">
-          Easiest on your iPhone: open Dotflowy Settings there, so you can paste
-          straight into Stream.
-        </p>
-        <p className="text-xs text-muted-foreground">{ABOUT}</p>
+        {!voice && (
+          <p className="hidden text-xs text-muted-foreground pointer-fine:block">
+            Easiest on your iPhone: open Dotflowy Settings there, so you can
+            paste straight into Stream.
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">{about}</p>
       </>
     );
     footer = (
@@ -672,7 +752,7 @@ export function StreamSetupDialog({
       </Button>
     );
   } else if (plan === "free") {
-    body = <p className="text-xs text-muted-foreground">{ABOUT}</p>;
+    body = <p className="text-xs text-muted-foreground">{about}</p>;
     footer = (
       <Button
         ref={primary}
@@ -700,21 +780,29 @@ export function StreamSetupDialog({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="inline-block h-4 w-8 shrink-0 bg-current"
-              style={{
-                mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
-              }}
-            />
-            Sandbar Stream
+            {voice ? (
+              <AudioWaveIcon aria-hidden="true" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="inline-block h-4 w-8 shrink-0 bg-current"
+                style={{
+                  mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
+                }}
+              />
+            )}
+            {name}
           </DialogTitle>
           <DialogDescription>
-            {secret
-              ? "Copy each one, then paste it into Stream."
-              : plan === "free" && !connection
-                ? "Send what you save in Stream to today’s Daily note. Included with Pro and Founding."
-                : "Send what you save in Stream to today’s Daily note."}
+            {voice
+              ? secret
+                ? "Copy your URL into Voicenotes."
+                : "Add each summary to today’s Daily note. Included with Pro and Founding."
+              : secret
+                ? "Copy each one, then paste it into Stream."
+                : plan === "free" && !connection
+                  ? "Send what you save in Stream to today’s Daily note. Included with Pro and Founding."
+                  : "Send what you save in Stream to today’s Daily note."}
           </DialogDescription>
         </DialogHeader>
         {body}

@@ -2,6 +2,7 @@
 
 import { Effect, Schema } from "effect";
 
+import { formatVoicenote } from "../src/data/voicenotes";
 import {
   decodeBody,
   fail,
@@ -23,50 +24,90 @@ const StreamBody = Schema.Struct({
   ),
 });
 
-/** Stream's adapter owns its payload and identity mapping, not key lifecycle
- * or outline writes. The URL identifies a connection; its bearer authorizes it. */
-export const handleStreamCapture = Effect.fn("Stream.capture")(
-  (request: Request, env: CaptureEnv, ctx: ExecutionContext, id: string) =>
+const SummaryBody = Schema.Struct({
+  event: Schema.Literal("creation.summary"),
+  transcript: Schema.optionalKey(Schema.Never),
+  transcription: Schema.optionalKey(Schema.Never),
+  data: Schema.Struct({
+    id: StreamBody.fields.interaction_id,
+    type: Schema.Literal("summary"),
+    title: Schema.optionalKey(
+      Schema.NullOr(Schema.String.check(Schema.isMaxLength(300))),
+    ),
+    content: CaptureBody.fields.text,
+    transcript: Schema.optionalKey(Schema.Never),
+    transcription: Schema.optionalKey(Schema.Never),
+  }),
+});
+
+type Webhook =
+  | { source: "sandbar-stream"; id: string }
+  | { source: "voicenotes"; token: string | null };
+
+const readDelivery = Effect.fn("Capture.readDelivery")(function* (
+  request: Request,
+  source: Webhook["source"],
+) {
+  if (source === "voicenotes") {
+    const body = yield* decodeBody(request, SummaryBody, false);
+    const summary = formatVoicenote(body);
+    if (!summary || !body.data.id.trim())
+      return yield* fail(400, "invalid_input", "Send a summary and its ID.");
+    return {
+      id: body.data.id,
+      text: body.data.content,
+      summary,
+      payload: [body.data.title ?? null, body.data.content],
+    };
+  }
+  const input = yield* decodeBody(request, StreamBody, false);
+  if (!input.interaction_id.trim())
+    return yield* fail(400, "invalid_input", "Send an interaction ID.");
+  return {
+    id: input.interaction_id,
+    text: input.text,
+    summary: undefined,
+    payload: input.text,
+  };
+});
+
+export const handleWebhookCapture = Effect.fn("Capture.webhook")(
+  (request: Request, env: CaptureEnv, ctx: ExecutionContext, hook: Webhook) =>
     respond(
       Effect.gen(function* () {
         if (request.method !== "POST")
           return json({ error: "method_not_allowed" }, 405);
         const receivedAt = Date.now();
-        const authorization = request.headers.get("authorization");
+        const authorization =
+          hook.source === "voicenotes"
+            ? `Bearer ${hook.token ?? ""}`
+            : request.headers.get("authorization");
         const key = yield* Effect.promise(() =>
           authenticateCaptureKey(env.DB, authorization, receivedAt),
         );
         if (
           !key ||
-          key.id !== id ||
+          (hook.source === "sandbar-stream" && key.id !== hook.id) ||
           key.permission !== "capture" ||
-          key.captureSource !== "sandbar-stream" ||
+          key.captureSource !== hook.source ||
           !key.captureTimeZone
         )
           return yield* fail(
             401,
             "invalid_key",
-            "Open Dotflowy Settings → Connections → Sandbar Stream to replace your authorization header and check your webhook URL.",
+            "Check your connection in Dotflowy Settings → Experiments.",
           );
         yield* rateLimit(env, `capture:${key.userId}`);
         yield* requireCaptureConnectionPlan(env, key.userId, "capture");
-        const input = yield* decodeBody(request, StreamBody, false);
-        if (!input.interaction_id.trim())
-          return yield* fail(400, "invalid_input", "Send an interaction ID.");
+        const input = yield* readDelivery(request, hook.source);
         const [digest, fingerprint] = yield* Effect.all(
           [
             Effect.promise(() =>
-              captureDigest(
-                JSON.stringify([
-                  "sandbar-stream",
-                  key.id,
-                  input.interaction_id,
-                ]),
-              ),
+              captureDigest(JSON.stringify([hook.source, key.id, input.id])),
             ),
-            // Stream has no source date. Replays after midnight must return the
+            // Replays after midnight must return the
             // original receipt, while a changed body must conflict, not overwrite.
-            Effect.promise(() => captureDigest(JSON.stringify(input.text))),
+            Effect.promise(() => captureDigest(JSON.stringify(input.payload))),
           ],
           { concurrency: "unbounded" },
         );
@@ -91,7 +132,9 @@ export const handleStreamCapture = Effect.fn("Stream.capture")(
           ctx,
           {
             userId: key.userId,
-            origin: "Sandbar Stream",
+            origin:
+              hook.source === "voicenotes" ? "Voicenotes" : "Sandbar Stream",
+            summary: input.summary,
             stillAuthorized: async () =>
               !!(await authenticateCaptureKey(
                 env.DB,
@@ -115,7 +158,9 @@ export const handleStreamCapture = Effect.fn("Stream.capture")(
                 console.warn("Capture receipt metadata update failed");
               }),
           );
-        return response;
+        return hook.source === "voicenotes"
+          ? new Response(null, { status: 204 })
+          : response;
       }),
     ),
 );

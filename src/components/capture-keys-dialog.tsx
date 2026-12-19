@@ -892,21 +892,35 @@ function CaptureDialog({
                         </div>
                       ) : (
                         <div className="flex shrink-0 items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-label={`Rotate ${key.name}`}
-                            disabled={busy || !!secret}
-                            onClick={() => {
-                              setConfirmRevoke(null);
-                              setRotateError(null);
-                              setRotateExpiry("30d");
-                              setConfirmRotate(key.id);
-                            }}
-                          >
-                            Rotate
-                          </Button>
+                          {key.captureSource === "voicenotes" ? (
+                            <Link
+                              to="/settings"
+                              hash="voicenotes"
+                              aria-disabled={busy}
+                              onClick={(event) => {
+                                if (busy) event.preventDefault();
+                                else onOpenChange(false);
+                              }}
+                            >
+                              Manage in Experiments
+                            </Link>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Rotate ${key.name}`}
+                              disabled={busy || !!secret}
+                              onClick={() => {
+                                setConfirmRevoke(null);
+                                setRotateError(null);
+                                setRotateExpiry("30d");
+                                setConfirmRotate(key.id);
+                              }}
+                            >
+                              Rotate
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="ghost"

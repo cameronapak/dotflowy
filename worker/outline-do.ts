@@ -30,6 +30,7 @@ import {
   parseMarkdownForest,
   PASTE_MAX_NODES,
 } from "../src/data/markdown-import";
+import { AMP_THREAD_URL } from "../src/data/source-apps";
 import { buildTreeIndex } from "../src/data/tree";
 import {
   planWeekStartMigration,
@@ -37,6 +38,7 @@ import {
 } from "../src/data/week-start-migration";
 import {
   sameAuthoring,
+  SourceLinkSchema,
   WeekStartPreferenceSchema,
 } from "../src/data/wire-schema";
 import {
@@ -468,6 +470,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    *  and applyBatch. */
   private deleteNodeRow(id: string): ChangeOp {
     this.sql.exec("DELETE FROM nodes WHERE id = ?", id);
+    this.deleteKv("source-links", [id]);
     return { op: "delete", key: id };
   }
 
@@ -690,8 +693,10 @@ export class UserOutlineDO extends DurableObject<Env> {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
+    sourceUrl?: string,
   ): number | "stale" {
     this.assertWritable();
+    const sourceLinks = new Map<string, string>();
     const frames = this.ctx.storage.transactionSync(() => {
       // Only an explicit pre-write refusal is safe to retry across RPC.
       if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
@@ -715,10 +720,23 @@ export class UserOutlineDO extends DurableObject<Env> {
             : this.putNode(op.value),
         );
       }
+      if (sourceUrl !== undefined) {
+        for (const op of out) {
+          if (op.op === "insert" && op.value.origin === "Amp")
+            sourceLinks.set(op.value.id, sourceUrl);
+        }
+        this.upsertKv(
+          "source-links",
+          Array.from(sourceLinks, ([nodeId, url]) => ({
+            key: nodeId,
+            value: { nodeId, url },
+          })),
+        );
+      }
       return this.recordChange(out, undefined, { before: current });
     });
     if (frames === "stale") return frames;
-    return this.broadcastChange(frames);
+    return this.broadcastChange(frames, undefined, sourceLinks);
   }
 
   private currentWeekStart(): WeekStart {
@@ -943,14 +961,16 @@ export class UserOutlineDO extends DurableObject<Env> {
         dayId,
         ...levels,
         keyByNodeId: new Map([...ids].map(([key, id]) => [id, key])),
-        nodes: parseMarkdownForest(input.text),
+        nodes: input.summary
+          ? [input.summary]
+          : parseMarkdownForest(input.text),
         newId: () => {
           const id = crypto.randomUUID();
           nodeIds.push(id);
           return id;
         },
         maxNodes: PASTE_MAX_NODES,
-        origin: input.origin ?? null,
+        origin: input.summary ? null : (input.origin ?? null),
         timestamp: now,
       });
       // HTTP intake already rejects blank text and bounds source to 10,000
@@ -980,11 +1000,13 @@ export class UserOutlineDO extends DurableObject<Env> {
         );
       }
       const frames = this.recordChange(
-        plan.ops.map((op) =>
-          op.op === "delete"
-            ? this.deleteNodeRow(op.key)
-            : this.putNode(op.value),
-        ),
+        plan.ops.map((op) => {
+          if (op.op === "delete") return this.deleteNodeRow(op.key);
+          // Find returns one result per summary, not one per supporting point.
+          if (input.summary && op.value.id === plan.rootIds[0])
+            return this.putNode({ ...op.value, origin: input.origin ?? null });
+          return this.putNode(op.value);
+        }),
       );
       const receipt: CaptureReceipt = {
         saved: true,
@@ -1266,6 +1288,7 @@ export class UserOutlineDO extends DurableObject<Env> {
   private broadcastChange(
     frames: readonly ChangeFrame[],
     calendar?: CalendarSyncState,
+    links?: ReadonlyMap<string, string>,
   ): number {
     if (!frames.length) return this.currentSeq();
     const sockets = this.ctx.getWebSockets();
@@ -1284,11 +1307,26 @@ export class UserOutlineDO extends DurableObject<Env> {
       }
       const data = JSON.stringify(message);
       const legacyData = JSON.stringify(legacyNumberedFrame(message));
+      // Embedded sockets carry expiry tags. Only the owner's app receives links.
+      const sourceLinks = links?.size
+        ? frame.ops.flatMap((op) => {
+            if (op.op !== "insert") return [];
+            const url = links.get(op.value.id);
+            return url ? [{ nodeId: op.value.id, url }] : [];
+          })
+        : [];
+      const privateData = sourceLinks.length
+        ? JSON.stringify({ ...message, sourceLinks })
+        : undefined;
       for (const ws of sockets) {
         // A socket can race a close; the runtime will fire webSocketClose for it.
         try {
-          if (!this.expired(ws))
-            ws.send(ws.deserializeAttachment() === true ? data : legacyData);
+          if (this.expired(ws)) continue;
+          if (ws.deserializeAttachment() !== true) ws.send(legacyData);
+          else
+            ws.send(
+              privateData && !this.ctx.getTags(ws).length ? privateData : data,
+            );
         } catch {
           // already gone
         }
@@ -1336,7 +1374,13 @@ export class UserOutlineDO extends DurableObject<Env> {
     const hello = this.parseHello(raw);
     if (!hello || this.expired(ws)) return;
     ws.serializeAttachment(hello.numbered === true);
-    const frame = this.initialFrame(hello.since, hello.clientId);
+    let frame = this.initialFrame(hello.since, hello.clientId);
+    if (hello.numbered && !this.ctx.getTags(ws).length) {
+      const sourceLinks = this.getKv("source-links")
+        .filter(Schema.is(SourceLinkSchema))
+        .filter((link) => AMP_THREAD_URL.test(link.url));
+      if (sourceLinks.length) frame = { ...frame, sourceLinks };
+    }
     ws.send(
       JSON.stringify(
         hello.numbered === true ? frame : legacyNumberedFrame(frame),

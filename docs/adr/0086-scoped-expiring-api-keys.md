@@ -24,10 +24,11 @@ The existing `capture_key` table remains the one store, with an added permission
 
 Incoming capture connections share this lifecycle, not a parallel token store.
 Their source, fixed Daily note timezone and last successful receipt are optional
-key metadata. Rotation preserves that configuration and the connection's URL.
-Expiration reminders link to connection setup and remind users to replace the
-authorization header in the sending app. The first adapter is Sandbar Stream;
-see [ADR 0097](./0097-stream-capture-connection.md) for its payload and limits.
+key metadata. Rotation preserves that configuration. Expiration reminders link
+to connection setup and tell users what to replace in the sending app:
+[Sandbar Stream](./0097-stream-capture-connection.md) keeps the same URL and
+needs a new authorization header. [Voicenotes](./0105-voicenotes-summaries.md)
+needs a new private webhook URL because the URL contains the key.
 
 API keys and OAuth use the same MCP handler, per-user Durable Object routing through `resolveUserId`, paid-plan gate, node limits, and spoiler redaction. Read-only discovery publishes only the registry's read-only tools. The dispatcher independently rejects direct calls to write tools before validation or execution, including import, mirror, move, and daily-note operations. New tools must declare the permissions they require in the registry; a tool that does not require `outline.write` is published read-only ([ADR 0100](./0100-one-permission-table.md)). Metadata is server-owned, not a client assertion.
 

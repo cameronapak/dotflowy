@@ -181,6 +181,21 @@ test("friendly today uses local time; raw call preserves UTC defaults", async ()
 test("friendly writes name the CLI as their source app unless told otherwise", async () => {
   const add = await parsed(["add", "hi", "--source-app", "Claude Code"]);
   expect(mergeInput(add, {}, "UTC").sourceApp).toBe("Claude Code");
+  const sourceUrl =
+    "https://ampcode.com/threads/T-12345678-1234-4321-8765-123456789abc";
+  const linked = await parsed([
+    "add",
+    "hi",
+    "--source-app",
+    "Amp",
+    "--source-url",
+    sourceUrl,
+  ]);
+  expect(mergeInput(linked, {}, "UTC")).toMatchObject({
+    sourceApp: "Amp",
+    sourceUrl,
+    text: "hi",
+  });
   expect(
     mergeInput(await parsed(["add", "hi"]), { sourceApp: "Cursor" }, "UTC")
       .sourceApp,

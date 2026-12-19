@@ -3122,7 +3122,7 @@ test("key storage, expiry boundary, revocation, tenant isolation, and password v
   ).toBe(401);
 });
 
-test("Stream captures stay account-bound, replay safely across days and rotation, and stop on revocation", async () => {
+async function connectionAccount() {
   const userId = randomUUID();
   const password = "disposable-stream-test-password";
   await fixture("seed", { userId, password: await hashPassword(password) });
@@ -3156,6 +3156,106 @@ test("Stream captures stay account-bound, replay safely across days and rotation
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
+  return { userId, manage };
+}
+
+test("Voicenotes accepts only summaries, stamps one root per creation and never enriches its links", async () => {
+  const { userId, manage } = await connectionAccount();
+  const config: typeof ApiKeyCreateBody.Type = {
+    name: "Voicenotes",
+    captureConnection: { source: "voicenotes", timeZone: "Pacific/Kiritimati" },
+  };
+  expect((await manage("POST", config)).status).toBe(403);
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "INSERT INTO subscription (id, plan, referenceId, status) VALUES (?, 'unlimited', ?, 'trialing')",
+    )
+    .bind(randomUUID(), userId)
+    .run();
+  const created = await manage("POST", config);
+  expect(created.status).toBe(201);
+  // SAFETY: public key issuance contract, exercised by authenticated requests below.
+  const { key, entry } = (await created.json()) as Key;
+  const data = {
+    id: "creation-one",
+    title: "Lake\nweekend",
+    type: "summary",
+    content: "- Food\n  - [x] Pack lunch\n- https://example.org/voice-private",
+  };
+  const event = { event: "creation.summary", timestamp: "2000-01-01", data };
+  async function send(body: typeof event, token = key) {
+    const response = await mf.dispatchFetch(
+      `http://localhost/api/integrations/voicenotes?token=${token}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    return response.status;
+  }
+  expect(await send(event, (await account()).key)).toBe(401);
+  expect(
+    (
+      await mf.dispatchFetch("http://localhost/api/capture", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}` },
+      })
+    ).status,
+  ).toBe(401);
+  expect(await send({ ...event, event: "recording.created" })).toBe(400);
+  for (const change of [
+    { transcript: "private" },
+    { content: " " },
+    { type: "todo" },
+    { id: "" },
+  ])
+    expect(await send({ ...event, data: { ...data, ...change } })).toBe(400);
+  expect(await send(event)).toBe(204);
+  expect(await send(event)).toBe(204);
+  expect(await send({ ...event, data: { ...data, content: "Changed" } })).toBe(
+    409,
+  );
+  const { nodes } = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const roots = nodes.filter((n) => n.origin === "Voicenotes");
+  expect(roots.map((n) => n.text)).toEqual(["Lake weekend"]);
+  const food = nodes.find((n) => n.text === "Food");
+  expect(food?.parentId).toBe(roots[0]!.id);
+  expect(nodes.find((n) => n.text === "Pack lunch")).toMatchObject({
+    parentId: food!.id,
+    isTask: false,
+    completed: false,
+  });
+  expect(outboundUrls).not.toContain("https://example.org/voice-private");
+  const replacement = await manage("PATCH", { id: entry.id });
+  expect(replacement.status).toBe(200);
+  // SAFETY: Rotation has the same key response contract as issuance.
+  const rotated = (await replacement.json()) as Key;
+  expect(await send(event)).toBe(401);
+  expect(await send(event, rotated.key)).toBe(204);
+  expect(
+    await send({ ...event, data: { ...data, id: "regenerated" } }, rotated.key),
+  ).toBe(204);
+  expect(
+    (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.filter(
+      (n) => n.origin === "Voicenotes",
+    ),
+  ).toHaveLength(2);
+  await db
+    .prepare(
+      "UPDATE subscription SET status = 'canceled' WHERE referenceId = ?",
+    )
+    .bind(userId)
+    .run();
+  expect(await send(event, rotated.key)).toBe(403);
+  expect((await manage("PATCH", { id: entry.id })).status).toBe(403);
+  await manage("DELETE", { id: entry.id });
+  expect(await send(event, rotated.key)).toBe(401);
+});
+
+test("Stream captures stay account-bound, replay safely across days and rotation, and stop on revocation", async () => {
+  const { userId, manage } = await connectionAccount();
   const config: typeof ApiKeyCreateBody.Type = {
     name: "Sandbar Stream",
     captureConnection: {
@@ -4722,6 +4822,67 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(read.body.result?.isError).not.toBe(true);
   expect(JSON.stringify(read.body)).toContain("Visible");
   expect(JSON.stringify(read.body)).not.toContain("hidden-secret");
+  const namespace = await mf.getDurableObjectNamespace("USER_OUTLINE");
+  const outline = namespace.get(namespace.idFromName(userId));
+  const connect = async (path: string) => {
+    const response = await outline.fetch(`http://localhost/${path}`, {
+      headers: { upgrade: "websocket" },
+    });
+    const socket = response.webSocket!;
+    socket.accept();
+    const receive = () =>
+      new Promise<string>((resolve) =>
+        socket.addEventListener(
+          "message",
+          (event) => resolve(String(event.data)),
+          { once: true },
+        ),
+      );
+    const hello = (since: number | null) => {
+      const pending = receive();
+      socket.send(JSON.stringify({ type: "hello", numbered: true, since }));
+      return pending;
+    };
+    await hello(null);
+    return { socket, hello, receive };
+  };
+  const owner = await connect("sync");
+  const embed = await connect(`embed-sync?expires=${Date.now() + 60000}`);
+  const live = owner.receive();
+  const embedded = embed.receive();
+  const sourceUrl =
+    "https://ampcode.com/threads/T-12345678-1234-4321-8765-123456789abc";
+  const created = await rpc(writer.key, "tools/call", {
+    name: "add_node",
+    arguments: { text: "Linked note", sourceApp: "amp", sourceUrl },
+  });
+  expect(created.body.result?.isError).not.toBe(true);
+  expect(JSON.stringify(created.body)).not.toContain(sourceUrl);
+  const snapshot = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const linked = snapshot.nodes.find((node) => node.text === "Linked note")!;
+  expect(linked.origin).toBe("Amp");
+  const sourceLinks = [{ nodeId: linked.id, url: sourceUrl }];
+  expect(JSON.parse(await live)).toMatchObject({ type: "change", sourceLinks });
+  expect(JSON.parse(await owner.hello(null))).toMatchObject({
+    type: "snapshot",
+    sourceLinks,
+  });
+  expect(JSON.parse(await owner.hello(snapshot.seq))).toMatchObject({
+    type: "resume",
+    sourceLinks,
+  });
+  expect(await embedded).not.toContain(sourceUrl);
+  expect(await embed.hello(null)).not.toContain(sourceUrl);
+  expect(
+    JSON.stringify(
+      await rpc(reader.key, "tools/call", {
+        name: "get_outline",
+        arguments: {},
+      }),
+    ),
+  ).not.toContain(sourceUrl);
+  owner.socket.close();
+  embed.socket.close();
   const original = (await fixture<Inspection>("inspect", { userId })).snapshot
     .nodes;
   for (const name of [

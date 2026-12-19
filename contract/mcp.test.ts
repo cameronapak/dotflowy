@@ -99,6 +99,7 @@ test("built CLI search --all reads every real search_nodes page", async () => {
         parentId: "p",
         prevSiblingId: i === 0 ? null : `t${i - 1}`,
         text: `Ship ${i} ||secret-${i}||`,
+        origin: i === 1 ? "Amp" : null,
         // A numbered node is never a task.
         isTask: i !== 1,
         kind: i === 1 ? "numbered" : null,
@@ -168,6 +169,11 @@ test("built CLI search --all reads every real search_nodes page", async () => {
           numbered: true,
         },
       },
+    ]);
+
+    const amp = await run("search", "from:AMP ship");
+    expect(JSON.parse(amp.stdout).structuredContent.nodes).toEqual([
+      row("t1", "Ship 1 [spoiler]", "numbered"),
     ]);
 
     // The real server's stale-cursor refusal reaches the user unchanged.

@@ -22,6 +22,7 @@ import {
 
 import {
   BotIcon,
+  AudioWaveIcon,
   SmartphoneIcon,
   SparklesIcon,
   TerminalIcon,
@@ -101,9 +102,9 @@ function SandbarGlyph({ className }: { className?: string }) {
   );
 }
 
-/** Non-AI external capture sources (ADR 0097). Not AI app icons, so the
- *  "Show AI app icons" preference never swaps them for the AI sparkle. */
+/** Capture marks identify the delivery service. */
 const CAPTURE_MARKS = {
+  Voicenotes: { icon: AudioWaveIcon, stroke: true },
   "Sandbar Stream": { icon: SandbarGlyph, wide: true },
   "Apple Shortcut": { icon: SmartphoneIcon, stroke: true },
 } satisfies Record<CaptureSource, Mark>;
@@ -120,6 +121,8 @@ export function markFor(origin: string, showAppIcons: boolean): Mark {
 /** Hover and accessible attribution: an AI app created a node, while an
  *  external source, such as a capture or the CLI, only sent it. */
 export function provenanceLabel(origin: string): string {
+  if (knownCaptureSource(origin) === "Voicenotes")
+    return "AI summary from Voicenotes";
   const source = externalSource(origin);
   return source ? `Sent from ${source}` : `Created by ${origin}`;
 }

@@ -43,25 +43,30 @@ function reminderEmail(key: DueKey, settingsUrl: string) {
     write: "Read and write",
   }[key.permission];
   const expiry = new Date(key.expiresAt).toISOString();
-  // A Shortcut key is pasted into the Shortcut like any API key, so only the
-  // Stream connection gets connection-specific guidance.
-  const connection = key.captureSource === "sandbar-stream";
-  const location = connection ? "Capture connection" : "API keys";
+  const voice = key.captureSource === "voicenotes";
+  const connection = key.captureSource === "sandbar-stream" || voice;
+  const location = voice
+    ? "Experiments → Voicenotes"
+    : connection
+      ? "Connections → Capture connection"
+      : "Connections → API keys";
   const link = connection
     ? new URL(
         `/settings#${encodeURIComponent(key.captureSource!)}`,
         settingsUrl,
       ).href
     : settingsUrl;
-  const instructions = connection
-    ? "Replace the key in Dotflowy, then paste the new authorization header in the sending app. Check that app for captures that failed while the key was expired. Keys do not renew automatically."
-    : "Replace the key in each shortcut or script that uses it. Keys do not renew automatically.";
+  const instructions = voice
+    ? "Replace the key in Settings → Experiments → Voicenotes and paste the new private webhook URL into Voicenotes. Keys do not renew automatically."
+    : connection
+      ? "Replace the key in Dotflowy, then paste the new authorization header in the sending app. Check that app for captures that failed while the key was expired. Keys do not renew automatically."
+      : "Replace the key in each shortcut or script that uses it. Keys do not renew automatically.";
   return {
     to: key.email,
     subject: "Your Dotflowy API key expires soon",
-    text: `Your API key “${key.name}” (${permission}) expires on ${expiry} (UTC).\n\nManage it in Dotflowy Settings → Connections → ${location}: ${link}\n\n${instructions}`,
+    text: `Your API key “${key.name}” (${permission}) expires on ${expiry} (UTC).\n\nManage it in Dotflowy Settings → ${location}: ${link}\n\n${instructions}`,
     html: `<p>Your API key <strong>${escapeHtml(key.name)}</strong> (${escapeHtml(permission)}) expires on ${escapeHtml(expiry)} (UTC).</p>
-<p><a href="${escapeHtml(link)}">Dotflowy Settings → Connections → ${location}</a></p>
+<p><a href="${escapeHtml(link)}">Dotflowy Settings → ${location}</a></p>
 <p>${escapeHtml(instructions)}</p>`,
   };
 }

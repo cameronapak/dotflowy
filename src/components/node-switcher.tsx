@@ -9,6 +9,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -40,6 +41,7 @@ import {
   type CommandCenterAction,
 } from "../data/command-center";
 import { localDateKey } from "../data/date-links";
+import { useEditorFeatures } from "../data/editor-features";
 import {
   buildFilterSuggestions,
   caretToken,
@@ -59,6 +61,7 @@ import {
   matchSavedQuery,
   type SavedQueryRow,
 } from "../data/saved-queries-core";
+import { sourcesByValue } from "../data/source-apps";
 import { collectTagCorpus } from "../data/tags";
 import {
   buildTrail,
@@ -69,6 +72,7 @@ import {
 import { useTree } from "../data/useTree";
 import { instanceIdForKey } from "../data/visible-order";
 import { useIsMobile } from "../hooks/use-mobile";
+import { markFor, SourceAppGlyph } from "../plugins/provenance/marks";
 import {
   usePluginChrome,
   searchActions,
@@ -99,6 +103,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "./ui/command";
 import { Input } from "./ui/input";
 import { Kbd, KbdGroup } from "./ui/kbd";
@@ -235,7 +240,9 @@ export function NodeSwitcher() {
   // updater splits it across two renders; the dialog then mounts on the first,
   // target-less, render and the React Compiler freezes that empty list.)
   const openRef = useRef(open);
-  openRef.current = open;
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const restoreEditor = useRef<(() => void) | null>(null);
 
   // Capture the ambient target, THEN open -- both before the dialog steals focus.
@@ -335,6 +342,22 @@ export function NodeSwitcher() {
   );
 }
 
+// Native sheets must release modality before navigation or another overlay.
+function usePaletteExit() {
+  const pending = useRef<(() => void) | null>(null);
+  function defer(run: () => void) {
+    pending.current = run;
+  }
+  function afterPaletteClose() {
+    const run = pending.current;
+    pending.current = null;
+    if (!run) return true;
+    run();
+    return false;
+  }
+  return { defer, afterPaletteClose };
+}
+
 function SwitcherDialog({
   open,
   onOpenChange,
@@ -368,6 +391,7 @@ function SwitcherDialog({
   // opt-out (ADR 0019). The list is rebuilt from cheap state each render anyway.
   "use no memo";
   const { index } = useTree();
+  const { aiAppIcons } = useEditorFeatures();
   const { aliasProviders } = usePluginChrome();
   const navigate = useNavigate();
   const rootId = useParams({ strict: false }).nodeId ?? null;
@@ -377,7 +401,7 @@ function SwitcherDialog({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [actionNodeId, setActionNodeId] = useState<string | null>(null);
   const bridge = getNodeActionBridge();
-  const afterClose = useRef<(() => void) | null>(null);
+  const { defer, afterPaletteClose } = usePaletteExit();
 
   // Full-index work stays behind the open palette, never the editor's hot path.
   const nodes = useMemo(
@@ -469,7 +493,9 @@ function SwitcherDialog({
   // the results instead of re-inserting itself.
   // A bare `key:` stays open so its values still list.
   const suggestions = tokenSuggestions.some(
-    (s) => !token.token.endsWith(":") && s.insert.trim() === token.token,
+    (s) =>
+      !token.token.endsWith(":") &&
+      s.insert.trim().toLowerCase() === token.token.toLowerCase(),
   )
     ? []
     : tokenSuggestions;
@@ -549,25 +575,17 @@ function SwitcherDialog({
     setActionNodeId(null);
   }
 
-  function afterPaletteClose() {
-    const run = afterClose.current;
-    afterClose.current = null;
-    if (!run) return true;
-    run();
-    return false;
-  }
-
   function go(nodeId: string) {
     const findReturn = { query, selection: nodeId };
     if (mobile) {
-      afterClose.current = () => {
+      defer(() => {
         void navigate({
           to: "/$nodeId",
           params: { nodeId },
           search: {},
           state: { findReturn },
         });
-      };
+      });
       close();
     } else {
       close();
@@ -582,7 +600,7 @@ function SwitcherDialog({
 
   function filterInPlace(home = false) {
     const text = query;
-    afterClose.current = () => {
+    defer(() => {
       if (home) {
         void navigate({
           to: "/",
@@ -599,7 +617,7 @@ function SwitcherDialog({
           ),
         );
       }
-    };
+    });
     close();
   }
 
@@ -609,12 +627,11 @@ function SwitcherDialog({
       (mobile && action.executionPhase !== "user-activation") ||
       action.executionPhase === "after-editor-restore"
     ) {
-      // Native sheets must release modality before another overlay opens.
       // Spotlight also needs its original editor focus restored first.
-      afterClose.current = () => {
+      defer(() => {
         if (action.executionPhase === "after-editor-restore") restoreEditor();
         action.run();
-      };
+      });
       close();
       return;
     }
@@ -637,7 +654,7 @@ function SwitcherDialog({
                 search: opts?.focus ? { focus: opts.focus } : {},
               });
             };
-            if (mobile) afterClose.current = goTo;
+            if (mobile) defer(goTo);
             else goTo();
             close();
           },
@@ -1068,30 +1085,53 @@ function SwitcherDialog({
               >
                 {suggestions.length > 0 && (
                   <CommandGroup heading="Suggestions">
-                    {suggestions.map((suggestion) => (
-                      <CommandItem
-                        key={suggestion.id}
-                        value={`suggest:${suggestion.id}`}
-                        onSelect={() =>
-                          insertQuery(
-                            query.slice(0, token.start) +
-                              suggestion.insert +
-                              query.slice(token.end),
-                          )
-                        }
-                      >
-                        {suggestion.swatch && (
-                          <span
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 rounded-full border"
-                            style={{
-                              background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
-                            }}
-                          />
-                        )}
-                        {suggestion.label}
-                      </CommandItem>
-                    ))}
+                    {suggestions.map((suggestion) => {
+                      const source = suggestion.label.startsWith("from:")
+                        ? sourcesByValue.get(suggestion.label.slice(5))
+                        : undefined;
+                      const mark = source && markFor(source, aiAppIcons);
+                      return (
+                        <CommandItem
+                          key={suggestion.id}
+                          value={`suggest:${suggestion.id}`}
+                          onSelect={() =>
+                            insertQuery(
+                              query.slice(0, token.start) +
+                                suggestion.insert +
+                                query.slice(token.end),
+                            )
+                          }
+                        >
+                          {suggestion.swatch && (
+                            <span
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 rounded-full border"
+                              style={{
+                                background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
+                              }}
+                            />
+                          )}
+                          {mark ? (
+                            <>
+                              <span
+                                className={cn(
+                                  "flex w-5 justify-center",
+                                  !mark.fullTone && "text-muted-foreground",
+                                )}
+                              >
+                                <SourceAppGlyph mark={mark} placement="row" />
+                              </span>
+                              {source}
+                              <CommandShortcut>
+                                {suggestion.label}
+                              </CommandShortcut>
+                            </>
+                          ) : (
+                            suggestion.label
+                          )}
+                        </CommandItem>
+                      );
+                    })}
                   </CommandGroup>
                 )}
                 {shownHere.length > 0 && (

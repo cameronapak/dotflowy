@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  findInput,
   openSeededOutline,
   seedOutline,
   text,
@@ -128,6 +129,92 @@ async function load(page: Page) {
   await seedOutline(page, TREE);
   await openSeededOutline(page, { anchorId: "mine" });
 }
+
+test("linked Amp notes offer a private conversation or Find without prefetching", async ({
+  page,
+  context,
+}) => {
+  const url =
+    "https://ampcode.com/threads/T-12345678-1234-4321-8765-123456789abc";
+  const visits: string[] = [];
+  await context.route("https://ampcode.com/**", (route) => {
+    visits.push(route.request().url());
+    return route.fulfill({
+      body: "Test conversation",
+      contentType: "text/html",
+    });
+  });
+  await seedOutline(page, TREE, { sourceLinks: [{ nodeId: "amp", url }] });
+  await openSeededOutline(page, { anchorId: "amp" });
+  const trigger = page.getByRole("button", { name: "Amp source actions" });
+  const link = page.getByRole("link", { name: "Open original conversation" });
+  await text(page, "mine").focus();
+  await trigger.hover();
+  await expect(link).toBeVisible();
+  await link.hover();
+  await expect(text(page, "mine")).toBeFocused();
+  await text(page, "mine").hover();
+  await expect(link).toBeHidden();
+  await trigger.press("Enter");
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await page.keyboard.press("Tab");
+  const find = page.getByRole("button", { name: "Find all notes from Amp" });
+  await expect(find).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await find.click();
+  await expect(findInput(page)).toHaveValue("from:amp");
+  await expect(findInput(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Space");
+  await expect(link).toBeVisible();
+  expect(visits).toEqual([]);
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  const conversation = await popup;
+  await expect(conversation).toHaveURL(url);
+  expect(await conversation.evaluate(() => document.referrer)).toBe("");
+  expect(visits).toEqual([url]);
+});
+
+test("source marks open Find and Escape returns to the same outline entry", async ({
+  page,
+}) => {
+  await load(page);
+  const stream = page.getByRole("button", {
+    name: "Find all notes from Sandbar Stream",
+  });
+  await stream.hover();
+  const card = page.getByRole("dialog", { name: /Sent from Sandbar Stream/ });
+  await expect(
+    card.getByRole("button", { name: "Find all notes from Sandbar Stream" }),
+  ).toBeVisible();
+  await expect(card.getByRole("link")).toHaveCount(0);
+  await text(page, "mine").hover();
+  await expect(card).toBeHidden();
+  await stream.click();
+  await expect(findInput(page)).toHaveValue("from:sandbar");
+  await expect(
+    page.getByRole("option", { name: /a spoken Stream capture/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(stream).toBeFocused();
+
+  await page.locator('li[data-node-id="amp"] .bullet').first().click();
+  const title = page
+    .locator(".zoomed-title")
+    .getByRole("button", { name: "Find all notes from Amp" });
+  await title.focus();
+  const zoom = page.url();
+  await page.keyboard.press("Enter");
+  await expect(findInput(page)).toHaveValue("from:amp");
+  await page.keyboard.press("Escape");
+  await expect(title).toBeFocused();
+  await expect(page).toHaveURL(zoom);
+});
 
 test("AI app icons default on, switch to a shared sparkle, and keep attribution across reloads and failed saves", async ({
   page,

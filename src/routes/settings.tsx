@@ -63,7 +63,6 @@ import {
   SettingsOptionRow,
   SettingsSwitchTarget,
 } from "../components/settings-option-row";
-import { StreamSetupDialog } from "../components/stream-setup-dialog";
 import { useTextSize, type TextSize } from "../components/text-size-provider";
 import { useTheme } from "../components/theme-provider";
 import { useTypeface } from "../components/typeface";
@@ -90,6 +89,8 @@ import {
 } from "../components/ui/responsive-menu";
 import { Switch } from "../components/ui/switch";
 import { UpdateNotifications } from "../components/update-notifications";
+import { VoicenotesPreview } from "../components/voicenotes-preview";
+import { WebhookSetupDialog } from "../components/webhook-setup-dialog";
 import { formatBillingDate } from "../data/billing";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
@@ -1442,6 +1443,13 @@ function AppearanceSection() {
   );
 }
 
+const experimentIds = [
+  "sandbar-stream",
+  "voicenotes",
+  "allo-font",
+  "day-stream",
+];
+
 /** Opt-in features that are still being tested. The switch is a synced
  *  discovery gate, not authorization: the server still checks the plan, and an
  *  existing connection keeps working until it is disconnected (ADR 0097). */
@@ -1459,10 +1467,12 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   const [savingFont, setSavingFont] = useState(false);
   // Which experiment rows show their options. A link to one opens it.
   const [open, setOpen] = useState<string[]>(
-    hash === "sandbar-stream" || hash === "allo-font" || hash === "day-stream"
-      ? [hash]
-      : [],
+    experimentIds.includes(hash) ? [hash] : [],
   );
+  useEffect(() => {
+    // On a cold start the browser looks for the anchor before Settings mounts.
+    if (hash === "voicenotes") document.getElementById(hash)?.scrollIntoView();
+  }, [hash]);
   const setRowOpen = (id: string, on: boolean) =>
     setOpen((current) =>
       on ? [...new Set([...current, id])] : current.filter((v) => v !== id),
@@ -1492,12 +1502,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         if (toLocation.pathname !== "/settings") return;
         const { hash } = toLocation;
         if (hash === "sandbar-stream") setStreamOpen(true);
-        if (
-          hash === "sandbar-stream" ||
-          hash === "allo-font" ||
-          hash === "day-stream"
-        )
-          setRowOpen(hash, true);
+        if (experimentIds.includes(hash)) setRowOpen(hash, true);
       }),
     [router],
   );
@@ -1636,6 +1641,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
               }
             />
           </CollapsibleSettingRow>
+          <VoicenotesPreview plan={plan} />
           <CollapsibleSettingRow
             id="allo-font"
             title="Allo font"
@@ -1690,7 +1696,8 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
           </CollapsibleSettingRow>
         </Accordion>
       </Section>
-      <StreamSetupDialog
+      <WebhookSetupDialog
+        source="sandbar-stream"
         open={streamOpen}
         onOpenChange={setStreamOpen}
         plan={plan}

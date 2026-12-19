@@ -957,7 +957,7 @@ describe("buildQueryFilter", () => {
     const done = createNode({
       id: "d",
       parentId: "r",
-      text: "d",
+      text: "from:claude from:cla",
       completed: true,
     });
     const agent = createNode({
@@ -990,7 +990,12 @@ describe("buildQueryFilter", () => {
       id: "c2",
       parentId: "r",
       text: "c2",
-      origin: "Claude Code",
+      origin: " Claude CODE ",
+    });
+    const legacy = createNode({
+      id: "old",
+      parentId: "r",
+      origin: "MCP Inspector",
     });
     const link = createNode({ id: "k", parentId: "r", text: "[x](http://y)" });
     const hl = createNode({ id: "h", parentId: "r", text: "==note==" });
@@ -1002,8 +1007,10 @@ describe("buildQueryFilter", () => {
       agent,
       sent,
       shortcut,
+      createNode({ id: "voice", parentId: "r", origin: "Voicenotes" }),
       cli,
       cliAgent,
+      legacy,
       link,
       hl,
       red,
@@ -1012,7 +1019,17 @@ describe("buildQueryFilter", () => {
       buildQueryFilter(tree, "r", q, never, ops)!.matchIds;
     expect(ids("is:mirror")).toEqual(new Set(["m"]));
     expect(ids("is:complete")).toEqual(new Set(["d"]));
-    expect(ids("is:agent")).toEqual(new Set(["a", "c2"]));
+    expect(ids("is:agent")).toEqual(new Set(["a", "c2", "old", "voice"]));
+    expect(ids("from:voicenotes")).toEqual(new Set(["voice"]));
+    expect(ids('from:"mcp inspector"')).toEqual(new Set(["old"]));
+    expect(ids("FROM:Claude")).toEqual(new Set(["a"]));
+    expect(ids("from:claude-code")).toEqual(new Set(["c2"]));
+    expect(ids("from:cla")).toEqual(new Set());
+    expect(ids("from:sandbar OR from:shortcut")).toEqual(new Set(["s1", "s2"]));
+    expect(ids("from:dotflowy-cli")).toEqual(new Set(["c1"]));
+    expect(ids("from:sandbar OR from:shortcut -from:shortcut")).toEqual(
+      new Set(["s1"]),
+    );
     expect(ids("has:link")).toEqual(new Set(["k"]));
     expect(ids("highlight:")).toEqual(new Set(["h", "rd"])); // any highlight
     expect(ids("highlight:red")).toEqual(new Set(["rd"]));

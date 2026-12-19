@@ -141,7 +141,9 @@ test("Stream setup copies a private header once, replaces an expired key without
   ).toBeVisible();
   entry.lastCaptureAt = Date.UTC(2026, 10, 28, 15);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(dialog.getByText(/^Capture received/)).toBeVisible();
+  await expect(
+    dialog.getByText(/^Delivery received Nov 28, 2026/),
+  ).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -167,6 +169,67 @@ test("Stream setup copies a private header once, replaces an expired key without
     method: "DELETE",
     body: { id: "stream-connection-id" },
   });
+});
+
+test("Voicenotes copies a single private receiver URL and never reveals it on reopen", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await seedOutline(page, []);
+  await page.route("**/api/membership", (route) =>
+    route.fulfill({
+      json: { plan: "unlimited", legacyLeaf: false, subs: [], welcome: null },
+    }),
+  );
+  const key = "dfk_" + "c".repeat(64);
+  const entry: CaptureKeyEntry = {
+    id: "summary-hook",
+    name: "Voicenotes",
+    permission: "capture",
+    suffix: "cccc",
+    createdAt: Date.now(),
+    lastUsedAt: null,
+    expiresAt: Date.UTC(2099, 0, 2),
+    captureSource: "voicenotes",
+    captureTimeZone: "UTC",
+    lastCaptureAt: null,
+  };
+  let created = false;
+  await page.route("**/api/keys", (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { keys: created ? [entry] : [] } });
+    expect(route.request().postDataJSON()).toMatchObject({
+      permission: "capture",
+      captureConnection: { source: "voicenotes" },
+    });
+    created = true;
+    return route.fulfill({ json: { key, entry } });
+  });
+  await page.goto("/settings#voicenotes");
+  const open = page.getByRole("button", {
+    name: "Set up or manage Voicenotes",
+  });
+  const dialog = page.getByRole("dialog", { name: "Voicenotes" });
+  await open.click();
+  await dialog.getByRole("button", { name: "Create connection" }).click();
+  await expect(dialog.getByLabel("Private webhook URL")).toHaveAttribute(
+    "type",
+    "password",
+  );
+  await dialog.getByRole("button", { name: "Copy webhook URL" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(
+      `${new URL(page.url()).origin}/api/integrations/voicenotes?token=${key}`,
+    );
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+  await open.click();
+  await expect(
+    dialog.getByRole("button", { name: "Replace key" }),
+  ).toBeVisible();
+  await expect(dialog.locator("input")).toHaveCount(0);
 });
 
 test("serves the signed Dotflowy file at its installation path", async ({
@@ -322,6 +385,16 @@ test("API keys retry failures, rotate with confirmation, and revoke", async ({
       expiresAt: 4,
       permission: "read",
     },
+    {
+      id: "summary-hook",
+      name: "Voicenotes",
+      suffix: "3333",
+      createdAt: 3,
+      lastUsedAt: null,
+      expiresAt: Date.UTC(2099, 0, 2),
+      permission: "capture",
+      captureSource: "voicenotes",
+    },
   ];
   await page.route("**/api/keys", async (route) => {
     const request = route.request();
@@ -378,8 +451,13 @@ test("API keys retry failures, rotate with confirmation, and revoke", async ({
   await expect.poll(() => rotations.length).toBe(2);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeVisible();
+  const manage = page.getByText("Manage in Experiments");
+  await manage.click({ force: true });
+  await expect(manage).toBeDisabled();
+  await expect(page).not.toHaveURL(/#voicenotes$/);
   releaseRotation();
   await expect(page.getByLabel("New API key")).toHaveValue(replacementSecret);
+  await expect(manage).toBeEnabled();
   expect(rotations).toEqual([
     { id: "phone", expiry: "90d" },
     { id: "phone", expiry: "90d" },

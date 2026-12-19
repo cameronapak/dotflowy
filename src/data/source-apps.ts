@@ -31,6 +31,11 @@ export const SOURCE_APPS = [
 
 export type SourceApp = (typeof SOURCE_APPS)[number];
 
+// Only direct, permission-controlled Amp threads. No share links, credentials,
+// extra path segments, query strings or fragments. Never resolve a redirect.
+export const AMP_THREAD_URL =
+  /^https:\/\/ampcode\.com\/threads\/T-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+
 const byLowerName = new Map<string, SourceApp>(
   SOURCE_APPS.map((app) => [app.toLowerCase(), app]),
 );
@@ -42,15 +47,37 @@ export function knownSourceApp(origin: string): SourceApp | null {
   return byLowerName.get(origin.trim().toLowerCase()) ?? null;
 }
 
-// External capture sources (ADR 0097): non-AI senders that append the person's
-// own words, such as a voice capture or a share-sheet Shortcut. Externally
-// sourced is not AI-created, so these origins get a "Sent from" mark that
-// ignores the AI icon preference and stay out of `is:agent`, like the CLI below. The Worker stamps
+// Capture sources identify the connection, separately from AI authorship. The Worker stamps
 // them only from the authenticated key's server-owned `captureSource`; MCP
 // callers cannot claim them, and generic API keys stay unattributed.
-const CAPTURE_SOURCES = ["Sandbar Stream", "Apple Shortcut"] as const;
+const CAPTURE_SOURCES = [
+  "Sandbar Stream",
+  "Apple Shortcut",
+  "Voicenotes",
+] as const;
 
 export type CaptureSource = (typeof CAPTURE_SOURCES)[number];
+
+const captureValues = {
+  "Sandbar Stream": "sandbar",
+  "Apple Shortcut": "shortcut",
+  Voicenotes: "voicenotes",
+} satisfies Record<CaptureSource, string>;
+
+/** Keep legacy client names quoted so they cannot add DQL terms or collide
+ * with a listed app's short name (e.g. "Claude-Code" vs Claude Code). */
+export function sourceValue(origin: string): string {
+  const capture = knownCaptureSource(origin);
+  if (capture) return captureValues[capture];
+  const app = knownSourceApp(origin);
+  if (app) return app.toLowerCase().replaceAll(" ", "-");
+  const name = origin
+    .trim()
+    .toLowerCase()
+    .replaceAll("%", "%25")
+    .replaceAll('"', "%22");
+  return `"${name}"`;
+}
 
 const captureByLowerName = new Map<string, CaptureSource>(
   CAPTURE_SOURCES.map((source) => [source.toLowerCase(), source]),
@@ -60,6 +87,13 @@ const captureByLowerName = new Map<string, CaptureSource>(
 export function knownCaptureSource(origin: string): CaptureSource | null {
   return captureByLowerName.get(origin.trim().toLowerCase()) ?? null;
 }
+
+export const sourcesByValue = new Map(
+  [...CAPTURE_SOURCES, ...SOURCE_APPS].map((source) => [
+    sourceValue(source),
+    source,
+  ]),
+);
 
 // Listed source apps that are tools a person runs, not AI apps. The CLI sends
 // "Dotflowy CLI" by default; an agent driving it names its own app with
@@ -71,7 +105,8 @@ const TOOL_SOURCE_APPS: ReadonlySet<SourceApp> = new Set(["Dotflowy CLI"]);
 export function externalSource(origin: string): string | null {
   const app = knownSourceApp(origin);
   if (app && TOOL_SOURCE_APPS.has(app)) return app;
-  return knownCaptureSource(origin);
+  const capture = knownCaptureSource(origin);
+  return capture === "Voicenotes" ? null : capture;
 }
 
 /** Whether a node's origin means an AI agent created it. */

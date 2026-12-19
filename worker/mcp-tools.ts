@@ -50,6 +50,7 @@ import {
   planOpmlImport,
 } from "../src/data/opml-import";
 import {
+  AMP_THREAD_URL,
   SOURCE_APPS,
   knownCaptureSource,
   knownSourceApp,
@@ -110,6 +111,7 @@ export interface OutlineStore {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
+    sourceUrl?: string,
   ): number | "stale" | Promise<number | "stale">;
   getKv(collection: string): unknown[] | Promise<unknown[]>;
   getOrCreateKv(
@@ -250,11 +252,17 @@ const commit = (
   ops: ReadonlyArray<ChangeOp>,
   expectedSeq: number,
   expectedWeekStart?: WeekStart,
+  sourceUrl?: string | null,
 ): Effect.Effect<void, ToolError> =>
   Effect.tryPromise({
     try: async () => {
       if (ops.length)
-        return await store.applyBatch(ops, expectedWeekStart, expectedSeq);
+        return await store.applyBatch(
+          ops,
+          expectedWeekStart,
+          expectedSeq,
+          sourceUrl ?? undefined,
+        );
     },
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
     catch: (error) =>
@@ -284,8 +292,9 @@ const commitText = (
   afterTextWrite: AfterTextWrite | undefined,
   expectedSeq: number,
   expectedWeekStart?: WeekStart,
+  sourceUrl?: string | null,
 ) =>
-  commit(store, ops, expectedSeq, expectedWeekStart).pipe(
+  commit(store, ops, expectedSeq, expectedWeekStart, sourceUrl).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         const writes = ops.flatMap((op) => {
@@ -696,10 +705,37 @@ const sourceAppField = Schema.Union([
     "The app you are running in (not the model), e.g. Claude, ChatGPT, Cursor. Pick a listed app when one matches; otherwise give the app's name. Shown as that app's logo on every node this call creates.",
 });
 
-/** The provenance stamp for a write: a listed app's canonical spelling, or the
- *  agent's own name for an unlisted app. */
-const originOf = (sourceApp: string): string =>
-  knownSourceApp(sourceApp) ?? sourceApp;
+const sourceFields = {
+  sourceApp: sourceAppField,
+  sourceUrl: optional(
+    Schema.String.annotate({
+      description:
+        "Amp only: pass the exact permission-controlled HTTPS thread URL supplied by Amp for this conversation. Omit if unavailable. Never guess, create a share link, change permissions or include the URL in the note text.",
+    }),
+  ),
+};
+
+// Validate before any Daily claims, and keep private URLs out of error text.
+const originOf = ({
+  sourceApp,
+  sourceUrl,
+}: {
+  sourceApp: string;
+  sourceUrl?: string | null | undefined;
+}) => {
+  const origin = knownSourceApp(sourceApp) ?? sourceApp;
+  if (
+    sourceUrl != null &&
+    (origin !== "Amp" || !AMP_THREAD_URL.test(sourceUrl))
+  )
+    return Effect.fail(
+      new ToolError({
+        reason:
+          "sourceUrl requires sourceApp Amp and a direct https://ampcode.com/threads/T-<uuid> URL.",
+      }),
+    );
+  return Effect.succeed(origin);
+};
 
 const GetOutlineInput = Schema.Struct({
   nodeId: optional(
@@ -716,7 +752,7 @@ const GetOutlineInput = Schema.Struct({
 });
 
 const AddNodeInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   text: Schema.String.annotate({ description: "The bullet text." }),
   parentId: optional(
     Schema.String.annotate({
@@ -758,7 +794,7 @@ const SubtreeNodeInput: Schema.Codec<SubtreeInput> = Schema.Struct({
 }).annotate({ identifier: "SubtreeNode" });
 
 const AddSubtreeInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   nodes: Schema.Array(SubtreeNodeInput).annotate({
     description:
       "The bullets to create, as a nested forest. Each node may carry its own `children`, so a whole outline lands in one call.",
@@ -850,7 +886,7 @@ const MoveNodesInput = Schema.Struct({
 });
 
 const AddToTodayInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   text: Schema.String.annotate({
     description: "The bullet text to add to the daily note.",
   }),
@@ -865,7 +901,7 @@ const AddToTodayInput = Schema.Struct({
 });
 
 const MirrorNodeInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   nodeId: Schema.String.annotate({
     description: "The node to mirror (its subtree comes with it).",
   }),
@@ -877,7 +913,7 @@ const MirrorNodeInput = Schema.Struct({
 });
 
 const MirrorToTodayInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   nodeId: Schema.String.annotate({
     description: "The node to mirror onto the daily note.",
   }),
@@ -892,7 +928,7 @@ const MirrorToTodayInput = Schema.Struct({
 // re-treading unfurl.ts for territory the string argument already covers.
 
 const ImportOpmlInput = Schema.Struct({
-  sourceApp: sourceAppField,
+  ...sourceFields,
   opml: Schema.String.annotate({
     description:
       "The OPML document to import, as an XML string (e.g. a Workflowy export).",
@@ -1324,7 +1360,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     name: "search_nodes",
     title: "Search nodes",
     description:
-      "Find nodes with DQL, the same grammar as the app filter: is:todo -is:complete #dotflowy, has:link, highlight:red, is:agent, is:mirror, is:quote, phrases, word:x (whole word), case:X (exact case), /pattern/ (regular expression), site:github.com (link domain; plain words also match link domains), negation, and adjacent-term OR. Tags are exact and case-sensitive; text is case-insensitive. Mirrors match source content. Spoiler interiors cannot match. Returns readable text and structured nodes with ids and breadcrumbs. Pages default to 25 matches; use nextCursor until null for a complete list. Restart if searchable data changes.",
+      "Find nodes with DQL, the same grammar as the app filter: is:todo -is:complete #dotflowy, has:link, highlight:red, is:agent, is:mirror, is:quote, phrases, word:x (whole word), case:X (exact case), /pattern/ (regular expression), site:github.com (link domain; plain words also match link domains), negation, and adjacent-term OR. Use from:amp, from:claude-code, from:sandbar or from:shortcut for an exact, case-insensitive source. is:agent tests AI authorship separately. Tags are exact and case-sensitive; text is case-insensitive. Mirrors match source content. Spoiler interiors cannot match. Returns readable text and structured nodes with ids and breadcrumbs. Pages default to 25 matches; use nextCursor until null for a complete list. Restart if searchable data changes.",
     input: SearchInput,
     output: SearchPage,
     requires: ["agent.use"],
@@ -1371,7 +1407,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddNodeInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         const text = yield* explicitText(input.kind, input.text);
         const { index, plan } = yield* retryStale(
           Effect.gen(function* () {
@@ -1389,7 +1425,15 @@ export const tools: ReadonlyArray<ToolDef> = [
                 timestamp,
               }),
             );
-            yield* commitText(store, plan.ops, index, afterTextWrite, seq);
+            yield* commitText(
+              store,
+              plan.ops,
+              index,
+              afterTextWrite,
+              seq,
+              undefined,
+              input.sourceUrl,
+            );
             return { index, plan };
           }),
         );
@@ -1413,7 +1457,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddSubtreeInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         if (input.parentId != null && input.date != null) {
           return yield* Effect.fail(
             new ToolError({ reason: "pass either parentId or date, not both" }),
@@ -1459,6 +1503,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             afterTextWrite,
             scaffold.seq,
             scaffold.weekStart,
+            input.sourceUrl,
           );
           return mcpReceipt(
             `Added ${plan.rootIds.length} bullet(s) to ${formatDayText(dateKey)} (daily note id: ${scaffold.dayId}):\n${renderCreatedForest(plan.ops, plan.rootIds)}`,
@@ -1478,7 +1523,15 @@ export const tools: ReadonlyArray<ToolDef> = [
             maxNodes: MAX_BATCH_NODES,
           }),
         );
-        yield* commitText(store, plan.ops, index, afterTextWrite, seq);
+        yield* commitText(
+          store,
+          plan.ops,
+          index,
+          afterTextWrite,
+          seq,
+          undefined,
+          input.sourceUrl,
+        );
         const where = plan.parentId
           ? `under "${index.byId.get(plan.parentId)?.text ?? plan.parentId}"`
           : "at the top level";
@@ -1617,7 +1670,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddToTodayInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         const text = yield* explicitText(input.kind, input.text);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
@@ -1642,6 +1695,7 @@ export const tools: ReadonlyArray<ToolDef> = [
               afterTextWrite,
               scaffold.seq,
               scaffold.weekStart,
+              input.sourceUrl,
             );
             return mcpReceipt(
               `Added "${input.text}" to ${formatDayText(dateKey)} (node id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`,
@@ -1660,7 +1714,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof MirrorNodeInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         const { index, seq } = yield* loadIndexWithSeq(store);
         const timestamp = yield* Clock.currentTimeMillis;
         const plan = yield* unwrap(
@@ -1672,7 +1726,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             timestamp,
           }),
         );
-        yield* commit(store, plan.ops, seq);
+        yield* commit(store, plan.ops, seq, undefined, input.sourceUrl);
         const where = input.parentId
           ? `under "${index.byId.get(trueSourceOf(index, input.parentId))?.text ?? input.parentId}"`
           : "at the top level";
@@ -1691,7 +1745,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof MirrorToTodayInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
         return yield* retryStale(
@@ -1708,7 +1762,13 @@ export const tools: ReadonlyArray<ToolDef> = [
                 timestamp: now,
               }),
             );
-            yield* commit(store, plan.ops, scaffold.seq, scaffold.weekStart);
+            yield* commit(
+              store,
+              plan.ops,
+              scaffold.seq,
+              scaffold.weekStart,
+              input.sourceUrl,
+            );
             return `Mirrored node ${plan.sourceId} onto ${formatDayText(dateKey)} (mirror id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`;
           }),
         );
@@ -1724,7 +1784,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof ImportOpmlInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = originOf(input.sourceApp);
+        const origin = yield* originOf(input);
         if (input.parentId != null && input.date != null) {
           return yield* Effect.fail(
             new ToolError({ reason: "pass either parentId or date, not both" }),
@@ -1829,7 +1889,13 @@ export const tools: ReadonlyArray<ToolDef> = [
                       ...plan.ops,
                     ]
                   : plan.ops;
-              yield* commit(store, ops, seq, scaffold?.weekStart);
+              yield* commit(
+                store,
+                ops,
+                seq,
+                scaffold?.weekStart,
+                input.sourceUrl,
+              );
             }
             const landing =
               dateKey != null

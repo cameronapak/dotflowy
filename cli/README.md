@@ -237,6 +237,11 @@ Commands that create nodes (`add`, `subtree`, `today`, `mirror`, `mirror-today`,
 terminal icon. An agent driving the CLI should name its own app with
 `--source-app "Claude Code"`. Raw `call` requires `sourceApp` in its arguments.
 
+For an Amp note, pass `--source-app Amp --source-url "$THREAD_URL"` only when
+Amp provides the exact `https://ampcode.com/threads/T-<uuid>` conversation URL.
+Omit the URL otherwise. The link stays separate from the note text and does
+not grant access to the conversation.
+
 ## Safety and output
 
 - Deletion includes the entire subtree and requires `--yes`, including through

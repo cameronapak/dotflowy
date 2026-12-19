@@ -12,7 +12,7 @@ version with the existing personal-key lifecycle in [ADR 0086](./0086-scoped-exp
 
 ## Boundary and ownership
 
-`worker/stream.ts` owns Stream's JSON contract, opaque interaction ID mapping,
+`worker/capture-webhooks.ts` owns Stream's JSON contract, opaque interaction ID mapping,
 and receipt-day selection. `worker/capture.ts` owns bounded JSON intake and the
 shared authenticated capture operation; `worker/capture-keys.ts` owns personal
 key issuance, hashing, live authentication, rotation and revocation. No Stream
@@ -22,9 +22,9 @@ queue, provider registry, or parallel mutation path.
 Migration 0024 adds nullable `captureSource`, `captureTimeZone`, and `lastCaptureAt`
 metadata to `capture_key`. The canonical key-creation API optionally accepts
 `captureConnection: { source: "sandbar-stream", timeZone: <IANA timezone> }`,
-requires Capture only access, and validates the timezone. Only this source is
-supported today. Ordinary API keys remain unconfigured. Source is not a new
-permission and this metadata does not change generic key authentication.
+requires Capture only access, and validates the timezone. Ordinary API keys remain
+unconfigured. [Voicenotes](./0105-voicenotes-summaries.md) shares the lifecycle
+but restricts its key to its own receiver.
 
 The connection's URL is `/api/integrations/sandbar-stream/<key ID>`. It contains
 no bearer, email or user ID. The receiver requires the dedicated, unexpired,

@@ -65,12 +65,21 @@ test("browser autocomplete and Worker search register the same operator metadata
   expect(metadata.browser.map((info: { key: string }) => info.key)).toEqual([
     "is",
     "has",
+    "from",
     "highlight",
   ]);
   await summon(page);
   await findInput(page).fill("highlight:");
   await expect(option(page, "highlight:red")).toBeVisible();
   await expect(option(page, "highlight:blue")).toBeVisible();
+  await findInput(page).fill("from:");
+  await expect(
+    option(page, /Claude Code from:claude-code/)
+      .locator("svg")
+      .first(),
+  ).toBeVisible();
+  await option(page, /Sandbar Stream from:sandbar/).click();
+  await expect(findInput(page)).toHaveValue("from:sandbar ");
 });
 
 test("typing `is:` lists its values incl. todo; click inserts, Shift+Enter filters", async ({

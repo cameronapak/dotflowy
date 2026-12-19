@@ -65,6 +65,7 @@ import {
   handleShareLaunch,
 } from "./capture";
 import { authenticateCaptureKey } from "./capture-keys";
+import { handleWebhookCapture } from "./capture-webhooks";
 import { lookupEmbedE } from "./embeds";
 import { handleFeedbackRequest, handleFeedbackInboxRequest } from "./feedback";
 import { withFramePolicy } from "./frame-policy";
@@ -99,7 +100,6 @@ import {
 } from "./reconnect-notice";
 import { resolveRestorePoint } from "./restore";
 import { workerSentryOptions } from "./sentry";
-import { handleStreamCapture } from "./stream";
 import { isHttpUrlString, rateLimitedTitleE, unfurlTitleE } from "./unfurl";
 import { unfurlTextE } from "./unfurl-text";
 import {
@@ -1319,12 +1319,16 @@ function handleApiRequest(
     }
 
     if (url.pathname.startsWith("/api/integrations/sandbar-stream/")) {
-      return yield* handleStreamCapture(
-        request,
-        env,
-        executionCtx,
-        url.pathname.slice("/api/integrations/sandbar-stream/".length),
-      );
+      return yield* handleWebhookCapture(request, env, executionCtx, {
+        source: "sandbar-stream",
+        id: url.pathname.slice("/api/integrations/sandbar-stream/".length),
+      });
+    }
+    if (url.pathname === "/api/integrations/voicenotes") {
+      return yield* handleWebhookCapture(request, env, executionCtx, {
+        source: "voicenotes",
+        token: url.searchParams.get("token"),
+      });
     }
 
     const session = yield* Effect.promise(() =>

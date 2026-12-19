@@ -19,7 +19,10 @@ const daily = { date: string("date"), "time-zone": string("timeZone") };
 const position = { position: string("position") };
 // Node-creating tools require the app the caller runs in. Friendly commands
 // default it to the CLI itself; an agent driving the CLI passes its own app.
-const source = { "source-app": string("sourceApp") };
+const source = {
+  "source-app": string("sourceApp"),
+  "source-url": string("sourceUrl"),
+};
 const CLI_SOURCE_APP = "Dotflowy CLI";
 
 export const commands = {

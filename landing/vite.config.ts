@@ -45,6 +45,7 @@ export default defineConfig({
         { path: "/cli", prerender: { enabled: true } },
         { path: "/mcp", prerender: { enabled: true } },
         { path: "/sandbar", prerender: { enabled: true } },
+        { path: "/voicenotes", prerender: { enabled: true } },
         { path: "/try", prerender: { enabled: true } },
       ],
     }),

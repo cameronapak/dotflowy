@@ -325,6 +325,7 @@ export async function seedOutline(
      *  side-collection already populated (e.g. an existing Daily container) to
      *  exercise the async-load path that a fresh, navigation-free load hits. */
     kv?: Record<string, { key: string; value: unknown }[]>;
+    sourceLinks?: { nodeId: string; url: string }[];
     /** Stamp `serverVersion` onto the `snapshot` frame, as the real DO does
      *  (ADR 0046). Omitted by default, which is faithful to a DO that predates
      *  the field AND keeps every other spec free of an update toast; pass a
@@ -628,6 +629,7 @@ export async function seedOutline(
           JSON.stringify({
             type: "snapshot",
             seq,
+            sourceLinks: opts.sourceLinks,
             nodes: [...store.values()],
             serverVersion: opts.serverVersion,
           }),
@@ -662,6 +664,7 @@ export async function seedOutline(
         JSON.stringify({
           type: "snapshot",
           seq,
+          sourceLinks: opts.sourceLinks,
           historyFloor,
           nodes: [...store.values()],
           serverVersion: opts.serverVersion,

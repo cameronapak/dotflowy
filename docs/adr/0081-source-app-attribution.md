@@ -83,8 +83,8 @@ source-and-time tooltip, and `is:agent` filtering remain unchanged.
 wrote it. `src/data/source-apps.ts` owns the one boundary,
 `externalSource(origin)` and `isAgentOrigin(origin)`:
 
-- **External capture sources** (`CAPTURE_SOURCES`: Sandbar Stream, Apple
-  Shortcut) are stamped by the Worker only from an authenticated key's
+- **Capture sources** (Sandbar Stream, Apple Shortcut and Voicenotes) are
+  stamped by the Worker only from an authenticated key's
   server-owned `captureSource` ([ADR 0097](./0097-stream-capture-connection.md)).
   MCP rejects these names as `sourceApp`, so an agent cannot make its writes
   look human-sent.
@@ -94,10 +94,50 @@ wrote it. `src/data/source-apps.ts` owns the one boundary,
   person from an agent that omits the flag, so CLI writes without it read as
   non-AI rather than inventing authorship.
 
-External origins show "Sent from …" instead of "Created by …", keep their own
+Non-AI origins show "Sent from …" instead of "Created by …", keep their own
 mark when **Show AI app icons** is off, and are excluded from `is:agent`. Every
 other origin, listed or not, stays AI-attributed as before. A new external
-source is one list entry plus one mark.
+source needs a name, a short search value and a mark. Voicenotes is an AI summary delivered
+by a capture connection. Its waveform stays visible and its title matches
+`is:agent` as well as `from:voicenotes` (ADR 0105).
+
+## Find by source
+
+Hovering the row or zoomed title highlights the source button. Touch screens
+keep the highlight visible. Pausing over the icon for 350 ms shows the source,
+creation time and actions without moving focus. The card stays open while the
+pointer moves into it and dismisses on exit. Click,
+tap, Enter or Space on an unlinked row or zoomed title mark opens Find with `from:` and
+the source value. Escape returns focus to the mark. Only **Show in outline**
+applies the query to the current view. No tags, inherited origins or grouping.
+Suggestions use the same marks and appearance preference as the outline.
+
+### Optional Amp conversation links
+
+Keep direct Find for notes without a valid link. With a link, the same button
+opens a small labelled popover. For example:
+
+> Created by Amp · 5 minutes ago
+>
+> **Open original conversation** ↗
+>
+> **Find all notes from Amp**
+
+Keyboard activation focuses the first action. Tab reaches both actions; Escape dismisses and returns
+focus to the icon. Find closes the popover before opening `from:amp`. The link
+opens in a new tab without a referrer only on activation. Never fetch a preview, infer a URL, generate a
+public share link or change permissions. Amp decides whether the viewer has
+access to the supplied thread.
+
+MCP creation tools accept an optional, write-once `sourceUrl` in a server-owned
+side-collection keyed by node ID ([ADR 0001](./0001-plugin-architecture.md)),
+separate from `origin` and editable text. The server requires Amp and a canonical HTTPS `ampcode.com`
+thread URL (`/threads/T-<uuid>`, no credentials, query or fragment) before claiming Daily nodes.
+The same transaction stores the link for each new Amp node in `source-links`.
+The owner's app receives the full mapping on snapshot and resume and new entries on live creates.
+Backups include the mapping. Embedded sessions, public KV routes, agent reads and OPML do not.
+Deleting a node drops the link. Undo restores the bullet without the private URL.
+The URL never supplies the origin or affects search or AI attribution.
 
 ## Rejected
 

@@ -103,6 +103,11 @@ const calendar = Schema.optional(CalendarSyncStateSchema);
  *  where a default would make the field optional in the encoded type; a frame is
  *  not a persisted row.) */
 const serverVersion = Schema.optional(Schema.String);
+export const SourceLinkSchema = Schema.Struct({
+  nodeId: Schema.String,
+  url: Schema.String,
+});
+const sourceLinks = Schema.optional(Schema.Array(SourceLinkSchema));
 
 const SnapshotMessage = Schema.Struct({
   type: Schema.Literal("snapshot"),
@@ -110,6 +115,7 @@ const SnapshotMessage = Schema.Struct({
   /** Earliest cursor from which this page can prove it missed no peer edit. */
   historyFloor: Schema.optional(OutlineSeqSchema),
   nodes: Schema.Array(NodeSchema),
+  sourceLinks,
   serverVersion,
   calendar,
 });
@@ -117,12 +123,14 @@ const ResumeMessage = Schema.Struct({
   type: Schema.Literal("resume"),
   seq: OutlineSeqSchema,
   changes: Schema.Array(ChangeFrameSchema),
+  sourceLinks,
   serverVersion,
   calendar,
 });
 const ChangeMessage = Schema.Struct({
   type: Schema.Literal("change"),
   ...ChangeFrameSchema.fields,
+  sourceLinks,
   calendar,
 });
 

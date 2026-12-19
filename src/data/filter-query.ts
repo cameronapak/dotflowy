@@ -51,6 +51,8 @@ export interface FilterOperator {
   /** Also own the BARE `key:` form (no value). Only `highlight:` uses it today
    *  ("any highlight run"). Represented as the (key, null) pair. */
   bare?: boolean;
+  /** Own unlisted values too, e.g. legacy client names under `from:`. */
+  anyValue?: boolean;
   /** Paint each value with its color swatch in autocomplete (ADR 0047 §7): a dot
    *  filled with `var(--tag-<value>)`. Set only by `highlight:` today, whose
    *  values (`red`, `blue`, ...) ARE the shared `--tag-*` palette names. A pure
@@ -99,12 +101,22 @@ export function buildFilterOperatorMap(
     map.set(k, op);
   };
   for (const op of operators) {
+    if (op.anyValue) {
+      if (map.has(op.key)) throw new Error(`Duplicate fallback for ${op.key}`);
+      map.set(op.key, op);
+    }
     if (op.bare) claim(op.key, null, op);
     if (Array.isArray(op.values)) {
       for (const v of op.values) claim(op.key, v.toLowerCase(), op);
     }
   }
   return map;
+}
+
+function resolveOperator(operators: FilterOperatorMap, term: OperatorTerm) {
+  return (
+    operators.get(pairKey(term.key, term.value)) ?? operators.get(term.key)
+  );
 }
 
 // --- The parsed query AST ---------------------------------------------------
@@ -475,7 +487,7 @@ function termMatches(
       hit = parseTags(node.text).some((tag) => tag.toLowerCase() === term.tag);
       break;
     case "operator": {
-      const op = operators.get(pairKey(term.key, term.value));
+      const op = resolveOperator(operators, term);
       hit = op
         ? op.predicate(node, index, term.value)
         : // Graceful degradation: an unknown key/value is just free text (§2).
@@ -703,9 +715,7 @@ export function updateQueryFilter(
     parsed.groups.length === 0 ||
     parsed.groups.some((group) =>
       group.terms.some(
-        (term) =>
-          term.type === "operator" &&
-          operators.has(pairKey(term.key, term.value)),
+        (term) => term.type === "operator" && resolveOperator(operators, term),
       ),
     )
   )

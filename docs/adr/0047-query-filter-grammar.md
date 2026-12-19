@@ -1,5 +1,10 @@
 # A query grammar for the view filter, with plugin-registered operators
 
+**Source amendment ([ADR 0081](./0081-source-app-attribution.md)).** Provenance
+owns `from:`. Seam K's `anyValue` fallback lets it handle unlisted legacy
+client names and incomplete values without falling back to note text. Exact
+registered pairs take priority. Only listed values appear in suggestions.
+
 **Tag matching.** Search uses the editor's tag grammar. Names need at least one
 letter, so `#123` and `#---` search as ordinary text, including in saved queries.
 So do six- and eight-character hex colors containing a digit, such as `#ff5733`.
