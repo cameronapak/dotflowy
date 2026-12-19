@@ -1279,9 +1279,11 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       const editing = document.activeElement?.matches(".node-text");
       const offset = instance.scrollOffset ?? 0;
       if (editing && focused) {
+        const index = Number(focused.dataset.index);
+        if (!streamRef.current) return item.index < index;
         // Streams keep an offscreen editor mounted. Once the reader has
         // scrolled away, that editor no longer owns the viewport.
-        const row = instance.measurementsCache[Number(focused.dataset.index)];
+        const row = instance.measurementsCache[index];
         if (
           row &&
           row.end > offset &&
