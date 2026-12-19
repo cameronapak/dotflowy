@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.32.10
+
+### Patch Changes
+
+- 75318e6: The links on dotflowy.com stay in place as the GitHub star count loads. They’re easier to tap on phones, and long release notes wrap on narrow screens.
+
 ## 3.32.9
 
 ### Patch Changes
