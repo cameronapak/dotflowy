@@ -102,24 +102,6 @@ is absent, it is created. If the tag exists at another commit, the job fails and
 never moves it. This makes reruns repair partial releases without treating an
 immutable package version as disposable metadata.
 
-## Native downloads follow publication independently
-
-Each `native` matrix job checks out the publisher's exact source SHA after the
-GitHub Release exists. The release remains the completion record for npm and
-the next promotion. A missing binary must not hold either one up.
-
-Use Bun 1.5.0 `compile` on Linux x64 glibc and macOS ARM64 for faster startup without a Node
-install. AOT requires a matching host. Before attesting the archive, unpack it
-and verify that it can refresh and delete a Node-saved login without Node on
-PATH. Linux uses Secret Service. macOS uses a temporary Keychain with explicit
-access for both test executables. Verify the ad hoc Mac signature and publish
-GitHub provenance, without claiming Apple notarization. Keep npm as the default.
-
-The native build has a separate daily check. It announces the npm version only
-after GitHub lists both its archive and checksum. `upgrade` points to CLI releases.
-Rerun the failed job to repair missing assets. It verifies an existing archive's
-attestation and compares any existing checksum rather than overwriting files.
-
 ## `0.1.0` is a one-time bootstrap
 
 npm cannot attach Trusted Publishing to an unclaimed package. A maintainer first

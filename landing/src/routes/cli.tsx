@@ -4,13 +4,10 @@ import { Terminal } from "lucide-react";
 import { CopyText as Command } from "@/components/CopyText";
 import { APP_URL, Footer, GITHUB_URL, Nav } from "@/components/SiteChrome";
 
-import { version } from "../../../cli/package.json";
-
 const title = "Dotflowy CLI guide: capture tasks and search your outline";
 const description =
   "Install the Dotflowy CLI, sign in, add a task to Today, and find unfinished tasks from your terminal.";
 const url = "https://dotflowy.com/cli";
-const release = `${GITHUB_URL}/releases/download/dotflowy@${version}`;
 
 export const Route = createFileRoute("/cli")({
   head: () => ({
@@ -56,70 +53,12 @@ function CliGuide() {
         <section>
           <h2 className="text-balance">1. Install the CLI</h2>
           <p className="text-pretty">
-            Choose npm or a standalone download. Both use the same saved login.
-          </p>
-          <h3 className="mt-6 mb-1 text-lg font-semibold">With npm</h3>
-          <p className="text-pretty">
-            On macOS, Windows, or Linux with{" "}
-            <a href="https://nodejs.org/">Node.js</a> 22.19.0 or newer, run:
+            On macOS, Windows, or Linux, install{" "}
+            <a href="https://nodejs.org/">Node.js</a> 22.19.0 or newer with npm.
+            Open a terminal and run these commands one at a time. The first
+            installs Dotflowy and the second lists the available commands.
           </p>
           <Command>npm install --global dotflowy</Command>
-          <h3 className="mt-7 mb-1 text-lg font-semibold">Without Node.js</h3>
-          <p className="text-pretty">
-            Download both files for your computer into an empty folder. Keep the
-            archive compressed until you verify it.
-          </p>
-          <ul className="my-4 divide-y rounded-xl border bg-card px-4">
-            {[
-              ["macOS · Apple silicon", "darwin-arm64"],
-              ["Linux · x64 (glibc)", "linux-x64-gnu"],
-            ].map(([platform, target]) => {
-              const archive = `${release}/dotflowy-${version}-${target}.tar.gz`;
-              return (
-                <li
-                  key={target}
-                  className="flex flex-wrap items-center justify-between gap-x-4 py-2"
-                >
-                  <span className="font-medium">{platform}</span>
-                  <span className="text-brand-blue flex flex-wrap gap-x-5 text-sm">
-                    <a
-                      className="py-3"
-                      href={archive}
-                      aria-label={`${platform} archive ${version}`}
-                    >
-                      Archive {version}
-                    </a>
-                    <a
-                      className="py-3"
-                      href={`${archive}.sha256`}
-                      aria-label={`${platform} SHA-256 checksum`}
-                    >
-                      SHA-256
-                    </a>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mb-4 text-sm text-pretty">
-            The Mac build has an ad hoc signature, not Apple notarization. If
-            macOS blocks it, use npm. Keychain may ask for access when you
-            switch builds.
-          </p>
-          <p className="text-pretty">
-            In that folder, verify the checksum and install the CLI:
-          </p>
-          <Command>{`shasum -a 256 -c *.sha256 &&
-tar -xzf dotflowy-*.tar.gz &&
-mkdir -p ~/.local/bin &&
-install -m 755 dotflowy ~/.local/bin/`}</Command>
-          <p className="mt-4 text-pretty">
-            Add the install folder to your path for this terminal:
-          </p>
-          <Command>export PATH=~/.local/bin:$PATH</Command>
-          <p className="mt-6 text-pretty">
-            After either install, list the available commands:
-          </p>
           <Command>dotflowy --help</Command>
         </section>
         <section>

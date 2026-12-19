@@ -58,7 +58,7 @@ const program = Effect.gen(function* () {
     print(
       parsed,
       { version: VERSION, command: UPGRADE_COMMAND },
-      `dotflowy ${VERSION} is installed. To update:\n  ${UPGRADE_COMMAND}`,
+      `dotflowy ${VERSION} is installed. To update, run:\n  ${UPGRADE_COMMAND}`,
     );
     return 0;
   }

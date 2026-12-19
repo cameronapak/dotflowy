@@ -744,10 +744,6 @@ After shipping packaged CLI changes to `main`:
    `dotflowy@<version>` GitHub Release. Report **published** only after those
    checks succeed; otherwise report the failed or pending stage. For partial
    release recovery, use [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
-3. Check each native job separately. Download the archive and its `.sha256` from
-   that release, run `shasum -a 256 -c <archive>.sha256`, then extract it and
-   verify `./dotflowy upgrade --json` reports the published version. A failed
-   native job does not undo npm publication.
 
 ## CLI release setup
 

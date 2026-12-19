@@ -6,35 +6,13 @@ limits. It can discover and call current and future server tools.
 
 ## Install
 
-For npm, use Node.js 22.19.0 or newer. Neither install needs Bun.
+Use Node.js 22.19.0 or newer. Bun is used for development, not required to run
+the installed executable.
 
 ```sh
 npm install --global dotflowy
 dotflowy --help
 ```
-
-### Standalone macOS (Apple silicon) and Linux x64 (glibc)
-
-See [the installation guide](https://dotflowy.com/cli) for copyable commands.
-The Mac build has an ad hoc signature and GitHub build provenance, not Apple
-notarization. Use npm if your Mac requires notarized downloads. Keychain may
-ask for access when you switch builds or update.
-
-To run without Node, open the latest `dotflowy@` [CLI release](https://github.com/cameronapak/dotflowy/releases?q=dotflowy%40)
-with both the `darwin-arm64.tar.gz` (Mac) or `linux-x64-gnu.tar.gz` (Linux) archive and its `.sha256` file. Download
-both into an empty directory, then run:
-
-```sh
-shasum -a 256 -c dotflowy-*.tar.gz.sha256 &&
-  tar -xzf dotflowy-*.tar.gz &&
-  mkdir -p "$HOME/.local/bin" &&
-  install -m755 dotflowy "$HOME/.local/bin/dotflowy"
-"$HOME/.local/bin/dotflowy" --help
-```
-
-Add `~/.local/bin` to your `PATH` if needed. Both installs use the same saved
-login. If you have both, `command -v dotflowy` shows which one runs. The native
-build needs a temporary directory that allows loading the keyring library.
 
 ### Update
 
@@ -42,10 +20,8 @@ build needs a temporary directory that allows loading the keyring library.
 npm install --global dotflowy@latest
 ```
 
-`dotflowy upgrade` prints this command for npm or the native download page.
-Repeat the standalone install to replace the binary. After a successful command,
-the CLI checks npm and, for native updates, confirms both files are available
-on GitHub. Each install type shows an update notice at most once
+`dotflowy upgrade` prints this command without installing anything. After a
+successful command, the CLI checks npm and shows an update notice at most once
 every 24 hours. Redirecting stdout or stderr, `--json`, and CI skip the check. Set
 `DOTFLOWY_NO_UPDATE_NOTIFIER=1` to turn it off.
 
