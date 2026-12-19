@@ -24,17 +24,25 @@ const StreamBody = Schema.Struct({
   ),
 });
 
-const SummaryBody = Schema.Struct({
-  event: Schema.Literal("creation.summary"),
+const VoicenotesBody = Schema.Struct({
+  event: Schema.Literals(["creation.summary", "creation.points"]),
   transcript: Schema.optionalKey(Schema.Never),
   transcription: Schema.optionalKey(Schema.Never),
   data: Schema.Struct({
-    id: StreamBody.fields.interaction_id,
-    type: Schema.Literal("summary"),
+    id: Schema.Union([
+      StreamBody.fields.interaction_id,
+      Schema.Int.check(Schema.isGreaterThan(0)),
+    ]),
+    type: Schema.Literals(["summary", "points"]),
     title: Schema.optionalKey(
       Schema.NullOr(Schema.String.check(Schema.isMaxLength(300))),
     ),
-    content: CaptureBody.fields.text,
+    content: Schema.Union([
+      CaptureBody.fields.text,
+      Schema.Array(Schema.String).check(
+        Schema.makeFilter((points) => points.join("").length <= 10_000),
+      ),
+    ]),
     transcript: Schema.optionalKey(Schema.Never),
     transcription: Schema.optionalKey(Schema.Never),
   }),
@@ -49,13 +57,18 @@ const readDelivery = Effect.fn("Capture.readDelivery")(function* (
   source: Webhook["source"],
 ) {
   if (source === "voicenotes") {
-    const body = yield* decodeBody(request, SummaryBody, false);
+    const body = yield* decodeBody(request, VoicenotesBody, false);
     const summary = formatVoicenote(body);
-    if (!summary || !body.data.id.trim())
-      return yield* fail(400, "invalid_input", "Send a summary and its ID.");
+    const id = String(body.data.id);
+    if (!summary || !id.trim())
+      return yield* fail(
+        400,
+        "invalid_input",
+        "Send a summary or Main Points with a creation ID.",
+      );
     return {
-      id: body.data.id,
-      text: body.data.content,
+      id,
+      text: summary.text,
       summary,
       payload: [body.data.title ?? null, body.data.content],
     };

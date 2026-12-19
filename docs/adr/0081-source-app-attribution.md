@@ -97,8 +97,8 @@ wrote it. `src/data/source-apps.ts` owns the one boundary,
 Non-AI origins show "Sent from …" instead of "Created by …", keep their own
 mark when **Show AI app icons** is off, and are excluded from `is:agent`. Every
 other origin, listed or not, stays AI-attributed as before. A new external
-source needs a name, a short search value and a mark. Voicenotes is an AI summary delivered
-by a capture connection. Its waveform stays visible and its title matches
+source needs a name, a short search value and a mark. Voicenotes delivers AI-generated
+Main Points or summaries through a capture connection. Its waveform stays visible and its title matches
 `is:agent` as well as `from:voicenotes` (ADR 0105).
 
 ## Find by source

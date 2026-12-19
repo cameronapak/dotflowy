@@ -3159,7 +3159,7 @@ async function connectionAccount() {
   return { userId, manage };
 }
 
-test("Voicenotes accepts only summaries, stamps one root per creation and never enriches its links", async () => {
+test("Voicenotes imports summaries and Main Points once per creation without enriching links", async () => {
   const { userId, manage } = await connectionAccount();
   const config: typeof ApiKeyCreateBody.Type = {
     name: "Voicenotes",
@@ -3178,13 +3178,23 @@ test("Voicenotes accepts only summaries, stamps one root per creation and never 
   // SAFETY: public key issuance contract, exercised by authenticated requests below.
   const { key, entry } = (await created.json()) as Key;
   const data = {
-    id: "creation-one",
+    id: 12345678,
     title: "Lake\nweekend",
     type: "summary",
     content: "- Food\n  - [x] Pack lunch\n- https://example.org/voice-private",
   };
   const event = { event: "creation.summary", timestamp: "2000-01-01", data };
-  async function send(body: typeof event, token = key) {
+  async function send(
+    body: {
+      event: string;
+      timestamp: string;
+      data: Omit<typeof data, "id" | "content"> & {
+        id: number | string;
+        content: string | readonly string[];
+      };
+    },
+    token = key,
+  ) {
     const response = await mf.dispatchFetch(
       `http://localhost/api/integrations/voicenotes?token=${token}`,
       {
@@ -3210,10 +3220,13 @@ test("Voicenotes accepts only summaries, stamps one root per creation and never 
     { content: " " },
     { type: "todo" },
     { id: "" },
+    { id: 0 },
+    { id: 1.5 },
+    { id: Number.MAX_SAFE_INTEGER + 1 },
   ])
     expect(await send({ ...event, data: { ...data, ...change } })).toBe(400);
   expect(await send(event)).toBe(204);
-  expect(await send(event)).toBe(204);
+  expect(await send({ ...event, data: { ...data, id: "12345678" } })).toBe(204);
   expect(await send({ ...event, data: { ...data, content: "Changed" } })).toBe(
     409,
   );
@@ -3234,6 +3247,56 @@ test("Voicenotes accepts only summaries, stamps one root per creation and never 
   const rotated = (await replacement.json()) as Key;
   expect(await send(event)).toBe(401);
   expect(await send(event, rotated.key)).toBe(204);
+  const points = {
+    ...event,
+    event: "creation.points",
+    data: {
+      ...data,
+      type: "points",
+      id: 12345679,
+      content: [
+        "Meet at nine",
+        "1. Pack lunch",
+        "https://example.org/private-point",
+      ],
+    },
+  };
+  for (const change of [
+    { type: "summary" },
+    { transcript: "private" },
+    { content: "Not a list" },
+    { content: [] },
+    { content: ["OK", " "] },
+    { content: ["x".repeat(6000), "y".repeat(4001)] },
+  ])
+    expect(
+      await send(
+        { ...points, data: { ...points.data, ...change } },
+        rotated.key,
+      ),
+    ).toBe(400);
+  expect(await send({ ...points, event: event.event }, rotated.key)).toBe(400);
+  expect(await send(points, rotated.key)).toBe(204);
+  expect(await send(points, rotated.key)).toBe(204);
+  const saved = (await fixture<Inspection>("inspect", { userId })).snapshot
+    .nodes;
+  const pointRoot = saved.find(
+    (n) => n.origin === "Voicenotes" && n.id !== roots[0]!.id,
+  );
+  expect(pointRoot?.text).toBe("Lake weekend");
+  const children = saved.filter((n) => n.parentId === pointRoot!.id);
+  expect(children).toHaveLength(3);
+  let previous: string | null = null;
+  for (const text of points.data.content) {
+    const point = children.find((n) => n.text === text);
+    expect(point).toMatchObject({
+      prevSiblingId: previous,
+      isTask: false,
+      origin: null,
+    });
+    previous = point!.id;
+  }
+  expect(outboundUrls).not.toContain("https://example.org/private-point");
   expect(
     await send({ ...event, data: { ...data, id: "regenerated" } }, rotated.key),
   ).toBe(204);
@@ -3241,7 +3304,7 @@ test("Voicenotes accepts only summaries, stamps one root per creation and never 
     (await fixture<Inspection>("inspect", { userId })).snapshot.nodes.filter(
       (n) => n.origin === "Voicenotes",
     ),
-  ).toHaveLength(2);
+  ).toHaveLength(3);
   await db
     .prepare(
       "UPDATE subscription SET status = 'canceled' WHERE referenceId = ?",

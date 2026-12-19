@@ -1,19 +1,46 @@
+import { isString } from "effect/Predicate";
+
 import { parseMarkdownForest } from "./markdown-import";
 
-// Only the Summary Creation shape belongs here. A recording, even one with
-// a usable title, must never turn into a title-only or transcript fallback.
+// A recording must never turn into a title-only or transcript fallback.
 export function formatVoicenote({
   event,
   data,
 }: {
   event: string;
-  data: { type: string; title?: string | null; content?: string | null };
+  data: {
+    type: string;
+    title?: string | null;
+    content: string | readonly string[];
+  };
 }) {
+  if ("transcript" in data || "transcription" in data) return null;
+  const text = data.title?.replace(/\s+/g, " ").trim() || "Voice note";
+  if (event === "creation.points" && data.type === "points") {
+    const points = data.content;
+    if (
+      isString(points) ||
+      !points.length ||
+      points.some((point) => !point.trim())
+    )
+      return null;
+    // Voicenotes supplies the boundaries. Markdown markers inside a point are text.
+    return {
+      text,
+      children: points.map((point) => ({
+        text: point.trim(),
+        children: [],
+        kind: null,
+        isTask: false,
+        completed: false,
+      })),
+    };
+  }
   if (
     event !== "creation.summary" ||
     data.type !== "summary" ||
-    "transcript" in data ||
-    !data.content?.trim()
+    !isString(data.content) ||
+    !data.content.trim()
   )
     return null;
 
@@ -30,8 +57,5 @@ export function formatVoicenote({
     for (const child of node.children) pending.push(child);
   }
   if (!hasText) return null;
-  return {
-    text: data.title?.replace(/\s+/g, " ").trim() || "Voice note",
-    children,
-  };
+  return { text, children };
 }

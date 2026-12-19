@@ -4,9 +4,9 @@ import { ArrowUpRight, AudioLines } from "lucide-react";
 import { AppPage, Row } from "@/components/home/app-parts";
 import { APP_URL, Footer, LinkButton, Nav } from "@/components/SiteChrome";
 
-const title = "Voicenotes and Dotflowy: voice summaries in Today";
+const title = "Voicenotes and Dotflowy: Main Points and summaries in Today";
 const description =
-  "Bring Voicenotes AI summaries into your Daily note as expandable bullets. Find them again by source, even after you move them.";
+  "Bring Voicenotes Main Points or summaries into your Daily note as expandable bullets. Find them again by source, even after you move them.";
 const url = "https://dotflowy.com/voicenotes";
 
 export const Route = createFileRoute("/voicenotes")({
@@ -58,20 +58,20 @@ function VoicenotesGuide() {
             </Row>
             <Row depth={1}>Meet at the north dock at nine.</Row>
             <Row depth={1}>Bring lunch for four.</Row>
-            <Row depth={2}>Maya has the cooler.</Row>
+            <Row depth={1}>Maya has the cooler.</Row>
             <Row>Pick up the prints</Row>
           </AppPage>
           <figcaption className="mt-4 text-center text-sm text-muted-foreground">
-            Example Daily note with one AI summary from Voicenotes.
+            Main Points from Voicenotes in a Daily note.
           </figcaption>
         </figure>
         <section>
-          <h2 className="text-balance">One bullet per summary</h2>
+          <h2 className="text-balance">A list or a recap</h2>
           <p className="text-pretty">
-            Dotflowy saves the title and AI summary under the day it arrives.
-            Expand the bullet for details or move it into a project. Select the
-            waveform or search for <strong>from:voicenotes</strong> to find your
-            summaries again.
+            Choose Main Points for a separate bullet you can move or edit for
+            each idea. Choose Summary for a recap. Both appear under the
+            recording title on the day they arrive. Select the waveform or
+            search for <strong>from:voicenotes</strong> to find them again.
           </p>
         </section>
         <section>
@@ -79,15 +79,17 @@ function VoicenotesGuide() {
           <p className="text-pretty">
             With Pro or Founding, open Settings → Experiments → Voicenotes and
             create a connection. Copy the private URL into Voicenotes → Settings
-            → Integrations → Webhooks. Select only{" "}
-            <strong>Summary creation</strong> and save. Leave recording events
+            → Integrations → Webhooks. Select one event,{" "}
+            <strong>Main Points Creation</strong> or{" "}
+            <strong>Summary Creation</strong>, and save. Leave recording events
             off to avoid sending transcripts.
           </p>
           <p className="mt-3 text-pretty">
-            This sends every new summary, including untagged ones. Regenerating
-            one can add a second bullet. There’s no backfill or two-way sync.
-            Replace the URL before it expires or disconnect anytime. Keep it
-            private: anyone with it can add summaries.
+            Voicenotes sends every new result of that type, even without a tag.
+            Selecting both events or regenerating a result can add a second
+            bullet. There’s no backfill or two-way sync. Replace the URL before
+            it expires or disconnect anytime. Keep it private: anyone with it
+            can add notes.
           </p>
           <LinkButton
             href={`${APP_URL}/settings#voicenotes`}

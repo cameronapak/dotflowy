@@ -368,15 +368,16 @@ export function WebhookSetupDialog({
   const summaryFacts = (
     <>
       <li>
-        Every new AI summary goes to your Daily note, even without a tag.
-        Dotflowy saves the title and summary, not the transcript.
+        Choose Main Points for one bullet per point or Summary for a recap.
+        Every new result goes to Daily, even without a tag.
       </li>
       <li>
-        Regenerating a summary can add another bullet. Your edits stay intact.
+        Selecting both events or regenerating a result can add a second bullet.
+        Your edits stay intact.
       </li>
       <li>
-        Keep the URL private. Anyone with it can add summaries, but can’t read
-        or edit your notes.
+        Keep the URL private. Anyone with it can add notes, but can’t read or
+        edit your notes.
       </li>
     </>
   );
@@ -386,7 +387,7 @@ export function WebhookSetupDialog({
         {summaryFacts}
         <li>
           Delivery day uses {zone}. No backfill or edit sync. Up to 10,000
-          characters per summary.
+          characters per delivery.
         </li>
       </ul>
     </Disclosure>
@@ -529,9 +530,10 @@ export function WebhookSetupDialog({
               {voice ? (
                 <>
                   In Voicenotes, open Settings → Integrations → Webhooks. Paste
-                  this URL, select only <strong>Summary creation</strong> and
-                  save. Leave recording events off so Voicenotes doesn’t send
-                  transcripts.
+                  this URL and select one event:{" "}
+                  <strong>Main Points Creation</strong> or{" "}
+                  <strong>Summary Creation</strong>. Leave recording events off
+                  so Voicenotes doesn’t send transcripts.
                 </>
               ) : (
                 "Turn on Send extra headers and paste it. Then turn on Send interactions."
@@ -639,7 +641,7 @@ export function WebhookSetupDialog({
               {voice
                 ? confirm === "replace"
                   ? "The old URL stops working immediately. Paste the new URL into Voicenotes."
-                  : "New summaries stop now. Remove the webhook in Voicenotes too. Saved notes stay."
+                  : "Imports stop now. Remove the webhook in Voicenotes too. Saved notes stay."
                 : confirm === "replace"
                   ? "The old header stops working now. Paste the new one into Stream. Your URL stays the same."
                   : "Captures stop now. Turn off Send interactions in Stream too. Notes already saved stay."}
@@ -797,7 +799,7 @@ export function WebhookSetupDialog({
             {voice
               ? secret
                 ? "Copy your URL into Voicenotes."
-                : "Add each summary to today’s Daily note. Included with Pro and Founding."
+                : "Send Main Points or a Summary to today’s Daily note. Included with Pro and Founding."
               : secret
                 ? "Copy each one, then paste it into Stream."
                 : plan === "free" && !connection
