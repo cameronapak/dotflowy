@@ -416,7 +416,9 @@ browser.
   preparing a release, even when the source push bypassed local hooks.
   PRs run CI directly; `main` uses deployment's exact-commit call, not a second
   standalone CI run. New PR revisions cancel superseded CI and CLI runs;
-  production validation and exact-candidate dispatches are not canceled this way.
+  production quality steps check `main` at startup and every 20 seconds while
+  running. A newer SHA fails the stale lane so the queued run can take over.
+  This never cancels the production workflow or its release and migration steps.
   The full app run includes the editor performance cases; use `bun run test:perf`
   for focused local iteration, not a duplicate CI run.
   `bun run test:e2e:app` is the app-only run;

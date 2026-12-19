@@ -458,6 +458,41 @@ test("publish is idempotent but only creates after a confirmed 404", () => {
   expect(call).toContain("--verify-tag");
 });
 
+test.skipIf(process.platform !== "linux")(
+  "only superseded production quality work stops early",
+  () => {
+    const dir = fixture();
+    const shell = ["bash", join(ROOT, "scripts/ci-current-main.sh"), "step.sh"];
+    const ref = { QUALITY_REF: git(dir, "rev-parse", "HEAD") };
+    git(dir, "remote", "add", "origin", ".");
+    writeFileSync(join(dir, "step.sh"), "exit 23\n");
+    expect(run(dir, shell, ref).code).toBe(23);
+
+    // Hold the second poll until the step has advanced the local main ref.
+    const sleep = join(dir, ".test-bin/sleep");
+    writeFileSync(
+      sleep,
+      "#!/bin/sh\ntouch polling\nwhile [ ! -f pushed ]; do /bin/sleep 0.01; done\n",
+    );
+    chmodSync(sleep, 0o755);
+    writeFileSync(
+      join(dir, "step.sh"),
+      `
+while [ ! -f polling ]; do /bin/sleep 0.01; done
+git commit --quiet --allow-empty -m newer
+touch pushed
+/bin/sleep 30
+`,
+    );
+    const stale = run(dir, ["timeout", "3", ...shell], ref);
+    expect(stale.code).toBe(1);
+    expect(stale.out).toContain("Main advanced");
+
+    writeFileSync(join(dir, "step.sh"), "exit 0\n");
+    expect(run(dir, shell, { QUALITY_REF: "" }).code).toBe(0);
+  },
+);
+
 test("deployment builds validated main before atomic push, publishing, and deployment", () => {
   // SAFETY: This is the checked-in workflow validated by actionlint. The
   // assertions below fail if its job/step contract changes.

@@ -14,14 +14,20 @@ on:
 permissions:
   contents: read
 
-# Only superseded PR validation is disposable. A reusable production call uses
-# its caller's run ID and must never cancel the parent deployment or another run.
+# Never cancel the parent deployment. Production lanes stop their own work
+# when main moves, leaving the required gate and release lock intact.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  QUALITY_REF: ${{ inputs.ref }}
+
 jobs:
   checks:
+    defaults: &qualitySteps
+      run:
+        shell: bash scripts/ci-current-main.sh {0}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -111,6 +117,7 @@ jobs:
         run: time bun run lint:promises "$BASE_REF"
 
   worker:
+    defaults: *qualitySteps
     # The real-Worker browser suite needs nothing from checks. Its own runner
     # keeps a browser install and a Miniflare run off the nonbrowser lane.
     runs-on: ubuntu-latest
@@ -142,6 +149,7 @@ jobs:
           retention-days: 7
 
   app:
+    defaults: *qualitySteps
     # Independent runners need no output from checks. The quality gate below
     # still requires every lane, including failed or skipped prerequisites.
     runs-on: ubuntu-latest
@@ -197,6 +205,7 @@ jobs:
           retention-days: 7
 
   app-webkit:
+    defaults: *qualitySteps
     # Every WebKit project, on the two runners that install WebKit.
     # `check:e2e-lanes` proves this lane and the Chromium shards together run
     # each app test exactly once. Playwright's `--shard` splits the lane in two.

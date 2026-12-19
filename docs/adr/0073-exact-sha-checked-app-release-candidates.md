@@ -32,6 +32,9 @@ versions advance independently within that commit.
 
 1. Keep the existing production concurrency group and current-main selection.
    Run the existing full app quality workflow against the selected base.
+   During quality checks only, each lane can stop its own shell step when
+   `main` moves. A stale lane fails the gate. A failed ref lookup leaves the
+   tests running; the independent pre-release SHA check remains mandatory.
 2. Prepare the app release and build both sites as today. Keep the generated tag
    local. Set the app build's `SENTRY_RELEASE` to this prepared Git SHA, not the
    workflow event's `GITHUB_SHA`, so uploaded artifacts and browser errors identify
