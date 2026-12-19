@@ -38,7 +38,7 @@ function CliGuide() {
             <Terminal size={17} aria-hidden />
             Dotflowy CLI
           </p>
-          <h1 className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
+          <h1 className="mt-4 text-4xl font-semibold tracking-tight text-balance wrap-anywhere sm:text-6xl">
             Your outline in the terminal.
           </h1>
           <p className="mx-auto mt-5 max-w-lg text-lg text-balance text-muted-foreground">
@@ -81,7 +81,7 @@ function CliGuide() {
                   className="flex flex-wrap items-center justify-between gap-x-4 py-2"
                 >
                   <span className="font-medium">{platform}</span>
-                  <span className="text-brand-blue flex gap-5 text-sm">
+                  <span className="text-brand-blue flex flex-wrap gap-x-5 text-sm">
                     <a
                       className="py-3"
                       href={archive}

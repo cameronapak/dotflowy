@@ -13,6 +13,7 @@
  * the live caret). No gradient, no `background-clip:text`. See PRODUCT.md principle 6.
  * Typeface is Geist only — no mono on the marketing surface. */
 @theme inline {
+  --text-button-sm: 0.8rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

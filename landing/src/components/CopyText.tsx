@@ -42,7 +42,7 @@ export function CopyText({
           ) : (
             <Copy size={16} aria-hidden />
           )}
-          <span className="hidden sm:inline">
+          <span className="hidden min-w-12 sm:inline">
             {message === "Copied" ? "Copied" : "Copy"}
           </span>
         </button>

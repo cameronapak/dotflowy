@@ -150,7 +150,7 @@ function McpPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <Nav />
-      <main className="flex-1">
+      <main className="flex-1 wrap-anywhere">
         <article className="mx-auto max-w-3xl px-5 pt-10 pb-20 sm:px-8 sm:pt-16 [&_a]:underline [&_a]:underline-offset-4 [&_code]:font-sans [&_code]:font-medium [&_code]:text-foreground [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h3]:font-semibold [&_h3]:text-foreground [&_section]:mt-10 [&_section]:scroll-mt-8 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground">
           <header className="text-center">
             <p className="text-brand-blue flex items-center justify-center gap-2 text-sm font-medium">
@@ -214,7 +214,7 @@ function McpPage() {
               request before approving it.{" "}
               <a href="#security">Check permissions</a>.
             </p>
-            <div className="mt-5 rounded-2xl border bg-card px-5">
+            <div className="mt-5 rounded-2xl border bg-card px-2.5 sm:px-5">
               <GuideDetails title="ChatGPT">
                 <p className="text-pretty">
                   Dotflowy works in ChatGPT for Mac. It isn’t an approved
@@ -341,7 +341,7 @@ function McpPage() {
           </section>
           <nav
             aria-label="On this page"
-            className="mt-12 flex flex-wrap gap-x-5 gap-y-3 border-t pt-6 text-sm text-muted-foreground"
+            className="mt-12 flex flex-wrap gap-x-5 border-t pt-6 text-sm text-muted-foreground [&_a]:min-w-11 [&_a]:py-3"
           >
             <a href="#setup">Setup</a>
             <a href="#tools">Tools</a>
@@ -531,13 +531,10 @@ function McpPage() {
                   Sign-in fails or requests are unauthorized
                 </dt>
                 <dd className="mt-1">
-                  Check that the URL is exactly{" "}
-                  <code className="break-all">
-                    https://app.dotflowy.com/mcp
-                  </code>
-                  , use automatic OAuth registration, and reconnect with the
-                  intended Dotflowy account. Opening the server URL directly in
-                  a browser is not a connection test.
+                  Check that the URL is exactly <code>{MCP_URL}</code>, use
+                  automatic OAuth registration, and reconnect with the intended
+                  Dotflowy account. Opening the server URL directly in a browser
+                  is not a connection test.
                 </dd>
               </div>
               <div>

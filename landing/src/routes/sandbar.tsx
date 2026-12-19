@@ -32,12 +32,12 @@ function StreamGuide() {
   return (
     <>
       <Nav />
-      <main className="mx-auto max-w-3xl px-5 pt-10 pb-20 sm:px-8 sm:pt-16 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_section]:mt-10 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground [&_strong]:font-medium [&_strong]:text-foreground">
+      <main className="mx-auto max-w-3xl px-5 pt-10 pb-20 wrap-anywhere sm:px-8 sm:pt-16 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_section]:mt-10 [&_section>p]:leading-relaxed [&_section>p]:text-muted-foreground [&_strong]:font-medium [&_strong]:text-foreground">
         <header className="text-center">
-          <p className="flex items-center justify-center gap-2 text-sm font-medium">
+          <p className="flex items-center justify-center gap-2 text-sm font-medium text-pretty">
             <span
               aria-hidden
-              className="h-4 w-[35px] bg-current"
+              className="h-4 w-8.75 bg-current"
               style={{
                 mask: `url("${sandbarMark}") center / contain no-repeat`,
               }}
@@ -64,14 +64,14 @@ function StreamGuide() {
               alt="Sandbar’s silver Stream Ring with a black inner band"
               className="aspect-[2/1] w-full rounded-3xl object-cover sm:aspect-[5/2]"
             />
-            <div className="relative mx-auto -mt-6 w-[94%] max-w-sm rounded-2xl bg-card p-1.5 text-left text-sm shadow-lg ring-1 shadow-black/10 ring-border sm:-mt-10">
+            <div className="relative mx-auto -mt-6 w-[94%] max-w-sm rounded-2xl bg-card p-1.5 text-start text-sm shadow-lg ring-1 shadow-black/10 ring-border sm:-mt-10">
               <AppPage crumbs={["Daily", "Today"]} className="bg-card">
                 <Row>Ask Ava about borrowing a tent.</Row>
               </AppPage>
             </div>
           </div>
         </header>
-        <figure className="mt-10 rounded-2xl border bg-card p-5 sm:p-6">
+        <figure className="mt-10 rounded-2xl border bg-card p-3 sm:p-6">
           <figcaption>
             <a href={post} className="flex items-center gap-3">
               <img
@@ -79,7 +79,7 @@ function StreamGuide() {
                 alt=""
                 width={44}
                 height={44}
-                className="size-11 rounded-full"
+                className="shrink-0 rounded-full"
               />
               <span>
                 <span className="block font-semibold">Mina Fahmi</span>
@@ -88,7 +88,7 @@ function StreamGuide() {
                   <span className="block sm:inline">Sandbar co-founder</span>
                 </span>
               </span>
-              <ArrowUpRight className="ml-auto size-4 shrink-0" aria-hidden />
+              <ArrowUpRight className="ms-auto size-4 shrink-0" aria-hidden />
               <span className="sr-only">View Mina’s post on X</span>
             </a>
           </figcaption>
@@ -107,7 +107,7 @@ function StreamGuide() {
               alt=""
               width={36}
               height={36}
-              className="size-9 rounded-full"
+              className="shrink-0 rounded-full"
             />
             <span>
               <span className="block text-sm font-semibold">Cameron Pak</span>
@@ -116,51 +116,51 @@ function StreamGuide() {
               </span>
             </span>
             <Play
-              className="text-brand-blue ml-auto size-5 shrink-0 fill-current"
+              className="text-brand-blue ms-auto size-5 shrink-0 fill-current"
               aria-hidden
             />
           </a>
         </figure>
         <section>
-          <h2>What goes into your outline?</h2>
-          <p>
+          <h2 className="text-balance">What goes into your outline?</h2>
+          <p className="text-pretty">
             Stream sends <strong>every interaction you save</strong> on your
             iPhone, including typed notes, questions, reminders, and lists.
             Dotflowy adds the text to your daily note. Audio, dictation, and
             Stream’s generated replies stay out of your outline.
           </p>
-          <p className="mt-3">
+          <p className="mt-3 text-pretty">
             It’s a one-way connection. Editing or deleting something in Stream
             won’t change the bullet you saved in Dotflowy.
           </p>
         </section>
         <section>
-          <h2>1. Create your connection</h2>
-          <p>
+          <h2 className="text-balance">1. Create your connection</h2>
+          <p className="text-pretty">
             You’ll need Stream with Upstream on iPhone and Dotflowy Pro or
             Founding. In Dotflowy, open <strong>Settings → Experiments</strong>,
             turn on <strong>Sandbar Stream</strong>, and choose{" "}
             <strong>Set up</strong>.
           </p>
-          <p className="mt-3">
+          <p className="mt-3 text-pretty">
             Check your time zone and choose 30 or 90 days for the key. Tap{" "}
             <strong>Create connection</strong> and keep the window open.
             Dotflowy shows the private authorization header only once.
           </p>
           <LinkButton
             href={`${APP_URL}/settings#sandbar-stream`}
-            className="mt-5 h-11 px-5"
+            className="mt-5 h-auto min-h-11 max-w-full px-5 py-2 text-center whitespace-normal"
           >
             Set up Sandbar Stream <ArrowUpRight aria-hidden />
           </LinkButton>
         </section>
         <section>
-          <h2>2. Paste two things into Stream</h2>
-          <p>
+          <h2 className="text-balance">2. Paste two things into Stream</h2>
+          <p className="text-pretty">
             On your iPhone, open Stream and go to{" "}
             <strong>Settings → Other Tools → Developer (Webhook)</strong>.
           </p>
-          <ol className="marker:text-brand-blue mt-4 list-decimal space-y-3 pl-5 leading-relaxed text-muted-foreground">
+          <ol className="marker:text-brand-blue mt-4 list-decimal space-y-3 ps-5 leading-relaxed text-muted-foreground">
             <li>
               Copy the <strong>webhook URL</strong> from Dotflowy and paste it
               into the URL field in Stream.
@@ -171,28 +171,28 @@ function StreamGuide() {
               there. Keep it private.
             </li>
           </ol>
-          <p className="mt-4">
+          <p className="mt-4 text-pretty">
             Turn on <strong>Send interactions</strong>. The connection can add
             to Daily notes, but it can’t read, edit, or delete your existing
             notes.
           </p>
         </section>
         <section>
-          <h2>3. Save a thought</h2>
-          <p>
+          <h2 className="text-balance">3. Save a thought</h2>
+          <p className="text-pretty">
             Try saying “Ask Ava about borrowing a tent.” Save it in Stream, then
             open Today in Dotflowy. Look for the Sandbar mark beside your new
             bullet.
           </p>
-          <p className="mt-3">
+          <p className="mt-3 text-pretty">
             Dotflowy picks the day when it receives the note, using the time
             zone you chose during setup. That time zone stays the same when you
             travel.
           </p>
         </section>
         <section className="border-t pt-8">
-          <h2>If a note doesn’t arrive</h2>
-          <p>
+          <h2 className="text-balance">If a note doesn’t arrive</h2>
+          <p className="text-pretty">
             Check the last capture and expiration date in Dotflowy’s Sandbar
             Stream settings. If you replace the key, paste the new header into
             Stream. The URL stays the same. Stream doesn’t retry missed sends,
@@ -205,7 +205,7 @@ function StreamGuide() {
             </a>{" "}
             for help.
           </p>
-          <p className="mt-4">
+          <p className="mt-4 text-pretty">
             To stop captures, choose <strong>Disconnect</strong> in Dotflowy and
             turn off <strong>Send interactions</strong> in Stream. Turning off
             the experiment alone won’t stop delivery. Your saved notes stay in
