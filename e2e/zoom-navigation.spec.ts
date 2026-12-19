@@ -45,6 +45,16 @@ const chevron = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"] > .outline-row > .collapse-toggle`);
 const home = (page: Page) => page.locator("nav.breadcrumb button").first();
 
+async function observeZoom(page: Page) {
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (options) => {
+      document.documentElement.dataset.zoomMorphed = "true";
+      return start(options);
+    };
+  });
+}
+
 test("Home preserves collapsed ancestors and leaves unrelated expanded nodes open", async ({
   page,
 }) => {
@@ -118,10 +128,14 @@ for (const collapsed of [false, true]) {
     await page.goto("/ideas");
     await expect(text(page, "idea-one")).toBeVisible({ timeout: 15_000 });
 
+    await observeZoom(page);
     await home(page).click();
     const target = collapsed ? "projects" : "ideas";
     await expect(text(page, target)).toBeFocused();
     await expect(text(page, target)).toBeInViewport();
+    expect(await page.locator("html").getAttribute("data-zoom-morphed")).toBe(
+      collapsed ? null : "true",
+    );
     await expect(chevron(page, "projects")).toHaveAttribute(
       "data-collapsed",
       String(collapsed),
@@ -329,4 +343,106 @@ test("a hidden mobile breadcrumb preserves collapse state and focuses the visibl
     "true",
   );
   await expect(text(page, "ideas")).toHaveCount(0);
+});
+
+for (const width of [997, 390]) {
+  test(`zoom-out from a title scrolled out of view lands without a morph at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await seedOutline(page, [
+      ...Array.from({ length: 200 }, (_, i) => ({
+        id: `before-${i}`,
+        parentId: null,
+        prevSiblingId: i === 0 ? null : `before-${i - 1}`,
+        text: `Earlier node ${i}`,
+      })),
+      {
+        id: "destination",
+        parentId: null,
+        prevSiblingId: "before-199",
+        text: "Return here",
+      },
+      ...Array.from({ length: 150 }, (_, i) => ({
+        id: `child-${i}`,
+        parentId: "destination",
+        prevSiblingId: i === 0 ? null : `child-${i - 1}`,
+        text: `Child ${i}`,
+      })),
+    ]);
+    await page.goto("/destination");
+    await expect(text(page, "child-0")).toBeVisible({ timeout: 15_000 });
+    await page
+      .locator(".outline-scroll")
+      .evaluate((el) => el.scrollTo({ top: 3000 }));
+    await expect(page.locator(".zoomed-title-text")).not.toBeInViewport();
+    await observeZoom(page);
+    await (
+      width < 768
+        ? page.getByRole("button", { name: "Back to Home" })
+        : home(page)
+    ).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(text(page, "destination")).toBeFocused();
+    await expect(text(page, "destination")).toBeInViewport();
+    // The title would otherwise fly in from thousands of pixels above.
+    await expect(page.locator("html")).not.toHaveAttribute(
+      "data-zoom-morphed",
+      "true",
+    );
+  });
+}
+
+test("a completed title stays focused on return and fades only after leaving it", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("dotflowy:show-completed", "false"),
+  );
+  await seedOutline(page, [
+    ...Array.from({ length: 120 }, (_, i) => ({
+      id: `before-${i}`,
+      parentId: null,
+      prevSiblingId: i === 0 ? null : `before-${i - 1}`,
+      text: `Earlier node ${i}`,
+    })),
+    {
+      id: "done",
+      parentId: null,
+      prevSiblingId: "before-119",
+      text: "Done thing",
+      isTask: true,
+      collapsed: true,
+    },
+    { id: "after", parentId: null, prevSiblingId: "done", text: "After" },
+    { id: "inside", parentId: "done", prevSiblingId: null, text: "Inside" },
+  ]);
+  await page.goto("/done");
+  await expect(text(page, "inside")).toBeVisible({ timeout: 15_000 });
+  await page.locator(".zoomed-title .checkbox").click();
+  await expect(page.locator(".zoomed-title-text")).toHaveAttribute(
+    "data-completed",
+    "true",
+  );
+
+  await observeZoom(page);
+  await home(page).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(text(page, "done")).toBeFocused();
+  await expect(text(page, "done")).toBeInViewport();
+  await expect(text(page, "done")).toHaveAttribute("data-completed", "true");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-zoom-morphed",
+    "true",
+  );
+  await page.keyboard.type(" today");
+  await expect(text(page, "done")).toHaveText("Done thing today");
+  await page.keyboard.press("ArrowDown");
+  await expect(text(page, "after")).toBeFocused();
+  await expect(page.locator('li[data-node-id="done"]')).toHaveAttribute(
+    "data-completion-exit",
+    "true",
+  );
+  await expect(text(page, "done")).toHaveCount(0);
+  await expect(text(page, "after")).toBeFocused();
 });

@@ -96,6 +96,11 @@ Read side-collections with `subscribeChanges` and `useSyncExternalStore`.
 gives `nodeId`. A `YYYY-MM-DD` `nodeId` is a date with no Daily note yet: the
 Daily plugin's view stream renders it as a placeholder (ADR 0070, issue #608). The editor remounts per zoom via `key={nodeId}`.
 
+With Show completed off, zooming out of a completed title keeps that row in the
+parent's visible order until focus leaves it. The normal completion fade then
+removes it. This exception belongs to the returning row, not its other mirrors,
+and never opens a collapsed ancestor or changes the saved preference.
+
 ### Why flat, not nested
 
 A flat list of rows maps cleanly onto a sync backend. Nested JSON would force

@@ -135,7 +135,7 @@ export function parentKeyOf(key: string): string | null {
 export function buildVisibleRows(
   index: TreeIndex,
   rootId: string | null,
-  isHidden: (n: Node) => boolean,
+  isHidden: (n: Node, key: string) => boolean,
   filter?: QueryFilter | null,
   mirrorsEnabled = false,
   expandAll = false,
@@ -191,7 +191,7 @@ export function buildVisibleRows(
       // Visibility prunes read CONTENT (a mirror of a completed task hides under
       // hide-completed). Query-filter sets address render paths, so a child
       // revealed under one mirror does not also render under a closed source.
-      if (isHidden(c)) continue;
+      if (isHidden(c, key)) continue;
       if (filter && !filter.visibleIds.has(key)) continue;
 
       // Cycle net: this mirror's source is already an expanded ancestor. Cap it

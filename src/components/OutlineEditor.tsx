@@ -93,6 +93,7 @@ import {
 } from "../data/mutations";
 import { flattenNodeText } from "../data/node-links";
 import { embedded } from "../data/outline-api";
+import { getOutlineScroller } from "../data/outline-scroll";
 import { isQuoteText, QUOTE_MARKER } from "../data/quote";
 import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
@@ -115,6 +116,7 @@ import {
 } from "../data/spotlight";
 import { runStructural, runStructuralTracked } from "../data/structural";
 import {
+  buildTrail,
   buildTreeIndex,
   childrenOf,
   countSubtreeNodes,
@@ -413,7 +415,17 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     () => ({ showCompleted, search: viewSearch, rootId }),
     [showCompleted, viewSearch, rootId],
   );
-  const isHidden = useMemo(() => composeHidden(viewCtx), [viewCtx]);
+  const pivotId = useLocation().state.pivotId ?? null;
+  // The landing row must exist before the virtualizer chooses its first window.
+  // Only the returned instance gets this exception, never its other mirrors.
+  const [returnKey, setReturnKey] = useState(() =>
+    !showCompleted && pivotId !== rootId ? pivotId : null,
+  );
+  const isHidden = useMemo(() => {
+    const hide = composeHidden(viewCtx);
+    if (!returnKey) return hide;
+    return (node: Node, key = node.id) => key !== returnKey && hide(node);
+  }, [viewCtx, returnKey]);
   // Mirror the live view state (zoom root + visibility prune) into view-state's
   // module singleton, so the stable command/drag/zoom closures read it at EVENT
   // time without depending on this render -- the same seam getTreeIndex() gives
@@ -451,7 +463,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // Zoom navigation: the shared-element morph between a node's title and list-
   // item roles, Cmd+, zoom-out, the current pivot id, and the post-navigation
   // focus landing. See useZoomNavigation.
-  const { navigateZoom, pivotId, rowNavigation } = useZoomNavigation({
+  const { navigateZoom, rowNavigation } = useZoomNavigation({
+    pivotId,
     rootId,
     isHidden,
     refs,
@@ -1326,6 +1339,29 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       setFocusedFilterKey(null);
     }
   }, [focusedFilterKey, findFocusedId, pendingFocus, filter, virtualItems]);
+
+  // After zoom focus settles, release the exception on blur or unchecking.
+  // The normal completion transition then owns the fade and closing the gap.
+  useEffect(() => {
+    if (!returnKey) return;
+    const index = getTreeIndex();
+    const contentId = isMirrorsEnabled()
+      ? trueSourceOf(index, returnKey)
+      : returnKey;
+    if (
+      showCompleted ||
+      !index.byId.get(contentId)?.completed ||
+      (findFocusedId() !== returnKey && pendingFocus.current !== returnKey)
+    )
+      setReturnKey(null);
+  }, [
+    returnKey,
+    showCompleted,
+    focusedFilterKey,
+    rows,
+    findFocusedId,
+    pendingFocus,
+  ]);
 
   const presentationReady = useMemo(
     () => rows.every((row) => rowIndex.has(row.key)),
@@ -2578,6 +2614,7 @@ function FocusPass({
 }
 
 interface ZoomNavigationArgs {
+  pivotId: string | null;
   rootId: string | null;
   isHidden: (node: Node) => boolean;
   refs: Map<string, HTMLSpanElement | null>;
@@ -2588,14 +2625,39 @@ interface ZoomNavigationArgs {
   pendingFlash: RefObject<string | null>;
 }
 
+// A zoom root shows its children even when its own saved row is collapsed.
+// Check only the path below it, without flattening the destination outline.
+function canMorphReturn(
+  title: HTMLElement | null | undefined,
+  pivot: string,
+  rootId: string | null,
+) {
+  const viewport = getOutlineScroller()?.getBoundingClientRect();
+  const rect = title?.getBoundingClientRect();
+  if (
+    !viewport ||
+    !rect ||
+    rect.bottom <= viewport.top ||
+    rect.top >= viewport.bottom
+  )
+    return false;
+  const isHidden = getViewIsHidden();
+  for (const node of buildTrail(getTreeIndex(), pivot).reverse()) {
+    if (node.id === rootId) return true;
+    if (node.id !== pivot && (isHidden(node) || node.collapsed)) return false;
+  }
+  return rootId === null;
+}
+
 /**
  * Zoom navigation: the shared-element morph between a node's title and list-item
  * roles, Cmd+, zoom-out, and the focus landing after a navigation. Returns the
- * stable `navigateZoom` and the current pivot id. The mount-only effects rely on
+ * stable `navigateZoom` and the row navigation flag. The mount-only effects rely on
  * the editor remounting per zoom view (its `key={nodeId}`; see
  * docs/architecture.md "`rootId` is route-owned").
  */
 function useZoomNavigation({
+  pivotId,
   rootId,
   isHidden,
   refs,
@@ -2603,11 +2665,6 @@ function useZoomNavigation({
   pendingFocus,
   pendingFlash,
 }: ZoomNavigationArgs) {
-  // The "pivot" of the last zoom: the node that swaps between title and list-
-  // item roles. The incoming view reads it from history state and names that
-  // node's element so the browser morphs it across the navigation.
-  const location = useLocation();
-  const pivotId = location.state.pivotId ?? null;
   const rowNavigation = useRef(pivotId !== null);
   const flashAfterNav = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -2632,9 +2689,12 @@ function useZoomNavigation({
    */
   const navigateZoom = useCallback(
     (toRootId: string | null, pivot: string) => {
-      // Navigation changes the view root, never saved expansion state.
-      if (prefersReducedMotion()) {
-        // No morph, but still carry the pivot so the new view restores focus.
+      // Keep the pivot for placement and focus even when either end is hidden.
+      const el = refs.get(pivot);
+      if (
+        prefersReducedMotion() ||
+        (pivot !== toRootId && !canMorphReturn(el, pivot, toRootId))
+      ) {
         const opts = {
           state: { pivotId: pivot },
           resetScroll: pivot === toRootId,
@@ -2651,7 +2711,6 @@ function useZoomNavigation({
         prevEl?.style.removeProperty("view-transition-name");
         prevEl?.classList.remove("vt-morph");
       }
-      const el = refs.get(pivot);
       if (el) {
         el.style.setProperty("view-transition-name", "zoom-target");
         el.classList.add("vt-morph");
@@ -2749,7 +2808,7 @@ function useZoomNavigation({
     // eslint-disable-next-line react-doctor/exhaustive-deps
   }, []);
 
-  return { navigateZoom, pivotId, rowNavigation };
+  return { navigateZoom, rowNavigation };
 }
 
 /**

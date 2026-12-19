@@ -861,6 +861,7 @@ body:has(.outline-shell) {
   border-radius: 999px;
 }
 
+.glass-breadcrumb .glass-header-solid-button:active,
 .glass-header-solid-group > [aria-current="page"],
 .desktop-tools > :is([aria-current="page"], [aria-expanded="true"]) {
   background: var(--chrome-selected);
