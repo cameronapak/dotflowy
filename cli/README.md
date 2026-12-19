@@ -13,16 +13,22 @@ npm install --global dotflowy
 dotflowy --help
 ```
 
-### Standalone Linux x64 (glibc)
+### Standalone macOS (Apple silicon) and Linux x64 (glibc)
+
+See [the installation guide](https://dotflowy.com/cli) for copyable commands.
+The Mac build has an ad hoc signature and GitHub build provenance, not Apple
+notarization. Use npm if your Mac requires notarized downloads. Keychain may
+ask for access when you switch builds or update.
 
 To run without Node, open the latest `dotflowy@` [CLI release](https://github.com/cameronapak/dotflowy/releases?q=dotflowy%40)
-with both the `linux-x64-gnu.tar.gz` archive and its `.sha256` file. Download
+with both the `darwin-arm64.tar.gz` (Mac) or `linux-x64-gnu.tar.gz` (Linux) archive and its `.sha256` file. Download
 both into an empty directory, then run:
 
 ```sh
-sha256sum --check dotflowy-*-linux-x64-gnu.tar.gz.sha256 &&
-  tar -xzf dotflowy-*-linux-x64-gnu.tar.gz &&
-  install -Dm755 dotflowy "$HOME/.local/bin/dotflowy"
+shasum -a 256 -c dotflowy-*.tar.gz.sha256 &&
+  tar -xzf dotflowy-*.tar.gz &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m755 dotflowy "$HOME/.local/bin/dotflowy"
 "$HOME/.local/bin/dotflowy" --help
 ```
 
@@ -36,7 +42,7 @@ build needs a temporary directory that allows loading the keyring library.
 npm install --global dotflowy@latest
 ```
 
-`dotflowy upgrade` prints this command for npm or the download page for Linux.
+`dotflowy upgrade` prints this command for npm or the native download page.
 Repeat the standalone install to replace the binary. After a successful command,
 the CLI checks npm and, for native updates, confirms both files are available
 on GitHub. Each install type shows an update notice at most once

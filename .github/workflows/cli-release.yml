@@ -75,9 +75,17 @@ jobs:
           BOOTSTRAP_COMMIT: ${{ inputs.bootstrap_commit }}
           GH_TOKEN: ${{ github.token }}
 
-  linux-x64:
+  native:
     needs: publish
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64-gnu
+            os: ubuntu-24.04
+          - target: darwin-arm64
+            os: macos-15
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
       contents: write
@@ -106,7 +114,7 @@ jobs:
         run: |
           version=$(jq -er .version package.json)
           tag="dotflowy@$version"
-          archive="dotflowy-$version-linux-x64-gnu.tar.gz"
+          archive="dotflowy-$version-${{ matrix.target }}.tar.gz"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
           names=$(gh release view "$tag" --json assets --jq '.assets[].name')
@@ -119,16 +127,19 @@ jobs:
             gh release download "$tag" -p "$archive.sha256"
             echo 'checksum=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Build and exercise the standalone CLI with Secret Service
+      - name: Install Linux Secret Service
+        if: runner.os == 'Linux' && steps.assets.outputs.existing != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gnome-keyring dbus-daemon
+      - name: Build and exercise the standalone CLI with the OS credential store
         if: steps.assets.outputs.existing != 'true'
         env:
           ARCHIVE: ${{ steps.assets.outputs.archive }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gnome-keyring dbus-daemon
           bun install --frozen-lockfile
           bun run build
-          bash scripts/package-linux.sh "$ARCHIVE"
+          bash scripts/package-native.sh "$ARCHIVE"
       - uses: actions/attest-build-provenance@v4
         if: steps.assets.outputs.existing != 'true'
         with:
@@ -141,7 +152,7 @@ jobs:
           EXISTING: ${{ steps.assets.outputs.existing }}
           CHECKSUM: ${{ steps.assets.outputs.checksum }}
         run: |
-          sha256sum "$ARCHIVE" > expected.sha256
+          shasum -a 256 "$ARCHIVE" > expected.sha256
           if [[ "$CHECKSUM" == true ]]; then cmp expected.sha256 "$ARCHIVE.sha256"; fi
           if [[ "$EXISTING" != true ]]; then gh release upload "$TAG" "$ARCHIVE"; fi
           if [[ "$CHECKSUM" != true ]]; then

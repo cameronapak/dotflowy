@@ -18,14 +18,14 @@ export function CopyText({
     }
   }
   return (
-    <div className="mt-3 rounded-xl border bg-card px-3 py-2 text-left">
+    <div className="mt-3 rounded-xl border bg-card px-3 py-2 text-start">
       <div className="flex items-center gap-2">
         {label === "command" && (
           <span aria-hidden className="text-brand-blue">
             $
           </span>
         )}
-        <span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere] select-all">
+        <span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere] whitespace-pre-wrap select-all">
           {children}
         </span>
         <button

@@ -9,10 +9,12 @@ declare global {
   var DOTFLOWY_NATIVE: boolean | undefined;
 }
 const native = globalThis.DOTFLOWY_NATIVE === true;
+const mac = process.platform === "darwin";
+const target = mac ? "darwin-arm64" : "linux-x64-gnu";
 const repository = "cameronapak/dotflowy";
 const releases = `https://github.com/${repository}/releases`;
 export const UPGRADE_COMMAND = native
-  ? `Download the Linux x64 archive and verify its SHA-256 checksum: ${releases}?q=dotflowy%40`
+  ? `Download the ${mac ? "macOS (Apple silicon)" : "Linux x64"} archive and verify its SHA-256 checksum: ${releases}?q=dotflowy%40`
   : "npm install --global dotflowy@latest";
 const DAY = 24 * 60 * 60 * 1000;
 const Latest = Schema.Struct({ version: Schema.String });
@@ -71,7 +73,7 @@ export const updateNotice = Effect.fn("CLI.updateNotice")(
       ),
       "GitHub release",
     );
-    const archive = `dotflowy-${version}-linux-x64-gnu.tar.gz`;
+    const archive = `dotflowy-${version}-${target}.tar.gz`;
     const uploaded = assets
       .filter((a) => a.state === "uploaded")
       .map((a) => a.name);

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
+import { dirname } from "node:path";
 import { promisify } from "node:util";
 
 import { VERSION } from "../dist/core.js";
@@ -37,13 +38,14 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 try {
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const directory = `${process.env.HOME}/config`;
+  const cwd = dirname(process.argv[2]);
+  const directory = `${cwd}/config`;
   const run = async (command) => {
     const { stdout } = await promisify(execFile)(
       process.argv[2],
       [command, "--json"],
       {
-        cwd: process.env.HOME,
+        cwd,
         env: {
           ...process.env,
           PATH: "/nonexistent",
@@ -59,6 +61,26 @@ try {
   const upgrade = await run("upgrade");
   assert.equal(upgrade.version, VERSION);
   assert.match(upgrade.command, /github\.com\/cameronapak\/dotflowy\/releases/);
+  if (process.platform === "darwin") {
+    assert.match(upgrade.command, /Apple silicon/);
+    // Approve just the two test executables in place of the interactive Keychain prompt.
+    await promisify(execFile)("security", [
+      "add-generic-password",
+      "-s",
+      "dotflowy",
+      "-a",
+      origin,
+      "-w",
+      "fixture",
+      "-T",
+      process.execPath,
+      "-T",
+      process.argv[2],
+      process.argv[3],
+    ]);
+  } else {
+    assert.match(upgrade.command, /Linux x64/);
+  }
   await Effect.runPromise(
     credentialStore(directory, origin).save(
       {
