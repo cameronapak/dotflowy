@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.8.1
+
+### Patch Changes
+
+- a482740: Update the CLI's Effect runtime and Node adapters to 4.2.1. Commands and JSON output stay the same.
+
 ## 0.8.0
 
 ### Minor Changes
