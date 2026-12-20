@@ -147,7 +147,7 @@ Sign-in, account selection, and capture-key revocation remain web tasks.
 
 ## Setup surfaces
 
-**Dotflowy Settings → Connections → API keys → Manage** creates and revokes all
+**Dotflowy Settings → Connections → Access → Manage API keys** creates and revokes all
 personal API keys. Choose **Capture only** for a shortcut. Read-only keys cannot
 capture, and capture-only keys cannot access MCP or the CLI. New keys default to
 30 days and have a 90-day maximum. Existing long-lived keys receive up to 90 days

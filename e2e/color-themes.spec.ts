@@ -132,9 +132,7 @@ test("Free previews never save, and leaving Settings restores the saved theme", 
     await page.evaluate(() => localStorage.getItem("dotflowy:color-theme")),
   ).toBe(cache);
   expect(writes).toEqual([]);
-  await page
-    .getByRole("button", { name: "Unlock themes", exact: true })
-    .click();
+  await page.getByRole("button", { name: "See plans", exact: true }).click();
   const upgrade = page.getByRole("dialog", { name: "Make Leaf yours" });
   await expect(upgrade).toBeVisible();
   // Canceling the offer preserves the preview, not an entitlement or preference.

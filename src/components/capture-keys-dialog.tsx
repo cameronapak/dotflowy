@@ -138,7 +138,7 @@ export function ApiKeysSettings(props: CaptureDialogProps) {
         }
       })
       .catch(() => {
-        if (current) setError("Couldn't load your API keys.");
+        if (current) setError("Couldn’t load API keys.");
       });
     return () => {
       current = false;
@@ -158,7 +158,7 @@ export function ApiKeysSettings(props: CaptureDialogProps) {
       setKeys((current) => current?.filter((key) => key.id !== id) ?? null);
       toast.success("Key revoked");
     } catch {
-      setError("Couldn't revoke the API key. Try again.");
+      setError("Couldn’t revoke the key. Try again.");
     } finally {
       setBusy(null);
     }
@@ -175,12 +175,12 @@ export function ApiKeysSettings(props: CaptureDialogProps) {
             disabled={busy !== null}
             onClick={() => props.onOpenChange(true)}
           >
-            Manage
+            Manage API keys
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          Personal keys for shortcuts, MCP, and the CLI. Choose capture-only,
-          read-only, or read and write access.
+          Create keys for shortcuts, MCP apps, and the CLI. Choose what each key
+          can do: capture only, read only, or read and write.
         </p>
         {error && (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -193,19 +193,19 @@ export function ApiKeysSettings(props: CaptureDialogProps) {
               disabled={busy !== null}
               onClick={() => setRevision((value) => value + 1)}
             >
-              Retry
+              Try again
             </Button>
           </div>
         )}
         {keys === null ? (
           !error && (
             <p role="status" className="text-sm text-muted-foreground">
-              Loading keys…
+              Loading API keys…
             </p>
           )
         ) : keys.length === 0 ? (
           <p role="status" className="text-sm text-muted-foreground">
-            No API keys yet.
+            No API keys yet. Choose Manage API keys to create one.
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
@@ -225,18 +225,18 @@ export function ApiKeysSettings(props: CaptureDialogProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={`Revoke ${key.name}`}
+                  aria-label={`Revoke key ${key.name}`}
                   disabled={busy !== null}
                   onClick={() => {
                     if (
                       window.confirm(
-                        `Revoke API key ${key.name}? The connection using this key will stop working.`,
+                        `Revoke the API key “${key.name}”? Anything using this key will stop working until you give it a new one.`,
                       )
                     )
                       void revoke(key.id);
                   }}
                 >
-                  {busy === key.id ? "Revoking…" : "Revoke"}
+                  {busy === key.id ? "Revoking key…" : "Revoke key"}
                 </Button>
               </li>
             ))}

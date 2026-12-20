@@ -254,7 +254,7 @@ export function CustomThemePicker({
       <div className="flex items-center gap-2.5 max-sm:flex-col max-sm:items-start">
         <div
           role="group"
-          aria-label="Palette colors"
+          aria-label="Palette"
           className="flex min-w-0 flex-1 flex-wrap gap-1.5"
         >
           {PALETTE_HUES.map((p) => (
@@ -305,7 +305,7 @@ export function CustomThemePicker({
         </Button>
       </div>
       <label className="flex items-center justify-between gap-3 pt-1 text-sm">
-        <span className="font-medium">Page</span>
+        <span className="font-medium">Page color</span>
         <span className="flex w-56 items-center gap-2.5 text-xs text-muted-foreground max-sm:w-auto max-sm:flex-1">
           Paper
           <input
@@ -313,7 +313,7 @@ export function CustomThemePicker({
             min={0}
             max={100}
             disabled={disabled}
-            aria-label="How much color fills the page"
+            aria-label="Page color"
             value={Math.round(seed.tint * 100)}
             onChange={(e) =>
               draft({ ...seed, tint: Number(e.currentTarget.value) / 100 })

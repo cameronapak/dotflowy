@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import proGear from "../../landing/public/gear-1.webp";
 import foundingGear from "../../landing/public/gear-2.webp";
-import { startCheckout } from "../data/membership";
+import { checkoutError, startCheckout } from "../data/membership";
 import { colorThemeLabel, useColorThemePreview } from "./color-theme";
 import {
   setMembershipOpener,
@@ -36,8 +36,8 @@ export function UpgradePlans({
             <p>
               <strong className="text-2xl font-semibold tracking-tight">
                 $5
-              </strong>{" "}
-              /mo or $48/yr
+              </strong>
+              /month or $48/year
             </p>
           </div>
           <img
@@ -49,12 +49,13 @@ export function UpgradePlans({
           />
         </div>
         <p className="flex-1 text-pretty">
-          Unlimited bullets, every theme, ChatGPT, MCP agents, the CLI and
-          Sandbar Stream. Send ideas and questions directly to Cam.
+          Get unlimited bullets and every theme. Work with your outline in
+          ChatGPT, other MCP apps, and the CLI. Connect Sandbar Stream and send
+          ideas or questions directly to Cam.
         </p>
         <p className="text-muted-foreground">
-          Save $12 a year with annual billing. Renews monthly or yearly until
-          canceled.
+          Save $12 a year with annual billing. Your plan renews monthly or
+          yearly until you cancel.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -63,7 +64,7 @@ export function UpgradePlans({
             disabled={busy}
             onClick={() => void onUpgrade("unlimited", false)}
           >
-            Upgrade monthly
+            Choose monthly
           </Button>
           <Button
             className="min-h-11 flex-1"
@@ -71,7 +72,7 @@ export function UpgradePlans({
             disabled={busy}
             onClick={() => void onUpgrade("unlimited", true)}
           >
-            Upgrade yearly
+            Choose yearly
           </Button>
         </div>
       </section>
@@ -98,11 +99,11 @@ export function UpgradePlans({
         </div>
         <div className="flex flex-1 flex-col items-start gap-2">
           <span className="rounded-full bg-[var(--tag-yellow)] px-2.5 py-1 text-xs font-medium text-[var(--tag-yellow-fg)]">
-            Limited to 50 seats
+            Limited to 50 members
           </span>
           <p>
-            Back Dotflowy early. Get all of Pro for $45 less than three annual
-            payments.
+            Support Dotflowy early and get everything in Pro. You’ll save $45
+            compared with 3 years of annual Pro payments.
           </p>
         </div>
         <p className="text-muted-foreground">
@@ -139,11 +140,7 @@ export function MembershipDialog() {
     try {
       await startCheckout(plan, annual);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Couldn't start checkout. Please try again.",
-      );
+      setError(cause instanceof Error ? cause.message : checkoutError);
       setBusy(false);
     }
   };

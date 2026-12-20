@@ -14,9 +14,9 @@ import { Input, SettingsOptionRow, SettingsSwitchTarget, Switch } from "../kit";
 import { unlockSounds } from "./store";
 
 const LENGTHS = [
-  ["focusMinutes", "Focus minutes", 240, "min"],
-  ["breakMinutes", "Break minutes", 240, "min"],
-  ["longBreakMinutes", "Long break minutes", 240, "min"],
+  ["focusMinutes", "Focus time", 240, "min"],
+  ["breakMinutes", "Short break", 240, "min"],
+  ["longBreakMinutes", "Long break", 240, "min"],
   ["rounds", "Rounds before a long break", 12, null],
 ] as const;
 
@@ -31,9 +31,7 @@ export function FocusSettings() {
     setSaving(true);
     void setFocusSettings(next)
       .catch(() =>
-        toast.error(
-          `Couldn’t save ${label}. Your previous setting was restored.`,
-        ),
+        toast.error(`Couldn’t save ${label}. Your previous setting is back.`),
       )
       .finally(() => setSaving(false));
   };
@@ -71,7 +69,7 @@ export function FocusSettings() {
               });
               if (Option.isNone(decoded)) {
                 input.value = String(prefs.focus[key]);
-                toast.error(`Use a whole number from 1 to ${max}.`);
+                toast.error(`Enter a whole number from 1 to ${max}.`);
                 return;
               }
               save(decoded.value, label.toLowerCase());
@@ -87,7 +85,7 @@ export function FocusSettings() {
       ))}
       <SettingsOptionRow
         title="Sounds"
-        description="Play a cue when time is up, a break ends, or you finish."
+        description="Play a sound when time’s up, a break ends, or you finish a session."
       >
         <SettingsSwitchTarget>
           <Switch

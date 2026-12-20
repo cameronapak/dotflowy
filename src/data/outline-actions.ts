@@ -20,9 +20,13 @@ export async function copyOutlineAsMarkdown(rootId: string | null) {
   }
   try {
     await navigator.clipboard.writeText(markdown);
-    toast.success("Copied as Markdown");
+    toast.success(
+      rootId === null ? "Outline copied as Markdown." : "Copied as Markdown",
+    );
   } catch {
-    toast.error("Couldn’t copy to clipboard");
+    toast.error(
+      "Couldn’t copy to the clipboard. Check clipboard permissions and try again.",
+    );
   }
 }
 

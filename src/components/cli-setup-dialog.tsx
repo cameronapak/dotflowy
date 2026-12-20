@@ -128,12 +128,12 @@ export function CliSetupDialog({
           </summary>
           <p className="pt-2 text-sm leading-relaxed text-muted-foreground">
             For scripts, set DOTFLOWY_TOKEN to a personal API key from Dotflowy
-            Settings → Connections → API keys, or an existing OAuth bearer
-            token. Choose Read-only for reads, search, and exports, or Read and
-            write for changes. Capture-only keys cannot run CLI commands. API
-            keys expire after 30 or 90 days; replace the key and update
-            DOTFLOWY_TOKEN before it expires. Browser sign-in with OAuth remains
-            available above.
+            Settings → Connections → Access → Manage API keys, or an existing
+            OAuth bearer token. Choose Read-only for reads, search, and exports,
+            or Read and write for changes. Capture-only keys cannot run CLI
+            commands. API keys expire after 30 or 90 days; replace the key and
+            update DOTFLOWY_TOKEN before it expires. Browser sign-in with OAuth
+            remains available above.
           </p>
         </details>
         <p className="text-sm leading-relaxed text-muted-foreground">

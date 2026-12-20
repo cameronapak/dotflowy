@@ -48,7 +48,7 @@ test("Cmd+K plugin settings stay reachable when disabled and share Settings pref
     page.getByRole("switch", { name: "Embeds", exact: true }),
   ).not.toBeChecked();
   const external = page.getByRole("switch", {
-    name: "Allow external embeds",
+    name: "Load external embeds automatically",
     exact: true,
   });
   // Plugin options start closed and open one plugin at a time.
@@ -69,7 +69,7 @@ test("Cmd+K plugin settings stay reachable when disabled and share Settings pref
     page.getByRole("switch", { name: "Try Day Stream", exact: true }),
   ).not.toBeChecked();
   await expect(
-    page.getByRole("switch", { name: "Week strip", exact: true }),
+    page.getByRole("switch", { name: "Show week strip", exact: true }),
   ).not.toBeChecked();
   await page.reload();
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
@@ -142,7 +142,7 @@ for (const enabled of [undefined, true, false]) {
     await expect(stream).not.toBeChecked();
     await stream.click();
     await expect(
-      page.getByRole("radio", { name: "Fold", exact: true }),
+      page.getByRole("radio", { name: "Group", exact: true }),
     ).toBeEnabled();
     await page.reload();
     await expect(stream).toBeChecked();
@@ -295,7 +295,7 @@ test("Week start remains available while Daily is off and activates after migrat
   await monday.click();
   await expect(
     page.getByText(
-      "Couldn’t confirm the week start. Check your calendar and try again.",
+      "Couldn’t confirm the first day of the week. Check your calendar and try again.",
     ),
   ).toBeVisible();
   await expect(sunday).toBeChecked();
@@ -608,7 +608,7 @@ test("a failed save restores the previous switch and does not change the other f
   await bible.click();
   await expect(
     page.getByText(
-      "Couldn’t save bible references. Your previous setting was restored.",
+      "Couldn’t save Bible references. Your previous setting is back.",
     ),
   ).toBeVisible();
   await expect(bible).toBeEnabled();

@@ -20,6 +20,8 @@ const loadMembership = Effect.tryPromise(async (signal) => {
   return response.json();
 }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(MembershipSchema)));
 
+export const checkoutError = "Couldn’t open checkout. Try again.";
+
 export async function startCheckout(
   plan: "unlimited" | "founding",
   annual: boolean,
@@ -30,10 +32,7 @@ export async function startCheckout(
     successUrl: "/settings?checkout=success",
     cancelUrl: "/settings?checkout=canceled",
   });
-  if (error)
-    throw new Error(
-      error.message ?? "Couldn't start checkout. Please try again.",
-    );
+  if (error) throw new Error(error.message ?? checkoutError);
 }
 
 const initial = {

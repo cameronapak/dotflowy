@@ -11,12 +11,12 @@ const choices = [
   {
     value: "every",
     label: "Every update",
-    hint: "Includes fixes, as they ship",
+    hint: "New features and fixes as they ship",
   },
   {
     value: "off",
     label: "Important only",
-    hint: "Only changes you need to act on",
+    hint: "Only changes that need your attention",
   },
 ] satisfies { value: Cadence; label: string; hint: string }[];
 
@@ -34,7 +34,7 @@ export function UpdateNotifications({
     try {
       await saveCadence(value);
     } catch {
-      toast.error("Couldn’t save your update preference. Please try again.");
+      toast.error("Couldn’t save your notification choice. Try again.");
     } finally {
       setSaving(false);
     }
@@ -76,7 +76,7 @@ export function UpdateNotifications({
         Update notifications
       </legend>
       <p className="clear-start mb-1 text-muted-foreground">
-        When to show a dot on your account menu
+        When should a dot appear on your account menu?
       </p>
       {choices.map(({ value, label, hint }) => (
         <label

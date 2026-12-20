@@ -16,20 +16,15 @@ export function McpConnections() {
     let current = true;
     void fetch("/api/mcp-connections", { cache: "no-store" })
       .then(async (response) => {
-        if (!response.ok)
-          throw new Error(
-            "Could not load authorized apps. Reload to try again.",
-          );
+        if (!response.ok) throw new Error(response.statusText);
         // SAFETY: Browser-session endpoint returns the current user's client names and ids only.
         const body = (await response.json()) as { connections: Connection[] };
         if (current) setConnections(body.connections);
       })
-      .catch((cause: unknown) => {
+      .catch(() => {
         if (current)
           setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not load authorized apps.",
+            "Couldn’t load authorized apps. Reopen Settings to try again.",
           );
       });
     return () => {
@@ -46,18 +41,16 @@ export function McpConnections() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ clientId }),
       });
-      if (!response.ok) throw new Error("Could not revoke access. Try again.");
+      if (!response.ok) throw new Error(response.statusText);
       setConnections(
         (clients) =>
           clients?.filter((client) => client.clientId !== clientId) ?? [],
       );
       toast.success(
-        "App access revoked. Reconnect from the app to allow access again.",
+        "App access revoked. Reconnect from the app to restore access.",
       );
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not revoke access.",
-      );
+    } catch {
+      setError("Couldn’t revoke access. Try again.");
     } finally {
       setBusy(null);
     }
@@ -67,9 +60,9 @@ export function McpConnections() {
     <div id="authorized-apps" className="flex scroll-mt-20 flex-col gap-3 p-4">
       <h4 className="text-sm font-medium">Authorized apps</h4>
       <p className="text-sm text-muted-foreground">
-        OAuth apps can read and change your entire outline. Revoking access
-        invalidates all their access and refresh tokens for your account. It
-        does not delete data already sent to the app.
+        These apps can read and change your entire outline. Revoking access
+        disconnects the app from your account. It doesn’t delete data the app
+        already received.
       </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -84,7 +77,7 @@ export function McpConnections() {
         )
       ) : connections.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
-          No authorized apps with active credentials.
+          No apps have active access here. Open Set up to connect one.
         </p>
       ) : (
         <ul className="flex flex-col gap-3">
@@ -103,17 +96,19 @@ export function McpConnections() {
                 variant="outline"
                 size="sm"
                 disabled={busy !== null}
-                aria-label={`Revoke ${client.name}`}
+                aria-label={`Revoke access for ${client.name}`}
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Revoke access for ${client.name}? You'll need to reconnect from the app to allow access again.`,
+                      `Revoke access for ${client.name}? To give it access again, reconnect from the app.`,
                     )
                   )
                     void revoke(client.clientId);
                 }}
               >
-                {busy === client.clientId ? "Revoking…" : "Revoke"}
+                {busy === client.clientId
+                  ? "Revoking access…"
+                  : "Revoke access"}
               </Button>
             </li>
           ))}

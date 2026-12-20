@@ -371,10 +371,10 @@ test("slash start, remembered custom length, cross-tab pause, reload, extension 
     .click();
   // A length saves when its field is left; Enter leaves it.
   await page
-    .getByRole("spinbutton", { name: "Focus minutes", exact: true })
+    .getByRole("spinbutton", { name: "Focus time", exact: true })
     .fill("3");
   await page
-    .getByRole("spinbutton", { name: "Focus minutes", exact: true })
+    .getByRole("spinbutton", { name: "Focus time", exact: true })
     .press("Enter");
   await page.getByRole("switch", { name: "Sounds", exact: true }).click();
   await expect(
@@ -419,7 +419,7 @@ test("slash start, remembered custom length, cross-tab pause, reload, extension 
   await page.goto("/settings#focus");
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
   await expect(
-    page.getByRole("spinbutton", { name: "Focus minutes", exact: true }),
+    page.getByRole("spinbutton", { name: "Focus time", exact: true }),
   ).toHaveValue("3");
   await expect(
     page.getByRole("switch", { name: "Sounds", exact: true }),
@@ -518,11 +518,11 @@ test("Tab moves between Focus lengths while the previous one saves", async ({
   await seedOutline(page, TREE);
   await page.goto("/settings#focus");
   const focus = page.getByRole("spinbutton", {
-    name: "Focus minutes",
+    name: "Focus time",
     exact: true,
   });
   const pause = page.getByRole("spinbutton", {
-    name: "Break minutes",
+    name: "Short break",
     exact: true,
   });
   await expect(focus).toBeEnabled({ timeout: 15000 });

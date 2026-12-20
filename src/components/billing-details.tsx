@@ -60,17 +60,17 @@ export function BillingDetails() {
         </p>
       ) : summary.state === "unavailable" ? (
         <p className="text-muted-foreground">
-          Next payment details are unavailable. Check Stripe for current billing
-          details and any outstanding invoices.
+          Couldn’t check your next payment. Check Stripe for billing details and
+          unpaid invoices.
         </p>
       ) : summary.state === "none" ? (
         <div className="flex flex-col gap-1 text-muted-foreground">
-          <p>No automatic renewal scheduled.</p>
+          <p>No automatic renewal is scheduled.</p>
           {summary.endsAt !== null && (
             <p>
               {summary.reason === "cardless_trial"
-                ? "Trial or bonus time ends"
-                : "Subscription ends"}{" "}
+                ? "Your trial or bonus time ends on"
+                : "Your subscription ends on"}{" "}
               <time dateTime={new Date(summary.endsAt).toISOString()}>
                 {formatBillingDate(summary.endsAt)}
               </time>
@@ -79,8 +79,8 @@ export function BillingDetails() {
           )}
           {summary.reason === "cardless_trial" && (
             <p>
-              No payment method is set for renewal. Adding one can enable
-              automatic payments.
+              No payment method is on file. Adding one may turn on automatic
+              payments.
             </p>
           )}
         </div>
@@ -88,9 +88,7 @@ export function BillingDetails() {
         <>
           <dl className="grid gap-3 sm:grid-cols-2">
             <div>
-              <dt className="text-muted-foreground">
-                Next renewal date (estimated)
-              </dt>
+              <dt className="text-muted-foreground">Estimated renewal</dt>
               <dd className="mt-1 font-medium">
                 <time dateTime={new Date(summary.at).toISOString()}>
                   {formatBillingDate(summary.at)}
@@ -108,11 +106,11 @@ export function BillingDetails() {
           </dl>
           <p className="text-muted-foreground">
             {summary.amountDue === null
-              ? "Stripe’s invoice estimate is unavailable. The plan price alone may not reflect your next payment."
+              ? "Stripe couldn’t estimate your next payment. It may differ from the plan price."
               : summary.amountDue === 0
-                ? "No payment is currently expected at this renewal."
-                : "Automatic payment is expected at renewal unless you cancel."}{" "}
-            Estimates can change with taxes, credits, usage or plan changes.
+                ? "No payment is expected at this renewal."
+                : "Expect an automatic payment at renewal unless you cancel."}{" "}
+            Taxes, credits, usage, or plan changes can affect the estimate.
           </p>
         </>
       )}

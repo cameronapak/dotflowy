@@ -110,13 +110,15 @@ test("Stream setup copies a private header once, replaces an expired key without
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Manage Sandbar Stream" }),
+    page.getByRole("button", { name: "Manage connection for Sandbar Stream" }),
   ).toHaveCount(0);
   await page.getByRole("switch", { name: "Try Sandbar Stream" }).click();
   await expect(page.getByText("Waiting for your first capture")).toBeVisible();
   entry.lastCaptureAt = Date.UTC(2026, 10, 27, 15);
   entry.expiresAt = 1;
-  await page.getByRole("button", { name: "Manage Sandbar Stream" }).click();
+  await page
+    .getByRole("button", { name: "Manage connection for Sandbar Stream" })
+    .click();
   await expect(header).toHaveCount(0);
   await expect(dialog.getByText("Key expired.")).toBeVisible();
   await dialog
@@ -148,7 +150,7 @@ test("Stream setup copies a private header once, replaces an expired key without
   await expect(dialog.getByRole("alert")).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText(/^Last capture Nov 28, 2026/)).toBeVisible();
+  await expect(page.getByText(/^Last capture: Nov 28, 2026/)).toBeVisible();
   plan = "free";
   await page.reload();
   await expect(dialog).toBeVisible();
@@ -208,7 +210,7 @@ test("Voicenotes copies a single private receiver URL and never reveals it on re
   });
   await page.goto("/settings#voicenotes");
   const open = page.getByRole("button", {
-    name: "Set up or manage Voicenotes",
+    name: "Voicenotes setup",
   });
   const dialog = page.getByRole("dialog", { name: "Voicenotes" });
   await open.click();
@@ -247,7 +249,9 @@ async function mountDialog(page: Page) {
     (route) => route.fulfill({ json: [] }),
   );
   await page.goto("/settings#capture-keys");
-  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Manage API keys", exact: true })
+    .click();
 }
 
 test("API keys select permissions and expiry, reveal once, copy, and clear on close", async ({
@@ -340,7 +344,9 @@ test("API keys select permissions and expiry, reveal once, copy, and clear on cl
   });
   await expect(access.getByText("My iPhone", { exact: true })).toBeVisible();
   await expect(access).toContainText("Read and write");
-  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Manage API keys", exact: true })
+    .click();
   await expect(page.getByLabel("New API key")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "30 days", exact: true }),
@@ -463,7 +469,9 @@ test("API keys retry failures, rotate with confirmation, and revoke", async ({
     { id: "phone", expiry: "90d" },
   ]);
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Manage API keys", exact: true })
+    .click();
   await expect(page.getByLabel("New API key")).toHaveCount(0);
   await page.getByRole("button", { name: "Revoke Phone" }).click();
   await page
@@ -525,7 +533,7 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
   await expect(personalKeys.getByText("No API keys yet.")).toBeVisible();
   await access.click();
   await page.getByRole("button", { name: "Set up connections" }).click();
-  await page.getByRole("button", { name: "Set up Apple Shortcut" }).click();
+  await page.getByRole("button", { name: "Set up shortcut" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Apple Shortcut" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
@@ -635,19 +643,21 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
     personalKeys.getByText("My phone", { exact: true }),
   ).toBeVisible();
   await access.click();
-  await page.getByRole("button", { name: "Set up Apple Shortcut" }).click();
+  await page.getByRole("button", { name: "Set up shortcut" }).click();
   await expect(dialog).toBeVisible();
   await dialog
     .getByRole("link", { name: "Manage API keys in Settings" })
     .click();
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/settings#capture-keys$/);
-  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Manage API keys", exact: true })
+    .click();
   const manager = page.getByRole("dialog", { name: "API keys" });
   await expect(manager.getByText("My phone", { exact: true })).toBeVisible();
   await expect(manager.getByLabel("New API key")).toHaveCount(0);
   await manager.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Set up Apple Shortcut" }).click();
+  await page.getByRole("button", { name: "Set up shortcut" }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("New API key")).toHaveCount(0);
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
@@ -698,7 +708,7 @@ test("Apple Shortcut creation errors preserve input and pending creation cannot 
   });
   await page.goto("/settings");
   await page.getByRole("button", { name: "Set up connections" }).click();
-  await page.getByRole("button", { name: "Set up Apple Shortcut" }).click();
+  await page.getByRole("button", { name: "Set up shortcut" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Apple Shortcut" });
   await dialog.getByRole("button", { name: "90 days", exact: true }).click();
   await dialog.getByRole("button", { name: "Create key" }).click();

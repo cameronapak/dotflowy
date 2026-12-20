@@ -106,7 +106,11 @@ import {
   type EditorFeature,
   type EmptyDaysMode,
 } from "../data/editor-features";
-import { startCheckout, useMembership } from "../data/membership";
+import {
+  checkoutError,
+  startCheckout,
+  useMembership,
+} from "../data/membership";
 import { useNodeCount } from "../data/node-count";
 import {
   copyOutlineAsMarkdown,
@@ -131,7 +135,7 @@ export const Route = createFileRoute("/settings")({
 
 async function copyWholeOutlineMarkdown() {
   if (childrenOf(getTreeIndex(), null).length === 0) {
-    toast("Nothing to copy yet");
+    toast("Nothing to copy yet. Add a bullet first.");
     return;
   }
   await copyOutlineAsMarkdown(null);
@@ -140,7 +144,7 @@ async function copyWholeOutlineMarkdown() {
 function exportWholeOutlineOpml() {
   const index = getTreeIndex();
   if (childrenOf(index, null).length === 0) {
-    toast("Nothing to export yet");
+    toast("Nothing to export yet. Add a bullet first.");
     return;
   }
   exportOutlineAsOpml(null);
@@ -381,7 +385,7 @@ function UsageMeter() {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between text-sm">
-        <span className="text-muted-foreground">Nodes used</span>
+        <span className="text-muted-foreground">Bullets used</span>
         <span
           className={cn(
             "font-medium tabular-nums",
@@ -418,11 +422,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
       // error (e.g. the founding 50-seat 403) lands back here.
       await startCheckout(plan, annual);
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Couldn’t start checkout. Please try again.",
-      );
+      toast.error(error instanceof Error ? error.message : checkoutError);
       setBusy(false);
     }
   }
@@ -435,11 +435,11 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
         returnUrl: "/settings#billing",
       });
       if (error) {
-        toast.error("Couldn’t open the billing portal. Please try again.");
+        toast.error("Couldn’t open Stripe. Try again.");
         setBusy(false);
       }
     } catch {
-      toast.error("Couldn’t open the billing portal. Please try again.");
+      toast.error("Couldn’t open Stripe. Try again.");
       setBusy(false);
     }
   }
@@ -453,11 +453,11 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
         subscriptionId: activeSub(subs)?.stripeSubscriptionId ?? undefined,
       });
       if (error) {
-        toast.error("Couldn’t start cancellation. Please try again.");
+        toast.error("Couldn’t start cancellation. Try again.");
         setBusy(false);
       }
     } catch {
-      toast.error("Couldn’t start cancellation. Please try again.");
+      toast.error("Couldn’t start cancellation. Try again.");
       setBusy(false);
     }
   }
@@ -474,9 +474,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
   if (state === "error") {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl bg-card px-4 py-5 text-sm ring-1 ring-foreground/10">
-        <p className="text-muted-foreground">
-          We couldn’t load your plan right now.
-        </p>
+        <p className="text-muted-foreground">Couldn’t load your plan.</p>
         <Button variant="outline" size="sm" onClick={reload}>
           Try again
         </Button>
@@ -522,9 +520,9 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {giftEndsAt && !sub && (
               <p className="text-sm text-muted-foreground">
-                Pro is a gift until {formatBillingDate(giftEndsAt)}. No card,
-                subscription or automatic renewal. Afterward you return to Free;
-                your outline stays saved.
+                Enjoy Pro until {formatBillingDate(giftEndsAt)}. No card,
+                subscription, or automatic renewal. You’ll return to Free and
+                keep your outline.
               </p>
             )}
             {rewardMessage && (
@@ -532,18 +530,18 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
             )}
             {trialing && !sub.rewarded && sub.trialEnd && (
               <p className="text-sm text-muted-foreground">
-                Without a payment method, you return to Free when your trial
-                ends. Choose Continue Pro to add or update your payment method
-                in Stripe; Pro then continues at $5/month.
+                Without a payment method, you’ll return to Free when the trial
+                ends. Choose Continue Pro to add or update a payment method in
+                Stripe. Pro then renews at $5/month unless you cancel.
               </p>
             )}
             {trialing && sub.rewarded && sub.trialEnd && (
               <p className="text-sm text-muted-foreground">
-                Thank you for helping fix Dotflowy. Your 30 extra days are
-                included.{" "}
+                Thanks for helping fix Dotflowy. We’ve added 30 days to your
+                plan.{" "}
                 {sub.cancelAt || sub.cancelAtPeriodEnd
-                  ? "Billing stays canceled."
-                  : "Your existing plan is unchanged. A cardless trial still ends without renewal if you do not add a payment method. Stripe may label this extra time as a trial."}
+                  ? "Your cancellation still stands."
+                  : "Your existing plan hasn’t changed. Stripe may call the extra time a trial. If you started a trial without a card, it won’t renew unless you add a payment method."}
               </p>
             )}
             {paid && (sub?.cancelAtPeriodEnd || sub?.cancelAt) && (
@@ -586,8 +584,8 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
       {plan === "free" && <ProTrialOffer />}
       {giftEndsAt && !sub && (
         <p className="text-sm text-muted-foreground">
-          Subscribing to Pro is optional. Checkout carries your remaining gift
-          time forward, then your chosen plan renews unless you cancel.
+          Subscribing is optional. If you subscribe, you’ll keep your remaining
+          gift time. Your plan renews after that unless you cancel.
         </p>
       )}
 
@@ -608,18 +606,18 @@ function AccountSection() {
     <Section title="Account">
       <RowGroup>
         <SettingRow
-          title="Signed in"
+          title="Signed in as"
           description={session?.user.email ?? "…"}
           action={null}
         />
         <UpdateNotifications />
         <SettingRow
-          title="Connect Google"
-          description="Add Google sign-in to this account."
+          title="Google sign-in"
+          description="Use Google to sign in to this account."
           action={
             <Button variant="outline" size="sm" onClick={() => connectGoogle()}>
               <LinkIcon />
-              Connect
+              Connect Google
             </Button>
           }
         />
@@ -638,7 +636,7 @@ function AccountSection() {
         />
         <SettingRow
           title="Delete account"
-          description="Permanently delete your outline and account."
+          description="Permanently delete your account and outline, and cancel any active subscription."
           action={
             <Button
               variant="destructive"
@@ -646,7 +644,7 @@ function AccountSection() {
               onClick={() => setDeleteOpen(true)}
             >
               <TrashIcon />
-              Delete
+              Delete account…
             </Button>
           }
         />
@@ -688,7 +686,7 @@ function ConnectionsSection() {
   return (
     <Section
       title="Connections"
-      description="Use your outline from other apps, your terminal, or scripts."
+      description="Use Dotflowy with other apps, shortcuts, and scripts."
     >
       <Accordion
         multiple
@@ -705,7 +703,7 @@ function ConnectionsSection() {
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span>Set up</span>
               <span className="text-sm font-normal text-muted-foreground">
-                Connect a new app, terminal, or shortcut.
+                Connect an app, use the command line, or add an Apple Shortcut.
               </span>
             </span>
             <span
@@ -723,12 +721,12 @@ function ConnectionsSection() {
                   Connect apps (MCP)
                   <Badge variant="secondary">
                     {plan && !free
-                      ? "Included with your subscription"
-                      : "Included with Pro"}
+                      ? "Included in your plan"
+                      : "Pro and Founding"}
                   </Badge>
                 </span>
               }
-              description="Let Claude, Cursor, VS Code, ChatGPT, and more work with your outline."
+              description="Let apps like ChatGPT, Claude, Cursor, and VS Code search and edit your outline."
               action={
                 <Button
                   variant="outline"
@@ -738,7 +736,7 @@ function ConnectionsSection() {
                     free ? openMembership("connections") : setConnectOpen(true)
                   }
                 >
-                  {free ? "Unlock app connections" : "Set up"}
+                  {free ? "See plans" : "Set up apps"}
                 </Button>
               }
             />
@@ -749,44 +747,41 @@ function ConnectionsSection() {
                   Command line (CLI)
                   <Badge variant="secondary">
                     {canReadOutline
-                      ? "Included with your subscription"
+                      ? "Included in your plan"
                       : "Feedback on every plan"}
                   </Badge>
                 </span>
               }
-              description="Use Dotflowy from your terminal or scripts."
+              description="Send feedback from your terminal on any plan. With Pro or Founding, you can also work with your outline from the terminal or a script."
               action={
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label="Set up command line (CLI)"
                   disabled={plan === null}
                   onClick={() => setCliOpen(true)}
                 >
-                  Set up
+                  Set up CLI
                 </Button>
               }
             />
             <SettingRow
               icon={<SmartphoneIcon />}
-              title="Apple Shortcut"
-              description="Send text and links from other apps to today’s note with the share sheet on iPhone or Mac. Available on every plan."
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  Apple Shortcut <Badge variant="secondary">All plans</Badge>
+                </span>
+              }
+              description="Use the Share menu on your iPhone or Mac to send text and links to today’s note."
               action={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="Set up Apple Shortcut"
-                  onClick={openAppleShortcut}
-                >
-                  Set up
+                <Button variant="outline" size="sm" onClick={openAppleShortcut}>
+                  Set up shortcut
                 </Button>
               }
             />
             {free && (
               <p className="bg-card px-4 py-3 text-sm text-muted-foreground">
-                Outline access through connected apps and the CLI is included
-                with Pro and Founding. Try asking your AI app to organize
-                meeting notes, find an idea, or add a task to today.
+                With Pro or Founding, try asking a connected app to find an
+                idea, organize meeting notes, or add a task to today’s note.
               </p>
             )}
           </AccordionContent>
@@ -796,7 +791,7 @@ function ConnectionsSection() {
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span>Access</span>
               <span className="text-sm font-normal text-muted-foreground">
-                Review authorized apps and personal API keys.
+                See which apps and API keys have access to your outline.
               </span>
             </span>
             <span
@@ -826,19 +821,22 @@ function ConnectionsSection() {
 
 function DataSection() {
   return (
-    <Section title="Data" description="Import or export your entire outline.">
+    <Section
+      title="Data"
+      description="Bring notes into Dotflowy or take a copy of your outline with you."
+    >
       <RowGroup>
         <SettingRow
           icon={<FileUploadIcon />}
           title="Import OPML"
-          description="Bring in a Workflowy (or other) OPML export."
+          description="Import an OPML file from Workflowy or another app. We’ll add it under a new bullet at the bottom of your outline and leave your existing notes alone."
           action={
             <Button
               variant="outline"
               size="sm"
               onClick={() => openOpmlImport()}
             >
-              Import…
+              Choose OPML file…
             </Button>
           }
         />
@@ -852,21 +850,21 @@ function DataSection() {
               size="sm"
               onClick={exportWholeOutlineOpml}
             >
-              Export
+              Export OPML
             </Button>
           }
         />
         <SettingRow
           icon={<CopyIcon />}
           title="Copy as Markdown"
-          description="Copy your entire outline as a markdown list."
+          description="Copy your entire outline as a Markdown list to paste into another app."
           action={
             <Button
               variant="outline"
               size="sm"
               onClick={() => void copyWholeOutlineMarkdown()}
             >
-              Copy
+              Copy as Markdown
             </Button>
           }
         />
@@ -886,9 +884,7 @@ function useDailyOptions() {
     setSaving(true);
     void run()
       .catch(() =>
-        toast.error(
-          `Couldn’t save ${label}. Your previous setting was restored.`,
-        ),
+        toast.error(`Couldn’t save ${label}. Your previous setting is back.`),
       )
       .finally(() => setSaving(false));
   };
@@ -901,13 +897,13 @@ function DailyNotesOptions() {
     <>
       <SettingsOptionRow
         title="Week starts on"
-        description="Changes your Daily calendar and reorganizes its weeks."
+        description="Changing this regroups the days in your Daily calendar into new weeks."
       >
         <span aria-live="polite" className="contents">
           {preferences.weekStartSaving ? (
             <LoaderIcon
               className="size-4 animate-spin text-muted-foreground"
-              aria-label="Reorganizing Daily calendar"
+              aria-label="Updating your Daily calendar…"
             />
           ) : null}
         </span>
@@ -919,12 +915,12 @@ function DailyNotesOptions() {
             void setWeekStart(weekStart)
               .then(() =>
                 toast.success(
-                  `Weeks now start on ${weekStart === "sunday" ? "Sunday" : "Monday"}`,
+                  `Weeks now start on ${weekStart === "sunday" ? "Sunday" : "Monday"}.`,
                 ),
               )
               .catch(() =>
                 toast.error(
-                  "Couldn’t confirm the week start. Check your calendar and try again.",
+                  "Couldn’t confirm the first day of the week. Check your calendar and try again.",
                 ),
               );
           }}
@@ -935,12 +931,12 @@ function DailyNotesOptions() {
         />
       </SettingsOptionRow>
       <SettingsOptionRow
-        title="Week strip"
-        description="Show the week’s days above a daily note."
+        title="Show week strip"
+        description="Show the days of the week above each daily note."
       >
         <SettingsSwitchTarget>
           <Switch
-            aria-label="Week strip"
+            aria-label="Show week strip"
             checked={preferences.weekStrip}
             disabled={disabled}
             onCheckedChange={(on) =>
@@ -965,20 +961,20 @@ function ExternalEmbedsOption() {
       setRevokeFailed(!enabled);
       toast.error(
         enabled
-          ? "Couldn’t allow external embeds. External content remains off in this tab."
-          : "Couldn’t save the revocation. External embeds remain off in this tab; retry to update your account.",
+          ? "Couldn’t turn on external embeds. They’re still off in this tab."
+          : "Couldn’t turn off external embeds for your account. Try again.",
       );
     });
   };
   return (
     <>
       <SettingsOptionRow
-        title="Allow external embeds"
-        description="Automatically load supported providers on all devices signed in to your account. This sends requests to those providers, which may use cookies or tracking."
+        title="Load external embeds automatically"
+        description="When Embeds is on, load content from other sites on all your signed-in devices. Those sites may use cookies or track your activity."
       >
         <SettingsSwitchTarget>
           <Switch
-            aria-label="Allow external embeds"
+            aria-label="Load external embeds automatically"
             checked={preferences.externalEmbeds}
             disabled={!preferences.ready || preferences.externalEmbedsSaving}
             onCheckedChange={saveConsent}
@@ -990,15 +986,14 @@ function ExternalEmbedsOption() {
           role="alert"
           className="flex flex-wrap items-center gap-2 py-2 ps-8 pe-4 text-sm text-muted-foreground"
         >
-          Account permission could not be revoked. Other devices may still load
-          embeds.
+          Embeds are off in this tab. Other devices may still load them.
           <Button
             variant="ghost"
             size="sm"
             disabled={preferences.externalEmbedsSaving}
             onClick={() => saveConsent(false)}
           >
-            Retry revocation
+            Try again
           </Button>
         </div>
       )}
@@ -1019,31 +1014,35 @@ const PLUGINS: {
     id: "bible",
     anchor: "bible",
     name: "Bible references",
-    description: "Turn Scripture references into interactive passage chips.",
+    description:
+      "Turn references like John 3:16 into links to the passage on route.bible.",
     off: "References stay as plain text.",
   },
   {
     id: "daily",
     anchor: "daily",
     name: "Daily notes",
-    description: "A place for each day, with Today and calendar navigation.",
-    off: "Your existing notes stay in your outline.",
+    description:
+      "Open Today to write about your day, or pick another date on the calendar.",
+    off: "Your daily notes stay in your outline.",
     Options: DailyNotesOptions,
   },
   {
     id: "embeds",
     anchor: "embeds",
     name: "Embeds",
-    description: "Show supported external resources as embed nodes.",
-    off: "Embed nodes stay as usable links.",
+    description:
+      "View supported videos, posts, and other content right in your outline.",
+    off: "Your embeds still work as links.",
     Options: ExternalEmbedsOption,
   },
   {
     id: "focusSessions",
     anchor: "focus",
     name: "Focus sessions",
-    description: "A timer for one node at a time, with Pomodoro breaks.",
-    off: "The timer and its commands stop appearing.",
+    description:
+      "Set a timer for one bullet at a time, with Pomodoro breaks between rounds.",
+    off: "The timer and its commands are hidden.",
     Options: FocusSettings,
   },
 ];
@@ -1076,7 +1075,7 @@ function PluginsSection() {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              `Couldn’t save ${name.toLowerCase()}. Your previous setting was restored.`,
+              `Couldn’t save ${name}. Your previous setting is back.`,
             ),
           ),
         ),
@@ -1204,7 +1203,7 @@ function AppearanceSection() {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              `Couldn’t save ${label}. Your previous setting was restored.`,
+              `Couldn’t save ${label}. Your previous setting is back.`,
             ),
           ),
         ),
@@ -1226,8 +1225,8 @@ function AppearanceSection() {
                 Theme
                 <Badge variant="secondary">
                   {membership.state === "ready" && membership.plan !== "free"
-                    ? "Included with your subscription"
-                    : "Included with Pro"}
+                    ? "All themes included"
+                    : "More themes with Pro"}
                 </Badge>
               </div>
               <ResponsiveMenu title="Theme">
@@ -1325,21 +1324,21 @@ function AppearanceSection() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                   <p className="text-sm text-muted-foreground">
-                    This preview won’t change your saved theme.
+                    Your saved theme won’t change.
                   </p>
                   <Button
                     size="sm"
                     className="max-md:min-h-11"
                     onClick={() => openMembership("themes")}
                   >
-                    Unlock themes
+                    See plans
                   </Button>
                 </div>
               </div>
             ) : membership.plan === "free" ? (
               <p className="text-sm text-muted-foreground">
-                The default Dotflowy theme is free. You can preview other themes
-                before subscribing.
+                Dotflowy is the free theme. Preview any other theme before you
+                subscribe.
               </p>
             ) : null}
             {membership.state === "error" && (
@@ -1372,7 +1371,7 @@ function AppearanceSection() {
                   {
                     value: "system",
                     label: <MonitorIcon className="size-4" />,
-                    title: "System",
+                    title: "Match system",
                   },
                 ]}
               />
@@ -1382,7 +1381,7 @@ function AppearanceSection() {
             title="Show AI app icons"
             description={
               <span id="ai-app-icons-description">
-                Show which AI app created each node. Turn off to use a generic
+                See which AI app created a bullet. Turn this off to show a
                 sparkle instead.
               </span>
             }
@@ -1404,8 +1403,7 @@ function AppearanceSection() {
             title="Show indent guides"
             description={
               <span id="indent-guides-description">
-                Draw a faint line beside nested items, so you can trace each one
-                back to its parent.
+                Follow the faint lines to see which bullets belong together.
               </span>
             }
             action={
@@ -1487,7 +1485,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              "Couldn’t save the Allo font. Your previous setting was restored.",
+              "Couldn’t save the Allo font. Your previous setting is back.",
             ),
           ),
         ),
@@ -1544,7 +1542,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
         Effect.catch(() =>
           Effect.sync(() =>
             toast.error(
-              "Couldn’t save Sandbar Stream. Your previous setting was restored.",
+              "Couldn’t save Sandbar Stream. Your previous setting is back.",
             ),
           ),
         ),
@@ -1557,7 +1555,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
     <div id="experiments">
       <Section
         title="Experiments"
-        description="Try features in development across all your devices."
+        description="Try features we’re still working on. Your choices apply across your devices."
       >
         <Accordion
           multiple
@@ -1579,20 +1577,16 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
             title={
               <span className="flex flex-wrap items-center gap-2">
                 Sandbar Stream
-                <Badge variant="secondary">
-                  {plan && !free
-                    ? "Included with your subscription"
-                    : "Included with Pro"}
-                </Badge>
+                <Badge variant="secondary">Pro and Founding</Badge>
               </span>
             }
             description={
               <>
-                Send what you save in Stream to today’s Daily note.
+                Send what you save in Stream to today’s daily note.
                 <span className="mt-1 block text-xs">
-                  Turning this off hides setup. A connection keeps working until
-                  you disconnect it here or revoke its key under Connections →
-                  Access.
+                  Turning this off only hides setup. To stop captures, choose
+                  Manage connection → Disconnect or revoke the key under
+                  Connections → Access.
                 </span>
               </>
             }
@@ -1608,15 +1602,15 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
               description={
                 !stream
                   ? free
-                    ? "Available with Pro and Founding."
-                    : "Not set up yet."
+                    ? "Connect Stream with Pro or Founding."
+                    : "Stream isn’t connected yet."
                   : free
-                    ? "Captures paused. Subscription required."
+                    ? "Captures are paused. You’ll need Pro or Founding to resume."
                     : stream.expired
-                      ? "Key expired. Captures are missed until you replace it."
+                      ? "Your key expired. Replace it to receive new captures."
                       : stream.lastCaptureAt
-                        ? `Last capture ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(stream.lastCaptureAt)}`
-                        : "Waiting for your first capture"
+                        ? `Last capture: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(stream.lastCaptureAt)}`
+                        : "Waiting for your first capture."
               }
               action={
                 <Button
@@ -1624,10 +1618,10 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
                   size="sm"
                   aria-label={
                     stream
-                      ? "Manage Sandbar Stream"
+                      ? "Manage connection for Sandbar Stream"
                       : free
-                        ? "Unlock Sandbar Stream"
-                        : "Set up Sandbar Stream"
+                        ? "See plans for Sandbar Stream"
+                        : "Set up Stream"
                   }
                   disabled={plan === null}
                   onClick={() =>
@@ -1636,7 +1630,11 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
                       : setStreamOpen(true)
                   }
                 >
-                  {stream ? "Manage" : free ? "See plans" : "Set up"}
+                  {stream
+                    ? "Manage connection"
+                    : free
+                      ? "See plans"
+                      : "Set up Stream"}
                 </Button>
               }
             />
@@ -1645,7 +1643,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
           <CollapsibleSettingRow
             id="allo-font"
             title="Allo font"
-            description="Swap Geist for Allo, a friendly variable font, and tune its weight, roundness, and letter styles. Downloads about 200 KB on first load."
+            description="Try Allo instead of Geist. Adjust the weight, roundness, and letter shapes. The first download is about 200 KB."
             switchLabel="Try the Allo font"
             optionsLabel="Allo font options"
             checked={preferences.alloFont}
@@ -1662,8 +1660,8 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
             title="Day Stream"
             description={
               preferences.daily
-                ? "Scroll between Daily notes. Browsing empty days won’t create notes."
-                : "Turn on Daily notes in Plugins to use Day Stream."
+                ? "Scroll from one daily note to the next. Looking at an empty day won’t create a note."
+                : "Turn on Daily notes under Plugins to use Day Stream."
             }
             switchLabel="Try Day Stream"
             optionsLabel="Day Stream options"
@@ -1677,7 +1675,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
           >
             <SettingsOptionRow
               title="Empty days"
-              description="Show every day, group consecutive empty days, or skip them."
+              description="Show each empty day, group empty days in a row, or skip them."
             >
               <Segmented<EmptyDaysMode>
                 label="Empty days"
@@ -1688,7 +1686,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
                 }
                 options={[
                   { value: "show", label: "Show" },
-                  { value: "fold", label: "Fold" },
+                  { value: "fold", label: "Group" },
                   { value: "skip", label: "Skip" },
                 ]}
               />

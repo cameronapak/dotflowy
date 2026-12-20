@@ -30,28 +30,27 @@ export const ALLO_GLYPHS: readonly {
 }[] = [
   {
     tag: "ss01",
-    label: "Single-story a",
-    description: "Swaps the two-story a for the round, handwritten one.",
+    label: "Handwritten a",
+    description: "Use a round, handwritten lowercase a.",
     sample: "a",
   },
   {
     tag: "ss02",
-    label: "Disambiguation",
-    description:
-      "Gives I a serif, l a tail, 1 a foot, and 0 a slash, so they never look alike.",
+    label: "Distinct letters and numbers",
+    description: "Make I, l, 1, and 0 easier to tell apart.",
     sample: "Il10",
   },
   {
     tag: "ss03",
-    label: "Open figures",
-    description: "Draws open versions of 4, 6, and 9.",
+    label: "Open numbers",
+    description: "Use open shapes for 4, 6, and 9.",
     sample: "469",
   },
   {
     tag: "ss05",
     label: "Round dots",
     description:
-      "Keeps dots and comma heads round at low Roundness, where they would otherwise turn square.",
+      "Keep dots and comma heads round even when the font looks sharp.",
     sample: "ij!?",
     // The dots only differ at low roundness, so the sample shows it there.
     sampleRound: 0,

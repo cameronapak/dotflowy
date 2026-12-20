@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { useState } from "react";
 
-import { useMembership } from "../data/membership";
+import { checkoutError, useMembership } from "../data/membership";
 import { ChevronRightIcon } from "../lib/icons";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -29,29 +29,26 @@ export function ProTrialOffer() {
           Schema.Struct({ error: Schema.String }),
         ]),
       )(await response.json());
-      if (decoded._tag === "None")
-        throw new Error("Couldn't open trial checkout.");
-      const body = decoded.value;
-      if (!response.ok || "error" in body)
-        throw new Error(
-          "error" in body ? body.error : "Couldn't open trial checkout.",
-        );
-      window.location.assign(body.url);
-    } catch (cause) {
+      if (decoded._tag === "Some" && response.ok && "url" in decoded.value) {
+        window.location.assign(decoded.value.url);
+        return;
+      }
       setError(
-        cause instanceof Error
-          ? cause.message
-          : "Couldn't open trial checkout.",
+        decoded._tag === "Some" && "error" in decoded.value
+          ? decoded.value.error
+          : checkoutError,
       );
-      setBusy(false);
+    } catch {
+      setError(checkoutError);
     }
+    setBusy(false);
   }
   return (
     <Card appearance="soft" className="gap-2">
       <CardContent className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold tracking-tight">
-            Try Pro for free
+            Try Pro free for 14 days
           </h3>
           <p className="text-muted-foreground">No card required.</p>
         </div>
@@ -62,15 +59,15 @@ export function ProTrialOffer() {
           disabled={busy}
           onClick={() => void start()}
         >
-          {busy ? "Opening trial checkout…" : "Start 14-day Pro trial"}
+          {busy ? "Opening Stripe checkout…" : "Start 14-day Pro trial"}
           <ChevronRightIcon data-icon="inline-end" />
         </Button>
       </CardContent>
       <CardContent className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground">
-          Complete setup in Stripe. Without a payment method, you return to Free
-          after 14 days. With a saved or added card, Pro renews at $5/month
-          after the trial unless you cancel.
+          Finish setup in Stripe. After 14 days, you’ll return to Free if you
+          don’t have a payment method on file. With a saved or added card, Pro
+          renews at $5/month unless you cancel.
         </p>
         {error && (
           <p role="alert" className="text-sm text-destructive">

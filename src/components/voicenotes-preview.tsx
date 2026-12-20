@@ -66,10 +66,10 @@ export function VoicenotesPreview({ plan }: { plan: PlanName | null }) {
         <AudioWaveIcon className="size-7 shrink-0 text-muted-foreground" />
         <span className="flex flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
-            Voicenotes <Badge variant="secondary">Pro</Badge>
+            Voicenotes <Badge variant="secondary">Pro and Founding</Badge>
           </span>
           <span className="font-normal text-muted-foreground">
-            Save Main Points or a Summary in today’s Daily note.
+            Save Main Points or a Summary from Voicenotes in today’s daily note.
           </span>
         </span>
       </AccordionTrigger>
@@ -98,11 +98,11 @@ export function VoicenotesPreview({ plan }: { plan: PlanName | null }) {
             />
           </div>
           <div className="text-muted-foreground">
-            Find these notes with <strong>from:voicenotes</strong> or select the
-            waveform beside a note.
+            To find your Voicenotes, search for <strong>from:voicenotes</strong>{" "}
+            or select the waveform beside a note.
           </div>
           <Button disabled={plan === null} onClick={() => setOpen(true)}>
-            Set up or manage Voicenotes
+            Voicenotes setup
           </Button>
           <a
             className="w-fit"

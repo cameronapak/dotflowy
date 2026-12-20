@@ -1324,10 +1324,12 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   await page.screenshot({ path: info.outputPath("authorized-apps.png") });
   page.once("dialog", (dialog) => dialog.accept());
   await page
-    .getByRole("button", { name: "Revoke Local review client" })
+    .getByRole("button", { name: "Revoke access for Local review client" })
     .click();
   await expect(
-    connections.getByRole("button", { name: "Revoke Local review client" }),
+    connections.getByRole("button", {
+      name: "Revoke access for Local review client",
+    }),
   ).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("revoked.png") });
   expect(
@@ -1355,7 +1357,9 @@ test("MCP sign-in requires consent and Settings revokes the issued grant", async
   const keyNotice = "This admin key can also read the feedback inbox";
   const openKeys = async () => {
     await page.goto(`${origin}/settings#capture-keys`);
-    await page.getByRole("button", { name: "Manage", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Manage API keys", exact: true })
+      .click();
     await expect(page.getByRole("heading", { name: "API keys" })).toBeVisible();
   };
   await openKeys();

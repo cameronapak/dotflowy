@@ -102,14 +102,15 @@ export function TypefacePicker({ value }: { value: Typeface }) {
         aria-label="Sample outline"
         className="typeface-sample flex flex-col gap-1 rounded-lg bg-background p-3 ring-1 ring-foreground/5"
       >
-        <li>Plan the weekend trip -&gt; Lake Bemidji</li>
-        <li className="nested">Pack 4 sleeping bags, 6 lanterns, 1 big tent</li>
+        <li>Weekend trip to Lake Bemidji</li>
+        <li className="nested">
+          Pack 4 sleeping bags, 6 lanterns, and 1 big tent
+        </li>
         <li className="nested text-muted-foreground line-through">
-          Book the cabin (Fri 9:30)
+          Book the cabin by Friday at 9:30
         </li>
         <li>
-          <strong>Ideas</strong> for Sunday: pancakes, a long walk,{" "}
-          <em>naps</em>
+          <strong>Sunday ideas</strong>: pancakes, a long walk, <em>naps</em>
         </li>
       </ul>
       <Knob
@@ -134,8 +135,7 @@ export function TypefacePicker({ value }: { value: Typeface }) {
         <div>
           <div className="text-sm font-medium">Letter styles</div>
           <p className="text-sm text-muted-foreground">
-            Allo draws a few letters two ways. Each switch trades the usual
-            shape, on the left, for the one on the right.
+            Choose how Allo draws these letters, numbers, and marks.
           </p>
         </div>
         <ul aria-label="Letter styles" className="flex flex-col gap-1">

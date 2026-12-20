@@ -819,21 +819,24 @@ test("failed revocation stays locally off and Settings retries revocation, not a
   // The anchor opens Embeds' options, as the Cmd+K permission action does.
   await page.goto("/settings#embeds");
   const permission = page.getByRole("switch", {
-    name: "Allow external embeds",
+    name: "Load external embeds automatically",
   });
   await permission.waitFor({ state: "visible" });
   await expect(permission).toBeChecked();
   await permission.click();
   await expect(permission).not.toBeChecked();
   await expect(
-    page.getByRole("button", { name: "Retry revocation" }),
+    page.getByRole("alert").getByRole("button", { name: "Try again" }),
   ).toBeVisible();
   await page.screenshot({
     path: ".amp/in/artifacts/embed-settings-revoke.png",
     fullPage: true,
   });
   reject = false;
-  await page.getByRole("button", { name: "Retry revocation" }).click();
+  await page
+    .getByRole("alert")
+    .getByRole("button", { name: "Try again" })
+    .click();
   await expect(permission).toBeEnabled();
   expect(saved).toEqual([false, false]);
   await openSeededOutline(page, { anchorId: "media" });
