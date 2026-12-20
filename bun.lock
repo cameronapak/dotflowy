@@ -33,7 +33,7 @@
         "cmdk": "^1.1.1",
         "cnfast": "^0.2.0",
         "cuelume": "^0.2.8",
-        "effect": "4.0.0",
+        "effect": "4.2.1",
         "fuse.js": "^7.5.0",
         "grab-bcv": "^0.1.8",
         "motion": "^13.3.0",
@@ -52,6 +52,7 @@
         "@changesets/cli": "^3.0.3",
         "@changesets/parse": "1.0.0",
         "@cloudflare/workers-types": "^5.20260916.1",
+        "@effect/tsgo": "0.79.0",
         "@oxlint/plugins": "1.92.0",
         "@playwright/test": "^1.63.0",
         "@rolldown/plugin-babel": "0.2.4",
@@ -67,7 +68,6 @@
         "husky": "^9.1.7",
         "lint-staged": "^17.5.1",
         "miniflare": "5.20260915.0-alpha",
-        "opensrc": "^0.7.3",
         "outtrue": "1.1.0",
         "tailwindcss": "^4.3.3",
         "typescript": "^7.0.2",
@@ -224,6 +224,22 @@
     "@dotenvx/dotenvx": ["@dotenvx/dotenvx@1.75.1", "", { "dependencies": { "@dotenvx/primitives": "^0.8.0", "commander": "^11.1.0", "conf": "^10.2.0", "dotenv": "^17.2.1", "enquirer": "^2.4.1", "env-paths": "^2.2.1", "execa": "^5.1.1", "fdir": "^6.2.0", "ignore": "^5.3.0", "object-treeify": "1.1.33", "open": "^8.4.2", "picomatch": "^4.0.4", "systeminformation": "^5.22.11", "undici": "^7.11.0", "which": "^4.0.0", "yocto-spinner": "^1.1.0" }, "bin": { "dotenvx": "src/cli/dotenvx.js" } }, "sha512-/BITOC9dmS/edY2zQwZNicQ059O6RKabtQfyEafV0nGtfYRNHYy1DIPiYVcov40+tob9hfmBnbR963dS+EQ1DQ=="],
 
     "@dotenvx/primitives": ["@dotenvx/primitives@0.8.0", "", {}, "sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg=="],
+
+    "@effect/tsgo": ["@effect/tsgo@0.79.0", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.79.0", "@effect/tsgo-darwin-x64": "0.79.0", "@effect/tsgo-linux-arm": "0.79.0", "@effect/tsgo-linux-arm64": "0.79.0", "@effect/tsgo-linux-x64": "0.79.0", "@effect/tsgo-win32-arm64": "0.79.0", "@effect/tsgo-win32-x64": "0.79.0" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-+9FsYe09SKjfN1SGisNFQpmg8D2pR/n/hVpswrS0NSP8ehJMKMG215/JyBYFPGQsLyYjm48u4FPuY4m3IrnXcg=="],
+
+    "@effect/tsgo-darwin-arm64": ["@effect/tsgo-darwin-arm64@0.79.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-8g36Kk9yACuKv4NX6+sZzjv3OdPRkmsE7WFkjZl6K3Y9Rh78AQ6QzoSto3qntpWM7502RbZ2aeGyy88e2ZOhZw=="],
+
+    "@effect/tsgo-darwin-x64": ["@effect/tsgo-darwin-x64@0.79.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-DLoBI76Hk8+BK/V7rp+rAsx2p7HW5aQhTiWQK5eib73IYOzNjlNNlK/kQBSBXEtSr53nv7ObcUTuOpZIT7UuWg=="],
+
+    "@effect/tsgo-linux-arm": ["@effect/tsgo-linux-arm@0.79.0", "", { "os": "linux", "cpu": "arm" }, "sha512-a8KtJXcswIYpGLJUK4GvBkmXgZV9qDIvSyCSvzHpxCkuzjCEvUfZAVt8h/vQO9EXaHcPG/8/I9s5jz8PkTN+WQ=="],
+
+    "@effect/tsgo-linux-arm64": ["@effect/tsgo-linux-arm64@0.79.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-m0bMIocyDvzofpUtHA27fIV9lz7vjKueb1MNU1PoQOf0Zvm4wdUhiAqo0wRsYMgLnZRwhySn+tEkpan3MzGZhg=="],
+
+    "@effect/tsgo-linux-x64": ["@effect/tsgo-linux-x64@0.79.0", "", { "os": "linux", "cpu": "x64" }, "sha512-gzbCDoTibVHeJwSwgigaK0rwcMnxG13l1o0detpJfZ+82rXRr1qZAPvvXrMJI6AruD2MUUX7YBRDxJ+Lo1JPPA=="],
+
+    "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.79.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-ClfSLKFAHUxcx6QwrVxLXxN7BU+Yp9v+X0Enjps9PKHYOZDvVlKKAa2/Wtehlsj9xP95byIEZrc0TmRK+ldACg=="],
+
+    "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.79.0", "", { "os": "win32", "cpu": "x64" }, "sha512-ks/2YurLlS4YiSizksaiqEcEoGzsBTMzubnfIFA0ezZZzEmltncgPRXdUU7mOOGRD3ohCcpKA86xkMaX+0qQDg=="],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.2", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A=="],
 
@@ -823,7 +839,7 @@
 
     "dotenv": ["dotenv@17.4.2", "", {}, "sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw=="],
 
-    "effect": ["effect@4.0.0", "", {}, "sha512-ooc1TG5t+FfzgYnFz2ff6BBKyZ7EwBRVXC7c4RhQUAD6/TZ2gTXXMeb4WX7a19ozQo4J73/QW+S00YAIresoMQ=="],
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.491", "", {}, "sha512-zMOQrvaTekJMwENqx1Rnyl3qieqGxIui5CRu9g6ktKzQ/T54fq0Qfr3V/SEhGrkStWI3eYMSzMN4rbyFwfQSzA=="],
 
@@ -1052,8 +1068,6 @@
     "onetime": ["onetime@5.1.2", "", { "dependencies": { "mimic-fn": "^2.1.0" } }, "sha512-kbpaSSGJTWdAY5KPVeMOKXSrPtr8C8C7wodJbcsd51jRnmD+GZu8Y0VoU6Dm5Z4vWr0Ig/1NKuWRKf7j5aaYSg=="],
 
     "open": ["open@11.0.4", "", { "dependencies": { "default-browser": "^5.5.1", "define-lazy-prop": "^3.0.0", "is-in-ssh": "^1.0.0", "is-inside-container": "^1.0.0", "powershell-utils": "^0.2.1", "wsl-utils": "^1.0.0" } }, "sha512-++Zlftm0kVLPmzC06t6epuWmcRMDbI4z5P3NNX979WA/k23+NtSOynEGzsVfZwguKw2mi5umVgnBlJQMwRz4Pg=="],
-
-    "opensrc": ["opensrc@0.7.3", "", { "bin": { "opensrc": "bin/opensrc.js" } }, "sha512-REvdS9CG2q1KW6fiyLQkZgrhvNykARJCbigDF7vJOskGwqamwF74OzHRbgblZ7YlRkaLc7CTOsUMfnxw+NW83A=="],
 
     "ora": ["ora@8.2.0", "", { "dependencies": { "chalk": "^5.3.0", "cli-cursor": "^5.0.0", "cli-spinners": "^2.9.2", "is-interactive": "^2.0.0", "is-unicode-supported": "^2.0.0", "log-symbols": "^6.0.0", "stdin-discarder": "^0.2.2", "string-width": "^7.2.0", "strip-ansi": "^7.1.0" } }, "sha512-weP+BZ8MVNnlCm8c0Qdc1WSWq4Qn7I+9CJGm7Qali6g44e/PUzbjNqJX5NJ9ljlNMosfJvg1fKEGILklK9cwnw=="],
 

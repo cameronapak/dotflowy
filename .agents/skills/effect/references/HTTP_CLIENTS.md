@@ -2,14 +2,11 @@
 
 Use this when writing outgoing HTTP calls, Effect HttpClient adapters, status classification, HTTP retries, or rate limiting.
 
-Use Effect HTTP client modules for outgoing HTTP in app/provider code:
+Use Effect HttpClient for outgoing HTTP. Start with `$(bun run effect:src)/ai-docs/src/50_http-client/10_basics.ts` for client transforms, response decoding and the fetch transport.
 
-- `effect/unstable/http/HttpClient`
-- `effect/unstable/http/HttpClientRequest`
-- `effect/unstable/http/HttpClientResponse`
-- `effect/unstable/http/HttpClientError`
-
-Prefer Effect HttpClient in Effect application and provider code when its typed errors, layers, and transforms are useful. Raw `fetch` remains reasonable for browser or edge constraints, small adapters, platform transports, and libraries that intentionally avoid unstable Effect HTTP APIs.
+```ts
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+```
 
 ## Boundary Shape
 
@@ -60,7 +57,7 @@ Use operation-level `Effect.retry(...)` when retry depends on domain-specific ty
 
 ## Raw Fetch Exception
 
-Use raw `fetch` deliberately when implementing a platform transport, adapting an API that cannot use Effect HttpClient, or targeting a runtime/library boundary where the unstable Effect HTTP modules are not an appropriate dependency.
+Use raw `fetch` when implementing a platform transport or adapting an API that cannot use Effect HttpClient. Preserve platform security checks such as redirect validation.
 
 If a temporary raw `fetch` boundary is unavoidable, keep it inside an adapter service and still use Effect boundary discipline.
 

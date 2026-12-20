@@ -5,7 +5,7 @@ status: accepted
 # The sync socket is an Effect scoped resource
 
 **Decision.** `src/data/realtime.ts` is an Effect program, not a hand-rolled WebSocket state machine.
-The socket is `Socket.makeWebSocket` (Effect's injectable WebSocket, `effect/unstable/socket`) wrapped
+The socket is `Socket.makeWebSocket` (Effect's injectable WebSocket, `effect/socket`) wrapped
 in a self-recursive reconnect loop, surfaced to `collection.ts` as a `Stream<SyncEvent>`. One
 long-lived fiber on a shared app runtime (`src/data/runtime.ts`, `appRuntime`) consumes that stream
 and folds each frame into the TanStack DB sync primitives. The producer is pure — it has no knowledge
@@ -69,9 +69,7 @@ contain frame data or raw errors and are disabled in release builds.
 - **A frame applies one async hop later** (WS → queue → `runForEach` → `Effect.sync`) than the old
   synchronous `onMessage`. Order and delivery are preserved (FIFO queue + sequential `runForEach`);
   `atomic-structural-writes.spec.ts` (echo timing) is the gate that proves it harmless.
-- **New dependency surface: `effect/unstable/socket`.** The `unstable/` namespace can churn across
-  betas (we pin `effect@4.0.0-beta.90`). It's a single import behind the `Stream` producer, mirrored in
-  the effect-smol source (fetched via `bunx opensrc path Effect-TS/effect-smol`); if it churns, the blast radius is one module.
+- **New dependency surface: `effect/socket`.** Keep WebSocket construction behind the `Stream` producer so changes to the unstable API stay local. See `$(bun run effect:src)/src/socket/Socket.ts`.
 - **One shared `ManagedRuntime` (`appRuntime`) now exists** as the home for long-lived Effect fibers.
   It's the backbone every subsequent Effect slice forks onto, provisioned by one growing service layer.
 - **Frame decoding is now Schema-validated (later pass, done).** `decodeFrame` originally did

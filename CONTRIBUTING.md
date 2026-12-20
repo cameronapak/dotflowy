@@ -551,8 +551,8 @@ without modifying installed tools. It catches valid TypeScript that fails to
 run an Effect, including a discarded call or `yield` where `yield*` is needed.
 CI runs it against the app, Worker, and unit and CLI test programs; warnings
 and style suggestions are not gating. To run it locally, first install CLI deps
-with `bun install --cwd cli --frozen-lockfile`; the first run downloads the
-diagnostic binary into Bun's cache.
+with `bun install --cwd cli --frozen-lockfile`. The root frozen install supplies
+both the diagnostic binary and Effect's source and examples.
 
 When changing checkers, compare project-owned file membership and introduce a
 deliberate type error in each program (app, Worker, unit tests, e2e, landing,
@@ -575,7 +575,25 @@ Linux WebKit does not reproduce the iPhone keyboard or safe-area behavior.
 
 ### Focused Effect feedback
 
-When changing Effect code, capture advisory diagnostics before editing and rerun the same scope afterward. Keep the errors-only `bun run check:effect` gate; the advisory scan exposes warnings and suggestions for review without making them failures.
+After `bun install --frozen-lockfile`, run `root=$(bun run effect:src)` and read `"$root/AGENTS.md"`. Follow its links into `ai-docs/src/` and check the implementation in `src/` under that same root. For example, `src/http/HttpClient.ts` marks APIs unstable and `ai-docs/src/50_http-client/10_basics.ts` shows the public import from `effect/http`. See [ADR 0040](./docs/adr/0040-effect-source-via-opensrc.md) for release-matched upstream tests.
+
+`bun run effect:review --file src/data/effect-bridge.ts` prints JSON from the same locked `@effect/tsgo` and plugin configuration as CI. It includes warnings and suggestions for review. Only errors fail the check.
+
+To try the checker without editing application code, run this disposable example from the repository root. The first scan should report `floatingEffect` and exit 1 because the log never runs. The second should exit 0 after `yield*` runs the log.
+
+```sh
+(
+  mkdir -p .amp/in/orb-backup || exit 1
+  dir=$(mktemp -d .amp/in/orb-backup/effect-review.XXXXXX) || exit 1
+  trap 'rm -f "$dir/example.ts"; rmdir "$dir"' EXIT
+  for prefix in '' 'yield* '; do
+    printf 'import { Effect } from "effect";\nexport const save = Effect.gen(function* () {\n  %sEffect.log("saved");\n});\n' "$prefix" > "$dir/example.ts"
+    status_code=0
+    bun run effect:review --file "$dir/example.ts" || status_code=$?
+    echo "exit=$status_code"
+  done
+)
+```
 
 From the repository root, set `target` to the source file you will change and run this block with `phase=before`. After editing, run it again with `phase=after`, keeping the target and plugin options unchanged. Use a task-specific output directory so another task's captures stay intact. If you already edited without a baseline, say that the before capture is unavailable rather than claiming a before/after improvement.
 
@@ -585,18 +603,16 @@ target=src/data/effect-bridge.ts
 out=.amp/in/orb-backup/effect-review
 mkdir -p "$out"
 exit_code=0
-bun scripts/heavy-lane.ts bunx --package @effect/tsgo@0.70.0 \
-  effect-tsgo diagnostics --file "$target" --format json --list-files \
-  --lspconfig '{"name":"@effect/language-service","diagnostics":true}' \
+bun run effect:review --file "$target" \
   > "$out/$phase.json" 2> "$out/$phase.stderr" || exit_code=$?
 printf '%s\n' "$exit_code" > "$out/$phase.exit"
 printf 'Effect diagnostics exit=%s; output=%s\n' "$exit_code" "$out/$phase.json"
 ```
 
-Keep the CLI version and inline plugin options aligned with `scripts/check-effect.ts`. Our tsconfigs do not enable the plugin, so omitting `--lspconfig` can skip checking. Omitting `--severity error` exposes all enabled severities, not rules that are off by default. Leave `--strict` off: warnings remain advisory, while Effect errors still return a nonzero status. The `.exit` file records that status even though the block continues so you can inspect the result; read `.stderr` if execution fails or JSON is missing.
+The `.exit` file records the status even though the block continues. Read `.stderr` if execution fails or JSON is missing. Run `bun run effect-tsgo --version` to identify the tool. Use exactly one scope per scan.
 
 - **Check coverage first.** Read `summary.filesChecked`, `totalFiles`, and `filesWithoutPlugin`, then the `files` list and its detected/supported Effect versions. Confirm the intended files were checked with a supported version and no plugin skips. A zero exit status alone is insufficient.
-- **Choose the owning program.** `--file` checks that file, not every dependency or consumer. For test files, shared changes, or program-specific types, replace `--file "$target"` with `--project tsconfig.test.json`, `--project worker/tsconfig.json`, or the other owning tsconfig, then inspect findings on the touched paths. Combining `--file` and `--project` adds the project's files; it does not filter to the file. The regular gate covers app, Worker, unit tests, and CLI source/tests. Use an owning project or a focused file scan for Effect code elsewhere, such as e2e or standalone scripts, and confirm membership rather than assuming coverage.
+- **Choose the owning program.** `--file` checks only that file. For test files, shared changes or program-specific types, run `bun run effect:review --project tsconfig.test.json` or substitute the owning tsconfig. Inspect findings on touched paths and affected consumers. The regular gate covers app, Worker, unit tests and CLI source/tests. Scan other Effect code, such as e2e or standalone scripts, separately.
 - **Compare findings, not offsets.** Compare before/after entries by file, rule `name`, and `message`; line numbers can move. Inspect new or changed findings on touched paths, including shared consumers when applicable. Prioritize schema acceptance, error-channel specificity, and runtime/lifetime boundaries. Suggestions about spelling or unstable APIs are not proof of a bug. Check the surrounding contract before changing an intentional throw adapter, `waitUntil` boundary, or guarded sync decoder; record why retained findings are acceptable. JSON provides source ranges and explanations, not automatic edits.
 - **Close the loop.** Run `bun run check:effect`, the affected ordinary typechecks, and behavioral tests for the change. Report the scope and tool version, before/after findings and exit statuses, which checks passed or failed, retained findings with reasons, coverage gaps, and the next action (or none). Separate checks you ran from checks you could not run. Diagnostics mode emits only Effect findings, not ordinary TypeScript errors; a clean scan does not establish persistence, cancellation, concurrency, authorization, or product behavior. Those still need tests and review.
 
@@ -793,12 +809,7 @@ fails rather than moving a conflicting tag.
 - **Skills first.** Use matching skills already listed in context. If none
   matches, run `bunx @tanstack/intent@latest list` once and load a relevant skill
   if one fits (see the Skill Loading block in `AGENTS.md`).
-- **The typed-error channel in Effect is the error model.** Effect v4 source
-  comes via opensrc — `bunx opensrc path Effect-TS/effect-smol` prints a
-  machine-global cached copy (`bun run setup` pre-warms it). Read from it,
-  never import from it; app/worker code imports `effect` from npm. Read the
-  fetched repo's `AGENTS.md` before writing Effect. `kv-api.ts` must keep
-  throwing — TanStack DB rolls back on throw.
+- **The typed-error channel in Effect is the error model.** See [focused Effect feedback](#focused-effect-feedback) for source and diagnostics. `kv-api.ts` must keep throwing because TanStack DB rolls back on throw.
 - **Plugins** live in `src/plugins/<name>/`; adding a feature is a folder plus one
   line in `src/plugins/index.ts` ([ADR 0001](./docs/adr/0001-plugin-architecture.md)).
 - **Structural edits are atomic; field edits are direct.** Tree-shape changes

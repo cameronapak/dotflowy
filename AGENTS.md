@@ -60,7 +60,7 @@ Use the matching local skills together when a change crosses boundaries. If a sk
 
 - Reproducing failures or writing, reviewing or pruning tests: [test-behaviour](./.agents/skills/test-behaviour/SKILL.md) and [testing rules](./CONTRIBUTING.md#testing). **A perf guard asserts a countable invariant.**
 - Test a user-visible failure no cheaper check catches, especially auth, destructive writes, retries, resolution and external formats. Extend an existing case first. Cover each behavior at the lowest layer that can reproduce it. For bug fixes, watch the regression test fail without the fix.
-- Effect code: [effect](./.agents/skills/effect/SKILL.md) and [focused Effect feedback](./CONTRIBUTING.md#focused-effect-feedback) for before/after diagnostics and verification. **The typed-error channel is the error model.** Keep `check:effect` as the errors-only gate. See [conventions](./CONTRIBUTING.md#conventions-worth-knowing) for opensrc and the `kv-api.ts` throw.
+- Effect code: load [effect](./.agents/skills/effect/SKILL.md) and read `$(bun run effect:src)/AGENTS.md` before editing. Use Effect for effectful work, including unstable APIs when they fit (ADR 0021). **The typed-error channel is the error model.** Run [effect:review before and after](./CONTRIBUTING.md#focused-effect-feedback), then `bun run check:effect`.
 - Code review: use `/code-review` when available. For auth, SSRF, Worker-to-DO trust or signup gates, use `/security-review` when available and check the [security model](./SECURITY_MODEL.md) directly.
 
 ## Billing
@@ -92,7 +92,6 @@ Apple-only signing workflow.
 The three blocks below are written by their own tools. The `:start` and `:end`
 markers are how each tool finds its block to replace. Never hand-edit inside
 them, and never drop the markers: without them the next run appends a duplicate.
-Neither fff nor codegraph reaches `~/.opensrc/`.
 
 <!-- intent-skills:start -->
 

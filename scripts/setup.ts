@@ -8,9 +8,6 @@
  *   3. Apply the local D1 schema via the existing `db:migrate:local` script
  *      (wrangler's migration apply is itself idempotent - re-running is a
  *      no-op).
- *   4. Warm the opensrc cache with the Effect v4 source (ADR 0040) so agents
- *      can read it offline. Failure-tolerant: setup must not die because
- *      GitHub was unreachable.
  *
  * Safe to re-run any time; never prints the generated secret.
  */
@@ -60,15 +57,7 @@ if (code !== 0) {
   process.exit(1);
 }
 
-log("warming the Effect v4 source cache (opensrc)...");
-const warm = Bun.spawn(["bunx", "opensrc", "fetch", "Effect-TS/effect-smol"], {
-  cwd: ROOT,
-  stdio: ["inherit", "inherit", "inherit"],
-});
-if ((await warm.exited) !== 0) {
-  log("opensrc fetch failed (offline?) - continuing; it fetches on first use");
-}
-
 log("Setup complete. Next:");
+log("  bun run effect:src  # installed Effect source, AGENTS.md and examples");
 log("  bun run cf:dev       # start the app (http://localhost:8787)");
 log("  bun run seed:user   # or sign up in the app");

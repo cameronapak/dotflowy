@@ -57,8 +57,8 @@
     "test:e2e:ui": "bun scripts/heavy-lane.ts playwright test --ui",
     "test:perf": "bun scripts/heavy-lane.ts playwright test e2e/day-stream.spec.ts e2e/zoom-perf.spec.ts e2e/virtualized-windowing.spec.ts --workers=1",
     "bench:outline": "bun e2e/outline-benchmark.ts",
-    "effect:src": "opensrc path Effect-TS/effect-smol",
-    "effect:src:update": "opensrc remove Effect-TS/effect-smol && opensrc fetch Effect-TS/effect-smol"
+    "effect:src": "bun -e 'console.log(require(\"node:path\").dirname(require.resolve(\"effect/package.json\")))'",
+    "effect:review": "bun scripts/heavy-lane.ts bun scripts/check-effect.ts --review"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -89,7 +89,7 @@
     "cmdk": "^1.1.1",
     "cnfast": "^0.2.0",
     "cuelume": "^0.2.8",
-    "effect": "4.0.0",
+    "effect": "4.2.1",
     "fuse.js": "^7.5.0",
     "grab-bcv": "^0.1.8",
     "motion": "^13.3.0",
@@ -108,6 +108,7 @@
     "@changesets/cli": "^3.0.3",
     "@changesets/parse": "1.0.0",
     "@cloudflare/workers-types": "^5.20260916.1",
+    "@effect/tsgo": "0.79.0",
     "@oxlint/plugins": "1.92.0",
     "@playwright/test": "^1.63.0",
     "@rolldown/plugin-babel": "0.2.4",
@@ -123,7 +124,6 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.5.1",
     "miniflare": "5.20260915.0-alpha",
-    "opensrc": "^0.7.3",
     "outtrue": "1.1.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",

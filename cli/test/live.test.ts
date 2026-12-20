@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,7 +10,7 @@ import { credentialStore } from "../src/credentials.js";
 
 // Explicit opt-in, loopback-only, and the seeded dev account only. Never production.
 test.skipIf(process.env.DOTFLOWY_LIVE_TEST !== "1")(
-  "real Worker: OAuth, every MCP tool, refresh, and logout",
+  "real Worker: OAuth consent, tool discovery, outline operations, refresh, and logout",
   async () => {
     const server = "http://localhost:8787";
     const directory = await mkdtemp(join(tmpdir(), "dotflowy-live-"));
@@ -59,29 +59,61 @@ test.skipIf(process.env.DOTFLOWY_LIVE_TEST !== "1")(
     };
     const cleanup: string[] = [];
     try {
-      let browser: Promise<void> | undefined;
+      const authorization = Promise.withResolvers<string>();
+      const browser = Effect.gen(function* () {
+        const url = yield* Effect.promise(() => authorization.promise);
+        const response = yield* Effect.promise((signal) =>
+          fetch(url, {
+            signal,
+            headers: { cookie, origin: server },
+            redirect: "manual",
+          }),
+        );
+        const location = response.headers.get("location");
+        expect(response.status).toBe(302);
+        if (!location) throw new Error("No consent page");
+        const consent = new URL(location, server);
+        expect(consent.origin).toBe(server);
+        expect(consent.pathname).toBe("/mcp-consent");
+        const decision = yield* Effect.promise((signal) =>
+          fetch(`${server}/api/auth/oauth2/consent`, {
+            signal,
+            method: "POST",
+            headers: {
+              cookie,
+              origin: server,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              consent_code: consent.searchParams.get("consent_code"),
+              accept: true,
+            }),
+          }),
+        );
+        expect(decision.ok).toBe(true);
+        const body = yield* Effect.promise(() => decision.json());
+        const { redirectURI } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ redirectURI: Schema.String }),
+        )(body);
+        const callback = new URL(redirectURI);
+        expect(callback.hostname).toBe("127.0.0.1");
+        expect(new URL(url).searchParams.get("redirect_uri")).toBe(
+          callback.origin + callback.pathname,
+        );
+        const result = yield* Effect.promise((signal) =>
+          fetch(callback, { signal }),
+        );
+        expect(result.ok).toBe(true);
+      });
       await Effect.runPromise(
-        login(
-          server,
-          directory,
-          true,
-          (url) => {
-            browser = (async () => {
-              const response = await fetch(url, {
-                headers: { cookie, origin: server },
-                redirect: "manual",
-              });
-              const location = response.headers.get("location");
-              expect(response.status).toBe(302);
-              if (!location) throw new Error("No OAuth callback");
-              expect(new URL(location).hostname).toBe("127.0.0.1");
-              expect((await fetch(location)).ok).toBe(true);
-            })();
-          },
-          false,
+        Effect.all(
+          [
+            login(server, directory, true, authorization.resolve, false),
+            browser,
+          ],
+          { concurrency: 2 },
         ),
       );
-      await browser;
       const store = credentialStore(directory, server);
       const saved = await Effect.runPromise(store.load());
       expect(Boolean(saved?.credential.refreshToken)).toBe(true);
@@ -101,6 +133,10 @@ test.skipIf(process.env.DOTFLOWY_LIVE_TEST !== "1")(
             .map((c) => c.tool)
             .filter((name) => name !== "list_feedback"),
           "get_pro_trial",
+          "refresh_embed",
+          "show_outline",
+          "show_search",
+          "show_today",
         ].sort(),
       );
       const marker = `CLI e2e ${crypto.randomUUID()}`;
@@ -116,16 +152,34 @@ test.skipIf(process.env.DOTFLOWY_LIVE_TEST !== "1")(
       expect(outline).not.toContain("private-spoiler");
       expect(text(await run(["search", marker]))).toContain(root);
       expect(
-        text(await run(["update", source, "--completed", "--task"])),
+        text(await run(["update", source, "--completed", "--task", "--yes"])),
       ).toContain("Updated");
       const mirror = nodeId(
         text(await run(["mirror", source, "--parent", root])),
       );
       expect(
         text(
-          await run(["move", mirror, "--parent", root, "--position", "first"]),
+          await run([
+            "move",
+            mirror,
+            "--parent",
+            root,
+            "--position",
+            "first",
+            "--yes",
+          ]),
         ),
       ).toContain("Moved");
+      const moved = text(await run(["outline", root])).split("\n");
+      const mirrorIndex = moved.findIndex((line) =>
+        line.includes(`id: ${mirror}`),
+      );
+      const sourceIndex = moved.findIndex((line) =>
+        line.includes(`id: ${source}`),
+      );
+      expect(mirrorIndex).toBeGreaterThanOrEqual(0);
+      expect(sourceIndex).toBeGreaterThan(mirrorIndex);
+      expect(moved[sourceIndex]).toContain("[x] source");
       expect(
         text(
           await run([
