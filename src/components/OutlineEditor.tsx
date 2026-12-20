@@ -2270,6 +2270,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       <div
         className="outline-scroll"
         ref={scrollRef}
+        onPointerDown={onDragSelectPointerDown}
         style={stream ? { overflowAnchor: "none" } : undefined}
       >
         {/* Tag chips live inside the bullets' contentEditable, so the click that
@@ -2285,7 +2286,6 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           onMouseDown={onContentMouseDown}
           onPointerDown={(e) => {
             onContentPointerDown(e);
-            onDragSelectPointerDown(e);
             onRowSwipePointerDown(e);
           }}
           onPointerUp={onContentPointerUp}

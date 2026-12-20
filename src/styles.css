@@ -1564,6 +1564,26 @@ h2 span.protection-indicator {
   }
 }
 
+.selection-marquee {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  border: 1px solid oklch(from var(--primary) l c h / 0.26);
+  background: oklch(from var(--primary) l c h / 0.04);
+}
+
+.selection-marquee .drag-pill {
+  border-radius: 9999px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+}
+
+/* Keep the actions menu out of the drag path without losing keyboard focus. */
+body.drag-selecting [data-selection-menu] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /*
  * Node multi-selection slab (ADR 0018). A contiguous run of selected sibling
  * roots + their subtrees reads as ONE rounded block. Each selected ROOT's `<li>`

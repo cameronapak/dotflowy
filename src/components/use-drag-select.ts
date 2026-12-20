@@ -9,9 +9,11 @@ import { isMirrorsEnabled } from "../data/flags";
 import { getOutlineScroller } from "../data/outline-scroll";
 import {
   clearSelection,
+  getSelectionRootIds,
   getSelectionState,
   selectSpan,
 } from "../data/selection-state";
+import { countSubtreeNodes } from "../data/tree";
 import { getTreeIndex } from "../data/tree-store";
 import {
   getViewFilter,
@@ -28,7 +30,7 @@ import { blocksCaret } from "../plugins/registry";
  * is the one sibling run the keyboard makes:
  *
  * - **Gutter drag.** A press on a row's empty space (indent, padding, right of
- *   the text) arms a vertical range drag from that row.
+ *   the text, or either outer margin) arms a vertical range drag from that row.
  * - **Text-drag promotion.** A native text drag stays text until the pointer
  *   enters another row; then the text range drops and whole nodes select.
  * - **Shift-click.** Extends from the selection's anchor, or from the row that
@@ -48,7 +50,7 @@ const SCROLL_MAX = 18;
 // Exact targets that count as a row's empty space. Matching the element itself
 // (not an ancestor) keeps badges, chips, and plugin controls out.
 const GUTTER =
-  "li.outline-node, .outline-row, .row-body, span.collapse-toggle, .outline-list, .outline-canvas";
+  'li.outline-node, .outline-row, .row-body, span.collapse-toggle, .outline-list, .outline-canvas, .outline-canvas-viewport, .outline-scroll > [role="region"], .outline-scroll';
 // Controls that own their own press.
 const IGNORE =
   "button, a, input, textarea, select, label, [data-selection-menu], [role='menu']";
@@ -61,7 +63,14 @@ interface DragSelectState {
   anchor: string;
   startX: number;
   startY: number;
+  startScrollTop: number;
+  lastX: number;
   lastY: number;
+  marquee: {
+    box: HTMLDivElement;
+    count: HTMLSpanElement;
+    roots: string[] | null;
+  } | null;
   keys: string[];
   active: boolean;
   raf: number | null;
@@ -107,13 +116,15 @@ function swallowNextClick() {
 export function useDragSelect() {
   const state = useRef<DragSelectState | null>(null);
 
-  const cleanup = useCallback(() => {
+  const cleanup = useCallback(function cleanup() {
     const s = state.current;
     if (!s) return;
     if (s.raf != null) cancelAnimationFrame(s.raf);
     document.removeEventListener("pointermove", s.move);
     document.removeEventListener("pointerup", s.up);
     document.removeEventListener("pointercancel", s.cancel);
+    window.removeEventListener("blur", cleanup);
+    s.marquee?.box.remove();
     document.body.classList.remove("drag-selecting");
     state.current = null;
   }, []);
@@ -127,6 +138,35 @@ export function useDragSelect() {
     window.getSelection()?.removeAllRanges();
     const key = keyAtY(s.keys, s.lastY);
     if (key) selectSpan(s.anchor, key);
+    if (s.marquee) {
+      const scroller = getOutlineScroller();
+      if (!scroller) return;
+      const bounds = scroller.getBoundingClientRect();
+      // Keep the origin on the pressed row as it scrolls behind the header.
+      const originY = s.startY + s.startScrollTop - scroller.scrollTop;
+      const top = Math.max(bounds.top, Math.min(originY, s.lastY));
+      const bottom = Math.min(bounds.bottom, Math.max(originY, s.lastY));
+      const { box, count } = s.marquee;
+      const style = box.style;
+      style.left = `${Math.min(s.startX, s.lastX)}px`;
+      style.top = `${top}px`;
+      style.width = `${Math.abs(s.lastX - s.startX)}px`;
+      style.height = `${Math.max(0, bottom - top)}px`;
+
+      // The actor keeps the same roots while the pointer stays in the run.
+      const roots = getSelectionRootIds();
+      if (roots !== s.marquee.roots) {
+        s.marquee.roots = roots;
+        count.textContent = `${countSubtreeNodes(getTreeIndex(), roots)} selected`;
+      }
+      const x = Math.max(0, Math.min(s.lastX, window.innerWidth));
+      const y = Math.max(0, Math.min(s.lastY, window.innerHeight));
+      count.style.left = `${x}px`;
+      count.style.top = `${y}px`;
+      const dx = window.innerWidth - x < 140 ? "calc(-100% - 14px)" : "18px";
+      const dy = window.innerHeight - y < 48 ? "calc(-100% - 12px)" : "12px";
+      count.style.transform = `translate(${dx}, ${dy})`;
+    }
   }, []);
 
   const tick = useCallback(
@@ -154,6 +194,15 @@ export function useDragSelect() {
     const s = state.current;
     if (!s) return;
     s.active = true;
+    if (s.mode !== "shift") {
+      const box = document.createElement("div");
+      box.className = "selection-marquee";
+      const count = document.createElement("span");
+      count.className = "drag-pill";
+      box.appendChild(count);
+      document.body.appendChild(box);
+      s.marquee = { box, count, roots: null };
+    }
     document.body.classList.add("drag-selecting");
     // Caret and selection are mutually exclusive (ADR 0018).
     if (document.activeElement instanceof HTMLElement)
@@ -162,10 +211,20 @@ export function useDragSelect() {
   }, [tick]);
 
   const begin = useCallback(
-    (e: ReactPointerEvent, anchor: string, mode: Mode) => {
+    (e: ReactPointerEvent, rowKey: string | null, mode: Mode) => {
+      const keys = buildVisibleRows(
+        getTreeIndex(),
+        getViewRootId(),
+        getViewIsHidden(),
+        getViewFilter(),
+        isMirrorsEnabled(),
+      ).map((row) => row.key);
+      const anchor = rowKey ?? keyAtY(keys, e.clientY);
+      if (!anchor) return;
       const move = (ev: PointerEvent) => {
         const s = state.current;
         if (!s || ev.pointerId !== s.pointerId) return;
+        s.lastX = ev.clientX;
         s.lastY = ev.clientY;
         if (!s.active) {
           if (
@@ -176,6 +235,7 @@ export function useDragSelect() {
           if (s.mode === "text" && keyAtY(s.keys, ev.clientY) === s.anchor)
             return;
           activate();
+          scroller.setPointerCapture(ev.pointerId);
         }
         update();
       };
@@ -191,20 +251,18 @@ export function useDragSelect() {
       const cancel = (ev: PointerEvent) => {
         if (ev.pointerId === state.current?.pointerId) cleanup();
       };
+      const scroller = e.currentTarget;
       state.current = {
         pointerId: e.pointerId,
         mode,
         anchor,
         startX: e.clientX,
         startY: e.clientY,
+        startScrollTop: scroller.scrollTop,
+        lastX: e.clientX,
         lastY: e.clientY,
-        keys: buildVisibleRows(
-          getTreeIndex(),
-          getViewRootId(),
-          getViewIsHidden(),
-          getViewFilter(),
-          isMirrorsEnabled(),
-        ).map((row) => row.key),
+        marquee: null,
+        keys,
         active: false,
         raf: null,
         move,
@@ -214,6 +272,7 @@ export function useDragSelect() {
       document.addEventListener("pointermove", move);
       document.addEventListener("pointerup", up);
       document.addEventListener("pointercancel", cancel);
+      window.addEventListener("blur", cleanup);
     },
     [activate, cleanup, update],
   );
@@ -223,6 +282,11 @@ export function useDragSelect() {
       if (e.pointerType !== "mouse" || e.button !== 0 || state.current) return;
       if (e.defaultPrevented || !(e.target instanceof HTMLElement)) return;
       const target = e.target;
+      if (
+        target === e.currentTarget &&
+        e.clientX >= target.getBoundingClientRect().left + target.clientWidth
+      )
+        return;
       if (target.closest(IGNORE) || blocksCaret(target)) return;
       const rowKey = rowKeyOf(target);
 
@@ -250,20 +314,7 @@ export function useDragSelect() {
         return;
       }
 
-      if (!target.matches(GUTTER)) return;
-      const anchor =
-        rowKey ??
-        keyAtY(
-          buildVisibleRows(
-            getTreeIndex(),
-            getViewRootId(),
-            getViewIsHidden(),
-            getViewFilter(),
-            isMirrorsEnabled(),
-          ).map((row) => row.key),
-          e.clientY,
-        );
-      if (anchor) begin(e, anchor, "gutter");
+      if (target.matches(GUTTER)) begin(e, rowKey, "gutter");
     },
     [activate, begin],
   );
