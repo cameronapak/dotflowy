@@ -332,8 +332,27 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   page,
 }) => {
   await seedOutline(page, TREE);
-  await mockFreePlan(page);
+  let releasePlan!: () => void;
+  const plan = new Promise<void>((resolve) => {
+    releasePlan = resolve;
+  });
+  await page.route("**/api/membership", async (route) => {
+    await plan;
+    await route.fallback();
+  });
   await openSettings(page);
+  // A browser translator can replace the loading text before membership arrives.
+  await page.getByText("Loading your plan…", { exact: true }).evaluate((el) => {
+    const label = Array.from(el.childNodes).find(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+    );
+    if (!label) throw new Error("Missing plan loading text");
+    const translated = document.createElement("font");
+    translated.textContent = "プランを読み込んでいます…";
+    label.replaceWith(translated);
+  });
+  releasePlan();
+  await expect(page.getByText("Current plan")).toBeVisible();
   const sections = page.getByRole("navigation", { name: "Settings sections" });
   await expect(
     sections.getByRole("button", { name: "Appearance" }),
@@ -358,8 +377,6 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   for (const name of ["Plan & billing", "Account", "Data"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
-  // Current-plan card reads "Free" and shows the usage meter.
-  await expect(page.getByText("Current plan")).toBeVisible();
   await expect(page.getByText("Bullets used")).toBeVisible();
 
   // The three upgrade paths (unique CTA labels).

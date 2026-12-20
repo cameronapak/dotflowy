@@ -38,9 +38,13 @@ const log = (msg: string) => console.log(`\x1b[36m[cf:dev]\x1b[0m ${msg}`);
 async function build(): Promise<boolean> {
   const proc = Bun.spawn(["bun", "run", "build:cf"], {
     cwd: ROOT,
-    // An empty VITE_SENTRY_DSN outranks .env.production, so this production
-    // build never reports local errors to the production Sentry project.
-    env: { ...process.env, DOTFLOWY_CF_DEV: "true", VITE_SENTRY_DSN: "" },
+    // Local builds must not inherit telemetry from the shell or Vite env files.
+    env: {
+      ...process.env,
+      DOTFLOWY_CF_DEV: "true",
+      VITE_SENTRY_DSN: "",
+      VITE_DOTFLOWY_SENTRY_DSN: "",
+    },
     stdio: ["inherit", "inherit", "inherit"],
   });
   const code = await proc.exited;

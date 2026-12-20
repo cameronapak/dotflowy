@@ -18,10 +18,9 @@ export async function startBackend() {
         process.env[key] === undefined ? [] : [[key, process.env[key]!]],
     ),
   );
-  // An empty VITE_SENTRY_DSN outranks .env.production, so test browsers never
-  // report to the production Sentry project.
+  // Override local Vite env files so test browsers never report errors.
   execFileSync("bun", ["run", "build:cf"], {
-    env: { ...buildEnv, VITE_SENTRY_DSN: "" },
+    env: { ...buildEnv, VITE_SENTRY_DSN: "", VITE_DOTFLOWY_SENTRY_DSN: "" },
     stdio: "inherit",
   });
   const directory = await mkdtemp(join(tmpdir(), "dotflowy-worker-browser-"));
@@ -167,7 +166,6 @@ export async function startBackend() {
           "package.json",
           "bun.lock",
           "vite.config.ts",
-          ".env.production",
         ]),
       ),
       lockfileSha256: hash(await readFile("bun.lock")),

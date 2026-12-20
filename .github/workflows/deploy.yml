@@ -130,6 +130,7 @@ jobs:
           bun run build:cf
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          VITE_DOTFLOWY_SENTRY_DSN: ${{ vars.VITE_DOTFLOWY_SENTRY_DSN }}
       - name: Build landing
         run: bun run --cwd landing build
       - name: Validate exact release candidate

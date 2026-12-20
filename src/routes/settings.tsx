@@ -466,7 +466,7 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
     return (
       <div className="flex items-center gap-2 rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
         <LoaderIcon className="size-4 animate-spin" />
-        Loading your plan…
+        <span>Loading your plan…</span>
       </div>
     );
   }

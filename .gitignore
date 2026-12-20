@@ -8,6 +8,8 @@ dist
 *.log
 .env
 .env.local
+.env.production
+.env.production.local
 .routeTree.gen.tmp*
 
 # Local Worker secrets (wrangler dev)

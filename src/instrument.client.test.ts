@@ -13,25 +13,21 @@ interface ClientFixture {
   };
 }
 
-test("client monitoring isolates the official DSN by origin and keeps privacy scrubbing", async () => {
-  // Read the committed default, not the process environment used by local dev.
-  const committedDsn = (await Bun.file(".env.production").text())
-    .split("\n")
-    .find((line) => line.startsWith("VITE_SENTRY_DSN="))!
-    .slice("VITE_SENTRY_DSN=".length);
-  expect(committedDsn).toContain("4511720305917952");
+test("client monitoring defaults off, scopes deploy telemetry and scrubs opt-in reports", async () => {
+  const officialDsn = "https://fixture@telemetry.example/1";
   const alternateDsn = "https://fixture@telemetry.example/42";
   for (const [origin, dsn, prod, enabled] of [
-    ["https://app.dotflowy.com", committedDsn, true, true],
-    ["https://other.example", committedDsn, true, false],
-    ["https://app.dotflowy.com.evil.example", committedDsn, true, false],
-    ["http://app.dotflowy.com", committedDsn, true, false],
-    ["https://app.dotflowy.com:8443", committedDsn, true, false],
-    ["http://localhost:8787", committedDsn, true, false],
+    ["https://app.dotflowy.com", officialDsn, true, true],
+    ["https://other.example", officialDsn, true, false],
+    ["https://app.dotflowy.com.evil.example", officialDsn, true, false],
+    ["http://app.dotflowy.com", officialDsn, true, false],
+    ["https://app.dotflowy.com:8443", officialDsn, true, false],
+    ["http://localhost:8787", officialDsn, true, false],
     ["https://other.example", alternateDsn, true, true],
+    ["https://other.example", undefined, true, false],
     ["https://app.dotflowy.com", "", true, false],
-    ["https://app.dotflowy.com", committedDsn, false, false],
-    [undefined, committedDsn, true, false],
+    ["https://app.dotflowy.com", officialDsn, false, false],
+    [undefined, officialDsn, true, false],
   ] as const) {
     const bundle = await build({
       entryPoints: ["src/instrument.client.ts"],
@@ -40,7 +36,12 @@ test("client monitoring isolates the official DSN by origin and keeps privacy sc
       format: "iife",
       define: {
         "import.meta.env.PROD": JSON.stringify(prod),
-        "import.meta.env.VITE_SENTRY_DSN": JSON.stringify(dsn),
+        "import.meta.env.VITE_DOTFLOWY_SENTRY_DSN":
+          dsn === officialDsn ? JSON.stringify(dsn) : "undefined",
+        "import.meta.env.VITE_SENTRY_DSN":
+          dsn === officialDsn
+            ? "undefined"
+            : (JSON.stringify(dsn) ?? "undefined"),
       },
       plugins: [
         {
@@ -64,7 +65,7 @@ test("client monitoring isolates the official DSN by origin and keeps privacy sc
     expect(Boolean(context.options), `${origin} / ${dsn} / ${prod}`).toBe(
       enabled,
     );
-    if (context.options) {
+    if (enabled && context.options) {
       expect(context.options.dsn).toBe(dsn);
       expect(context.options.sendDefaultPii).toBe(false);
       const event = context.options.beforeSend({

@@ -14,20 +14,17 @@ import { hasWindow } from "./env";
  * guards below keep it a no-op during the build's static prerender (no window)
  * and in dev (only PROD), so dev throws never pollute the issue feed.
  *
- * The DSN is public-by-design; it comes from `VITE_SENTRY_DSN` (a committed
- * `.env.production` value, not a secret). Unset => Sentry stays dormant.
- * The committed official DSN is only for the official HTTPS app origin.
- * Other deployments can opt in with their own DSN.
+ * Only the official release build supplies VITE_DOTFLOWY_SENTRY_DSN.
+ * Self-hosted builds can opt in with their own VITE_SENTRY_DSN.
  */
-const dsn = import.meta.env.VITE_SENTRY_DSN;
+const officialDsn = import.meta.env.VITE_DOTFLOWY_SENTRY_DSN;
+const dsn = officialDsn || import.meta.env.VITE_SENTRY_DSN;
 
 if (
   import.meta.env.PROD &&
   dsn &&
   hasWindow() &&
-  (dsn !==
-    "https://b2613a2ced209c174bc083a22b926b5f@o4506518599434240.ingest.us.sentry.io/4511720305917952" ||
-    window.location.origin === "https://app.dotflowy.com")
+  (!officialDsn || window.location.origin === "https://app.dotflowy.com")
 ) {
   Sentry.init({
     dsn,

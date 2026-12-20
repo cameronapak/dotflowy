@@ -130,9 +130,12 @@ adds `operation=api.request` and `route=mcp` (both MCP aliases) or `route=api`.
 These fixed categories identify the request boundary, not the failing database
 operation. Shared request/body/credential scrubbing remains enabled.
 
-The committed browser DSN initializes only on `https://app.dotflowy.com`.
-Self-hosted and preview builds must set `VITE_SENTRY_DSN` to their own DSN to
-enable browser reporting, or leave it empty to disable it. Worker/DO reporting
+Browser reporting is off by default. The official deploy workflow reads the
+`VITE_DOTFLOWY_SENTRY_DSN` GitHub Actions repository variable during **Build app**.
+That public DSN only initializes on `https://app.dotflowy.com`. Without the
+variable, the official build skips browser reporting. Self-hosted builds can
+opt in by setting `VITE_SENTRY_DSN` to their own DSN at build time. Never put
+an auth token in a `VITE_` variable: browsers can read it. Worker/DO reporting
 reads the `SENTRY_DSN` Worker secret, which the repository does not commit, so
 a deployment reports server errors only after its owner runs
 `wrangler secret put SENTRY_DSN`. Neither guard stops builds deployed before it
