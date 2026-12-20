@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.34.1
+
+### Patch Changes
+
+- 4840ddd: Settings now explains what happens when you turn off a plugin, connect an app, start a Pro trial, or import an outline.
+
 ## 3.34.0
 
 ### Minor Changes
