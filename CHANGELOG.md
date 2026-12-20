@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.34.1
+
+### Patch Changes
+
+- 4840ddd: Settings now explains what happens when you turn off a plugin, connect an app, start a Pro trial, or import an outline.
+- aea62cc: Drag from either desktop margin to select bullets. A subtle rectangle matches your theme, and a count beside the pointer includes nested bullets.
+
 ## 3.34.0
 
 ### Minor Changes
