@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.34.2
+
+### Patch Changes
+
+- 60db6a8: Settings no longer crashes when your browser translates the loading message before your plan appears.
+
 ## 3.34.1
 
 ### Patch Changes
