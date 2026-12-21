@@ -42,9 +42,17 @@ test("a filtered mirror branch reveals its context and matching task", async ({
   await page.keyboard.press("ArrowRight");
   await expect(slide.getByRole("heading")).toHaveAccessibleName("Week");
   await page.keyboard.press("ArrowRight");
-  await expect(
-    slide.locator(".sr-only").filter({ hasText: "Launch, Incomplete task" }),
-  ).toHaveCount(1);
+  const task = slide
+    .locator(".sr-only")
+    .filter({ hasText: "Launch, Incomplete task" });
+  await expect(task).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(task).toHaveCount(1);
+  await page.keyboard.press("PageDown");
+  await expect(task).toHaveCount(1);
+  await page.mouse.move(240, 180);
+  await slide.getByRole("button", { name: "Finish" }).click();
+  await expect(slide).toBeHidden();
 });
 
 test("the final reveal stays in view before zooming into an earlier branch", async ({

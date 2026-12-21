@@ -389,7 +389,6 @@ function Presentation({
   function advance() {
     if (!last) go(at + 1);
     else if (detour) returnToParent();
-    else close();
   }
   function previous() {
     if (at === detour?.branch.start) returnToParent();
@@ -558,7 +557,7 @@ function Presentation({
             <Button
               ref={forward}
               className="h-11 min-w-28 rounded-full"
-              onClick={advance}
+              onClick={last && !detour ? close : advance}
             >
               {last ? (
                 detour ? (
