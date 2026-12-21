@@ -9,6 +9,7 @@
 import type { TreeIndex } from "./tree";
 
 import { flattenInline } from "./inline-text";
+import { NOT_LINK_DESTINATION } from "./links";
 
 // The token matches ONLY id-shaped interiors (a UUID from crypto.randomUUID, or
 // tree.ts's `n_<t36>_<r36>` fallback). Deliberately strict: hand-typed junk like
@@ -48,10 +49,8 @@ export function nodeLinkTargetFromUrl(
 }
 
 /** Seam A regex fragment (no outer capture group -- the registry wraps it). */
-export const NODE_LINK_PATTERN = `\\[\\[${ID_SRC}\\]\\]`;
-
-// Internal, with the id captured. Fresh-flagged `g` for matchAll/replace.
-const NODE_LINK_REGEX = new RegExp(`\\[\\[(${ID_SRC})\\]\\]`, "g");
+export const NODE_LINK_PATTERN = String.raw`\[\[${ID_SRC}\]\]${NOT_LINK_DESTINATION}`;
+const NODE_LINK_REGEX = new RegExp(NODE_LINK_PATTERN, "g");
 
 /** The target id inside one matched token: `[[abc]]` -> `abc`. */
 export function linkTargetId(tok: string): string {
@@ -69,7 +68,7 @@ export function parseNodeLinks(text: string): string[] {
   if (!text.includes("[[")) return EMPTY;
   let out: string[] | null = null;
   for (const m of text.matchAll(NODE_LINK_REGEX)) {
-    const id = m[1]!;
+    const id = linkTargetId(m[0]);
     if (!out) out = [id];
     else if (!out.includes(id)) out.push(id);
   }
@@ -96,8 +95,8 @@ export function linkedNodeLabel(text: string): string {
  */
 export function flattenNodeText(index: TreeIndex, text: string): string {
   if (!text.includes("[[")) return flattenInline(text);
-  const resolved = text.replace(NODE_LINK_REGEX, (_tok, id: string) => {
-    const target = index.byId.get(id);
+  const resolved = text.replace(NODE_LINK_REGEX, (token) => {
+    const target = index.byId.get(linkTargetId(token));
     return target ? linkedNodeLabel(target.text) : "missing link";
   });
   return flattenInline(resolved);

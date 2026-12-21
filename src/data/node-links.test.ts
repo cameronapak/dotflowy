@@ -67,6 +67,9 @@ test("parseNodeLinks returns unique targets in first-occurrence order, ignoring 
     B,
   ]);
   expect(parseNodeLinks("[[not an id]]")).toEqual([]);
+  expect(parseNodeLinks(`[[${A}]](https://example.test) [[${B}]](`)).toEqual([
+    B,
+  ]);
   // Link-free text bails to one shared empty array.
   expect(parseNodeLinks("plain bullet")).toEqual([]);
   expect(parseNodeLinks("plain bullet")).toBe(parseNodeLinks("another"));
@@ -86,6 +89,12 @@ describe("flattenNodeText", () => {
       text: `kickoff for [[${A}]] tomorrow`,
     });
     const index = buildTreeIndex([target, referrer]);
+    expect(
+      flattenNodeText(
+        index,
+        `[[${A}]](https://example.test) [[2026-07-08]](url)`,
+      ),
+    ).toBe(`[${A}] [2026-07-08]`);
     expect(flattenNodeText(index, referrer.text)).toBe(
       "kickoff for Project Phoenix tomorrow",
     );

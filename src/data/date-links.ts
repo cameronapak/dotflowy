@@ -6,8 +6,10 @@
 // helpers (the src/data/tags.ts / node-links.ts split: core-known format,
 // plugin-owned UX -- the chip + click-to-travel live in src/plugins/daily/).
 //
-// Deliberately dependency-free: consumed by the search flatten (inline-text.ts)
+// Keep this DOM-free: consumed by the search flatten (inline-text.ts)
 // and the `[[` picker without dragging the collection stack into `bun test`.
+
+import { NOT_LINK_DESTINATION } from "./links";
 
 /**
  * Seam A regex fragment (no outer capture group -- the registry wraps it).
@@ -17,8 +19,7 @@
  * the node-links strictness discipline. The regex PROPOSES shape; the calendar
  * check in {@link parseDateLink} DISPOSES (`[[2026-13-45]]` renders literal).
  */
-export const DATE_LINK_PATTERN =
-  "\\[\\[\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2})?\\]\\]";
+export const DATE_LINK_PATTERN = String.raw`\[\[\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?\]\]${NOT_LINK_DESTINATION}`;
 
 // Internal, fresh-flagged `g` for the flatten's replace (mirrors node-links).
 const DATE_LINK_REGEX = new RegExp(DATE_LINK_PATTERN, "g");

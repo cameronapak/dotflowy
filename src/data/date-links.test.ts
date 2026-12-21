@@ -86,6 +86,9 @@ test("parseDateLinkKeys extracts unique calendar keys in order", () => {
     ),
   ).toEqual(["2026-04-22", "2026-05-01"]);
   expect(parseDateLinkKeys("plain")).toEqual([]);
+  expect(parseDateLinkKeys("[[2026-07-08]](url) [[2026-07-09]](")).toEqual([
+    "2026-07-09",
+  ]);
   expect(parseDateLinkKeys("see [[2026-13-45]]")).toEqual([]);
 });
 

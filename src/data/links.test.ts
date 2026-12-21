@@ -27,6 +27,7 @@ test.each([
   ["a [x](y) b [z](w) c", "a x b z c"],
   ["[[n_a_b]] [x] [[A] fix [B]](y) [z](w)", "[[n_a_b]] [x] [A] fix [B] z"],
   ["[[A fix](y)", "[A fix"], // Previously saved with the closing bracket stripped.
+  ["[[x]]([[x]]([next](url)", "[[x]]([[x]](next"],
   ["a[](http://x)c", "ac"], // an empty label collapses to nothing
   ["no links here", "no links here"],
 ])("stripLinks(%p) -> %p", (text, expected) => {

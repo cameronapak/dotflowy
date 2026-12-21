@@ -14,7 +14,13 @@ import { spliceToken } from "../plugins/token-splice";
 // `[DEMO-123]` without scanning past a neighboring `[[node]]` or `](url)`.
 const pairedLabel = String.raw`(?:[^\[\]]|\[[^\[\]]*\](?!\())*`;
 const validTitle = new RegExp(`^${pairedLabel}$`);
-export const LINK_PATTERN = String.raw`\[([^\]]*|${pairedLabel})\]\(([^)]*)\)`;
+// Stop at the next `](` so incomplete links cannot swallow a later link
+// or rescan the whole remaining line for each missing closing parenthesis.
+const destination = String.raw`(?:[^)\]]|\](?!\())*`;
+// A complete `[[id]](url)` or `[[date]](url)` is an external link, even
+// for indexers that scan native references without the editor tokenizer.
+export const NOT_LINK_DESTINATION = String.raw`(?!\(${destination}\))`;
+export const LINK_PATTERN = String.raw`\[([^\]]*|${pairedLabel})\]\((${destination})\)`;
 export const LINK_PARTS = new RegExp(`^${LINK_PATTERN}$`);
 const LINK_RE = () => new RegExp(LINK_PATTERN, "g");
 

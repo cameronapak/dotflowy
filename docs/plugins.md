@@ -109,6 +109,11 @@ include widget descriptors. Formatted link labels restrict this scan to tokens
 with `formatting: true`, preventing nested interactive controls. Code and
 concealed spoilers stay opaque.
 
+Manual link titles keep non-nested bracket pairs, as in `[[DEMO-123] Fix login](url)`.
+The next `](` starts a destination. A complete `[[id]](url)` or `[[date]](url)`
+is an external link, so search, backlinks and exports must not resolve its title
+as a native reference. Old titles with unmatched opening brackets still parse.
+
 Tags start at a text boundary or after whitespace. A name uses Unicode letters,
 numbers, `_`, or `-` and needs at least one letter. `#123` stays searchable
 text, while `#3D` is a tag. Autocomplete accepts a numeric prefix so typing `#3`

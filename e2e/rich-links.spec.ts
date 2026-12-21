@@ -936,6 +936,8 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
   // Closed, and the token was rewritten in place (a field edit).
   await expect(popover(page)).toHaveCount(0);
   await expect.poll(() => activeNodeId(page)).toBe("n");
+  const anchor = text(page, "n").locator("a[data-link]");
+  await expect(anchor).toHaveText("[DEMO-123] Fix login");
   await blurActive(page);
   await expect
     .poll(() =>
@@ -948,7 +950,7 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
     )
     .toBe("before [[DEMO-123] Fix login](https://example.test/123) after");
   await page.reload();
-  const anchor = text(page, "n").locator("a[data-link]");
+  await text(page, "n").waitFor({ state: "visible" });
   await expect(anchor).toHaveText("[DEMO-123] Fix login");
   await expect(anchor).toHaveAttribute("href", "https://example.test/123");
   await pencil.click();
