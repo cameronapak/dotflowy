@@ -3156,7 +3156,7 @@ async function connectionAccount() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
-  return { userId, manage };
+  return { userId, cookie, manage };
 }
 
 test("Voicenotes imports summaries and Main Points once per creation without enriching links", async () => {
@@ -3896,8 +3896,7 @@ test("stale OAuth clients get fixed remove-and-add guidance without changing oth
   }
 });
 
-test("OAuth discovery, explicit account-bound consent, refresh rotation and isolated revocation", async () => {
-  const db = await mf.getD1Database("DB");
+test("OAuth discovery advertises the protected resource for each MCP endpoint", async () => {
   const origin = "http://localhost";
   for (const path of ["/mcp", "/api/mcp", "/api/mcp/chatgpt"]) {
     for (const authorization of [
@@ -3959,41 +3958,6 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     token_endpoint: `${origin}/api/auth/mcp/token`,
     registration_endpoint: `${origin}/api/auth/mcp/register`,
   });
-  const cookies: [string, string] = ["", ""];
-  const users = [];
-  for (let i = 0; i < 2; i++) {
-    const userId = randomUUID();
-    const password = "oauth-fixture-password";
-    await fixture("seed", { userId, password: await hashPassword(password) });
-    users.push(userId);
-    const response = await mf.dispatchFetch(
-      `${origin}/api/auth/sign-in/email`,
-      {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify({
-          email: `${userId.toLowerCase()}@capture.test`,
-          password,
-        }),
-      },
-    );
-    expect(response.status).toBe(200);
-    cookies[i] = response.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-  }
-  const register = await mf.dispatchFetch(`${origin}/api/auth/mcp/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      client_name: "Local OAuth reviewer",
-      redirect_uris: ["https://client.example/callback?existing=1"],
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-    }),
-  });
-  expect(register.status).toBe(201);
   for (const [redirect, status] of [
     ["http://127.0.0.1:8765/callback", 201],
     ["http://untrusted.example/callback", 400],
@@ -4012,6 +3976,25 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     if (native.ok)
       expect(await native.json()).toMatchObject({ application_type: "native" });
   }
+});
+
+async function oauthFixture() {
+  const origin = "http://localhost";
+  const db = await mf.getD1Database("DB");
+  const owner = await connectionAccount();
+  const other = await connectionAccount();
+  const cookies = [owner.cookie, other.cookie] as const;
+  const register = await mf.dispatchFetch(`${origin}/api/auth/mcp/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Local OAuth reviewer",
+      redirect_uris: ["https://client.example/callback?existing=1"],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+    }),
+  });
+  expect(register.status).toBe(201);
   // SAFETY: This successful DCR response is produced by the real provider; its client id is used in the exercised authorization flow.
   const client = (await register.json()) as { client_id: string };
   const verifier = "disposable-oauth-verifier-012345678901234567890123456789";
@@ -4025,28 +4008,6 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     code_challenge_method: "S256",
     resource: `${origin}/mcp`,
   });
-  const wrongResource = new URLSearchParams(query);
-  wrongResource.set("resource", "https://unrelated.example/mcp");
-  expect(
-    (
-      await mf.dispatchFetch(
-        `${origin}/api/auth/mcp/authorize?${wrongResource}`,
-        { headers: { cookie: cookies[0] }, redirect: "manual" },
-      )
-    ).status,
-  ).toBe(400);
-  const signedOut = await mf.dispatchFetch(
-    `${origin}/api/auth/mcp/authorize?${query}`,
-    { redirect: "manual" },
-  );
-  expect(new URL(signedOut.headers.get("location")!, origin).pathname).toBe(
-    "/",
-  );
-  expect(
-    new URL(signedOut.headers.get("location")!, origin).searchParams.get(
-      "client_id",
-    ),
-  ).toBe(client.client_id);
   const authorize = async (cookie = cookies[0], params = query) => {
     const response = await mf.dispatchFetch(
       `${origin}/api/auth/mcp/authorize?${params}`,
@@ -4091,6 +4052,87 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
       code_verifier: codeVerifier,
       resource: `${origin}/mcp`,
     });
+  const issue = async (cookie = cookies[0]) => {
+    const consent = await decide(await authorize(cookie), true, cookie);
+    expect(consent.status).toBe(200);
+    // SAFETY: Successful provider consent returns the registered redirect, tested by the token exchange below.
+    const redirect = new URL(
+      ((await consent.json()) as { redirectURI: string }).redirectURI,
+    );
+    expect(redirect.searchParams.get("state")).toBe("unpredictable-state");
+    const response = await exchange(redirect.searchParams.get("code")!);
+    expect(
+      response.status,
+      response.status === 200 ? undefined : await response.clone().text(),
+    ).toBe(200);
+    // SAFETY: Successful token responses are exercised as real MCP access and refresh credentials below.
+    return (await response.json()) as {
+      access_token: string;
+      refresh_token: string;
+    };
+  };
+  const mcp = (token: string, path = "/mcp") =>
+    mf.dispatchFetch(`${origin}${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+  return {
+    origin,
+    db,
+    cookies,
+    userId: owner.userId,
+    client,
+    query,
+    verifier,
+    authorize,
+    decide,
+    exchange,
+    issue,
+    tokenRequest,
+    mcp,
+  };
+}
+
+test("OAuth consent binds the account, resource and authorization code", async () => {
+  const {
+    origin,
+    db,
+    cookies,
+    client,
+    query,
+    verifier,
+    authorize,
+    decide,
+    exchange,
+    issue,
+    mcp,
+  } = await oauthFixture();
+  const wrongResource = new URLSearchParams(query);
+  wrongResource.set("resource", "https://unrelated.example/mcp");
+  expect(
+    (
+      await mf.dispatchFetch(
+        `${origin}/api/auth/mcp/authorize?${wrongResource}`,
+        { headers: { cookie: cookies[0] }, redirect: "manual" },
+      )
+    ).status,
+  ).toBe(400);
+  const signedOut = await mf.dispatchFetch(
+    `${origin}/api/auth/mcp/authorize?${query}`,
+    { redirect: "manual" },
+  );
+  expect(new URL(signedOut.headers.get("location")!, origin).pathname).toBe(
+    "/",
+  );
+  expect(
+    new URL(signedOut.headers.get("location")!, origin).searchParams.get(
+      "client_id",
+    ),
+  ).toBe(client.client_id);
   const chatQuery = new URLSearchParams(query);
   chatQuery.set("resource", `${origin}/api/mcp/chatgpt`);
   const pending = await authorize(cookies[0], chatQuery);
@@ -4144,25 +4186,6 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     .bind("2000-01-01T00:00:00.000Z", expired)
     .run();
   expect((await decide(expired, true)).status).toBe(403);
-  const issue = async (cookie = cookies[0]) => {
-    const consent = await decide(await authorize(cookie), true, cookie);
-    expect(consent.status).toBe(200);
-    // SAFETY: Successful provider consent returns the registered redirect, tested by the token exchange below.
-    const redirect = new URL(
-      ((await consent.json()) as { redirectURI: string }).redirectURI,
-    );
-    expect(redirect.searchParams.get("state")).toBe("unpredictable-state");
-    const response = await exchange(redirect.searchParams.get("code")!);
-    expect(
-      response.status,
-      response.status === 200 ? undefined : await response.clone().text(),
-    ).toBe(200);
-    // SAFETY: Successful token responses are exercised as real MCP access and refresh credentials below.
-    return (await response.json()) as {
-      access_token: string;
-      refresh_token: string;
-    };
-  };
   const first = await issue();
   const stored = await db
     .prepare("SELECT token FROM oauthAccessToken WHERE token = ?")
@@ -4195,18 +4218,24 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     });
     expect(malformed.status).toBe(400);
   }
-  const otherUser = await issue(cookies[1]);
-  const mcp = (token: string, path = "/mcp") =>
-    mf.dispatchFetch(`${origin}${path}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    });
   expect((await mcp(first.access_token)).status).toBe(200);
   expect((await mcp(first.access_token, "/api/mcp")).status).toBe(200);
+});
+
+test("OAuth ChatGPT access follows plan, admin, refresh and revocation changes", async () => {
+  const {
+    origin,
+    db,
+    cookies,
+    userId,
+    client,
+    authorize,
+    issue,
+    tokenRequest,
+    mcp,
+  } = await oauthFixture();
+  const first = await issue();
+  const otherUser = await issue(cookies[1]);
   const chatPath = "/api/mcp/chatgpt";
   const chatTools = await (await mcp(first.access_token, chatPath)).json();
   expect(chatTools).toMatchObject({
@@ -4270,7 +4299,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   expect(
     await db
       .prepare("SELECT id FROM subscription WHERE referenceId=?")
-      .bind(users[0])
+      .bind(userId)
       .first(),
   ).toBeNull();
   for (const name of [
@@ -4305,7 +4334,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     .prepare(
       "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'trialing')",
     )
-    .bind(subscriptionId, users[0])
+    .bind(subscriptionId, userId)
     .run();
   expect(await chatCall("show_outline")).toHaveProperty("result._meta.ticket");
   expect(JSON.stringify(await chatCall("get_outline"))).not.toContain(
@@ -4354,7 +4383,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   // connection loses inbox access on its very next request after removal.
   await db
     .prepare('UPDATE "user" SET email = ? WHERE id = ?')
-    .bind("mcp-feedback-admin@capture.test", users[0])
+    .bind("mcp-feedback-admin@capture.test", userId)
     .run();
   expect(await (await mcp(first.access_token)).json()).toMatchObject({
     result: {
@@ -4376,7 +4405,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   ).toMatchObject({ admin: true });
   await db
     .prepare('UPDATE "user" SET email = ? WHERE id = ?')
-    .bind(`${users[0]}@capture.test`, users[0])
+    .bind(`${userId}@capture.test`, userId)
     .run();
   expect(await feedbackCall(first.access_token, "list_feedback")).toMatchObject(
     { error: { code: -32602 } },
@@ -4385,7 +4414,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
     .prepare(
       "INSERT INTO subscription (id,plan,referenceId,status) VALUES (?,'unlimited',?,'active')",
     )
-    .bind(randomUUID(), users[0])
+    .bind(randomUUID(), userId)
     .run();
   const ticketResult = Schema.Struct({
     result: Schema.Struct({
@@ -4599,6 +4628,23 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   );
   expect(selfRevoke.status).toBe(200);
   expect((await revokingNodes()).status).toBe(401);
+});
+
+test("OAuth refresh races and revocation stay isolated to the account and client", async () => {
+  const {
+    origin,
+    db,
+    cookies,
+    userId,
+    client,
+    authorize,
+    decide,
+    exchange,
+    issue,
+    tokenRequest,
+    mcp,
+  } = await oauthFixture();
+  const otherUser = await issue(cookies[1]);
   const racing = await issue();
   const competitors = await Promise.all(
     [0, 1].map(() =>
@@ -4638,7 +4684,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   const interruptedRotation = await issue();
   await db
     .prepare(`CREATE TRIGGER revoke_during_rotation BEFORE INSERT ON oauthRefreshToken
-    WHEN NEW.userId = '${users[0]}' AND NEW.clientId = '${client.client_id}' BEGIN
+    WHEN NEW.userId = '${userId}' AND NEW.clientId = '${client.client_id}' BEGIN
       DELETE FROM oauthAccessToken WHERE userId = NEW.userId AND clientId = NEW.clientId;
       DELETE FROM oauthRefreshToken WHERE userId = NEW.userId AND clientId = NEW.clientId;
       DELETE FROM oauthConsent WHERE userId = NEW.userId AND clientId = NEW.clientId;
@@ -4655,13 +4701,13 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
         .prepare(
           "SELECT id FROM oauthRefreshToken WHERE userId = ? AND clientId = ?",
         )
-        .bind(users[0], client.client_id)
+        .bind(userId, client.client_id)
         .all(),
     ).toMatchObject({ results: [] });
   } finally {
     await db.exec("DROP TRIGGER revoke_during_rotation");
   }
-  await issue();
+  const current = await issue();
   const inFlight = await authorize();
   const workerOrigin = (await mf.ready).origin;
   const revoke = (cookie: string, requestOrigin = workerOrigin) =>
@@ -4743,7 +4789,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
         .prepare(
           "SELECT id FROM oauthConsent WHERE userId = ? AND clientId = ?",
         )
-        .bind(users[0], client.client_id)
+        .bind(userId, client.client_id)
         .all(),
     ).toMatchObject({ results: [] });
   } finally {
