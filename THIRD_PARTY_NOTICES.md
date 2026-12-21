@@ -4,7 +4,8 @@ Dotflowy uses icons and color values from the following projects.
 
 ## Source app marks
 
-The Kody mark and the Dots, Goose, Hermes Agent, OpenClaw and Pi icons in
+The Dots icon is a monochrome drawing based on a user-supplied image of ChatGPT's Dot.
+The Kody mark and the Goose, Hermes Agent, OpenClaw and Pi icons in
 `public/integrations` come from [Kody's brand and icon assets](https://github.com/kody-hq/kody/tree/517371730437ef619238cbb8cb6e19172bcc0c51/packages/worker/public/images).
 They identify the creating app. Names and marks belong to their respective owners.
 The Hermes Agent artwork uses the MIT license reproduced below.

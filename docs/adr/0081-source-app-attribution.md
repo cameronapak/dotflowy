@@ -50,11 +50,13 @@ Most logos come from Simple Icons, already a dependency. Simple Icons has no
 OpenAI mark (removed in v16 for lack of permission), so ChatGPT and Codex use
 OpenAI's published Blossom, and Amp, Grok, Devin, Poke, and Muse use their own
 published files (`src/plugins/provenance/brand-marks.ts`, with sources).
-Dots, Goose, Hermes Agent, Kody, OpenClaw and Pi use local SVG masks from
+Dots uses a monochrome face based on the supplied Dot reference, with transparent
+eyes for contrast at row size. Goose, Hermes Agent, Kody, OpenClaw and Pi use local SVG masks from
 Kody's collection (see [third-party notices](../../THIRD_PARTY_NOTICES.md)).
 
 Marks are muted. OpenAI and xAI require their logos "exactly as provided", and
-both ship only black or white, so ChatGPT, Codex, Dots and all three Grok apps use the text color.
+both ship only black or white, so ChatGPT, Codex and all three Grok apps use the text color.
+Dots also uses the text color to keep its eyes legible.
 Wide marks, Amp's wordmark and Sandbar's mark, fill the slot's width and scale
 down in height instead of widening the row. The sparkle is
 not the fallback because at row size it reads as Gemini's star.
