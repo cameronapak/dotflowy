@@ -24,7 +24,12 @@ import {
   parseHighlight,
   type HighlightColor,
 } from "./highlight";
-import { LINK_PATTERN, safeLinkHref, sanitizeLinkLabel } from "./links";
+import {
+  LINK_PARTS,
+  LINK_PATTERN,
+  safeLinkHref,
+  sanitizeLinkLabel,
+} from "./links";
 import { NODE_LINK_PATTERN, linkTargetId, linkedNodeLabel } from "./node-links";
 import { childrenOf, trueSourceOf, type TreeIndex } from "./tree";
 
@@ -101,8 +106,6 @@ function tokenRegex(): RegExp {
     "gu",
   );
 }
-
-const MD_LINK_RE = /^\[([^\]]*)\]\(([^)]*)\)$/;
 
 /** dotflowy highlight color -> the nearest OBSERVED Workflowy background
  *  class (blue -> `bc-sky`; the leading circle emoji is encoding, not
@@ -189,7 +192,7 @@ function tokenToHtml(
   formattingOnly: boolean,
 ): string {
   // `[[…]]` family first: date-shaped and id-shaped interiors are disjoint.
-  if (tok.startsWith("[[")) {
+  if (tok.startsWith("[[") && tok.endsWith("]]")) {
     const asTime = dateTokenToTime(tok);
     if (asTime !== null) return asTime;
     // Node link -> an app URL with the target's flattened text as the label
@@ -202,7 +205,7 @@ function tokenToHtml(
     return `<a href="${escapeHtml(`${appOrigin}/${targetId}`)}">${escapeHtml(label)}</a>`;
   }
   if (tok.startsWith("[")) {
-    const m = MD_LINK_RE.exec(tok);
+    const m = LINK_PARTS.exec(tok);
     if (!m) return escapeHtml(tok);
     const label = projectText(m[1] ?? "", index, appOrigin, true);
     const href = safeLinkHref(m[2] ?? "");

@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 
 import type { ElNode, TokenView } from "../types";
 
-import { foldedLinkEl, LINK_PARTS, revealedLinkEl } from "./render";
+import { LINK_PARTS } from "../../data/links";
+import { foldedLinkEl, revealedLinkEl } from "./render";
 
 function render(tok: string, revealed = false): ElNode {
   const [, label = "", url = ""] = LINK_PARTS.exec(tok) ?? [];

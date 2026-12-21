@@ -929,19 +929,32 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
   );
   expect(await opened(page)).toEqual([]);
 
-  await popover(page).getByLabel("Link text").fill("Claude");
-  await popover(page).getByLabel("Link URL").fill("https://claude.ai");
+  await popover(page).getByLabel("Link text").fill("[DEMO-123] Fix login");
+  await popover(page).getByLabel("Link URL").fill("https://example.test/123");
   await popover(page).getByRole("button", { name: "Done" }).click();
 
   // Closed, and the token was rewritten in place (a field edit).
   await expect(popover(page)).toHaveCount(0);
   await expect.poll(() => activeNodeId(page)).toBe("n");
-  const anchor = text(page, "n").locator("a[data-link]");
-  await expect(anchor).toHaveText("Claude");
-  await expect(anchor).toHaveAttribute("href", "https://claude.ai");
+  await blurActive(page);
   await expect
-    .poll(() => readSource(page, "n"))
-    .toBe("before [Claude](https://claude.ai) after");
+    .poll(() =>
+      page.evaluate(async () => {
+        const nodes: ApiNode[] = await fetch("/api/nodes").then((r) =>
+          r.json(),
+        );
+        return nodes.find((node) => node.id === "n")?.text;
+      }),
+    )
+    .toBe("before [[DEMO-123] Fix login](https://example.test/123) after");
+  await page.reload();
+  const anchor = text(page, "n").locator("a[data-link]");
+  await expect(anchor).toHaveText("[DEMO-123] Fix login");
+  await expect(anchor).toHaveAttribute("href", "https://example.test/123");
+  await pencil.click();
+  await expect(popover(page).getByLabel("Link text")).toHaveValue(
+    "[DEMO-123] Fix login",
+  );
 });
 
 test("Cancel leaves the link untouched", async ({ page }) => {

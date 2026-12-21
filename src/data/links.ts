@@ -10,14 +10,19 @@
 
 import { spliceToken } from "../plugins/token-splice";
 
-// A link token: `[label](url)`. The label is "anything but `]`", the url is
-// "anything but `)`". Kept deliberately simple -- URLs that would break it (a
-// literal `)`, `(`, or space) are percent-encoded by encodeUrlForMarkdown when
-// WE insert a link, so every machine-made link parses. A hand-typed URL with a
-// raw `)` is the accepted rough edge.
-export const LINK_PATTERN = "\\[[^\\]]*\\]\\([^)]*\\)";
+// Keep legacy labels with unmatched `[` readable. Otherwise allow pairs like
+// `[DEMO-123]` without scanning past a neighboring `[[node]]` or `](url)`.
+const pairedLabel = String.raw`(?:[^\[\]]|\[[^\[\]]*\](?!\())*`;
+const validTitle = new RegExp(`^${pairedLabel}$`);
+export const LINK_PATTERN = String.raw`\[([^\]]*|${pairedLabel})\]\(([^)]*)\)`;
+export const LINK_PARTS = new RegExp(`^${LINK_PATTERN}$`);
+const LINK_RE = () => new RegExp(LINK_PATTERN, "g");
 
-const LINK_RE = () => new RegExp(`\\[([^\\]]*)\\]\\(([^)]*)\\)`, "g");
+export function manualLinkLabel(title: string): string {
+  return validTitle.test(title)
+    ? title.replace(/\s+/g, " ").trim()
+    : sanitizeLinkLabel(title);
+}
 
 export interface LinkAtOffset {
   label: string;
@@ -124,11 +129,8 @@ export function encodeUrlForMarkdown(url: string): string {
 // client half: make a fetched title safe to live in a `[label](url)` label, and
 // perform the verbatim-match-or-drop swap. DOM-free, side-effect-free, tested.
 
-/** Make a fetched page title safe to use as a link LABEL. The label grammar is
- *  `[^\]]*`, so a literal `]` is fatal -- it would close the label early and
- *  corrupt every token after it on the line. Strip `]`, collapse whitespace
- *  (titles arrive multi-line), and trim. May return "" -- the caller keeps the
- *  url placeholder when it does. */
+/** Keep the stricter rule for fetched titles: strip closing brackets and
+ *  collapse whitespace. An empty result keeps the URL placeholder. */
 export function sanitizeLinkLabel(title: string): string {
   return title.replace(/]/g, "").replace(/\s+/g, " ").trim();
 }

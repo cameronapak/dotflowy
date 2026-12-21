@@ -1,5 +1,10 @@
 import { CODE_RUN_PATTERN } from "./code";
-import { encodeUrlForMarkdown, LINK_PATTERN, sanitizeLinkLabel } from "./links";
+import {
+  encodeUrlForMarkdown,
+  LINK_PARTS,
+  LINK_PATTERN,
+  sanitizeLinkLabel,
+} from "./links";
 import { SPOILER_PATTERN } from "./spoiler";
 
 export interface UnfurlLink {
@@ -23,7 +28,7 @@ export function unfurlLinks(text: string, labeled = false): UnfurlLink[] {
     let token = match[0];
     let url: string;
     if (token.startsWith("[")) {
-      const parts = /^\[([^\]]*)\]\(([^)]*)\)$/.exec(token);
+      const parts = LINK_PARTS.exec(token);
       if (!parts || (!labeled && encodeUrlForMarkdown(parts[1]!) !== parts[2]))
         continue;
       url = parts[2]!;

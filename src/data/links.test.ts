@@ -25,6 +25,8 @@ test.each([
 test.each([
   ["[label](http://x)", "label"],
   ["a [x](y) b [z](w) c", "a x b z c"],
+  ["[[n_a_b]] [x] [[A] fix [B]](y) [z](w)", "[[n_a_b]] [x] [A] fix [B] z"],
+  ["[[A fix](y)", "[A fix"], // Previously saved with the closing bracket stripped.
   ["a[](http://x)c", "ac"], // an empty label collapses to nothing
   ["no links here", "no links here"],
 ])("stripLinks(%p) -> %p", (text, expected) => {
@@ -74,10 +76,10 @@ test.each([
 });
 
 test.each([
-  ["Foo ] bar", "Foo bar"], // `]` is fatal to the label grammar
+  ["Foo ] bar", "Foo bar"],
   ["a]b]c", "abc"],
   ["  Hello   \n  World  ", "Hello World"], // collapses whitespace, trims
-  ["Foo [bar] (baz)", "Foo [bar (baz)"], // only `]` breaks a label
+  ["Foo [bar] (baz)", "Foo [bar (baz)"], // fetched titles still use the stricter rule
   // An all-junk title collapses to empty (the caller keeps the placeholder).
   ["   \n\t ", ""],
   ["]]]", ""],

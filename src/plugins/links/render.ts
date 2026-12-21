@@ -7,10 +7,6 @@ import type { El, TokenView, WidgetEl } from "../types";
 import { safeLinkHref } from "../../data/links";
 import { mdPunct } from "../token-kit";
 
-// Pull `[label](url)` apart for rendering. Mirrors the combined-regex shape, so
-// it always matches what the tokenizer fed us.
-export const LINK_PARTS = /^\[([^\]]*)\]\(([^)]*)\)$/;
-
 const LINK_CLASS = "node-link cursor-pointer";
 
 // The host of a folded link's url, for the favicon lookup -- or null if the url

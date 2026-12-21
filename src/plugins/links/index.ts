@@ -21,6 +21,7 @@ import {
   bareHttpUrl,
   encodeUrlForMarkdown,
   isHttpUrl,
+  LINK_PARTS,
   LINK_PATTERN,
   safeLinkHref,
 } from "../../data/links";
@@ -35,12 +36,7 @@ import {
   openLinkEditPopover,
 } from "./link-edit-popover";
 import { offerNodePasteChoice } from "./node-paste-choice";
-import {
-  editButtonEl,
-  foldedLinkEl,
-  LINK_PARTS,
-  revealedLinkEl,
-} from "./render";
+import { editButtonEl, foldedLinkEl, revealedLinkEl } from "./render";
 import { refreshNodeLinks, unfurlNodeLinks } from "./unfurl";
 
 // Resolve a click on an edit affordance to (nodeId, token, pencil rect) and

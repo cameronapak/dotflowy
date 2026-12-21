@@ -32,7 +32,7 @@ import {
   useEditorFeatures,
 } from "../../data/editor-features";
 import { embedResource } from "../../data/embed-providers";
-import { encodeUrlForMarkdown, sanitizeLinkLabel } from "../../data/links";
+import { encodeUrlForMarkdown, manualLinkLabel } from "../../data/links";
 import { getTreeIndex } from "../../data/tree-store";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { requestPermission } from "../embeds/permission";
@@ -56,7 +56,7 @@ function submitLinkEdit(
 ): { before: string; text: string; nodeId: string } | undefined {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return;
-  const safeLabel = sanitizeLinkLabel(label) || trimmedUrl;
+  const safeLabel = manualLinkLabel(label) || trimmedUrl;
   const index = getTreeIndex();
   const clicked = index.byId.get(nodeId);
   const targetId = clicked?.mirrorOf ?? nodeId;
@@ -189,7 +189,7 @@ function submitLinkCreate(
 ): { before: string; text: string } | undefined {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return;
-  const safeLabel = sanitizeLinkLabel(label) || trimmedUrl;
+  const safeLabel = manualLinkLabel(label) || trimmedUrl;
   const token = `[${safeLabel}](${encodeUrlForMarkdown(trimmedUrl)})`;
   const current = getTreeIndex().byId.get(args.nodeId)?.text;
   if (current == null) return;
