@@ -1,5 +1,17 @@
 # dotflowy
 
+## 3.35.0
+
+### Minor Changes
+
+- 1b5e47b: Agents can use `list_sources` to discover which apps created notes and get exact searches for them, including custom app names.
+- 7fece53: Open the original Gmail email from a note’s source icon. Find notes by the app that saved them or by their original service, even when there’s no direct link.
+
+### Patch Changes
+
+- 6ef74df: Find lists sources in your outline first, including custom apps. Dots, Pi, Kody, Grok Bot, Grok CLI, OpenClaw, Hermes Agent, Goose and Warp now have source icons and search shortcuts.
+- f09862f: Choose a creating app, original service, node type, source link or link domain from Find’s Filters without memorizing search syntax.
+
 ## 3.34.2
 
 ### Patch Changes

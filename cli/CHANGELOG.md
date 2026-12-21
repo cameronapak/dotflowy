@@ -1,5 +1,12 @@
 # dotflowy
 
+## 0.9.0
+
+### Minor Changes
+
+- 1b5e47b: Run `dotflowy sources` to list the creators in your outline and their search queries. Use `--json` for structured results.
+- 7fece53: Use `--source-service Gmail` when you know the original service but lack a direct link. Supply individual sources in a subtree and search by creator, service or link presence. Mirrors use the original note’s link instead of accepting `--source-url`.
+
 ## 0.8.1
 
 ### Patch Changes
