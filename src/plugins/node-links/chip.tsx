@@ -24,11 +24,12 @@ import { getTreeIndex, useNode } from "../../data/tree-store";
 /** The label clamp: node text can be a paragraph; the chip shows a
  *  readable head, the hover breadcrumb carries the rest. */
 const MAX_LABEL = 40;
+const graphemes = new Intl.Segmenter();
 
 function clamp(label: string): string {
-  return label.length > MAX_LABEL
-    ? label.slice(0, MAX_LABEL).trimEnd() + "…"
-    : label;
+  if (label.length <= MAX_LABEL) return label;
+  const end = graphemes.segment(label).containing(MAX_LABEL)!;
+  return label.slice(0, end.index).trimEnd() + "…";
 }
 
 export function NodeLinkChip({
@@ -80,7 +81,7 @@ function Chip({
 
   return (
     <span
-      className="inline-flex max-w-full cursor-pointer items-center gap-1 align-baseline text-[0.95em] font-medium text-primary-ink underline decoration-primary-ink/35 underline-offset-2 select-none hover:decoration-primary-ink"
+      className="inline-flex max-w-full items-start gap-1 align-baseline font-medium text-primary-ink select-none"
       title={title}
     >
       {/* Only the outline delegates clicks to NodeCommands. Keep the button
@@ -94,13 +95,15 @@ function Chip({
           aria-checked={checked}
           aria-label={label}
           title={checked ? "Reopen task" : "Complete task"}
-          className="hidden cursor-pointer in-[.outline-scroll]:inline-flex"
+          className="hidden h-lh w-[1.4em] cursor-pointer touch-manipulation text-[length:inherit] leading-[inherit] transition-none [-webkit-tap-highlight-color:transparent] active:bg-muted active:not-aria-[haspopup]:translate-y-0 in-[.outline-scroll]:inline-flex pointer-coarse:min-w-8"
           onKeyDown={(event) => event.stopPropagation()}
         >
           <span
             className={cn(
-              "grid size-4 place-items-center rounded-check border border-current",
-              checked && "border-primary bg-primary text-primary-foreground",
+              "grid size-[0.94em] place-items-center rounded-check border",
+              checked
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-muted-foreground pointer-fine:group-hover/button:border-current",
             )}
           >
             {checked && (
@@ -111,12 +114,20 @@ function Chip({
       )}
       <LinkIcon
         className={cn(
-          "size-[0.85em] shrink-0 opacity-80",
+          "mt-[calc(0.5lh-0.425em)] size-[0.85em] shrink-0 cursor-pointer opacity-80",
           checked !== undefined && "in-[.outline-scroll]:hidden",
         )}
         aria-hidden="true"
       />
-      {clamp(label)}
+      {/* The label supplies the baseline even when the checkmark appears.
+          A focusable label keeps Chromium from redirecting taps on its first
+          letter to the checkbox. Don't add a tab stop inside the atom. */}
+      <span
+        tabIndex={checked !== undefined ? -1 : undefined}
+        className="min-w-0 cursor-pointer touch-manipulation self-baseline wrap-anywhere underline decoration-primary-ink/35 underline-offset-2 pointer-fine:hover:decoration-primary-ink"
+      >
+        {clamp(label)}
+      </span>
     </span>
   );
 }

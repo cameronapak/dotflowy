@@ -43,29 +43,43 @@ async function caretAtEnd(page: Page, id: string) {
   await placeCaret(text(page, id), "end");
 }
 
-test("a task link toggles only its target, keeps the caret and still zooms by label", async ({
-  page,
-}) => {
-  await seedOutline(
+test.describe("task links", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 660 },
+  });
+  test("a task link toggles only its target, keeps the caret and still zooms by label", async ({
     page,
-    TREE.map((node) => (node.id === TARGET ? { ...node, isTask: true } : node)),
-  );
-  await openSeededOutline(page, { anchorId: TARGET });
-  const chip = chipIn(page, REF);
-  const check = chip.getByRole("checkbox", { name: "Project Phoenix" });
-  await expect(check).not.toBeChecked();
-  await caretAtEnd(page, REF);
-  await check.click();
-  await expect(check).toBeChecked();
-  await expect(text(page, TARGET)).toHaveAttribute("data-completed", "true");
-  await expect(text(page, REF)).toBeFocused();
-  await page.keyboard.type("!");
-  await expect(text(page, REF)).toHaveText("kickoff for Project Phoenix!");
-  await expect(chip).toHaveAttribute("data-src", `[[${TARGET}]]`);
-  await check.press("Space");
-  await expect(text(page, TARGET)).toHaveAttribute("data-completed", "false");
-  await chip.getByText("Project Phoenix").click();
-  await expect(page).toHaveURL(new RegExp(TARGET));
+  }) => {
+    await seedOutline(
+      page,
+      TREE.map((node) =>
+        node.id === TARGET ? { ...node, isTask: true } : node,
+      ),
+    );
+    await openSeededOutline(page, { anchorId: TARGET });
+    const chip = chipIn(page, REF);
+    const check = chip.getByRole("checkbox", { name: "Project Phoenix" });
+    await expect(check).not.toBeChecked();
+    await caretAtEnd(page, REF);
+    const rowHeight = await text(page, REF).evaluate((el) => el.clientHeight);
+    await check.click();
+    await expect(check).toBeChecked();
+    expect(await text(page, REF).evaluate((el) => el.clientHeight)).toBe(
+      rowHeight,
+    );
+    await expect(text(page, TARGET)).toHaveAttribute("data-completed", "true");
+    await expect(text(page, REF)).toBeFocused();
+    await page.keyboard.type("!");
+    await expect(text(page, REF)).toHaveText("kickoff for Project Phoenix!");
+    await expect(chip).toHaveAttribute("data-src", `[[${TARGET}]]`);
+    await check.press("Space");
+    await expect(text(page, TARGET)).toHaveAttribute("data-completed", "false");
+    // Chromium can redirect a tap on the first letter to the nearby checkbox.
+    await chip.getByText("Project Phoenix").tap({ position: { x: 2, y: 10 } });
+    await expect(page).toHaveURL(new RegExp(TARGET));
+  });
 });
 
 test("a copied node URL pastes as a live link, follows a rename, and returns through backlinks", async ({
