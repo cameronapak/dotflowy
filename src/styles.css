@@ -2470,7 +2470,9 @@ h2.zoomed-title .row-body > .title-quote {
 
 /* Reviewed plugin font override. Descendants include code and React token
    chips with their own fonts; SVG icons and non-text bodies remain unchanged.
+   Only node pickups sit directly under body; marquee counts keep the UI font.
    No DOM rewrite: source offsets, selection, copy, and spoilers stay intact. */
+:root[data-plugin-editor-font] body > .drag-pill,
 :root[data-plugin-editor-font] .stream-entry-text,
 :root[data-plugin-editor-font] .node-text,
 :root[data-plugin-editor-font] .node-text :not(svg, svg *) {

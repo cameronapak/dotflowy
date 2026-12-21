@@ -74,7 +74,8 @@ exposes its existing calendar preferences. External-embed permission opens
 Settings with its existing disclosure rather than granting consent directly.
 `editorFont()` supplies only a font family (first non-null wins); core applies
 it to `.node-text` and inline descendants in all three writing paths, plus
-the Day stream's empty-section entry line, never navigation or embed bodies.
+the Day stream's empty-section entry line and node drag previews. Selection
+counts, navigation and embed bodies keep their own fonts.
 `chromeChanged` publishes changes to browser-local
 mode state without rebuilding tokens. Scribble uses these seams plus an
 existing header slot for its active-only off-switch. No arbitrary CSS seam.

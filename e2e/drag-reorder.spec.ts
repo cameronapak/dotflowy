@@ -243,6 +243,9 @@ test.describe("touch drag", () => {
   test("a held touch reorders at the indicated gap without entering the editor", async ({
     page,
   }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("dotflowy:scribble", "true"),
+    );
     await load(page);
     const box = await page
       .locator('li[data-node-id="a2"] .bullet')
@@ -301,6 +304,10 @@ test.describe("touch drag", () => {
     await expect(page.locator(".drag-pill")).toHaveText("node2", {
       timeout: 1500,
     });
+    await expect(page.locator(".drag-pill")).toHaveCSS(
+      "font-family",
+      '"Redacted Script"',
+    );
     await expect(page.locator(".drag-indicator")).not.toBeVisible();
     for (let step = 1; step <= 6; step++) {
       await cdp.send("Input.dispatchTouchEvent", {
