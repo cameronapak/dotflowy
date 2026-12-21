@@ -2159,6 +2159,10 @@ button > [data-origin] {
     width: 24px;
     height: 24px;
   }
+  /* Borrow the empty gutter, never the text or checkbox side. */
+  .outline-list .bullet.touch-hitbox::before {
+    left: -16px;
+  }
   /* The box grew 8px, so the dot centers 4px lower in it -- K rises 4.25->8.25
      (desktop K + boxGrowth/2) to keep the dot on the SAME text optical center as
      the fine-pointer bullet while still scaling. MUST be

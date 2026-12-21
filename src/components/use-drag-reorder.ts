@@ -37,8 +37,8 @@ import { INDENT_PX } from "./OutlineRow";
 
 // Movement (px) before a press becomes a drag. Below this, it's a click → zoom.
 const THRESHOLD = 5;
-// A touch must stay within the movement threshold for this long. Earlier
-// movement belongs to native scrolling, not to reorder.
+// Match the row swipe's direction lock. Smaller moves are thumb drift.
+const TOUCH_SLOP = 10;
 const TOUCH_HOLD_MS = 350;
 // Indent per depth level. The render's single source (OutlineRow.INDENT_PX);
 // measured from the live rows when possible, this is the fallback so the
@@ -139,7 +139,8 @@ interface DragState {
   startY: number;
   pointerId: number;
   pointerType: string;
-  pressedAt: number;
+  holdTimer: number | null;
+  gripOffset: number;
   dragging: boolean;
   rows: Row[]; // visible rows excluding the grabbed node + its subtree
   indent: number;
@@ -161,6 +162,14 @@ interface DragState {
   unsubscribeSelection?: () => void;
 }
 
+function positionPill(s: DragState) {
+  if (!s.pill) return;
+  const top =
+    s.pointerType === "touch" ? Math.max(8, s.lastY - 72) : s.lastY + 12;
+  s.pill.style.left = `${s.lastX + 12}px`;
+  s.pill.style.top = `${top}px`;
+}
+
 export function useDragReorder(deps: DragDeps) {
   const depsRef = useRef(deps);
   useLayoutEffect(() => {
@@ -175,6 +184,7 @@ export function useDragReorder(deps: DragDeps) {
     const s = state.current;
     if (!s) return;
     s.unsubscribeSelection?.();
+    if (s.holdTimer != null) clearTimeout(s.holdTimer);
     if (s.raf != null) cancelAnimationFrame(s.raf);
     s.external?.element.removeAttribute("data-external-drop-active");
     s.indicator?.remove();
@@ -273,6 +283,14 @@ export function useDragReorder(deps: DragDeps) {
       s.indent = Math.abs((la - lb) / (a.depth - b.depth)) || INDENT_FALLBACK;
     }
 
+    // A vertical drag from either edge of the touch target should keep
+    // its depth. Use the center of the row's first indent, not the finger.
+    if (s.pointerType === "touch") {
+      const row = depsRef.current.getRowEl(s.id);
+      if (row)
+        s.gripOffset =
+          row.getBoundingClientRect().left + s.indent / 2 - s.startX;
+    }
     for (const key of s.sourceKeys) {
       depsRef.current.getRowEl(key)?.classList.add("drag-source");
     }
@@ -287,9 +305,11 @@ export function useDragReorder(deps: DragDeps) {
     pill.textContent = text;
     document.body.appendChild(pill);
     s.pill = pill;
+    positionPill(s);
 
     const indicator = document.createElement("div");
     indicator.className = "drag-indicator";
+    indicator.style.display = "none";
     document.body.appendChild(indicator);
     s.indicator = indicator;
 
@@ -301,10 +321,7 @@ export function useDragReorder(deps: DragDeps) {
   const project = useCallback((px: number, py: number) => {
     const s = state.current;
     if (!s) return;
-    if (s.pill) {
-      s.pill.style.left = `${px + 12}px`;
-      s.pill.style.top = `${py + 12}px`;
-    }
+    positionPill(s);
 
     // External plugin target wins over ordinary outline-gap projection. The
     // floating drag pill is pointer-events:none, so elementFromPoint sees the
@@ -393,7 +410,9 @@ export function useDragReorder(deps: DragDeps) {
     const baseLeft = ref && refRect ? refRect.left - ref.depth * s.indent : 0;
     // Subtract NEST_RESISTANCE so gaining depth needs deliberate rightward
     // travel; shedding depth (moving left) stays easy.
-    const desired = Math.round((px - baseLeft) / s.indent - NEST_RESISTANCE);
+    const desired = Math.round(
+      (px + s.gripOffset - baseLeft) / s.indent - NEST_RESISTANCE,
+    );
     const depth = Math.max(minDepth, Math.min(maxDepth, desired));
 
     // Parent + predecessor for `depth` at this gap.
@@ -491,18 +510,16 @@ export function useDragReorder(deps: DragDeps) {
     if (!s || e.pointerId !== s.pointerId) return;
     s.lastX = e.clientX;
     s.lastY = e.clientY;
-    if (!s.dragging) {
+    // Lift alone must not start edge scrolling or offer a drop.
+    if (s.raf === null) {
       const moved = Math.hypot(e.clientX - s.startX, e.clientY - s.startY);
-      if (moved < THRESHOLD) return;
-      if (
-        s.pointerType === "touch" &&
-        performance.now() - s.pressedAt < TOUCH_HOLD_MS
-      ) {
+      if (moved < (s.pointerType === "touch" ? TOUCH_SLOP : THRESHOLD)) return;
+      if (s.pointerType === "touch" && !s.dragging) {
         consumed.current = true;
         cleanup();
         return;
       }
-      beginDrag();
+      if (!s.dragging) beginDrag();
       s.raf = requestAnimationFrame(tickScroll);
     }
     e.preventDefault();
@@ -521,10 +538,7 @@ export function useDragReorder(deps: DragDeps) {
       // Pointer preventDefault cannot stop native touch panning. Take ownership
       // only after the hold; before it, leave the browser free to scroll. A pan
       // already claimed by the browser cannot be reclaimed mid-gesture.
-      if (
-        e.type === "touchmove" &&
-        performance.now() - s.pressedAt >= TOUCH_HOLD_MS
-      ) {
+      if (e.type === "touchmove" && s.dragging) {
         if (e.cancelable) e.preventDefault();
         else {
           consumed.current = true;
@@ -592,7 +606,8 @@ export function useDragReorder(deps: DragDeps) {
         startY: e.clientY,
         pointerId: e.pointerId,
         pointerType: e.pointerType,
-        pressedAt: performance.now(),
+        holdTimer: null,
+        gripOffset: 0,
         dragging: false,
         rows: [],
         indent: INDENT_FALLBACK,
@@ -616,6 +631,7 @@ export function useDragReorder(deps: DragDeps) {
           consumed.current = true;
           cleanup();
         });
+        state.current.holdTimer = window.setTimeout(beginDrag, TOUCH_HOLD_MS);
       }
       document.addEventListener("pointermove", onMove, { passive: false });
       document.addEventListener("pointerup", onUp);

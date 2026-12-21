@@ -287,16 +287,25 @@ test.describe("touch drag", () => {
         .toEqual(flatList().map((n) => n.id));
       await expect(page.locator(".node-text:focus")).toHaveCount(0);
     }
+    const gripX = box.x - 10;
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchStart",
-      touchPoints: [{ x, y }],
+      touchPoints: [{ x: gripX, y }],
     });
-    // Gesture duration, not a rendering wait: hold before moving the finger.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // A thumb can drift before pickup. Show the lift without waiting for
+    // another move, but don't offer a drop until the finger travels.
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: gripX, y: y + 7 }],
+    });
+    await expect(page.locator(".drag-pill")).toHaveText("node2", {
+      timeout: 1500,
+    });
+    await expect(page.locator(".drag-indicator")).not.toBeVisible();
     for (let step = 1; step <= 6; step++) {
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{ x, y: y + ((target.y - y) * step) / 6 }],
+        touchPoints: [{ x: gripX, y: y + ((target.y - y) * step) / 6 }],
       });
     }
     await expect(page.locator(".drag-indicator")).toBeVisible();
