@@ -1,5 +1,11 @@
 # dotflowy
 
+## 0.10.0
+
+### Minor Changes
+
+- abcdb64: Use `search --format compact --all` for indented notes without IDs or `search --format count` for the total number of matches.
+
 ## 0.9.1
 
 ### Patch Changes
