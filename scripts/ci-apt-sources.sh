@@ -7,10 +7,19 @@ set -euo pipefail
 # https://github.com/actions/runner-images/issues/14823
 sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
 
-# Some runners come up with no Ubuntu source: apt reads only
-# packages.microsoft.com, and Playwright then fails with "Unable to locate
-# package fonts-unifont" and the like. A rerun lands on a healthy runner, so
-# add the Ubuntu archive only when apt read no Ubuntu index.
+# Playwright runs its own sudo apt-get update. Keep both updates on Ubuntu
+# sources only, so an unrelated feed (e.g. packages.microsoft.com) can't
+# block browser setup. This config lasts for the disposable runner's job.
+sudo mkdir -p /etc/apt/playwright.sources.d
+if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+  sudo cp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/playwright.sources.d/
+fi
+sudo tee /etc/apt/apt.conf.d/99playwright > /dev/null <<'EOF'
+Dir::Etc::sourcelist "-";
+Dir::Etc::sourceparts "playwright.sources.d";
+EOF
+
+# Some runners come up with no Ubuntu index, leaving fonts-unifont unavailable.
 sudo apt-get update
 origins=$(apt-get indextargets --format '$(ORIGIN)')
 if ! grep -qx Ubuntu <<< "$origins"; then
@@ -18,6 +27,6 @@ if ! grep -qx Ubuntu <<< "$origins"; then
   . /etc/os-release
   printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
     "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" |
-    sudo tee /etc/apt/sources.list.d/ubuntu-fallback.sources > /dev/null
+    sudo tee /etc/apt/playwright.sources.d/ubuntu-fallback.sources > /dev/null
   sudo apt-get update
 fi
