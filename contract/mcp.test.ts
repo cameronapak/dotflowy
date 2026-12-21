@@ -89,6 +89,31 @@ function loopback(
   return { server, calls, run };
 }
 
+test("the built CLI separates the creating app from the original service", async () => {
+  const { server, run } = loopback(makeStore(), "write");
+  try {
+    const saved = await run(
+      "add",
+      "Receipt",
+      "--source-app",
+      "Muse",
+      "--source-service",
+      "Gmail",
+      "--yes",
+    );
+    expect(saved.stdout).toContain("1 service only");
+    const found = await run(
+      "search",
+      "from:muse source:gmail -has:source-link",
+    );
+    expect(JSON.parse(found.stdout).structuredContent.nodes).toMatchObject([
+      { text: "Receipt" },
+    ]);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("built CLI search --all reads every real search_nodes page", async () => {
   const fake = makeStore([
     createNode({ id: "p", text: "Project ||hidden-parent||" }),

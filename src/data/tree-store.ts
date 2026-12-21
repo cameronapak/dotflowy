@@ -11,6 +11,7 @@ import { parseDateLinkKeys } from "./date-links";
 import { isMirrorsEnabled } from "./flags";
 import { parseNodeLinks } from "./node-links";
 import { numberedOrdinals } from "./numbering";
+import { sourceFacts } from "./source-links";
 import { parseTags } from "./tags";
 import {
   buildTreeIndex,
@@ -55,6 +56,7 @@ const EMPTY_TRAIL: Node[] = [];
 // be its own instance -- never the shared EMPTY_INDEX, which has to stay pristine
 // as the server/initial snapshot for the hooks below.
 let index: TreeIndex = {
+  sourceFacts,
   byId: new Map(),
   childrenByParent: new Map(),
   mirrorsBySource: new Map(),
@@ -303,6 +305,7 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
       ? computeLockedContentIds(index)
       : index.lockedContentIds;
   index = {
+    sourceFacts,
     byId: structural ? new Map(index.byId) : index.byId,
     childrenByParent: structural
       ? new Map(index.childrenByParent)

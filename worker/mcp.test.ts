@@ -869,6 +869,84 @@ test.each<[string, RpcParams]>([
   },
 );
 
+test("source overrides replace the whole inherited item, before any daily claim", async () => {
+  const { store, kv, batches, nodes } = makeStore();
+  const mail = "https://mail.google.com/mail/u/1/#inbox/abcdef0123456789";
+  const thread =
+    "https://ampcode.com/threads/T-12345678-1234-4321-8765-123456789abc";
+  const defaults = { sourceApp: "Amp", sourceUrl: thread, date: "2026-03-05" };
+  for (const sourceUrl of [
+    mail + "?share=1",
+    mail.replace(".com/", ".com.example/"),
+    mail.replace("inbox", "search"),
+    mail.replace("https:", "http:"),
+    mail,
+  ]) {
+    const result = await callTool(store, "add_subtree", {
+      ...defaults,
+      nodes: [
+        {
+          text: "root",
+          children: [
+            {
+              text: "bad",
+              sourceUrl,
+              sourceService: sourceUrl === mail ? "Amp" : "Gmail",
+            },
+          ],
+        },
+      ],
+    });
+    expect(result.result?.isError).toBe(true);
+    expect(toolText(result)).toContain("nodes[0].children[0]");
+    expect(JSON.stringify(result)).not.toContain(sourceUrl);
+  }
+  expect(kv.size).toBe(0);
+  expect(batches).toHaveLength(0);
+  const added = await callTool(store, "add_subtree", {
+    ...defaults,
+    nodes: [
+      {
+        text: "email",
+        sourceUrl: mail,
+        children: [
+          { text: "detail" },
+          {
+            text: "alone",
+            sourceUrl: null,
+            children: [{ text: "independent" }],
+          },
+          { text: "label", sourceService: "Gmail" },
+        ],
+      },
+      { text: "conversation" },
+    ],
+  });
+  expect(toolText(added)).toContain("3 linked, 1 service only");
+  expect(JSON.stringify(added)).not.toContain(mail);
+  const search = async (query: string) =>
+    (
+      await callTool(store, "search_nodes", { query })
+    ).result?.structuredContent?.nodes.map((node) => node.text);
+  expect(await search("source:Gmail has:source-link")).toEqual([
+    "email",
+    "detail",
+  ]);
+  expect(await search("source:gmail -has:source-link")).toEqual(["label"]);
+  expect(await search("source:amp")).toEqual(["conversation"]);
+  expect(await search("from:amp -source:gmail -source:amp")).toEqual([
+    "alone",
+    "independent",
+  ]);
+  const nodeId = [...nodes.values()].find((n) => n.text === "email")!.id;
+  await callTool(store, "mirror_node", { nodeId, sourceApp: "Muse" });
+  expect(
+    await search("is:mirror from:amp source:gmail has:source-link"),
+  ).toEqual(["email"]);
+  await callTool(store, "add_node", { text: "separate", parentId: nodeId });
+  expect(await search("source:gmail separate")).toEqual([]);
+});
+
 test("every node-creating tool requires sourceApp and stamps its canonical name (ADR 0081)", async () => {
   const { store } = makeStore();
   // SAFETY: parsed from the tools/list response our own handler serializes; fields checked by the expects below.
@@ -884,9 +962,12 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   for (const t of list.result.tools) {
     const required: string[] = t.inputSchema.required ?? [];
     expect(required.includes("sourceApp")).toBe(creating.includes(t.name));
-    expect("sourceUrl" in (t.inputSchema.properties ?? {})).toBe(
-      creating.includes(t.name),
-    );
+    const original = creating.includes(t.name) && !t.name.startsWith("mirror");
+    for (const field of ["sourceService", "sourceUrl"]) {
+      const property = t.inputSchema.properties?.[field];
+      expect(!!property).toBe(original);
+      if (original) expect(property.description).toContain("Gmail");
+    }
   }
   // Published as "a listed app, or any name": the enum offers the logos.
   const field = list.result.tools.find((t: any) => t.name === "add_node")

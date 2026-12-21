@@ -180,6 +180,83 @@ test("linked Amp notes offer a private conversation or Find without prefetching"
   expect(visits).toEqual([url]);
 });
 
+test("the creator and original service chips find different notes, including a mirror", async ({
+  page,
+}) => {
+  const url = "https://mail.google.com/mail/u/1/#inbox/abcdef0123456789";
+  await seedOutline(
+    page,
+    [
+      {
+        id: "mail",
+        text: "Read invoice",
+        origin: "Muse",
+        parentId: null,
+        prevSiblingId: null,
+      },
+      {
+        id: "plain",
+        text: "Draft proposal",
+        origin: "Muse",
+        parentId: null,
+        prevSiblingId: "mail",
+      },
+      {
+        id: "other",
+        text: "Confirm flights",
+        origin: "Claude",
+        parentId: null,
+        prevSiblingId: "plain",
+      },
+      {
+        id: "mirror",
+        text: "",
+        mirrorOf: "mail",
+        origin: "Amp",
+        parentId: null,
+        prevSiblingId: "other",
+      },
+    ],
+    {
+      sourceLinks: [
+        { nodeId: "mail", url },
+        { nodeId: "other", url: "", service: "Gmail" },
+      ],
+    },
+  );
+  await openSeededOutline(page, { anchorId: "mail" });
+  const trigger = page
+    .locator('li[data-node-id="mirror"]')
+    .getByRole("button", { name: "Muse source actions" });
+  await trigger.press("Enter");
+  await expect(
+    page.getByRole("link", { name: "Open email in Gmail" }),
+  ).toHaveAttribute("href", url);
+  await page.getByRole("button", { name: "By Muse" }).click();
+  await expect(findInput(page)).toHaveValue("from:muse");
+  const draft = page.getByRole("option", { name: /Draft proposal/ });
+  const flight = page.getByRole("option", { name: /Confirm flights/ });
+  await expect(draft).toBeVisible();
+  await expect(flight).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: "Claude source actions" }).click();
+  await expect(page.getByRole("dialog").getByRole("link")).toHaveCount(0);
+  await page.getByRole("button", { name: "From Gmail" }).click();
+  await expect(findInput(page)).toHaveValue("source:gmail");
+  await expect(flight).toBeVisible();
+  await expect(draft).toHaveCount(0);
+  await findInput(page).fill("source:GMAIL has:source-link");
+  await expect(
+    page.getByRole("option", { name: /Read invoice/ }).first(),
+  ).toBeVisible();
+  await expect(flight).toHaveCount(0);
+  await page.getByRole("button", { name: /^Show in outline/ }).click();
+  await expect(text(page, "other")).toHaveCount(0);
+  await expect(text(page, "mail")).toBeVisible();
+  await expect(trigger).toBeVisible();
+});
+
 test("source marks open Find and Escape returns to the same outline entry", async ({
   page,
 }) => {

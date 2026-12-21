@@ -23,11 +23,11 @@ allowed on locked nodes; it does not unlock them or permit content changes.
 
 Tools that create nodes require `sourceApp`: the app the agent runs in, such as
 `Claude`, `ChatGPT`, or `Cursor`. Pick a listed app or give any name. The editor
-shows that app's logo on each node the call creates, and `is:agent` finds them.
-With `sourceApp: "Amp"`, creation tools also accept `sourceUrl` when Amp supplies
-the current conversation's exact `https://ampcode.com/threads/T-<uuid>` URL.
-Omit it when unavailable. Never generate a share link or change permissions.
-The icon offers to open the thread or find Amp notes. Without a link it opens Find directly.
+shows that app's logo. Mirrors show the original note's attribution and do not take a separate link.
+
+On `add_node`, `add_to_today`, `add_subtree` or `import_opml`, pass the exact `sourceUrl` of the original item. Supported links are direct Gmail threads (`https://mail.google.com/mail/u/0/#inbox/<thread>`, preserving the supplied account and folder) and, for Amp, the supplied `https://ampcode.com/threads/T-<uuid>` conversation. Never construct URLs from IDs, generate share links, change permissions or paste private links into the text. If Muse only has a Gmail message ID, use `sourceApp: "Muse", sourceService: "Gmail"` and omit the URL. A valid link implies its service.
+
+In `add_subtree`, omit both fields to inherit the nearest item in the request. Setting either replaces the entire item for that branch. Use `sourceUrl: null` alone to clear it. Existing parents contribute nothing. Invalid links or conflicting services reject the whole request. Receipts count linked and service-only notes without returning URLs.
 See [ADR 0081](./adr/0081-source-app-attribution.md).
 
 For terminal access, use the [Dotflowy CLI](../cli/README.md). Settings →
@@ -265,6 +265,8 @@ with spaces replaced by hyphens (`from:amp`, `from:claude`, `from:claude-code`,
 `from:claude` excludes Claude Code. Use `from:"MCP Inspector"` for an unlisted
 legacy client. `from:amp release` requires both on the same note. `is:agent`
 checks AI authorship separately and excludes captures and Dotflowy CLI.
+
+`source:gmail` and `source:amp` match the original service. `from:muse source:gmail has:source-link` finds email notes saved by Muse with a direct link. Searches never return the private URL.
 
 Search covers the whole outline by default. Supply `nodeId` to include that node
 and its reachable descendants, including mirrored subtrees. Collapse and

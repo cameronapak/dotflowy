@@ -37,7 +37,7 @@ import {
 import type { Node } from "../../data/tree";
 
 import { useEditorFeatures } from "../../data/editor-features";
-import { AMP_THREAD_URL, sourceValue } from "../../data/source-apps";
+import { sourceValue } from "../../data/source-apps";
 import { useSourceLink } from "../../data/source-links";
 import { definePlugin } from "../types";
 import { PROVENANCE_FILTER_OPERATORS } from "./filter-operators";
@@ -56,17 +56,19 @@ function ProvenanceMark({
   placement: "row" | "title";
 }) {
   const { aiAppIcons } = useEditorFeatures();
-  const url = useSourceLink(node.id);
+  const source = useSourceLink(node.id);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { origin } = node;
   if (!origin) return null;
-  const linked = origin === "Amp" && url && AMP_THREAD_URL.test(url);
+  const service = source?.service;
+  const dual = service && service.toLowerCase() !== origin.toLowerCase();
+  const creatorQuery = `from:${sourceValue(origin)}`;
   const findLabel = `Find all notes from ${origin}`;
-  const find = () => {
+  const find = (query: string) => {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
-    openNodeSwitcher({ query: `from:${sourceValue(origin)}` });
+    openNodeSwitcher({ query });
   };
   const label = `${provenanceLabel(origin)} · ${relativeTime(node.createdAt)}`;
   const mark = markFor(origin, aiAppIcons);
@@ -74,9 +76,9 @@ function ProvenanceMark({
     <Popover
       open={open}
       onOpenChange={(next, details) => {
-        if (!linked && details.reason === "trigger-press") {
+        if (!source?.url && !dual && details.reason === "trigger-press") {
           details.cancel();
-          find();
+          find(creatorQuery);
           return;
         }
         setOpen(next);
@@ -90,7 +92,9 @@ function ProvenanceMark({
         closeDelay={150}
         className="touch-hitbox flex cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring"
         ref={trigger}
-        aria-label={linked ? "Amp source actions" : findLabel}
+        aria-label={
+          source?.url || dual ? `${origin} source actions` : findLabel
+        }
         aria-description={label}
         onClick={(event) => event.stopPropagation()}
       >
@@ -116,32 +120,66 @@ function ProvenanceMark({
         className="w-fit max-w-[calc(100vw-1rem)] gap-0 rounded-2xl p-1.5"
         onClick={(event) => event.stopPropagation()}
       >
-        <PopoverTitle className="px-3 py-2 text-xs text-muted-foreground">
+        <PopoverTitle className="px-3 py-2 text-xs wrap-anywhere text-muted-foreground">
           {label}
         </PopoverTitle>
-        {linked && (
+        {source?.url && (
           <a
             className={cn(
               buttonVariants({ variant: "ghost" }),
               "min-h-9 justify-start rounded-xl pointer-coarse:min-h-11",
             )}
-            href={url}
+            href={source.url}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setOpen(false)}
           >
             <ExternalLinkIcon aria-hidden="true" />
-            Open original conversation
+            {service === "Gmail"
+              ? "Open email in Gmail"
+              : "Open original conversation"}
           </a>
         )}
-        <Button
-          variant="ghost"
-          className="h-auto min-h-9 justify-start rounded-xl text-start wrap-anywhere whitespace-normal pointer-coarse:min-h-11"
-          onClick={find}
-        >
-          <SearchIcon aria-hidden="true" />
-          {findLabel}
-        </Button>
+        {dual ? (
+          <div
+            role="group"
+            aria-label="Find"
+            className={cn(
+              "flex flex-wrap items-center gap-1.5 px-2.5 py-2",
+              source?.url && "mt-1 border-t border-border",
+            )}
+          >
+            <span className="me-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+              <SearchIcon className="size-4" aria-hidden="true" />
+              Find
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal pointer-coarse:min-h-11"
+              onClick={() => find(creatorQuery)}
+            >
+              By {origin}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-8 pointer-coarse:min-h-11"
+              onClick={() => find(`source:${service.toLowerCase()}`)}
+            >
+              From {service}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            className="h-auto min-h-9 justify-start rounded-xl text-start wrap-anywhere whitespace-normal pointer-coarse:min-h-11"
+            onClick={() => find(creatorQuery)}
+          >
+            <SearchIcon aria-hidden="true" />
+            {findLabel}
+          </Button>
+        )}
       </PopoverContent>
     </Popover>
   );

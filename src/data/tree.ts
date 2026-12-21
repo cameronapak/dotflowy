@@ -1,4 +1,5 @@
 import type { Node } from "./schema";
+import type { SourceFact } from "./source-apps";
 
 import { hasCryptoRandomUuid } from "../env";
 import { parseDateLinkKeys } from "./date-links";
@@ -21,6 +22,8 @@ export type { Node, NodeKind } from "./schema";
  * rebuild against between ops.
  */
 export interface TreeIndex {
+  /** Searchable provenance only. Never expose private URLs to search readers. */
+  sourceFacts?: ReadonlyMap<string, SourceFact>;
   /** parentId -> ordered child *ids*, plus the synthetic ROOT_PARENT for top-level */
   childrenByParent: Map<string, string[]>;
   byId: Map<string, Node>;

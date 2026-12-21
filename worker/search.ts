@@ -111,6 +111,7 @@ export const searchPage = Effect.fn("Search.page")(function* (
       node.locked,
       node.mirrorOf,
       node.origin,
+      index.sourceFacts?.get(node.id),
       childrenOf(index, node.id).map((child) => child.id),
     ]);
   const data = new TextEncoder().encode(

@@ -2,11 +2,29 @@ import type { FilterOperator } from "../../data/filter-query";
 
 import {
   isAgentOrigin,
+  SOURCE_SERVICES,
   sourcesByValue,
   sourceValue,
 } from "../../data/source-apps";
+import { trueSourceOf } from "../../data/tree";
 
 export const PROVENANCE_FILTER_OPERATORS: FilterOperator[] = [
+  {
+    key: "source",
+    values: SOURCE_SERVICES.map((service) => service.toLowerCase()),
+    description: "Find notes by original service",
+    predicate: (node, index, value) =>
+      index.sourceFacts
+        ?.get(trueSourceOf(index, node.id))
+        ?.service.toLowerCase() === value,
+  },
+  {
+    key: "has",
+    values: ["source-link"],
+    description: "Find notes with a link to the original item",
+    predicate: (node, index) =>
+      index.sourceFacts?.get(trueSourceOf(index, node.id))?.linked === true,
+  },
   {
     key: "is",
     values: ["agent"],

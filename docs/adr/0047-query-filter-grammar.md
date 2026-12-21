@@ -1,7 +1,7 @@
 # A query grammar for the view filter, with plugin-registered operators
 
 **Source amendment ([ADR 0081](./0081-source-app-attribution.md)).** Provenance
-owns `from:`. Seam K's `anyValue` fallback lets it handle unlisted legacy
+owns `from:` (creating app), `source:` (original service) and `has:source-link` (private link present). Seam K's `anyValue` fallback lets `from:` handle unlisted legacy
 client names and incomplete values without falling back to note text. Exact
 registered pairs take priority. Only listed values appear in suggestions.
 

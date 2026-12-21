@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Schema } from "effect";
 
+import type { SourceFact } from "../src/data/source-apps";
 import type {
   CalendarSyncState,
   ChangeFrame,
@@ -30,7 +31,6 @@ import {
   parseMarkdownForest,
   PASTE_MAX_NODES,
 } from "../src/data/markdown-import";
-import { AMP_THREAD_URL } from "../src/data/source-apps";
 import { buildTreeIndex } from "../src/data/tree";
 import {
   planWeekStartMigration,
@@ -39,6 +39,8 @@ import {
 import {
   sameAuthoring,
   SourceLinkSchema,
+  sourceFact,
+  type SourceLink,
   WeekStartPreferenceSchema,
 } from "../src/data/wire-schema";
 import {
@@ -417,6 +419,19 @@ export class UserOutlineDO extends DurableObject<Env> {
 
   // --- nodes -----------------------------------------------------------------
 
+  private sourceLinks() {
+    return this.getKv("source-links").filter(Schema.is(SourceLinkSchema));
+  }
+
+  getSearchSnapshot() {
+    const sourceFacts = new Map<string, SourceFact>();
+    for (const link of this.sourceLinks()) {
+      const fact = sourceFact(link);
+      if (fact) sourceFacts.set(link.nodeId, fact);
+    }
+    return { nodes: this.getNodes(), sourceFacts };
+  }
+
   getNodes(): Node[] {
     return this.readRows<NodeRow>(
       "SELECT id, parentId, prevSiblingId, text, isTask, completed, collapsed, bookmarkedAt, locked, mirrorOf, createdAt, updatedAt, origin, kind FROM nodes",
@@ -693,10 +708,10 @@ export class UserOutlineDO extends DurableObject<Env> {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
-    sourceUrl?: string,
+    sources?: SourceLink[],
   ): number | "stale" {
     this.assertWritable();
-    const sourceLinks = new Map<string, string>();
+    const sourceLinks = new Map<string, SourceLink>();
     const frames = this.ctx.storage.transactionSync(() => {
       // Only an explicit pre-write refusal is safe to retry across RPC.
       if (expectedSeq !== undefined && this.currentSeq() !== expectedSeq)
@@ -720,17 +735,22 @@ export class UserOutlineDO extends DurableObject<Env> {
             : this.putNode(op.value),
         );
       }
-      if (sourceUrl !== undefined) {
-        for (const op of out) {
-          if (op.op === "insert" && op.value.origin === "Amp")
-            sourceLinks.set(op.value.id, sourceUrl);
+      if (sources?.length) {
+        const created = new Set(
+          out.flatMap((op) =>
+            op.op === "insert" && op.value.origin && !op.value.mirrorOf
+              ? [op.value.id]
+              : [],
+          ),
+        );
+        for (const link of sources) {
+          if (!created.has(link.nodeId) || !sourceFact(link))
+            throw new Error("Invalid source for new node");
+          sourceLinks.set(link.nodeId, link);
         }
         this.upsertKv(
           "source-links",
-          Array.from(sourceLinks, ([nodeId, url]) => ({
-            key: nodeId,
-            value: { nodeId, url },
-          })),
+          sources.map((value) => ({ key: value.nodeId, value })),
         );
       }
       return this.recordChange(out, undefined, { before: current });
@@ -1288,7 +1308,7 @@ export class UserOutlineDO extends DurableObject<Env> {
   private broadcastChange(
     frames: readonly ChangeFrame[],
     calendar?: CalendarSyncState,
-    links?: ReadonlyMap<string, string>,
+    links?: ReadonlyMap<string, SourceLink>,
   ): number {
     if (!frames.length) return this.currentSeq();
     const sockets = this.ctx.getWebSockets();
@@ -1311,8 +1331,8 @@ export class UserOutlineDO extends DurableObject<Env> {
       const sourceLinks = links?.size
         ? frame.ops.flatMap((op) => {
             if (op.op !== "insert") return [];
-            const url = links.get(op.value.id);
-            return url ? [{ nodeId: op.value.id, url }] : [];
+            const link = links.get(op.value.id);
+            return link ? [link] : [];
           })
         : [];
       const privateData = sourceLinks.length
@@ -1376,9 +1396,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     ws.serializeAttachment(hello.numbered === true);
     let frame = this.initialFrame(hello.since, hello.clientId);
     if (hello.numbered && !this.ctx.getTags(ws).length) {
-      const sourceLinks = this.getKv("source-links")
-        .filter(Schema.is(SourceLinkSchema))
-        .filter((link) => AMP_THREAD_URL.test(link.url));
+      const sourceLinks = this.sourceLinks().filter(sourceFact);
       if (sourceLinks.length) frame = { ...frame, sourceLinks };
     }
     ws.send(

@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { SOURCE_SERVICES, serviceForUrl } from "./source-apps";
+
 // Shared by browser, Worker and fixtures. Keep this leaf free of browser and
 // Cloudflare runtime imports. No defaults or optional Node fields: TanStack DB
 // needs the encoded and decoded shapes to agree (ADR 0003).
@@ -105,8 +107,19 @@ const calendar = Schema.optional(CalendarSyncStateSchema);
 const serverVersion = Schema.optional(Schema.String);
 export const SourceLinkSchema = Schema.Struct({
   nodeId: Schema.String,
+  // Older tabs require a string. Empty means service only; old Amp rows omit service.
   url: Schema.String,
+  service: Schema.optionalKey(Schema.Literals(SOURCE_SERVICES)),
 });
+export type SourceLink = typeof SourceLinkSchema.Type;
+
+export function sourceFact({ url, service }: SourceLink) {
+  if (url === "" && service) return { service, linked: false };
+  const inferred = serviceForUrl(url);
+  if (inferred && (!service || service === inferred))
+    return { service: inferred, linked: true };
+  return undefined;
+}
 const sourceLinks = Schema.optional(Schema.Array(SourceLinkSchema));
 
 const SnapshotMessage = Schema.Struct({

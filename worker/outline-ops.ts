@@ -19,6 +19,7 @@
 import { Data, Schema } from "effect";
 
 import type { NodeKind } from "../src/data/schema";
+import type { SourceService } from "../src/data/source-apps";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
 
 import {
@@ -631,6 +632,8 @@ export function planReparent(
  *  mints them), no mirror or collapsed state. Markdown intake also carries
  *  completed state; MCP's public schema still excludes it (ADR 0028). */
 export interface SubtreeInput {
+  readonly sourceService?: SourceService | null;
+  readonly sourceUrl?: string | null;
   readonly text: string;
   readonly isTask?: boolean | null;
   readonly completed?: boolean;
@@ -708,7 +711,7 @@ function emitForest(
   firstPrev: string | null,
   origin: string | null | undefined,
   timestamp: number,
-  newId: () => string,
+  newId: (node: SubtreeInput) => string,
 ): ForestPlan {
   const ops: ChangeOp[] = [];
   const walk = (
@@ -719,7 +722,7 @@ function emitForest(
     const ids: string[] = [];
     let prev = initialPrev;
     for (const input of siblings) {
-      const id = newId();
+      const id = newId(input);
       ops.push({
         op: "insert",
         value: newNode({
@@ -762,7 +765,7 @@ export function planAddSubtree(
     position: "first" | "last";
     origin?: string | null;
     timestamp: number;
-    newId: () => string;
+    newId: (node: SubtreeInput) => string;
     maxNodes: number;
   },
 ):
@@ -1150,7 +1153,7 @@ export function planAddSubtreeToDaily(
     dateKey: string;
     origin?: string | null;
     timestamp: number;
-    newId: () => string;
+    newId: (node: SubtreeInput) => string;
     maxNodes: number;
   } & DailyScaffold,
 ): { ops: ChangeOp[]; rootIds: string[] } | EmptyForest | BatchTooLarge {
@@ -1328,12 +1331,14 @@ export function flattenSubtree(
  * a redacted index rather than by touching the serializer. See ADR 0043.
  */
 export function redactSpoilerIndex(index: TreeIndex): TreeIndex {
-  return buildTreeIndex(
+  const safe = buildTreeIndex(
     [...index.byId.values()].map((n) => ({
       ...n,
       text: redactSpoilers(n.text),
     })),
   );
+  if (index.sourceFacts) safe.sourceFacts = index.sourceFacts;
+  return safe;
 }
 
 /** Render flattened lines as the agent-facing text outline. */

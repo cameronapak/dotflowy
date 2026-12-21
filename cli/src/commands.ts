@@ -19,8 +19,10 @@ const daily = { date: string("date"), "time-zone": string("timeZone") };
 const position = { position: string("position") };
 // Node-creating tools require the app the caller runs in. Friendly commands
 // default it to the CLI itself; an agent driving the CLI passes its own app.
+const creator = { "source-app": string("sourceApp") };
 const source = {
-  "source-app": string("sourceApp"),
+  ...creator,
+  "source-service": string("sourceService"),
   "source-url": string("sourceUrl"),
 };
 const CLI_SOURCE_APP = "Dotflowy CLI";
@@ -97,12 +99,12 @@ export const commands = {
   mirror: {
     tool: "mirror_node",
     positional: "nodeId",
-    fields: { ...parent, ...source },
+    fields: { ...parent, ...creator },
   },
   "mirror-today": {
     tool: "mirror_to_today",
     positional: "nodeId",
-    fields: { ...daily, ...source },
+    fields: { ...daily, ...creator },
   },
   "import-opml": {
     tool: "import_opml",

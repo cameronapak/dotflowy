@@ -107,15 +107,14 @@ Hovering the row or zoomed title highlights the source button. Touch screens
 keep the highlight visible. Pausing over the icon for 350 ms shows the source,
 creation time and actions without moving focus. The card stays open while the
 pointer moves into it and dismisses on exit. Click,
-tap, Enter or Space on an unlinked row or zoomed title mark opens Find with `from:` and
+tap, Enter or Space on a mark with just one action opens Find with `from:` and
 the source value. Escape returns focus to the mark. Only **Show in outline**
 applies the query to the current view. No tags, inherited origins or grouping.
 Suggestions use the same marks and appearance preference as the outline.
 
-### Optional Amp conversation links
+### Original items and source links
 
-Keep direct Find for notes without a valid link. With a link, the same button
-opens a small labelled popover. For example:
+Keep one icon for the creating app. When the original service differs, put two chips inside the card: **By Muse** (`from:muse`) finds notes Muse created and **From Gmail** (`source:gmail`) finds mail saved by any app, including notes without a link. A direct item link adds **Open email in Gmail** above the chips. Without a separate service, keep a single Find action. For example:
 
 > Created by Amp · 5 minutes ago
 >
@@ -123,21 +122,20 @@ opens a small labelled popover. For example:
 >
 > **Find all notes from Amp**
 
-Keyboard activation focuses the first action. Tab reaches both actions; Escape dismisses and returns
+Keyboard activation focuses the first action. Tab reaches each action; Escape dismisses and returns
 focus to the icon. Find closes the popover before opening `from:amp`. The link
 opens in a new tab without a referrer only on activation. Never fetch a preview, infer a URL, generate a
-public share link or change permissions. Amp decides whether the viewer has
-access to the supplied thread.
+public share link or change permissions. The original service controls access.
 
-MCP creation tools accept an optional, write-once `sourceUrl` in a server-owned
+MCP content creation tools accept optional, write-once `sourceUrl` and `sourceService` in a server-owned
 side-collection keyed by node ID ([ADR 0001](./0001-plugin-architecture.md)),
-separate from `origin` and editable text. The server requires Amp and a canonical HTTPS `ampcode.com`
-thread URL (`/threads/T-<uuid>`, no credentials, query or fragment) before claiming Daily nodes.
-The same transaction stores the link for each new Amp node in `source-links`.
+separate from `origin` and editable text. Accept direct Gmail mailbox threads and, from Amp, canonical HTTPS `ampcode.com/threads/T-<uuid>` URLs. Infer the service from a valid URL, including legacy Amp rows. Reject conflicts and unsupported URLs before claiming Daily nodes. Store an empty URL for service-only items so older clients can still decode frames.
+
+`add_subtree` inherits the nearest item in this call only. Either field replaces the pair; explicit null alone clears it. This lets one summary group several emails without copying the wrong link. Mirrors always expose the original note's item. They never store a second link. The node transaction writes `source-links` only for new content, excluding Daily scaffolding.
 The owner's app receives the full mapping on snapshot and resume and new entries on live creates.
 Backups include the mapping. Embedded sessions, public KV routes, agent reads and OPML do not.
 Deleting a node drops the link. Undo restores the bullet without the private URL.
-The URL never supplies the origin or affects search or AI attribution.
+Search reads just the service and whether a link exists. The URL itself never becomes searchable text or affects AI attribution.
 
 ## Rejected
 

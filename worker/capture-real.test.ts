@@ -4944,6 +4944,27 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       }),
     ),
   ).not.toContain(sourceUrl);
+  const mail = "https://mail.google.com/mail/u/1/#inbox/abcdef0123456789";
+  const newItem = owner.receive();
+  const publicItem = embed.receive();
+  const email = await rpc(writer.key, "tools/call", {
+    name: "add_node",
+    arguments: { text: "Invoice", sourceApp: "Muse", sourceUrl: mail },
+  });
+  expect(email.body.result?.isError).not.toBe(true);
+  expect(JSON.stringify(email.body)).not.toContain(mail);
+  expect(JSON.parse(await newItem)).toMatchObject({
+    sourceLinks: [{ service: "Gmail", url: mail }],
+  });
+  expect(await publicItem).not.toContain(mail);
+  expect(await owner.hello(null)).toContain(mail);
+  expect(await embed.hello(null)).not.toContain(mail);
+  const matches = await rpc(reader.key, "tools/call", {
+    name: "search_nodes",
+    arguments: { query: "from:muse source:gmail has:source-link" },
+  });
+  expect(matches.body.result?.content?.[0]?.text).toContain('"Invoice"');
+  expect(JSON.stringify(matches.body)).not.toContain(mail);
   owner.socket.close();
   embed.socket.close();
   const original = (await fixture<Inspection>("inspect", { userId })).snapshot

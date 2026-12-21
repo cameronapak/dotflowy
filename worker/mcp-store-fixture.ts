@@ -4,6 +4,7 @@
  * both drive the real handlers over the same store.
  */
 
+import type { SourceFact } from "../src/data/source-apps";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
 import type { OutlineStore } from "./mcp-tools";
 
@@ -21,24 +22,37 @@ export function makeStore(
   weekStart?: "sunday" | "monday",
 ): FakeStore {
   const nodes = new Map(seed.map((n) => [n.id, n]));
+  const sourceFacts = new Map<string, SourceFact>();
   const kv = new Map(kvRows.map((r) => [r.key, r]));
   const batches: ChangeOp[][] = [];
   const expectedWeekStarts: Array<"sunday" | "monday" | undefined> = [];
   const store: OutlineStore = {
     getNodes: () => [...nodes.values()],
+    getSearchSnapshot: () => ({
+      nodes: [...nodes.values()],
+      sourceFacts: new Map(sourceFacts),
+    }),
     getNodesWithSeq: () => ({
       nodes: [...nodes.values()],
       seq: batches.length,
     }),
-    applyBatch: (ops, expectedWeekStart, expectedSeq) => {
+    applyBatch: (ops, expectedWeekStart, expectedSeq, sources) => {
       if (expectedSeq !== undefined && expectedSeq !== batches.length)
         return "stale";
       expectedWeekStarts.push(expectedWeekStart);
       batches.push([...ops]);
       for (const op of ops) {
-        if (op.op === "delete") nodes.delete(op.key);
-        else nodes.set(op.value.id, op.value);
+        if (op.op === "delete") {
+          nodes.delete(op.key);
+          sourceFacts.delete(op.key);
+        } else nodes.set(op.value.id, op.value);
       }
+      for (const link of sources ?? [])
+        if (link.service)
+          sourceFacts.set(link.nodeId, {
+            service: link.service,
+            linked: !!link.url,
+          });
       return batches.length;
     },
     getKv: (collection) => {

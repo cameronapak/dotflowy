@@ -33,8 +33,22 @@ export type SourceApp = (typeof SOURCE_APPS)[number];
 
 // Only direct, permission-controlled Amp threads. No share links, credentials,
 // extra path segments, query strings or fragments. Never resolve a redirect.
-export const AMP_THREAD_URL =
+const AMP_THREAD_URL =
   /^https:\/\/ampcode\.com\/threads\/T-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+
+// Only direct mailbox items. Preserve the supplied account and folder verbatim.
+const GMAIL_THREAD_URL =
+  /^https:\/\/mail\.google\.com\/mail\/u\/\d{1,3}\/#(?:inbox|all|sent|starred|important|archive)\/(?:[a-f0-9]{16}|[A-Za-z0-9_-]{20,128})$/;
+
+export const SOURCE_SERVICES = ["Amp", "Gmail"] as const;
+export type SourceService = (typeof SOURCE_SERVICES)[number];
+export type SourceFact = { service: SourceService; linked: boolean };
+
+export function serviceForUrl(url: string): SourceService | undefined {
+  if (AMP_THREAD_URL.test(url)) return "Amp";
+  if (GMAIL_THREAD_URL.test(url)) return "Gmail";
+  return undefined;
+}
 
 const byLowerName = new Map<string, SourceApp>(
   SOURCE_APPS.map((app) => [app.toLowerCase(), app]),

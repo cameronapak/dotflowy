@@ -242,6 +242,10 @@ Amp provides the exact `https://ampcode.com/threads/T-<uuid>` conversation URL.
 Omit the URL otherwise. The link stays separate from the note text and does
 not grant access to the conversation.
 
+For email saved by Muse, use `--source-app Muse --source-url "$GMAIL_THREAD_URL"` with the exact direct Gmail link. If you only have a message ID, use `--source-service Gmail` instead. Never guess a link. Search with `dotflowy search 'from:muse source:gmail has:source-link'` to find linked email notes.
+
+In `subtree --input forest.json`, a child's `sourceUrl` or `sourceService` replaces both inherited fields for its branch. Use `sourceUrl: null` alone to clear them. Mirrors use the original note's source.
+
 ## Safety and output
 
 - Deletion includes the entire subtree and requires `--yes`, including through

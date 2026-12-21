@@ -50,14 +50,19 @@ import {
   planOpmlImport,
 } from "../src/data/opml-import";
 import {
-  AMP_THREAD_URL,
+  serviceForUrl,
+  SOURCE_SERVICES,
+  type SourceFact,
   SOURCE_APPS,
   knownCaptureSource,
   knownSourceApp,
 } from "../src/data/source-apps";
 import { redactSpoilers } from "../src/data/spoiler";
 import { childrenOf, createId } from "../src/data/tree";
-import { WeekStartPreferenceSchema } from "../src/data/wire-schema";
+import {
+  WeekStartPreferenceSchema,
+  type SourceLink,
+} from "../src/data/wire-schema";
 import {
   saveFeedback,
   readMyFeedback,
@@ -94,8 +99,7 @@ import {
 import { SearchInput, SearchPage, searchPage } from "./search";
 import { APP_VERSION } from "./version";
 
-// Re-exported so worker/index.ts can hand the DO stub over without importing
-// the planner module directly.
+type SearchSnapshot = { nodes: Node[]; sourceFacts: Map<string, SourceFact> };
 
 /**
  * The slice of the per-user DO a tool needs. `DurableObjectStub<UserOutlineDO>`
@@ -103,6 +107,7 @@ import { APP_VERSION } from "./version";
  * cover an in-process fake in tests).
  */
 export interface OutlineStore {
+  getSearchSnapshot(): SearchSnapshot | Promise<SearchSnapshot>;
   getNodes(): Node[] | Promise<Node[]>;
   getNodesWithSeq():
     | { nodes: Node[]; seq: number }
@@ -111,7 +116,7 @@ export interface OutlineStore {
     ops: readonly ChangeOp[],
     expectedWeekStart?: WeekStart,
     expectedSeq?: number,
-    sourceUrl?: string,
+    sources?: SourceLink[],
   ): number | "stale" | Promise<number | "stale">;
   getKv(collection: string): unknown[] | Promise<unknown[]>;
   getOrCreateKv(
@@ -213,9 +218,17 @@ export interface ToolDef {
 const toolErrorFrom = (error: Error): ToolError =>
   new ToolError({ reason: error.message });
 
-const loadIndex = (store: OutlineStore): Effect.Effect<TreeIndex, ToolError> =>
+const loadIndex = (
+  store: OutlineStore,
+  query?: string,
+): Effect.Effect<TreeIndex, ToolError> =>
   Effect.tryPromise({
-    try: async () => buildTreeIndex(await store.getNodes()),
+    try: async () => {
+      if (!query || !/source:|has:source-link/i.test(query))
+        return buildTreeIndex(await store.getNodes());
+      const { nodes, sourceFacts } = await store.getSearchSnapshot();
+      return { ...buildTreeIndex(nodes), sourceFacts };
+    },
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
     catch: (error) =>
       error instanceof Error
@@ -252,7 +265,7 @@ const commit = (
   ops: ReadonlyArray<ChangeOp>,
   expectedSeq: number,
   expectedWeekStart?: WeekStart,
-  sourceUrl?: string | null,
+  sources?: SourceLink[],
 ): Effect.Effect<void, ToolError> =>
   Effect.tryPromise({
     try: async () => {
@@ -261,7 +274,7 @@ const commit = (
           ops,
           expectedWeekStart,
           expectedSeq,
-          sourceUrl ?? undefined,
+          sources,
         );
     },
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
@@ -292,9 +305,9 @@ const commitText = (
   afterTextWrite: AfterTextWrite | undefined,
   expectedSeq: number,
   expectedWeekStart?: WeekStart,
-  sourceUrl?: string | null,
+  sources?: SourceLink[],
 ) =>
-  commit(store, ops, expectedSeq, expectedWeekStart, sourceUrl).pipe(
+  commit(store, ops, expectedSeq, expectedWeekStart, sources).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         const writes = ops.flatMap((op) => {
@@ -340,12 +353,25 @@ const explicitText = (
 
 const normalizeForest = (
   nodes: ReadonlyArray<SubtreeInput>,
+  origin: string,
+  inherited: SourceInput,
+  path = "nodes",
 ): Effect.Effect<SubtreeInput[], ToolError> =>
-  Effect.forEach(nodes, (node) =>
+  Effect.forEach(nodes, (node, i) =>
     Effect.gen(function* () {
       const text = yield* explicitText(node.kind, node.text);
-      const children = yield* normalizeForest(node.children ?? []);
-      return { ...node, text, children };
+      const here = `${path}[${i}]`;
+      const source =
+        node.sourceService === undefined && node.sourceUrl === undefined
+          ? inherited
+          : yield* resolveSource(node, origin, here);
+      const children = yield* normalizeForest(
+        node.children ?? [],
+        origin,
+        source,
+        `${here}.children`,
+      );
+      return { ...node, ...source, text, children };
     }),
   );
 
@@ -702,39 +728,58 @@ const sourceAppField = Schema.Union([
   ),
 ]).annotate({
   description:
-    "The app you are running in (not the model), e.g. Claude, ChatGPT, Cursor. Pick a listed app when one matches; otherwise give the app's name. Shown as that app's logo on every node this call creates.",
+    "The app you are running in (not the model), e.g. Claude, ChatGPT, Cursor. Pick a listed app when one matches; otherwise give the app's name. Mirrors display the original note's attribution.",
 });
 
-const sourceFields = {
-  sourceApp: sourceAppField,
-  sourceUrl: optional(
-    Schema.String.annotate({
-      description:
-        "Amp only: pass the exact permission-controlled HTTPS thread URL supplied by Amp for this conversation. Omit if unavailable. Never guess, create a share link, change permissions or include the URL in the note text.",
-    }),
-  ),
+const itemFields = {
+  sourceUrl: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description:
+      "Use the exact private Gmail thread URL or, in Amp, the current Amp conversation URL when it is the original item. Never guess from an ID, generate share links, change permissions or paste the URL into note text.",
+  }),
+  sourceService: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(SOURCE_SERVICES)),
+  ).annotate({
+    description:
+      "Original service, e.g. Gmail for mail saved by Muse. Inferred from sourceUrl. If the service is known but no reliable URL is available, supply just the service.",
+  }),
 };
+const sourceFields = { sourceApp: sourceAppField, ...itemFields };
+type SourceInput = Pick<SubtreeInput, "sourceService" | "sourceUrl">;
 
 // Validate before any Daily claims, and keep private URLs out of error text.
-const originOf = ({
-  sourceApp,
-  sourceUrl,
-}: {
-  sourceApp: string;
-  sourceUrl?: string | null | undefined;
-}) => {
-  const origin = knownSourceApp(sourceApp) ?? sourceApp;
-  if (
-    sourceUrl != null &&
-    (origin !== "Amp" || !AMP_THREAD_URL.test(sourceUrl))
-  )
-    return Effect.fail(
-      new ToolError({
-        reason:
-          "sourceUrl requires sourceApp Amp and a direct https://ampcode.com/threads/T-<uuid> URL.",
-      }),
-    );
-  return Effect.succeed(origin);
+const resolveSource = Effect.fnUntraced(function* (
+  { sourceUrl, sourceService }: SourceInput,
+  origin: string,
+  path = "input",
+) {
+  const service = sourceUrl == null ? sourceService : serviceForUrl(sourceUrl);
+  if (sourceUrl != null && !service)
+    return yield* new ToolError({
+      reason: `${path}.sourceUrl: use a direct https://mail.google.com/mail/u/0/#inbox/<thread> or https://ampcode.com/threads/T-<uuid> URL, or omit it and supply sourceService.`,
+    });
+  if (sourceService && service !== sourceService)
+    return yield* new ToolError({
+      reason: `${path}.sourceService conflicts with sourceUrl. Omit sourceService to infer it.`,
+    });
+  if (service === "Amp" && origin !== "Amp")
+    return yield* new ToolError({
+      reason: `${path}: Amp conversations require sourceApp Amp.`,
+    });
+  return { sourceService: service ?? null, sourceUrl: sourceUrl ?? null };
+});
+
+const originOf = (sourceApp: string) => knownSourceApp(sourceApp) ?? sourceApp;
+const sourcesFor = (
+  { sourceService, sourceUrl }: SourceInput,
+  nodeId: string,
+): SourceLink[] =>
+  sourceService
+    ? [{ nodeId, service: sourceService, url: sourceUrl ?? "" }]
+    : [];
+const sourceReceipt = (sources: SourceLink[]) => {
+  if (!sources.length) return "";
+  const linked = sources.filter((s) => s.url).length;
+  return `\nSources: ${linked} linked, ${sources.length - linked} service only.`;
 };
 
 const GetOutlineInput = Schema.Struct({
@@ -777,6 +822,7 @@ const AddNodeInput = Schema.Struct({
  *  only: text + optional to-do flag + optional nested children. The decoded type
  *  IS the planner's own `SubtreeInput` — one shape, one source. */
 const SubtreeNodeInput: Schema.Codec<SubtreeInput> = Schema.Struct({
+  ...itemFields,
   text: Schema.String.annotate({ description: "The bullet text." }),
   isTask: optional(
     Schema.Boolean.annotate({
@@ -797,7 +843,7 @@ const AddSubtreeInput = Schema.Struct({
   ...sourceFields,
   nodes: Schema.Array(SubtreeNodeInput).annotate({
     description:
-      "The bullets to create, as a nested forest. Each node may carry its own `children`, so a whole outline lands in one call.",
+      "Nested bullets. Omit both source fields to inherit the nearest source in this call. Setting either replaces both for that branch; sourceUrl: null alone clears it. Existing outline parents never supply a default.",
   }),
   parentId: optional(
     Schema.String.annotate({
@@ -901,7 +947,7 @@ const AddToTodayInput = Schema.Struct({
 });
 
 const MirrorNodeInput = Schema.Struct({
-  ...sourceFields,
+  sourceApp: sourceAppField,
   nodeId: Schema.String.annotate({
     description: "The node to mirror (its subtree comes with it).",
   }),
@@ -913,7 +959,7 @@ const MirrorNodeInput = Schema.Struct({
 });
 
 const MirrorToTodayInput = Schema.Struct({
-  ...sourceFields,
+  sourceApp: sourceAppField,
   nodeId: Schema.String.annotate({
     description: "The node to mirror onto the daily note.",
   }),
@@ -1173,7 +1219,10 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof ShowSearch.Type, store) =>
       Effect.gen(function* () {
-        const page = yield* searchPage(yield* loadIndex(store), input).pipe(
+        const page = yield* searchPage(
+          yield* loadIndex(store, input.query),
+          input,
+        ).pipe(
           Effect.mapError((error) => new ToolError({ reason: error.reason })),
         );
         return view(
@@ -1360,14 +1409,14 @@ export const tools: ReadonlyArray<ToolDef> = [
     name: "search_nodes",
     title: "Search nodes",
     description:
-      "Find nodes with DQL, the same grammar as the app filter: is:todo -is:complete #dotflowy, has:link, highlight:red, is:agent, is:mirror, is:quote, phrases, word:x (whole word), case:X (exact case), /pattern/ (regular expression), site:github.com (link domain; plain words also match link domains), negation, and adjacent-term OR. Use from:amp, from:claude-code, from:sandbar or from:shortcut for an exact, case-insensitive source. is:agent tests AI authorship separately. Tags are exact and case-sensitive; text is case-insensitive. Mirrors match source content. Spoiler interiors cannot match. Returns readable text and structured nodes with ids and breadcrumbs. Pages default to 25 matches; use nextCursor until null for a complete list. Restart if searchable data changes.",
+      "Find nodes with DQL, the same grammar as the app filter: is:todo -is:complete #dotflowy, has:link, highlight:red, is:agent, is:mirror, is:quote, phrases, word:x (whole word), case:X (exact case), /pattern/ (regular expression), site:github.com (link domain; plain words also match link domains), negation, and adjacent-term OR. from:muse matches the creating app exactly, ignoring case. source:gmail or source:amp matches the original service. has:source-link requires a private link without revealing it. is:agent tests AI authorship separately. Tags are exact and case-sensitive; text is case-insensitive. Mirrors match source content. Spoiler interiors cannot match. Returns readable text and structured nodes with ids and breadcrumbs. Pages default to 25 matches; use nextCursor until null for a complete list. Restart if searchable data changes.",
     input: SearchInput,
     output: SearchPage,
     requires: ["agent.use"],
     destructive: false,
     handle: (input: typeof SearchInput.Type, store) =>
       Effect.gen(function* () {
-        const index = yield* loadIndex(store);
+        const index = yield* loadIndex(store, input.query);
         const page = yield* searchPage(index, input).pipe(
           Effect.mapError((error) => new ToolError({ reason: error.reason })),
         );
@@ -1407,9 +1456,10 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddNodeInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
+        const source = yield* resolveSource(input, origin);
         const text = yield* explicitText(input.kind, input.text);
-        const { index, plan } = yield* retryStale(
+        const { index, plan, sources } = yield* retryStale(
           Effect.gen(function* () {
             const { index, seq } = yield* loadIndexWithSeq(store);
             const timestamp = yield* Clock.currentTimeMillis;
@@ -1425,6 +1475,7 @@ export const tools: ReadonlyArray<ToolDef> = [
                 timestamp,
               }),
             );
+            const sources = sourcesFor(source, plan.nodeId);
             yield* commitText(
               store,
               plan.ops,
@@ -1432,9 +1483,9 @@ export const tools: ReadonlyArray<ToolDef> = [
               afterTextWrite,
               seq,
               undefined,
-              input.sourceUrl,
+              sources,
             );
-            return { index, plan };
+            return { index, plan, sources };
           }),
         );
         const parentText = plan.parentId
@@ -1443,7 +1494,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         const where = plan.parentId
           ? `under "${parentText == null ? plan.parentId : redactSpoilers(parentText)}"`
           : "at the top level";
-        return `Added "${redactSpoilers(input.text)}" ${where} (id: ${plan.nodeId}).`;
+        return `Added "${redactSpoilers(input.text)}" ${where} (id: ${plan.nodeId}).${sourceReceipt(sources)}`;
       }),
   },
   {
@@ -1457,14 +1508,21 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddSubtreeInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
+        const source = yield* resolveSource(input, origin);
         if (input.parentId != null && input.date != null) {
           return yield* Effect.fail(
             new ToolError({ reason: "pass either parentId or date, not both" }),
           );
         }
         const timestamp = yield* Clock.currentTimeMillis;
-        const nodes = yield* normalizeForest(input.nodes);
+        const nodes = yield* normalizeForest(input.nodes, origin, source);
+        const sources: SourceLink[] = [];
+        const newId = (node: SubtreeInput) => {
+          const id = createId();
+          sources.push(...sourcesFor(node, id));
+          return id;
+        };
 
         // Daily path: claim the container + day ids atomically, then ensure-and-
         // append the forest under the day (position is ignored — always last).
@@ -1492,7 +1550,7 @@ export const tools: ReadonlyArray<ToolDef> = [
               ...scaffold,
               origin,
               timestamp,
-              newId: createId,
+              newId,
               maxNodes: MAX_BATCH_NODES,
             }),
           );
@@ -1503,10 +1561,10 @@ export const tools: ReadonlyArray<ToolDef> = [
             afterTextWrite,
             scaffold.seq,
             scaffold.weekStart,
-            input.sourceUrl,
+            sources,
           );
           return mcpReceipt(
-            `Added ${plan.rootIds.length} bullet(s) to ${formatDayText(dateKey)} (daily note id: ${scaffold.dayId}):\n${renderCreatedForest(plan.ops, plan.rootIds)}`,
+            `Added ${plan.rootIds.length} bullet(s) to ${formatDayText(dateKey)} (daily note id: ${scaffold.dayId}):\n${renderCreatedForest(plan.ops, plan.rootIds)}${sourceReceipt(sources)}`,
           );
         }
 
@@ -1519,7 +1577,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             position: input.position ?? "last",
             origin,
             timestamp,
-            newId: createId,
+            newId,
             maxNodes: MAX_BATCH_NODES,
           }),
         );
@@ -1530,14 +1588,14 @@ export const tools: ReadonlyArray<ToolDef> = [
           afterTextWrite,
           seq,
           undefined,
-          input.sourceUrl,
+          sources,
         );
         const where = plan.parentId
           ? `under "${index.byId.get(plan.parentId)?.text ?? plan.parentId}"`
           : "at the top level";
         const kind = plan.parentId ? "bullet(s)" : "top-level bullet(s)";
         return mcpReceipt(
-          `Added ${plan.rootIds.length} ${kind} ${where}:\n${renderCreatedForest(plan.ops, plan.rootIds)}`,
+          `Added ${plan.rootIds.length} ${kind} ${where}:\n${renderCreatedForest(plan.ops, plan.rootIds)}${sourceReceipt(sources)}`,
         );
       }).pipe(retryStale),
   },
@@ -1670,7 +1728,8 @@ export const tools: ReadonlyArray<ToolDef> = [
     openWorld: true,
     handle: (input: typeof AddToTodayInput.Type, store, afterTextWrite) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
+        const source = yield* resolveSource(input, origin);
         const text = yield* explicitText(input.kind, input.text);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
@@ -1688,6 +1747,7 @@ export const tools: ReadonlyArray<ToolDef> = [
               origin,
               timestamp: now,
             });
+            const sources = sourcesFor(source, plan.nodeId);
             yield* commitText(
               store,
               plan.ops,
@@ -1695,10 +1755,10 @@ export const tools: ReadonlyArray<ToolDef> = [
               afterTextWrite,
               scaffold.seq,
               scaffold.weekStart,
-              input.sourceUrl,
+              sources,
             );
             return mcpReceipt(
-              `Added "${input.text}" to ${formatDayText(dateKey)} (node id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`,
+              `Added "${input.text}" to ${formatDayText(dateKey)} (node id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).${sourceReceipt(sources)}`,
             );
           }),
         );
@@ -1714,7 +1774,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof MirrorNodeInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
         const { index, seq } = yield* loadIndexWithSeq(store);
         const timestamp = yield* Clock.currentTimeMillis;
         const plan = yield* unwrap(
@@ -1726,7 +1786,7 @@ export const tools: ReadonlyArray<ToolDef> = [
             timestamp,
           }),
         );
-        yield* commit(store, plan.ops, seq, undefined, input.sourceUrl);
+        yield* commit(store, plan.ops, seq);
         const where = input.parentId
           ? `under "${index.byId.get(trueSourceOf(index, input.parentId))?.text ?? input.parentId}"`
           : "at the top level";
@@ -1745,7 +1805,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof MirrorToTodayInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
         const now = yield* Clock.currentTimeMillis;
         const dateKey = yield* resolveDateKey(input.date, input.timeZone, now);
         return yield* retryStale(
@@ -1762,13 +1822,7 @@ export const tools: ReadonlyArray<ToolDef> = [
                 timestamp: now,
               }),
             );
-            yield* commit(
-              store,
-              plan.ops,
-              scaffold.seq,
-              scaffold.weekStart,
-              input.sourceUrl,
-            );
+            yield* commit(store, plan.ops, scaffold.seq, scaffold.weekStart);
             return `Mirrored node ${plan.sourceId} onto ${formatDayText(dateKey)} (mirror id: ${plan.nodeId}, daily note id: ${scaffold.dayId}).`;
           }),
         );
@@ -1784,7 +1838,8 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof ImportOpmlInput.Type, store) =>
       Effect.gen(function* () {
-        const origin = yield* originOf(input);
+        const origin = originOf(input.sourceApp);
+        const source = yield* resolveSource(input, origin);
         if (input.parentId != null && input.date != null) {
           return yield* Effect.fail(
             new ToolError({ reason: "pass either parentId or date, not both" }),
@@ -1877,6 +1932,9 @@ export const tools: ReadonlyArray<ToolDef> = [
                 maxNodes: OPML_MCP_MAX_NODES,
               }),
             );
+            const sources = plan.ops.flatMap((op) =>
+              op.op === "insert" ? sourcesFor(source, op.value.id) : [],
+            );
             if (!dryRun) {
               const ops =
                 scaffold && dateKey != null
@@ -1889,13 +1947,7 @@ export const tools: ReadonlyArray<ToolDef> = [
                       ...plan.ops,
                     ]
                   : plan.ops;
-              yield* commit(
-                store,
-                ops,
-                seq,
-                scaffold?.weekStart,
-                input.sourceUrl,
-              );
+              yield* commit(store, ops, seq, scaffold?.weekStart, sources);
             }
             const landing =
               dateKey != null
@@ -1910,7 +1962,7 @@ export const tools: ReadonlyArray<ToolDef> = [
                 rootTexts,
                 landing,
                 dryRun,
-              }),
+              }) + (dryRun ? "" : sourceReceipt(sources)),
             );
           }),
         );
