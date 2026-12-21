@@ -269,7 +269,7 @@ function MenuItem({
       <action.icon className="size-4 shrink-0 opacity-70" />
       <span className="truncate">{action.label}</span>
       {action.hotkey && action.hotkey.length > 0 && (
-        <KbdGroup className="ms-auto">
+        <KbdGroup className="ms-auto [@media(pointer:coarse)]:hidden">
           {action.hotkey.map((k, i) => (
             <Kbd key={i}>{k}</Kbd>
           ))}

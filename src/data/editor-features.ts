@@ -22,12 +22,20 @@ import { outlineApi } from "./outline-api";
 import { queryClient } from "./query-client";
 import { withRequestBudget } from "./request-policy";
 import {
+  initialTips,
+  mergeTips,
+  tipProgress,
+  type Lesson,
+  type TipProgress,
+} from "./tip-progress";
+import {
   OutlineSeqSchema,
   WeekStartPreferenceSchema,
   WeekStartSchema,
 } from "./wire-schema";
 
 const KEYS = {
+  tips: "tips:enabled",
   bible: "editor-feature:bible",
   daily: "editor-feature:daily",
   embeds: "editor-feature:embeds",
@@ -48,7 +56,12 @@ const KEYS = {
   alloFont: "experiment:allo-font",
   alloSettings: "experiment:allo-font-settings",
 } as const;
-export type EditorFeature = "bible" | "daily" | "embeds" | "focusSessions";
+export type EditorFeature =
+  | "bible"
+  | "daily"
+  | "embeds"
+  | "focusSessions"
+  | "tips";
 /** An Appearance on/off switch; a missing row means on. */
 export type AppearanceToggle = "aiAppIcons" | "indentGuides";
 /** An opt-in Settings experiment; a missing row means off. */
@@ -70,6 +83,7 @@ export type PresentationDisplay = Schema.Schema.Type<typeof presentationSchema>;
 
 const featureRowSchema = Schema.Struct({
   key: Schema.Literals([
+    KEYS.tips,
     KEYS.bible,
     KEYS.daily,
     KEYS.embeds,
@@ -91,6 +105,7 @@ const emptyDaysRowSchema = Schema.Struct({
   emptyDays: Schema.Literals(EMPTY_DAYS_MODES),
 });
 const rowSchema = Schema.Union([
+  tipProgress,
   featureRowSchema,
   WeekStartPreferenceSchema,
   dailyToggleRowSchema,
@@ -120,6 +135,8 @@ type PreferenceRow = Schema.Schema.Type<typeof rowSchema>;
 const isPreferenceKey = Schema.is(
   Schema.Struct({
     key: Schema.Literals([
+      KEYS.tips,
+      initialTips.key,
       KEYS.bible,
       KEYS.daily,
       KEYS.embeds,
@@ -151,7 +168,14 @@ async function savePreferences({
   await kvPut("account-prefs", rows);
   // A calendar refresh can still be returning the signup default when a
   // user changes their starting page. Reconcile before dropping the overlay.
-  return { refetch: rows.some((row) => row.key === KEYS.startOnToday) };
+  return {
+    refetch: rows.some(
+      (row) =>
+        row.key === KEYS.startOnToday ||
+        row.key === KEYS.tips ||
+        row.key === initialTips.key,
+    ),
+  };
 }
 
 const collection = createCollection(
@@ -178,6 +202,8 @@ const collection = createCollection(
 );
 
 interface FeatureSnapshot {
+  tips: boolean;
+  progress: TipProgress;
   bible: boolean;
   daily: boolean;
   embeds: boolean;
@@ -203,6 +229,8 @@ interface FeatureSnapshot {
   error: boolean;
 }
 const INITIAL: FeatureSnapshot = {
+  tips: false,
+  progress: initialTips,
   bible: true,
   daily: true,
   embeds: true,
@@ -245,6 +273,9 @@ const listeners = new Set<() => void>();
 
 function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const rows = collection.toArray;
+  const tips = rows.some((row) => row.key === KEYS.tips && row.enabled);
+  const progress =
+    rows.find((row) => row.key === initialTips.key) ?? initialTips;
   const bibleRow = rows.find((r) => r.key === KEYS.bible);
   const dailyRow = rows.find((r) => r.key === KEYS.daily);
   const embedsRow = rows.find((r) => r.key === KEYS.embeds);
@@ -323,6 +354,8 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
       : DEFAULT_WEEK_START);
   if (
     snapshot.bible === bible &&
+    snapshot.tips === tips &&
+    snapshot.progress === progress &&
     snapshot.daily === daily &&
     snapshot.embeds === embeds &&
     snapshot.focusSessions === focusSessions &&
@@ -347,6 +380,8 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   )
     return;
   snapshot = {
+    tips,
+    progress,
     bible,
     daily,
     embeds,
@@ -424,6 +459,48 @@ export function getEditorFeatures(): FeatureSnapshot {
 /** Read-only snapshot for plugin registrations, which run before auth. */
 export function peekEditorFeatures(): FeatureSnapshot {
   return snapshot;
+}
+
+async function saveProgress(progress: TipProgress) {
+  const transaction = collection.has(progress.key)
+    ? collection.update(progress.key, (draft) => {
+        if (draft.key === progress.key) Object.assign(draft, progress);
+      })
+    : collection.insert(progress);
+  return transaction.isPersisted.promise;
+}
+
+export async function resetTips() {
+  await saveProgress({
+    ...initialTips,
+    generation: snapshot.progress.generation + 1,
+  });
+}
+
+export function canTeach(lesson: Lesson) {
+  const { ready, error, tips, progress } = snapshot;
+  return (
+    ready &&
+    !error &&
+    tips &&
+    (lesson === "slash"
+      ? progress.commands.length < 3
+      : !progress.retired.includes(lesson))
+  );
+}
+
+export function learn(lesson: Lesson) {
+  if (!canTeach(lesson)) return;
+  const progress = mergeTips(snapshot.progress, {
+    ...initialTips,
+    generation: snapshot.progress.generation,
+    ...(lesson === "slash"
+      ? { commands: [crypto.randomUUID()] }
+      : { retired: [lesson] }),
+  });
+  // Learning is best effort. The collection rolls back failed saves; never
+  // interrupt writing or the command that triggered one.
+  void saveProgress(progress).catch(() => rebuild());
 }
 
 export function useEditorFeatures(): FeatureSnapshot {

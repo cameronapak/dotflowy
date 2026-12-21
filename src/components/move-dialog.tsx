@@ -119,13 +119,13 @@ export function MoveDialog() {
       nodeIds={targets}
       mode={mode}
       focusSearch={focusSearch}
-      onOpenChange={(next, picked = false) => {
+      onOpenChange={(next, picked = false, changed = false) => {
         if (!next) {
           setTargets(null);
           setQuery("");
           const close = onClose.current;
           onClose.current = null;
-          close?.(picked);
+          close?.(picked, changed);
         }
       }}
       query={query}
@@ -147,7 +147,7 @@ function MoveDialogInner({
   /** False leaves the search box unfocused on open (no phone keyboard). */
   focusSearch: boolean;
   /** `picked` is true when a destination was chosen, not a dismissal. */
-  onOpenChange: (next: boolean, picked?: boolean) => void;
+  onOpenChange: (next: boolean, picked?: boolean, changed?: boolean) => void;
   query: string;
   setQuery: (q: string) => void;
 }) {
@@ -234,11 +234,11 @@ function MoveDialogInner({
   function mirror(targetId: string | null) {
     if (!nodeIds || nodeIds.length === 0) return;
     const ids = nodeIds;
-    onOpenChange(false, true);
     const drop = capture(index, ids[0]!, null, { label: "mirror" });
     const made = runStructural(() => {
       return mirrorManyNodes(targetId, ids);
     });
+    onOpenChange(false, true, !!made);
     // Nothing created => every source would have cycled (or vanished); the
     // captured undo point is dead, so discard it.
     if (!made) {
@@ -255,7 +255,6 @@ function MoveDialogInner({
   function move(targetId: string | null) {
     if (!nodeIds || nodeIds.length === 0) return;
     const ids = nodeIds;
-    onOpenChange(false, true);
     // Append the whole run as the destination's last children (or last top-level
     // for Home), in ONE atomic batch (moveManyNodes keeps their relative order
     // and rebuilds the index per move so the sibling chain stays intact).
@@ -263,6 +262,7 @@ function MoveDialogInner({
     const moved = runStructural(() => {
       return moveManyNodes(targetId, ids);
     });
+    onOpenChange(false, true, !!moved);
     // A no-op move (already at the exact destination) still captured an undo
     // point; discard it so Cmd+Z doesn't look dead and redo history survives.
     if (!moved) {

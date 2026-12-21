@@ -38,7 +38,8 @@ export function openDatePick(
       onPick={(key) => {
         close();
         el.focus();
-        document.execCommand("insertText", false, `[[${key}]] `);
+        if (document.execCommand("insertText", false, `[[${key}]] `))
+          ctx.onCommandApplied?.();
       }}
     />,
   );

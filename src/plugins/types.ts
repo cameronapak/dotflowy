@@ -163,6 +163,9 @@ export interface TokenSpec {
 // new capabilities are added here deliberately, versioned with the surface.
 
 export interface PluginContext {
+  /** Deferred slash actions notify the invoking palette after applying a
+   * choice. Opening or cancelling a picker isn't completion. */
+  onCommandApplied?: () => void;
   /** The live tree index (read-only use; mutate via `mutations`). */
   tree: TreeIndex;
   /** The promoted command set (D8) -- mutations + focus, already stable. */

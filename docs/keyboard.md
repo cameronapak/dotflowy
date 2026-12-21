@@ -1,5 +1,7 @@
 # Keyboard shortcuts
 
+Type `/` on a blank bullet to explore commands. Try `/todo` to make a task, or `/date` and choose Tomorrow. The menu also shows direct triggers: `@` for dates, `#` for tags and `[[` for bullet links. Completing a bullet is separate from turning it into a task.
+
 | Key                                          | Action                                                                                                          |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `Enter`                                      | Split at the caret into a new sibling below (at the end of an expanded bullet, adds a child at the top instead) |

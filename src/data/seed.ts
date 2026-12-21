@@ -129,7 +129,7 @@ async function seedIfEmpty(): Promise<boolean> {
   appendChild(
     aId,
     null,
-    "This is a sub-bullet. Collapse its parent with the dot.",
+    "Use the arrow to fold this list. Open the dot to focus on one bullet.",
   );
 
   return true;

@@ -142,3 +142,17 @@ one options panel at a time.
 namespace, so it follows the user across devices; Mode stays per device. The
 row decodes as any string, and a missing row or unknown id means the default
 theme. See [ADR 0082](./0082-color-themes.md).
+
+## Contextual tips
+
+Email and Google account creation enable `tips:enabled` alongside Start on Today.
+Missing preferences, pending reads and failed reads keep tips quiet. Existing
+accounts can opt in under Settings → Editor. Empty writing prompts and labels in
+menus remain available independently of that switch.
+
+Show at most one unsolicited hint per account per tab session. Retire a basic
+hint when shown or when the user performs the action. Retire the slash prompt
+after three successful invocations. `tips:progress` holds lesson IDs, up to three
+invocation IDs to deduplicate retries, and a reset generation. The outline DO
+merges completions within a generation and ignores older generations. Reset
+advances the generation without changing the switch, notes or launch preference.

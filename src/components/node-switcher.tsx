@@ -1470,7 +1470,10 @@ function ActionCommandRow({
       {action.hotkey && action.hotkey.length > 0 && (
         // data-slot="command-shortcut" hides CommandItem's trailing check so the
         // shortcut sits flush at the row's right edge (ml-auto).
-        <span data-slot="command-shortcut" className="ms-auto shrink-0">
+        <span
+          data-slot="command-shortcut"
+          className="ms-auto shrink-0 [@media(pointer:coarse)]:hidden"
+        >
           <KbdGroup>
             {action.hotkey.map((k, i) => (
               <Kbd key={i}>{k}</Kbd>

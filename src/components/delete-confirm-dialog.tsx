@@ -99,6 +99,7 @@ export function DeleteConfirmDialog() {
       await runStructuralSliced(slices, () =>
         setStage({ kind: "deleting", count, applied }),
       );
+      stage.req.onApplied?.();
       setStage({ kind: "closed" });
       toast.success(
         `Deleted ${count.toLocaleString()} bullets. Cmd+Z restores them.`,

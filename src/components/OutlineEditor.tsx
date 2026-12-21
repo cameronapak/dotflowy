@@ -62,6 +62,7 @@ import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { setNodeActionBridge } from "../data/command-bridge";
 import {
   getEditorFeatures,
+  learn,
   subscribeEditorFeatures,
 } from "../data/editor-features";
 import { embedUrl } from "../data/embed-url";
@@ -198,6 +199,7 @@ import {
   useInputDecoration,
   useStoredTextDecoration,
 } from "./editor-decoration";
+import { EditorTips } from "./editor-tips";
 import { consumeFlashAfterNav, flashRow } from "./flash-node";
 import { Header } from "./Header";
 import { captureTextHistory, runHistoryRestore } from "./history-restore";
@@ -2251,6 +2253,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       />
       <SelectionActionsMenu ops={selection.ops} getCtx={pluginCtx} />
       <NodeActionsMenu />
+      {!loading && !filter && (
+        <EditorTips fromParentNavigation={!!pivotId && pivotId !== rootId} />
+      )}
       <div className="outline-chrome" ref={headerRef}>
         <Header getCtx={pluginCtx} actionNodeId={actionNodeId}>
           {trailRoot && (
@@ -2446,6 +2451,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
                         return (
                           <OutlineRow
                             key={vi.key}
+                            soleEntry={
+                              !stream &&
+                              !filter &&
+                              items.length === 1 &&
+                              row.depth === 0
+                            }
                             nodeId={row.id}
                             rowKey={row.key}
                             contentId={row.contentId}
@@ -2486,6 +2497,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
                         variant="ghost"
                         aria-label="Add node"
                         data-outline-add=""
+                        data-empty-page={items.length === 0 || undefined}
                         onClick={() =>
                           runStructural(() => {
                             capture(getTreeIndex(), null, null, {
@@ -2810,6 +2822,8 @@ function useZoomNavigation({
    */
   const navigateZoom = useCallback(
     (toRootId: string | null, pivot: string) => {
+      if (toRootId === null) learn("home");
+      else if (pivot === toRootId) learn("zoom");
       // Keep the pivot for placement and focus even when either end is hidden.
       const el = refs.get(pivot);
       if (
@@ -3310,6 +3324,7 @@ function useNodeCommands({
             },
           );
           if (plan) {
+            learn("nest");
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
             pendingFlash.current = key;
@@ -3423,7 +3438,7 @@ function useNodeCommands({
           }
         },
 
-        onDeleteNode: (id) => {
+        onDeleteNode: (id, onApplied) => {
           // Delete the INSTANCE (position is local, ADR 0022): backspacing a
           // mirror's own row removes that mirror, never its source (which would
           // strand the other instances -- promote-on-source-delete is Stage 3).
@@ -3469,6 +3484,7 @@ function useNodeCommands({
           if (count >= DELETE_CONFIRM_THRESHOLD) {
             openDeleteConfirm({
               rootIds: [instanceId],
+              onApplied,
               count,
               captureKey: activeKey,
             });
@@ -3714,11 +3730,17 @@ function useNodeCommands({
         },
 
         // Open the move picker; the dialog runs the mutation + navigation itself.
-        onRequestMove: (id) => openMoveDialog(id),
+        onRequestMove: (id, onApplied) =>
+          openMoveDialog(id, "move", (_picked, changed) => {
+            if (changed) onApplied?.();
+          }),
 
         // Same picker in mirror mode; a pick creates a live mirror under the
         // chosen destination instead of reparenting (ADR 0022).
-        onRequestMirror: (id) => openMoveDialog(id, "mirror"),
+        onRequestMirror: (id, onApplied) =>
+          openMoveDialog(id, "mirror", (_picked, changed) => {
+            if (changed) onApplied?.();
+          }),
 
         onReplaceWithMirror: (id, sourceId, expectedText, activeKey) => {
           if (!isMirrorsEnabled()) return;
@@ -3756,6 +3778,7 @@ function useNodeCommands({
 
         onToggleCollapsed: (id, collapsed) => {
           toggleCollapsed(id, collapsed);
+          if (collapsed) learn("fold");
           // The windowed list toggles instantly (ADR 0019 dropped the reveal
           // animation), so flash the toggled row to signal something happened --
           // the same "acted-upon" pulse a move gives. See flash-node.ts.

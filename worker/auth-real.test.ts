@@ -34,7 +34,7 @@ beforeAll(async () => {
           if (url.pathname === "/__fixture/preferences") {
             const outline = env.USER_OUTLINE.getByName(url.searchParams.get("id"));
             if (request.method === "POST") await outline.upsertKv("account-prefs", await request.json());
-            if (request.method === "DELETE") await outline.deleteKv("account-prefs", ["daily:start-on-today"]);
+            if (request.method === "DELETE") await outline.deleteKv("account-prefs", ["daily:start-on-today", "tips:enabled"]);
             return Response.json(await outline.getKv("account-prefs"));
           }
           if (url.pathname === "/__fixture/email")
@@ -308,7 +308,9 @@ test("gift verification returns to redemption without signing in or allowing an 
   const preferences = await mf.dispatchFetch(
     `http://localhost/__fixture/preferences?id=${signedIn!.user.id}`,
   );
-  expect(await preferences.json()).toContainEqual({
+  const defaults = await preferences.json();
+  expect(defaults).toContainEqual({ key: "tips:enabled", enabled: true });
+  expect(defaults).toContainEqual({
     key: "daily:start-on-today",
     enabled: true,
   });
@@ -318,6 +320,39 @@ test("gift verification returns to redemption without signing in or allowing an 
   });
   expect(unsafe.status).toBe(403);
   expect(unsafe.headers.get("location")).toBeNull();
+});
+
+test("two tabs merge tip progress without counting retries or undoing a reset", async () => {
+  const url = "http://localhost/__fixture/preferences?id=tip-merge";
+  const key = "tips:progress";
+  async function write(
+    generation: number,
+    retired: string[],
+    commands: string[],
+  ) {
+    const value = { key, generation, retired, commands };
+    const result = await mf.dispatchFetch(url, {
+      method: "POST",
+      body: JSON.stringify([{ key, value }]),
+    });
+    return result.json();
+  }
+  await write(0, ["home"], ["a"]);
+  await write(0, ["zoom"], ["b"]);
+  expect(await write(0, ["home"], ["a", "c", "d"])).toContainEqual({
+    key,
+    generation: 0,
+    retired: ["home", "zoom"],
+    commands: ["a", "b", "c"],
+  });
+  await write(1, [], []);
+  await write(1, ["fold"], []);
+  expect(await write(0, ["nest"], ["e"])).toContainEqual({
+    key,
+    generation: 1,
+    retired: ["fold"],
+    commands: [],
+  });
 });
 
 test("open Google signup creates a verified account and later sign-ins reuse it even with signup closed", async () => {
@@ -331,17 +366,28 @@ test("open Google signup creates a verified account and later sign-ins reuse it 
 
   const prefs = `http://localhost/__fixture/preferences?id=${first!.user.id}`;
   const key = "daily:start-on-today";
+  const tips = "tips:enabled";
+  expect(await (await mf.dispatchFetch(prefs)).json()).toContainEqual({
+    key: tips,
+    enabled: true,
+  });
   expect(await (await mf.dispatchFetch(prefs)).json()).toContainEqual({
     key,
     enabled: true,
   });
   await mf.dispatchFetch(prefs, {
     method: "POST",
-    body: JSON.stringify([{ key, value: { key, enabled: false } }]),
+    body: JSON.stringify(
+      [key, tips].map((key) => ({ key, value: { key, enabled: false } })),
+    ),
   });
   const again = await google("closed", email);
   expect(again.headers.get("location")).toBe("http://localhost/");
   expect((await session("closed", again))?.user.id).toBe(first!.user.id);
+  expect(await (await mf.dispatchFetch(prefs)).json()).toContainEqual({
+    key: tips,
+    enabled: false,
+  });
   expect(await (await mf.dispatchFetch(prefs)).json()).toContainEqual({
     key,
     enabled: false,

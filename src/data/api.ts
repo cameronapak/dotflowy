@@ -53,6 +53,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   let acknowledgedSeq = 0;
   let timeline = 0;
   const drained = Latch.makeUnsafe(true);
+  let failures = 0;
 
   function rewindWrites(seq: number) {
     timeline++;
@@ -89,6 +90,11 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
       pendingWrites++;
       drained.closeUnsafe();
       return effect.pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            failures++;
+          }),
+        ),
         Effect.ensuring(
           Effect.sync(() => {
             pendingWrites--;
@@ -136,6 +142,15 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
 
   function waitForPendingWrites(): Promise<number> {
     return runPromise(waitForPendingWritesE);
+  }
+
+  // For optional follow-ups only. A concurrent failure can suppress a tip
+  // completion, but a rolled-back command must never earn one.
+  async function writesSucceeded() {
+    const before = failures;
+    const submitted = timeline;
+    await waitForPendingWrites();
+    return before === failures && submitted === timeline;
   }
 
   /**
@@ -288,6 +303,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     persistBatchE,
     rewindWrites,
     setFieldAckListener,
+    writesSucceeded,
     waitForPendingWrites,
     waitForPendingWritesE,
   };
@@ -301,6 +317,7 @@ export const {
   persistBatchE,
   rewindWrites,
   setFieldAckListener,
+  writesSucceeded,
   waitForPendingWrites,
   waitForPendingWritesE,
 } = createWriteQueue();

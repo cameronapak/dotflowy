@@ -7,6 +7,7 @@
 export const DELETE_CONFIRM_THRESHOLD = 30;
 
 export interface BigDeleteRequest {
+  onApplied?: () => void;
   /** The subtree roots to delete (a single bullet, or a selection run). */
   rootIds: string[];
   /** Pre-computed `countSubtreeNodes` total — what the dialog shows. */

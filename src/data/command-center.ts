@@ -1,3 +1,4 @@
+import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
 
 import {
@@ -22,7 +23,7 @@ import type { NodeActionBridge } from "./command-bridge";
 import type { CommandCenterAction } from "./command-center-types";
 import type { Node, TreeIndex } from "./tree";
 
-import { commandSpecs } from "../plugins/registry";
+import { commandSpecs, keymapSpecs } from "../plugins/registry";
 import {
   lockCommand,
   MOVE_TO_EDGE_COMMANDS,
@@ -34,6 +35,24 @@ import { outlineToMarkdown } from "./markdown";
 import { childrenOf } from "./tree";
 import { getViewRootId } from "./view-state";
 import { instanceIdForKey } from "./visible-order";
+
+const rowKeys = new Map([
+  ["move-up", "Mod+Shift+ArrowUp"],
+  ["move-down", "Mod+Shift+ArrowDown"],
+  ["collapse", "Mod+ArrowUp"],
+  ["expand", "Mod+ArrowDown"],
+  ["zoom", "Mod+."],
+]);
+
+export function commandKeys(id: string) {
+  // Link's Mod+K applies only to a text selection, never a slash caret.
+  if (id === "link") return undefined;
+  const binding =
+    rowKeys.get(id) ?? keymapSpecs.find((k) => k.id === id)?.hotkey;
+  return binding
+    ? formatForDisplay(binding, { separatorToken: " " }).split(" ")
+    : undefined;
+}
 
 export type { CommandCenterAction } from "./command-center-types";
 
@@ -174,7 +193,7 @@ function buildNodeVerbActions(
       icon: ArrowUpIcon,
       scope: "node",
       keywords: ["move", "up", "reorder"],
-      hotkey: ["⌘", "⇧", "↑"],
+      hotkey: commandKeys("move-up"),
       run: () => {
         commands.onMoveUp(id);
         focusNode(id);
@@ -187,7 +206,7 @@ function buildNodeVerbActions(
       icon: ArrowDownIcon,
       scope: "node",
       keywords: ["move", "down", "reorder"],
-      hotkey: ["⌘", "⇧", "↓"],
+      hotkey: commandKeys("move-down"),
       run: () => {
         commands.onMoveDown(id);
         focusNode(id);
@@ -207,6 +226,7 @@ function buildNodeVerbActions(
     })),
     {
       id: "node:complete",
+      hotkey: commandKeys("toggle-completed-enter"),
       label: node.completed ? "Mark incomplete" : "Complete",
       description: node.completed
         ? "Clear this bullet's done state"
@@ -224,6 +244,7 @@ function buildNodeVerbActions(
   if (hasChildren) {
     actions.push({
       id: "node:collapse",
+      hotkey: commandKeys(node.collapsed ? "expand" : "collapse"),
       label: node.collapsed ? "Expand" : "Collapse",
       description: node.collapsed
         ? "Show this bullet's children"
@@ -262,6 +283,7 @@ function buildNodeVerbActions(
 
   actions.push({
     id: "node:zoom",
+    hotkey: commandKeys("zoom"),
     label: "Zoom in",
     description: "Make this bullet the temporary root",
     icon: MaximizeIcon,

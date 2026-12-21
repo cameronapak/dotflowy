@@ -2405,9 +2405,71 @@ h2.zoomed-title .row-body > .title-quote {
   box-shadow: inset 3px 0 0 var(--quote-bar);
 }
 
-/* Quick-add mini-editor (ADR 0049): show its placeholder while the capture is
-   empty. Scoped to the overlay so the outline's empty bullets stay blank. The
-   contentEditable's own `data-placeholder` supplies the text. */
+/* Keep prompts outside the editable source, including after native deletion
+   leaves a single line break. The existing add control owns a childless page. */
+.outline-canvas {
+  --entry-prompt: "Start writing…";
+}
+
+.zoomed-title:has([data-daily-date][data-daily-today])
+  ~ .outline-canvas-viewport
+  .outline-canvas {
+  --entry-prompt: "What’s on your mind today?";
+}
+
+[data-outline-add][data-empty-page] {
+  width: 100%;
+  justify-content: start;
+  padding-inline: 8px;
+  gap: 12px;
+  font-size: var(--reading-font-size);
+  font-weight: normal;
+  color: var(--muted-foreground);
+}
+
+[data-outline-add][data-empty-page]::after {
+  content: var(--entry-prompt);
+}
+
+.node-text:is(
+    [data-entry="page"],
+    [data-entry="task"]:focus,
+    [data-writing-tip]:focus
+  ):is(:empty, :has(> br:only-child))::before {
+  content: var(--entry-prompt);
+  position: absolute;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.node-text[data-entry="task"] {
+  --entry-prompt: "What needs to be done?";
+}
+
+.node-text[data-writing-tip] {
+  --entry-prompt: attr(data-writing-tip);
+}
+
+#editor-tip[data-side]:not(:empty)::after {
+  content: "";
+  position: absolute;
+  left: var(--tip-arrow);
+  top: 100%;
+  width: 7px;
+  height: 7px;
+  background: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+#editor-tip[data-side="below"]:not(:empty)::after {
+  top: 0;
+}
+
 .quick-add-editor .node-text:empty::before {
   content: attr(data-placeholder);
   color: var(--muted-foreground);

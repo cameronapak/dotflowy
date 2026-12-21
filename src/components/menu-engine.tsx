@@ -31,7 +31,12 @@ import { useClampedMenuPosition } from "./use-menu-position";
  * same way; the `#` tag menu now lives in the tags plugin.
  */
 
+// Slash commands insert their trigger with execCommand, which dispatches
+// input synchronously. Only that menu inherits the command's completion.
+export const slashPick = new WeakMap<HTMLElement, () => void>();
+
 interface MenuOpen {
+  onCommandApplied?: () => void;
   specId: string;
   trigger: MenuTrigger;
   activeIndex: number;
@@ -77,7 +82,12 @@ export function useMenus({
   // The entries for the open menu, recomputed as the query changes. Reads the
   // live tree/commands through ctx() (a referentially-stable factory).
   const entries: MenuEntry[] =
-    open && spec ? spec.entries(open.trigger, node, ctx()) : [];
+    open && spec
+      ? spec.entries(open.trigger, node, {
+          ...ctx(),
+          onCommandApplied: open.onCommandApplied,
+        })
+      : [];
 
   // "Open" only counts when there's something to show (or the spec opts into an
   // empty state), so a brand-new `#tag`'s Enter is never swallowed.
@@ -107,12 +117,14 @@ export function useMenus({
       const ents = s.entries(match, node, ctx());
       if (ents.length === 0 && !s.openWhenEmpty) continue;
       const pos = caretPosition(el);
+      const onCommandApplied = slashPick.get(el);
       setOpen((prev) => {
         const same =
           prev?.specId === s.id &&
           prev.trigger.triggerIndex === match.triggerIndex;
         return {
           specId: s.id,
+          onCommandApplied: same ? prev.onCommandApplied : onCommandApplied,
           trigger: match,
           // Keep the highlight stable while typing unless the query changed.
           activeIndex:
@@ -148,6 +160,7 @@ export function useMenus({
     setCaretOffset(el, caret);
     setOpen(null);
     entry.after?.();
+    if (entry.replacement && source !== newText) open.onCommandApplied?.();
   };
 
   // Intercept navigation keys while open. Returns true if it consumed the event,

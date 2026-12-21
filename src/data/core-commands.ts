@@ -74,7 +74,10 @@ export const lockCommand: CommandSpec = {
   keywords: ["lock", "protect", "readonly", "freeze"],
   available: (_node, ctx) => !!ctx && !isNodeLocked(ctx.tree, _node.id),
   run: (id, ctx) => {
-    void waitForPendingWrites().then(() => ctx.mutations.onSetLocked(id, true));
+    void waitForPendingWrites().then(() => {
+      ctx.mutations.onSetLocked(id, true);
+      ctx.onCommandApplied?.();
+    });
   },
   runMany: (ids, ctx) => {
     const sources = [
@@ -107,9 +110,10 @@ export const unlockCommand: CommandSpec = {
     );
   },
   run: (id, ctx) => {
-    void waitForPendingWrites().then(() =>
-      ctx.mutations.onSetLocked(id, false),
-    );
+    void waitForPendingWrites().then(() => {
+      ctx.mutations.onSetLocked(id, false);
+      ctx.onCommandApplied?.();
+    });
   },
   runMany: (ids, ctx) => {
     const sources = [
@@ -173,7 +177,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
     icon: ForwardIcon,
     keywords: ["move", "reparent", "under", "into", "relocate", "home"],
     available: () => true,
-    run: (id, ctx) => ctx.mutations.onRequestMove(id),
+    run: (id, ctx) => ctx.mutations.onRequestMove(id, ctx.onCommandApplied),
   },
   // Mirror is structural like Move (it relinks the tree), so it stays core too.
   // Hidden until the mirrors feature flag is on (ADR 0022) -- a mirror-free
@@ -185,7 +189,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
     icon: CopyPlusIcon,
     keywords: ["mirror", "synced", "instance", "alias", "reference", "clone"],
     available: () => isMirrorsEnabled(),
-    run: (id, ctx) => ctx.mutations.onRequestMirror(id),
+    run: (id, ctx) => ctx.mutations.onRequestMirror(id, ctx.onCommandApplied),
   },
   // The row verbs the phone's ⋯ menu used to hold (#192): `/` is the phone's
   // one per-bullet menu, so these sit here too. They trail Move and Mirror so
@@ -214,7 +218,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
   {
     id: "collapse",
     label: "Collapse",
-    description: "Hide this bullet's children",
+    description: "Fold this list",
     icon: CollapseIcon,
     keywords: ["collapse", "fold", "hide", "children"],
     available: (node, ctx) =>
@@ -234,7 +238,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
   {
     id: "zoom",
     label: "Zoom in",
-    description: "Make this bullet the temporary root",
+    description: "Open as a page",
     icon: MaximizeIcon,
     keywords: ["zoom", "focus", "root", "open"],
     available: () => true,
@@ -270,6 +274,6 @@ export const CORE_COMMANDS: CommandSpec[] = [
     icon: TrashIcon,
     keywords: ["delete", "remove", "trash", "destroy"],
     available: () => true,
-    run: (id, ctx) => ctx.mutations.onDeleteNode(id),
+    run: (id, ctx) => ctx.mutations.onDeleteNode(id, ctx.onCommandApplied),
   },
 ];

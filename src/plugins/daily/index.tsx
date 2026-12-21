@@ -471,6 +471,7 @@ export default definePlugin({
           drop();
           return;
         }
+        ctx.onCommandApplied?.();
         toast.success("Moved to Today", {
           action: { label: "Go", onClick: () => ctx.nav.zoom(todayId) },
         });
@@ -529,6 +530,7 @@ export default definePlugin({
           toast.error("Can’t mirror that into Today.");
           return;
         }
+        ctx.onCommandApplied?.();
         toast.success("Mirrored to Today", {
           action: { label: "Go", onClick: () => ctx.nav.zoom(todayId) },
         });

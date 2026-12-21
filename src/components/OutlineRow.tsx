@@ -103,6 +103,7 @@ function rowPosition(
  * `isMirror` false), so the 99% outline runs exactly today's code.
  */
 export interface OutlineRowProps {
+  soleEntry: boolean;
   // The INSTANCE node id (row.id) -- where this row physically sits. Drives
   // position, collapse, drag, selection.
   nodeId: string;
@@ -211,6 +212,7 @@ type RowChromeProps = Omit<
 function RowChrome({
   instance,
   content,
+  soleEntry,
   rowKey,
   isMirror,
   capped,
@@ -515,6 +517,19 @@ function RowChrome({
               registerRef(rowKey, el);
             }}
             className={cn("node-text", isPivot && "vt-morph")}
+            data-entry={
+              locked ||
+              content.text ||
+              content.kind ||
+              hasChildren ||
+              content.completed
+                ? undefined
+                : content.isTask
+                  ? "task"
+                  : soleEntry
+                    ? "page"
+                    : "blank"
+            }
             data-kind={content.kind ?? undefined}
             style={isPivot ? { viewTransitionName: "zoom-target" } : undefined}
             contentEditable={!locked}

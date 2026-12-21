@@ -4,7 +4,7 @@
 export type MoveMode = "move" | "mirror";
 
 /** Told how the picker closed: `true` after a pick, `false` when dismissed. */
-export type MoveDialogClose = (picked: boolean) => void;
+export type MoveDialogClose = (picked: boolean, changed?: boolean) => void;
 
 let opener:
   | ((

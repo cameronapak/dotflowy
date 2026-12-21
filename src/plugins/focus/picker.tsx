@@ -104,6 +104,7 @@ function FocusPicker({ id, ctx }: { id: string; ctx: PluginContext }) {
               ),
             );
             // The submit is the gesture that lets the sound start.
+            ctx.onCommandApplied?.();
             setAutoStart(sound === "off" ? null : sound);
             if (sound !== "off") playAmbience(sound);
             else if (getAmbience().on) pauseAmbience();

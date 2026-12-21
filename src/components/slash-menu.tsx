@@ -5,11 +5,15 @@ import { createPortal } from "react-dom";
 import type { Node } from "../data/schema";
 import type { CommandSpec, PluginContext } from "../plugins/types";
 
+import { writesSucceeded } from "../data/api";
 import { CORE_COMMANDS } from "../data/core-commands";
+import { canTeach, learn, peekEditorFeatures } from "../data/editor-features";
+import { getLiveNode } from "../data/live-nodes";
 import { useCompactSuggestions } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { caretOffset, caretPosition, wrap } from "./caret-menu-utils";
 import { decorate, readSource, setCaretOffset } from "./inline-code";
+import { slashPick } from "./menu-engine";
 import { SlashMenuList } from "./slash-menu-list";
 import { TypingSuggestions } from "./typing-suggestions";
 import { useClampedMenuPosition } from "./use-menu-position";
@@ -157,7 +161,37 @@ export function useSlashMenu({
       setCaretOffset(el, state.slashIndex);
     }
     setState(null);
-    item.run(node.id, ctx(), el.dataset.historyKey);
+    if (state.slashIndex === null || !canTeach("slash")) {
+      item.run(node.id, ctx(), el.dataset.historyKey);
+      return;
+    }
+    const generation = peekEditorFeatures().progress.generation;
+    let applied = false;
+    const onCommandApplied = () => {
+      if (applied || generation !== peekEditorFeatures().progress.generation)
+        return;
+      applied = true;
+      void writesSucceeded().then((success) => {
+        if (success && generation === peekEditorFeatures().progress.generation)
+          learn("slash");
+      });
+    };
+    // Compare after removing the query, so the removal itself never counts.
+    const before = getLiveNode(node.id);
+    slashPick.set(el, onCommandApplied);
+    try {
+      item.run(node.id, { ...ctx(), onCommandApplied }, el.dataset.historyKey);
+    } finally {
+      slashPick.delete(el);
+    }
+    if (
+      !item.id.startsWith("insert-") &&
+      (getLiveNode(node.id) !== before ||
+        item.id === "zoom" ||
+        item.id === "select" ||
+        item.id === "present")
+    )
+      onCommandApplied();
   };
 
   // Intercept navigation keys while open. Returns true if it consumed the

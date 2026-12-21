@@ -31,6 +31,7 @@ import {
   parseMarkdownForest,
   PASTE_MAX_NODES,
 } from "../src/data/markdown-import";
+import { initialTips, mergeTips, tipProgress } from "../src/data/tip-progress";
 import { buildTreeIndex } from "../src/data/tree";
 import {
   planWeekStartMigration,
@@ -1532,6 +1533,15 @@ export class UserOutlineDO extends DurableObject<Env> {
     this.assertWritable();
     const ts = Date.now();
     for (const r of rows) {
+      let value = r.value;
+      if (collection === "account-prefs" && r.key === "tips:progress") {
+        const valid = Schema.is(tipProgress);
+        if (!valid(value)) continue;
+        value = mergeTips(
+          this.getKv(collection).find(valid) ?? initialTips,
+          value,
+        );
+      }
       // A stale tab can race a newer read even after checking its cached cursor.
       // Compare inside the DO, with no await between the read and upsert.
       if (collection === "changelog" && r.key === "cursor") {
@@ -1551,7 +1561,7 @@ export class UserOutlineDO extends DurableObject<Env> {
          ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt`,
         collection,
         r.key,
-        JSON.stringify(r.value),
+        JSON.stringify(value),
         ts,
       );
     }

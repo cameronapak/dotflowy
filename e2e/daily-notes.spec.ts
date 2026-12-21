@@ -269,6 +269,15 @@ test("/today seeds an entry line and lands the caret on it (write-intent, ADR 00
   await expect(entry).toHaveCount(1);
   await expect(entry).toBeFocused();
   await expect(entry).toHaveText("");
+  const prompt = () =>
+    entry.evaluate((el) => getComputedStyle(el, "::before").content);
+  await expect.poll(prompt).toContain("What’s on your mind today?");
+  await page.keyboard.type("Saturday picnic");
+  await expect(entry).toHaveText("Saturday picnic");
+  await expect.poll(prompt).not.toContain("What’s on your mind today?");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect.poll(prompt).toContain("What’s on your mind today?");
 });
 
 test("Today on today's empty date page creates the note and lands the caret on its entry line", async ({

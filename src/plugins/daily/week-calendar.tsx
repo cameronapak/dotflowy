@@ -43,7 +43,7 @@ import {
   weekKeyToMonthKey,
   weekLabel,
 } from "../../data/date-links";
-import { useEditorFeatures } from "../../data/editor-features";
+import { learn, useEditorFeatures } from "../../data/editor-features";
 import { scrollStreamTo, useStreamView } from "../../data/view-stream";
 import { useScaffoldKey } from "./daily-index";
 import { useDateRouteAlias } from "./date-route-alias";
@@ -265,6 +265,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                 onClick={(event) => {
                   // Clicking the already-selected day is a no-op (ADR 0054).
                   if (key === dayKey) return;
+                  if (key < today && hasContent) learn("return");
                   // In the Day stream a pill scrolls to its day; nothing is
                   // created until you write there (ADR 0070).
                   if (inStream && scrollStreamTo(key)) {

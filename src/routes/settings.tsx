@@ -94,6 +94,7 @@ import { WebhookSetupDialog } from "../components/webhook-setup-dialog";
 import { formatBillingDate } from "../data/billing";
 import { parseCustomTheme, seedColor } from "../data/custom-theme";
 import {
+  resetTips,
   retryEditorFeatures,
   setAppearanceToggle,
   setDailyToggle,
@@ -1719,8 +1720,69 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   );
 }
 
+function EditorSettings() {
+  const { tips, ready, error } = useEditorFeatures();
+  const [saving, setSaving] = useState(false);
+  function save(enabled?: boolean) {
+    setSaving(true);
+    void Effect.runPromise(
+      Effect.tryPromise(() =>
+        enabled === undefined ? resetTips() : setEditorFeature("tips", enabled),
+      ).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (enabled === undefined) toast.success("Tips reset.");
+          }),
+        ),
+        Effect.catch(() =>
+          Effect.sync(() =>
+            toast.error("Couldn’t save contextual tips. Try again."),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => setSaving(false))),
+      ),
+    );
+  }
+  return (
+    <div id="editor">
+      <Section title="Editor">
+        <RowGroup>
+          <SettingRow
+            title="Show contextual tips"
+            description="See occasional hints as you write. Tips disappear as you learn."
+            action={
+              <SettingsSwitchTarget>
+                <Switch
+                  aria-label="Show contextual tips"
+                  checked={tips}
+                  disabled={!ready || error || saving}
+                  onCheckedChange={save}
+                />
+              </SettingsSwitchTarget>
+            }
+          />
+          <SettingRow
+            title="Reset tips"
+            description="Forget which tips you’ve seen without changing your preference."
+            action={
+              <Button
+                variant="outline"
+                disabled={!ready || error || saving}
+                onClick={() => save()}
+              >
+                Reset tips
+              </Button>
+            }
+          />
+        </RowGroup>
+      </Section>
+    </div>
+  );
+}
+
 const sections = [
   { id: "appearance", title: "Appearance", icon: PaletteIcon },
+  { id: "editor", title: "Editor", icon: MonitorIcon },
   { id: "plugins", title: "Plugins", icon: PuzzleIcon },
   { id: "connections", title: "Connections", icon: PlugIcon },
   { id: "experiments", title: "Experiments", icon: SparklesIcon },
@@ -1832,6 +1894,7 @@ function SettingsPage() {
         </nav>
         <div className="flex min-w-0 flex-1 flex-col gap-12 [&>div]:scroll-mt-[calc(5rem+env(titlebar-area-height,0px))]">
           <AppearanceSection />
+          <EditorSettings />
           <div id="plugins">
             <PluginsSection />
           </div>

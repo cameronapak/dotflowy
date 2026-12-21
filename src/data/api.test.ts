@@ -75,6 +75,20 @@ test("a restore discards late acknowledgements and queued writes from the previo
   expect(await queue.waitForPendingWrites()).toBe(1);
 });
 
+test("command completion waits for its write and skips a rejected change", async () => {
+  const queue = controlledQueue();
+  for (const success of [false, true]) {
+    const write = queue.updateNodes([{ id: "x", changes: { isTask: true } }]);
+    const completion = queue.writesSucceeded();
+    await queue.requestsArrived(success ? 2 : 1);
+    queue
+      .at(success ? 1 : 0)
+      .resolve(success ? ok(1) : new Response(null, { status: 403 }));
+    await Promise.allSettled([write]);
+    expect(await completion).toBe(success);
+  }
+});
+
 test("a blocked outline cannot merge, acknowledge or delay another outline's writes", async () => {
   const a = controlledQueue();
   const b = controlledQueue();

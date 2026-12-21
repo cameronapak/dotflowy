@@ -21,7 +21,7 @@ export interface NodeCommands {
   // Reorder within the current sibling group, never reparenting at an edge.
   onMoveToEdge: (id: string, edge: "top" | "bottom") => void;
   // Delete a bullet and its entire subtree, then focus a neighbor.
-  onDeleteNode: (id: string) => void;
+  onDeleteNode: (id: string, onApplied?: () => void) => void;
   // Backspace at the start of a paragraph that HAS text: merge it into the row
   // visibly above (the inverse of onEnter's mid-split). Takes the INSTANCE id,
   // like onDeleteNode -- the row disappears, and position is local to where it
@@ -46,10 +46,10 @@ export interface NodeCommands {
   // Set direct owner lock intent on the node's true source (ADR 0067).
   onSetLocked: (id: string, locked: boolean) => void;
   // Open the `/move` destination picker for this bullet.
-  onRequestMove: (id: string) => void;
+  onRequestMove: (id: string, onApplied?: () => void) => void;
   // Open the `/mirror` destination picker for this bullet (ADR 0022): same
   // picker, but a pick creates a live mirror under the destination.
-  onRequestMirror: (id: string) => void;
+  onRequestMirror: (id: string, onApplied?: () => void) => void;
   // Replace a just-pasted standalone node link, only if it is still unchanged.
   onReplaceWithMirror: (
     id: string,
