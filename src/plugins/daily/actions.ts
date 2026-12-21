@@ -17,6 +17,11 @@ export function dailyGlobalActions(): GlobalActionSpec[] {
   const prefs = peekEditorFeatures();
   const toggles: { key: DailyToggle; label: string; description: string }[] = [
     {
+      key: "startOnToday",
+      label: "Start on Today",
+      description: "Open or create today’s note when you launch Dotflowy",
+    },
+    {
       key: "weekStrip",
       label: "Week strip",
       description: "Show the week's days above a daily note",

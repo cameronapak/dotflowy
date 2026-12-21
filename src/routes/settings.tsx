@@ -931,6 +931,21 @@ function DailyNotesOptions() {
         />
       </SettingsOptionRow>
       <SettingsOptionRow
+        title="Start on Today"
+        description="Open today’s note when you launch Dotflowy. If it doesn’t exist, create it."
+      >
+        <SettingsSwitchTarget>
+          <Switch
+            aria-label="Start on Today"
+            checked={preferences.startOnToday}
+            disabled={disabled}
+            onCheckedChange={(on) =>
+              save(() => setDailyToggle("startOnToday", on), "Start on Today")
+            }
+          />
+        </SettingsSwitchTarget>
+      </SettingsOptionRow>
+      <SettingsOptionRow
         title="Show week strip"
         description="Show the days of the week above each daily note."
       >

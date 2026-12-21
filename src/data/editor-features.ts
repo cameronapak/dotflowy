@@ -37,6 +37,7 @@ const KEYS = {
   // A pre-suspension daily:day-stream opt-in is not consent to the experiment.
   dayStream: "experiment:day-stream",
   weekStrip: "daily:week-strip",
+  startOnToday: "daily:start-on-today",
   emptyDays: "daily:empty-days",
   focus: "focus:settings",
   presentation: "presentation:display",
@@ -53,7 +54,7 @@ export type AppearanceToggle = "aiAppIcons" | "indentGuides";
 /** An opt-in Settings experiment; a missing row means off. */
 export type ExperimentToggle = "sandbarStream" | "alloFont";
 /** A Daily notes option that is a plain on/off switch (ADR 0070). */
-export type DailyToggle = "dayStream" | "weekStrip";
+export type DailyToggle = "dayStream" | "weekStrip" | "startOnToday";
 export const EMPTY_DAYS_MODES = ["show", "fold", "skip"] as const;
 /** How the Day stream presents Empty days (ADR 0070). */
 export type EmptyDaysMode = (typeof EMPTY_DAYS_MODES)[number];
@@ -82,7 +83,7 @@ const featureRowSchema = Schema.Struct({
   enabled: Schema.Boolean,
 });
 const dailyToggleRowSchema = Schema.Struct({
-  key: Schema.Literals([KEYS.dayStream, KEYS.weekStrip]),
+  key: Schema.Literals([KEYS.dayStream, KEYS.weekStrip, KEYS.startOnToday]),
   enabled: Schema.Boolean,
 });
 const emptyDaysRowSchema = Schema.Struct({
@@ -131,6 +132,7 @@ const isPreferenceKey = Schema.is(
       KEYS.weekStart,
       KEYS.dayStream,
       KEYS.weekStrip,
+      KEYS.startOnToday,
       KEYS.emptyDays,
       KEYS.focus,
       KEYS.presentation,
@@ -139,6 +141,18 @@ const isPreferenceKey = Schema.is(
     ]),
   }),
 );
+
+async function savePreferences({
+  transaction,
+}: {
+  transaction: Parameters<typeof toKvRows>[0];
+}) {
+  const rows = toKvRows(transaction);
+  await kvPut("account-prefs", rows);
+  // A calendar refresh can still be returning the signup default when a
+  // user changes their starting page. Reconcile before dropping the overlay.
+  return { refetch: rows.some((row) => row.key === KEYS.startOnToday) };
+}
 
 const collection = createCollection(
   queryCollectionOptions({
@@ -158,14 +172,8 @@ const collection = createCollection(
     },
     getKey: (row: PreferenceRow) => row.key,
     schema: Schema.toStandardSchemaV1(rowSchema),
-    onInsert: async ({ transaction }) => {
-      await kvPut("account-prefs", toKvRows(transaction));
-      return { refetch: false };
-    },
-    onUpdate: async ({ transaction }) => {
-      await kvPut("account-prefs", toKvRows(transaction));
-      return { refetch: false };
-    },
+    onInsert: savePreferences,
+    onUpdate: savePreferences,
   }),
 );
 
@@ -180,6 +188,7 @@ interface FeatureSnapshot {
   weekStartSaving: boolean;
   dayStream: boolean;
   weekStrip: boolean;
+  startOnToday: boolean;
   emptyDays: EmptyDaysMode;
   focus: FocusSettings;
   presentation: PresentationDisplay;
@@ -204,6 +213,7 @@ const INITIAL: FeatureSnapshot = {
   weekStartSaving: false,
   dayStream: false,
   weekStrip: true,
+  startOnToday: false,
   emptyDays: "show",
   focus: DEFAULT_FOCUS_SETTINGS,
   presentation: {
@@ -281,6 +291,9 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const streamRow = rows.find((r) => r.key === KEYS.dayStream);
   const dayStream =
     ready && streamRow?.key === KEYS.dayStream && streamRow.enabled;
+  const startOnToday = rows.some(
+    (row) => row.key === KEYS.startOnToday && row.enabled,
+  );
   // Missing rows mean the defaults (ADR 0070).
   const weekStrip =
     weekStripRow && "enabled" in weekStripRow ? weekStripRow.enabled : true;
@@ -319,6 +332,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     snapshot.weekStartSaving === weekStartSaving &&
     snapshot.dayStream === dayStream &&
     snapshot.weekStrip === weekStrip &&
+    snapshot.startOnToday === startOnToday &&
     snapshot.emptyDays === emptyDays &&
     snapshot.focus === focus &&
     snapshot.presentation === presentation &&
@@ -343,6 +357,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
     weekStartSaving,
     dayStream,
     weekStrip,
+    startOnToday,
     emptyDays,
     focus,
     presentation,

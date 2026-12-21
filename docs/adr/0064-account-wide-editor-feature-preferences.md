@@ -21,6 +21,15 @@ stored outline content or the permissions of external tools.
 - Opening `/today` while Daily notes is off redirects to the top-level outline
   with a brief "Daily notes is off" message and creates nothing. Direct links to
   existing note nodes still work.
+- Better Auth enables **Start on Today** (`daily:start-on-today`) only when
+  creating a new account through email or Google. Sign-in never sets it.
+  A missing preference still means Home, including if the initial write fails.
+  When both Daily notes and Start on Today are enabled, a fresh browser
+  or installed app launch at plain `/` opens `/today` once,
+  including its [entry line and focus](./0041-daily-note-entry-point-seeding.md).
+  Links, Home navigation, reloads, history traversal and resume keep their
+  destination. Home stays usable while preferences load. Interaction cancels
+  the launch redirect so a late response cannot interrupt writing.
 - Daily scaffold protection remains active while the feature is off, including
   the container, years, months, and weeks. Disabling editor conveniences must not
   make a structural delete cascade through existing notes. This preserves

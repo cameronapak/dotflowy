@@ -12,8 +12,9 @@ import {
   HeadContent,
   Scripts,
   useLocation,
+  useRouter,
 } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import { AmpFeedback } from "../components/amp-feedback";
 import { AppleShortcutDialog } from "../components/apple-shortcut-dialog";
@@ -44,6 +45,7 @@ import { ThemeProvider } from "../components/theme-provider";
 import { TypefaceSync } from "../components/typeface";
 import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
+import { getEditorFeatures, loadEditorFeatures } from "../data/editor-features";
 import { MembershipProvider } from "../data/membership";
 import { embedded } from "../data/outline-api";
 import { isDemoBoot } from "../demo/backend";
@@ -239,6 +241,7 @@ function RootComponent() {
           <TextSizeProvider>
             <InstallProvider>
               <AuthGate>
+                <DailyLaunch />
                 <ShowCompletedProvider>
                   <Outlet />
                   {isBrowser() &&
@@ -297,6 +300,51 @@ function RootComponent() {
  * render comparison would misread the new id as a fresh sign-in.
  */
 let firstUserId: string | null = null;
+
+// Mount once inside the signed-in shell, not on each visit to Home. Keep
+// Home usable if preferences are slow; any interaction wins over startup.
+function DailyLaunch() {
+  const router = useRouter();
+  useEffect(() => {
+    const entry = performance.getEntriesByType("navigation")[0];
+    if (
+      !entry ||
+      !("type" in entry) ||
+      entry.type !== "navigate" ||
+      entry.name !== `${location.origin}/` ||
+      router.history.location.href !== "/" ||
+      ("wasDiscarded" in document && document.wasDiscarded)
+    )
+      return;
+
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const unsubscribe = router.history.subscribe(cancel);
+    controller.signal.addEventListener("abort", unsubscribe);
+    for (const event of [
+      "pointerdown",
+      "keydown",
+      "beforeinput",
+      "wheel",
+      "pagehide",
+      "visibilitychange",
+    ]) {
+      window.addEventListener(event, cancel, {
+        capture: true,
+        signal: controller.signal,
+      });
+    }
+    void loadEditorFeatures().then(() => {
+      if (controller.signal.aborted) return;
+      cancel();
+      const { daily, startOnToday } = getEditorFeatures();
+      if (daily && startOnToday)
+        void router.navigate({ to: "/today", replace: true });
+    }, cancel);
+    return cancel;
+  }, [router]);
+  return null;
+}
 
 function Opening() {
   return (

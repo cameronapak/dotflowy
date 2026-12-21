@@ -243,6 +243,21 @@ export function createAuth(
       user: {
         create: {
           after: async (user) => {
+            // Only account creation sets the default. A missing preference on
+            // an existing account means Home, even on its first Google login.
+            const key = "daily:start-on-today";
+            try {
+              const id = env.USER_OUTLINE.idFromName(
+                resolveUserId(user.id, env),
+              );
+              await env.USER_OUTLINE.get(id).upsertKv("account-prefs", [
+                { key, value: { key, enabled: true } },
+              ]);
+            } catch (error) {
+              // The account already exists. Fall back to Home rather than
+              // failing signup or retrying over a later choice.
+              console.error("Could not initialize Start on Today", error);
+            }
             if (user.emailVerified) await welcome(user);
           },
         },

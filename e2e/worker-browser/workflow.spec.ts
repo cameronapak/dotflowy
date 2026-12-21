@@ -226,7 +226,7 @@ test.describe("native WebMCP", () => {
         "not available in the browser",
       );
 
-      await page.goto(origin);
+      await page.goto(`${origin}/#home`);
       const tools = () =>
         page.evaluate(async () => {
           // SAFETY: the test fixture launches Chromium with WebMCPTesting.
@@ -486,6 +486,79 @@ test("the icon splash opens before the app bundle and hands off to sign-in", asy
   await expect(splash).toHaveCount(0);
 });
 
+test("a new account starts on Today and can choose Home for later launches", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  const credentials = {
+    email: "daily@worker-browser.test",
+    password: "disposable-browser-password",
+  };
+  const signup = await context.request.post(
+    `${origin}/api/auth/sign-up/email`,
+    {
+      headers: { origin },
+      data: { ...credentials, name: "Daily test" },
+    },
+  );
+  expect(signup.status()).toBe(200);
+  const { user } = await signup.json();
+  await backend.db
+    .prepare('UPDATE "user" SET emailVerified=1 WHERE id=?')
+    .bind(user.id)
+    .run();
+  const signIn = await context.request.post(
+    `${origin}/api/auth/sign-in/email`,
+    {
+      headers: { origin },
+      data: credentials,
+    },
+  );
+  expect(signIn.status()).toBe(200);
+  await page.goto(origin);
+  await expect(
+    page.locator("h2.zoomed-title [data-daily-today]"),
+  ).toBeVisible();
+  await expect(
+    page.locator("li[data-node-id] > .outline-row .node-text"),
+  ).toBeFocused();
+  await page.goto(`${origin}/settings#daily`);
+  const start = page.getByRole("switch", { name: "Start on Today" });
+  await expect(start).toBeChecked();
+  // Hold a refresh of the signup default until the opt-out has been saved.
+  const prefs = `${origin}/api/kv?collection=account-prefs`;
+  let markStale!: () => void;
+  const stale = new Promise<void>((resolve) => {
+    markStale = resolve;
+  });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url() === prefs && response.request().method() === "POST",
+  );
+  await page.route(
+    prefs,
+    async (route) => {
+      const response = await route.fetch();
+      markStale();
+      await saved;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await stale;
+  await start.click();
+  expect((await saved).status()).toBe(200);
+  await expect(start).toBeEnabled();
+  await expect(start).not.toBeChecked();
+  await page.goto(origin);
+  await expect(
+    page.getByRole("button", { name: "Today's daily note" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(`${origin}/`);
+});
+
 test("acknowledged splits survive missing echoes, resync, peer edits and reload", async ({
   page,
   context,
@@ -581,10 +654,10 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     });
   });
   try {
-    await page.goto(origin);
+    await page.goto(`${origin}/#home`);
     await expect(editor(page, "a")).toHaveText("ABCDEF");
     const peer = await context.newPage();
-    await peer.goto(origin);
+    await peer.goto(`${origin}/#home`);
     await expect(editor(peer, "a")).toHaveText("ABCDEF");
     dropChanges = true;
     await placeCaret(editor(page, "a"), 3);
@@ -832,7 +905,7 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
     // Miss our echo and a peer edit. A third tab restores our exact text,
     // so the gap snapshot alone cannot identify who last edited the row.
     const third = await context.newPage();
-    await third.goto(origin);
+    await third.goto(`${origin}/#home`);
     await expect(editor(third, "a")).toHaveText("A");
     dropChanges = true;
     await placeCaret(editor(page, "a"), "end");
@@ -962,7 +1035,7 @@ test("legacy clients read numbered nodes without losing their Kind through write
       }),
     );
   });
-  await page.goto(origin);
+  await page.goto(`${origin}/#home`);
   await expect(editor(page, "numbered")).toHaveText("First step");
   for (const modern of [false, true]) {
     await page.evaluate(

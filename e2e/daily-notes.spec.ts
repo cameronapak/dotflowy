@@ -889,6 +889,41 @@ test("orphaned kv mapping materializes the node instead of zooming to a ghost", 
   await expect(page.locator("[data-daily-date]")).toHaveText("Today");
 });
 
+test("Start on Today applies only to a fresh plain launch", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  await page.goto("/settings#daily");
+  const start = page.getByRole("switch", { name: "Start on Today" });
+  await expect(start).toBeEnabled({ timeout: 15000 });
+  await expect(start).not.toBeChecked();
+  await start.press("Space");
+  await expect(start).toBeChecked();
+  await expect(start).toBeEnabled();
+
+  await page.goto("/");
+  const title = page.locator("h2.zoomed-title .node-text");
+  await expect(
+    page.locator("h2.zoomed-title [data-daily-today]"),
+  ).toBeVisible();
+  const entry = page.locator("li[data-node-id] > .outline-row .node-text");
+  await expect(entry).toBeFocused();
+  await entry.fill("Keep writing");
+  await page.mouse.move(600, 300);
+  await goHome(page);
+  await expect(page.locator('li[data-node-id="alpha"]')).toBeVisible();
+  await page.reload();
+  await expect(todayButton(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/alpha");
+  await expect(title).toHaveText("Alpha");
+  await page.goto("/?q=Alpha");
+  await expect(todayButton(page)).toBeVisible();
+  await expect(page).toHaveURL(/q=Alpha/);
+  await page.goto("/");
+  await expect(entry).toHaveText(["Keep writing"]);
+});
+
 test("/today creates today's note once and returns to it on a second visit", async ({
   page,
 }) => {
