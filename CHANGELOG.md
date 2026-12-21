@@ -1,5 +1,12 @@
 # dotflowy
 
+## 3.37.0
+
+### Minor Changes
+
+- d53991a: Find shows up to three matching commands above your notes and recognizes typos in command names. Enter still opens the first matching note. Press ↑ to reach the commands.
+- 6b40fdd: Empty pages now invite you to write, and command menus show shortcuts. New accounts get occasional tips as they explore the outline. Turn tips on, off or reset them in Settings → Editor.
+
 ## 3.36.0
 
 ### Minor Changes
