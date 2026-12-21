@@ -7,6 +7,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Original pen strokes for scripts outside Redacted Script (scripts/scribble-font.py). */
+@font-face {
+  font-family: "Dotflowy Scribble";
+  src: url("./assets/fonts/scribble.woff2") format("woff2");
+  font-display: block;
+}
+
 .google-mark {
   --google-yellow: #ffc107;
   --google-red: #ff3d00;

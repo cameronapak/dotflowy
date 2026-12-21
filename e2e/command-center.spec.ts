@@ -909,11 +909,14 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
 }) => {
   const source =
     "Draft **bold** `code` #focus [link](https://example.com) John 3:16 ||spoiler||";
+  const mixed = "测试 test 测试 日本語 かな 한국어 Привет 𠀀";
   await seedOutline(
     page,
-    TREE.map((node) =>
-      node.id === "alpha" ? { ...node, text: source } : node,
-    ),
+    TREE.map((node) => {
+      if (node.id === "alpha") return { ...node, text: source };
+      if (node.id === "zephyr") return { ...node, text: mixed };
+      return node;
+    }),
   );
   await page.goto("/");
   const row = text(page, "alpha");
@@ -926,30 +929,41 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
     exact: true,
   });
   await expect(off).toBeVisible();
-  await expect(row).toHaveCSS("font-family", '"Redacted Script"');
-  expect(
-    await page.evaluate(
-      async () => (await document.fonts.load('17px "Redacted Script"')).length,
-    ),
-  ).toBeGreaterThan(0);
+  const scribble = '"Redacted Script", "Dotflowy Scribble"';
+  await expect(row).toHaveCSS("font-family", scribble);
+  // Computed font-family stays the same even when readable system glyphs leak through.
+  const sample = text(page, "zephyr");
+  await expect(sample).toHaveText(mixed);
+  await expect(sample).toHaveCSS("font-family", scribble);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector: 'li[data-node-id="zephyr"] .node-text',
+  });
+  const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+  await cdp.detach();
+  expect(fonts.map((font) => font.familyName).sort()).toEqual([
+    "Dotflowy Scribble",
+    "Redacted Script",
+  ]);
   // Code and React widget text must not escape the font through their own styles.
-  await expect(row.locator("code")).toHaveCSS(
-    "font-family",
-    '"Redacted Script"',
-  );
+  await expect(row.locator("code")).toHaveCSS("font-family", scribble);
   await expect(row.locator("[data-bible-ref]")).toBeVisible();
   await expect(row.locator("[data-bible-ref] span").first()).toHaveCSS(
     "font-family",
-    '"Redacted Script"',
+    scribble,
   );
   await text(page, "bravo").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" writing");
   await expect(text(page, "bravo")).toBeFocused();
-  await expect(text(page, "bravo")).toHaveCSS(
-    "font-family",
-    '"Redacted Script"',
-  );
+  await expect(text(page, "bravo")).toHaveCSS("font-family", scribble);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.type("!");
   await expect(text(page, "bravo")).toHaveText("Bravo writin!g");
@@ -959,10 +973,7 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
     .fill("Spotlight mode");
   await page.getByRole("option", { name: /Spotlight mode/ }).click();
   await text(page, "bravo").click();
-  await expect(text(page, "bravo")).toHaveCSS(
-    "font-family",
-    '"Redacted Script"',
-  );
+  await expect(text(page, "bravo")).toHaveCSS("font-family", scribble);
   await expect(
     page.getByRole("button", { name: "Turn off spotlight mode" }),
   ).toBeVisible();
@@ -972,22 +983,23 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
   await row.waitFor({ state: "visible" });
   await expect(off).toBeVisible();
   await expect(text(page, "bravo")).toHaveText("Bravo writin!g");
-  await expect(row).toHaveCSS("font-family", '"Redacted Script"');
+  await expect(row).toHaveCSS("font-family", scribble);
   expect(
     await page.evaluate(async () => (await fetch("/api/nodes")).json()),
   ).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: "alpha", text: source }),
+      expect.objectContaining({ id: "zephyr", text: mixed }),
     ]),
   );
 
   await page.goto("/alpha");
   const title = page.locator("h2.zoomed-title .node-text");
   await title.waitFor({ state: "visible" });
-  await expect(title).toHaveCSS("font-family", '"Redacted Script"');
+  await expect(title).toHaveCSS("font-family", scribble);
   await expect(page.locator("header")).not.toHaveCSS(
     "font-family",
-    '"Redacted Script"',
+    /Redacted Script|Dotflowy Scribble/,
   );
   await openPalette(page);
   await page.getByPlaceholder(/Search nodes and commands/).fill("quick add");
@@ -995,10 +1007,13 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
   const capture = page.getByRole("textbox", { name: "Quick add", exact: true });
   await expect(capture).toBeFocused();
   await page.keyboard.type("A new thought");
-  await expect(capture).toHaveCSS("font-family", '"Redacted Script"');
+  await expect(capture).toHaveCSS("font-family", scribble);
   await page.keyboard.press("Escape");
   await off.click();
-  await expect(title).not.toHaveCSS("font-family", '"Redacted Script"');
+  await expect(title).not.toHaveCSS(
+    "font-family",
+    /Redacted Script|Dotflowy Scribble/,
+  );
   await expect(off).toHaveCount(0);
 
   await page.getByRole("button", { name: "View options" }).click();
@@ -1010,5 +1025,8 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
   await openPalette(page);
   await page.getByPlaceholder(/Search nodes and commands/).fill("scribble");
   await page.getByRole("option", { name: /Turn off Scribble mode/ }).click();
-  await expect(title).not.toHaveCSS("font-family", '"Redacted Script"');
+  await expect(title).not.toHaveCSS(
+    "font-family",
+    /Redacted Script|Dotflowy Scribble/,
+  );
 });

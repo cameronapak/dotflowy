@@ -79,6 +79,12 @@ the Day stream's empty-section entry line, never navigation or embed bodies.
 mode state without rebuilding tokens. Scribble uses these seams plus an
 existing header slot for its active-only off-switch. No arbitrary CSS seam.
 
+Redacted Script covers Latin and Latin Extended. Keep Dotflowy Scribble next
+in the font stack so other scripts use pen strokes before the browser tries
+readable system fonts. Rebuild it with `uv run scripts/scribble-font.py`.
+Unsupported glyphs and font load failures can still reveal text. Scribble is
+a writing aid, not a privacy guarantee.
+
 **Mobile destinations.**
 Daily renders the same Today button on desktop and phone. Its header slot sets
 `hideInInlineEmbed` so narrow inline cards omit Today until expanded. Turning

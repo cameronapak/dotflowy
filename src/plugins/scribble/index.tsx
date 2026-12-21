@@ -77,7 +77,8 @@ export default definePlugin({
       run: () => setEnabled(!enabled()),
     },
   ],
-  editorFont: () => (enabled() ? '"Redacted Script"' : null),
+  editorFont: () =>
+    enabled() ? '"Redacted Script", "Dotflowy Scribble"' : null,
   chromeChanged: subscribe,
   headerSlots: [
     { id: "scribble-indicator", render: () => <ScribbleIndicator /> },
