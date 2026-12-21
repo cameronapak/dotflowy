@@ -293,6 +293,15 @@ test("paste waits for a choice and the same menu transforms every pure display",
   await page.keyboard.press("Escape");
   await expect(note(page, "plain")).toHaveText(URL);
   expect(unfurlRequests).toBe(0);
+  await expect(note(page, "plain")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Next");
+  await expect(page.locator(".outline-row .node-text")).toHaveText([
+    URL,
+    "Next",
+    "",
+    "",
+  ]);
 
   await paste("link");
   expect(unfurlRequests).toBe(0);

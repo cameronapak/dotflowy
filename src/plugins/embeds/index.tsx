@@ -14,6 +14,7 @@ import { EmbedIcon } from "@/lib/icons";
 import type { Node } from "../../data/schema";
 import type { PluginContext } from "../types";
 
+import { placeCaretAtEnd } from "../../components/caret-place";
 import { readSource } from "../../components/inline-code";
 import { openSettings } from "../../components/settings-nav";
 import {
@@ -219,8 +220,14 @@ function PasteChoice({
       onOpenChangeComplete={(open) => {
         if (open) first.current?.focus();
       }}
-      onOpenChange={(open) => {
-        if (!open) ctx.openOverlay(null);
+      onOpenChange={(open, { reason }) => {
+        if (open) return;
+        ctx.openOverlay(null);
+        // Returning focus alone can leave the caret before the pasted URL.
+        if (reason === "escape-key" && el.isConnected) {
+          el.focus({ preventScroll: true });
+          placeCaretAtEnd(el);
+        }
       }}
     >
       <DisplayMenuContent
