@@ -10,7 +10,9 @@
 // renders a ghosted "missing link" chip; undoing the delete restores the target
 // and this heals automatically (the id-pointer model paying off).
 
-import { LinkIcon, UnlinkIcon } from "@/lib/icons";
+import { CheckIcon, LinkIcon, UnlinkIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
+import { Button } from "@/plugins/kit";
 
 import type { WidgetProps } from "../types";
 
@@ -48,11 +50,22 @@ function LiveChip({ source }: { source: string }) {
     <Chip
       label={linkedNodeLabel(target.text).trim() || "Untitled"}
       title={crumbs.length ? crumbs.join(" › ") : "Home"}
+      checked={
+        target.kind === null && target.isTask ? target.completed : undefined
+      }
     />
   );
 }
 
-function Chip({ label, title }: { label: string | null; title?: string }) {
+function Chip({
+  label,
+  title,
+  checked,
+}: {
+  label: string | null;
+  title?: string;
+  checked?: boolean;
+}) {
   if (label === null) {
     return (
       <span
@@ -70,8 +83,37 @@ function Chip({ label, title }: { label: string | null; title?: string }) {
       className="inline-flex max-w-full cursor-pointer items-center gap-1 align-baseline text-[0.95em] font-medium text-primary-ink underline decoration-primary-ink/35 underline-offset-2 select-none hover:decoration-primary-ink"
       title={title}
     >
+      {/* Only the outline delegates clicks to NodeCommands. Keep the button
+          out of Quick-add and previews, and form inputs out of the atom. */}
+      {checked !== undefined && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={label}
+          title={checked ? "Reopen task" : "Complete task"}
+          className="hidden cursor-pointer in-[.outline-scroll]:inline-flex"
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <span
+            className={cn(
+              "grid size-4 place-items-center rounded-check border border-current",
+              checked && "border-primary bg-primary text-primary-foreground",
+            )}
+          >
+            {checked && (
+              <CheckIcon className="size-[0.85em]" aria-hidden="true" />
+            )}
+          </span>
+        </Button>
+      )}
       <LinkIcon
-        className="size-[0.85em] shrink-0 opacity-80"
+        className={cn(
+          "size-[0.85em] shrink-0 opacity-80",
+          checked !== undefined && "in-[.outline-scroll]:hidden",
+        )}
         aria-hidden="true"
       />
       {clamp(label)}

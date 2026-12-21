@@ -228,6 +228,22 @@ export default definePlugin({
   // route), so the zoom morph rides for free. A missing target no-ops (the chip
   // already reads "missing link"). Mousedown blocks the editing caret.
   interactions: [
+    // First match wins. Only an outline task checkbox should complete or
+    // reopen its target through the guarded, undoable command. The label
+    // still zooms, and Quick-add and presentation keep ordinary links.
+    {
+      selector: '[data-node-link] [role="checkbox"]',
+      blockCaretOnMouseDown: true,
+      onClick: (el, ctx, e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const id =
+          el.closest<HTMLElement>("[data-node-link]")?.dataset.nodeLink;
+        const target = id && ctx.tree.byId.get(id);
+        if (!target || target.kind !== null || !target.isTask) return;
+        ctx.mutations.onToggleCompleted(target.id, !target.completed);
+      },
+    },
     {
       selector: "[data-node-link]",
       blockCaretOnMouseDown: true,

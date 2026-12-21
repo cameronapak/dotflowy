@@ -43,6 +43,31 @@ async function caretAtEnd(page: Page, id: string) {
   await placeCaret(text(page, id), "end");
 }
 
+test("a task link toggles only its target, keeps the caret and still zooms by label", async ({
+  page,
+}) => {
+  await seedOutline(
+    page,
+    TREE.map((node) => (node.id === TARGET ? { ...node, isTask: true } : node)),
+  );
+  await openSeededOutline(page, { anchorId: TARGET });
+  const chip = chipIn(page, REF);
+  const check = chip.getByRole("checkbox", { name: "Project Phoenix" });
+  await expect(check).not.toBeChecked();
+  await caretAtEnd(page, REF);
+  await check.click();
+  await expect(check).toBeChecked();
+  await expect(text(page, TARGET)).toHaveAttribute("data-completed", "true");
+  await expect(text(page, REF)).toBeFocused();
+  await page.keyboard.type("!");
+  await expect(text(page, REF)).toHaveText("kickoff for Project Phoenix!");
+  await expect(chip).toHaveAttribute("data-src", `[[${TARGET}]]`);
+  await check.press("Space");
+  await expect(text(page, TARGET)).toHaveAttribute("data-completed", "false");
+  await chip.getByText("Project Phoenix").click();
+  await expect(page).toHaveURL(new RegExp(TARGET));
+});
+
 test("a copied node URL pastes as a live link, follows a rename, and returns through backlinks", async ({
   page,
   context,
