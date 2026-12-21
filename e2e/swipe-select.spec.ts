@@ -51,7 +51,14 @@ async function swipe(
     holdMs = 0,
     from = 30,
     nth = 0,
-  }: { dy?: number; holdMs?: number; from?: number; nth?: number } = {},
+    beforeLastMove,
+  }: {
+    dy?: number;
+    holdMs?: number;
+    from?: number;
+    nth?: number;
+    beforeLastMove?: () => Promise<void>;
+  } = {},
 ) {
   const box = await page
     .locator(`li[data-node-id="${id}"] > .outline-row .node-text`)
@@ -67,6 +74,7 @@ async function swipe(
   // Gesture duration, not a rendering wait.
   if (holdMs) await new Promise((resolve) => setTimeout(resolve, holdMs));
   for (let step = 1; step <= 6; step++) {
+    if (step === 6) await beforeLastMove?.();
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ x: x + (dx * step) / 6, y: y + (dy * step) / 6 }],
@@ -118,6 +126,20 @@ test("swiping a row selects it, again unselects it, and nothing moves", async ({
   await swipe(page, cdp, "delta", -90);
   await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
   await swipe(page, cdp, "delta", -90);
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+
+  // Escape returns to editing. A final move before lift must not reselect.
+  const charlie = page.locator('li[data-node-id="charlie"]');
+  await swipe(page, cdp, "charlie", 90, {
+    beforeLastMove: async () => {
+      await expect(charlie).toHaveAttribute("data-swipe-tint", "unselect");
+      await page.keyboard.press("Escape");
+      await expect.poll(() => selected(page)).toEqual([]);
+    },
+  });
+  await expect(charlie.locator(".node-text").first()).toBeFocused();
+  expect(await selected(page)).toEqual([]);
+  await swipe(page, cdp, "charlie", 90);
   await expect.poll(() => selected(page)).toEqual(["charlie"]);
 
   // Unselecting the last row closes the bar, and the row still doesn't move.
@@ -368,6 +390,64 @@ test("a circle tap toggles its row, and sliding from a circle selects the run", 
     .toEqual(["bravo", "charlie", "delta"]);
   await slide("charlie", "delta");
   await expect.poll(() => selected(page)).toEqual(["bravo"]);
+});
+
+test("a newer selection command supersedes a held touch", async ({ page }) => {
+  const nodes = Array.from({ length: 8 }, (_, i) => ({
+    id: `a${i}`,
+    text: `Row ${i}`,
+    parentId: null,
+    prevSiblingId: i ? `a${i - 1}` : null,
+  }));
+  await seedOutline(page, nodes);
+  await openSeededOutline(page, { anchorId: "a0" });
+  const cdp = await page.context().newCDPSession(page);
+  const before = await structure(page);
+  const row = (i: number) =>
+    page.locator(`li[data-node-id="a${i}"] > .outline-row`);
+  const all = nodes.map((n) => n.id);
+  for (const gesture of ["row", "circle", "slide", "reorder", "escape"]) {
+    await swipe(page, cdp, "a2", 90);
+    await expect.poll(() => selected(page)).toEqual(["a2"]);
+    if (gesture === "slide") {
+      await swipe(page, cdp, "a3", 90);
+      await expect.poll(() => selected(page)).toEqual(["a2", "a3"]);
+    }
+    await expect(page.locator("[data-swipe-return]")).toHaveCount(0);
+    const drag = gesture === "reorder" || gesture === "escape";
+    const box = (await (
+      drag ? row(2).locator(".bullet") : row(2)
+    ).boundingBox())!;
+    const x =
+      box.x + (drag || gesture === "row" ? box.width / 2 : box.width - 17);
+    const y = box.y + box.height / 2;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    if (drag || gesture === "slide") {
+      if (drag) await new Promise((resolve) => setTimeout(resolve, 500));
+      const dest = (await row(drag ? 6 : 3).boundingBox())!;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: dest.y + (drag ? 0 : dest.height / 2) }],
+      });
+      if (drag) await expect(page.locator(".drag-indicator")).toBeVisible();
+    }
+    const expected = gesture === "escape" ? [] : all;
+    await page.keyboard.press(
+      gesture === "escape" ? "Escape" : "ControlOrMeta+a",
+    );
+    await expect.poll(() => selected(page)).toEqual(expected);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect(page.locator(".drag-pill, .drag-indicator")).toHaveCount(0);
+    expect(await selected(page), gesture).toEqual(expected);
+    expect(await structure(page), gesture).toEqual(before);
+    if (expected.length) await page.keyboard.press("Escape");
+  }
 });
 
 test("swipes inside a mirror select and unselect the mirror's own rows", async ({

@@ -500,13 +500,9 @@ export function useIsSelectionActive(): boolean {
   return useSelector(selectionActor, (snap) => snap.value === "selecting");
 }
 
-/** Raw subscribe to any selection change, outside React. The one consumer is
- *  {@link "./selection-fill"}'s module-singleton mirror (windowed
- *  list has no DOM nesting for a root's tint to paint behind its descendants,
- *  so the fill map needs its own walk -- this is how it learns a selection
- *  changed without itself being a React subscriber). Not part of the
- *  consumer-facing API (selectSingle/extendSelection/...) -- an internal seam
- *  for the one other module in this slice. */
+/** Synchronous notifications for the selection fill map and touch gestures.
+ *  The actor can emit without changing the selection, so compare the live
+ *  selection with the previous one when that distinction matters. */
 export function subscribeSelection(cb: () => void): () => void {
   const sub = selectionActor.subscribe(cb);
   return () => sub.unsubscribe();

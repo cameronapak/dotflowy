@@ -559,6 +559,9 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
     // the compatibility mousedown, focus, and click (no zoom, no caret). A
     // scroll or a multi-finger touch is left alone. The selection bar exits.
     let tap: { x: number; y: number } | null = null;
+    // A slide can change the selection itself. Only keep ownership while the
+    // live selection matches the last one this touch observed or produced.
+    let touchSelection: SelectionData | null = null;
     // Selection circles: a touch that starts on a row's circle owns the
     // gesture. A tap toggles that row. A slide from an empty circle selects the
     // run from it to the row under the finger. A slide from a filled circle
@@ -579,6 +582,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       tap = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
       const key = tap && t ? circleKeyAt(e.target, t.clientX) : null;
       const state = getSelectionState();
+      touchSelection = state;
       const filled =
         !!state && e.target instanceof Element
           ? !!e.target.closest("li[data-selected]")
@@ -600,6 +604,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       if (circle && t) {
         if (e.cancelable) e.preventDefault();
         tap = null;
+        if (touchSelection !== getSelectionState()) return;
         const key = rowKeyAt(document.elementFromPoint(t.clientX, t.clientY));
         if (key && key !== circle.over) {
           circle.over = key;
@@ -622,6 +627,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
               : circle.key;
             selectSpan(base, key);
           }
+          touchSelection = getSelectionState();
         }
         return;
       }
@@ -630,17 +636,20 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
     };
     const onTouchEnd = (e: TouchEvent) => {
       const target = e.target instanceof Element ? e.target : null;
+      const selection = getSelectionState();
       if (circle) {
         const { key, emptied } = circle;
         circle = null;
         if (e.cancelable) e.preventDefault();
+        const tapped = tap;
+        tap = null;
+        if (touchSelection !== selection) return;
         // A slide that unselected every row ends selection on release, so the
         // listeners outlive the gesture.
         if (emptied) clearSelection();
-        if (!tap) return;
-        tap = null;
+        if (!tapped) return;
         if (target?.closest("li[data-selected]")) unselectRow(key);
-        else selectSpan(getSelectionState()?.anchorId ?? key, key);
+        else selectSpan(selection?.anchorId ?? key, key);
         return;
       }
       if (!tap || !e.cancelable || target?.closest("[data-selection-menu]"))
@@ -649,10 +658,9 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       const key = target
         ?.closest("li.outline-node")
         ?.querySelector<HTMLElement>(".node-text")?.dataset.historyKey;
-      const anchor = getSelectionState()?.anchorId;
-      if (!key || !anchor) return;
+      if (!key || !selection) return;
       e.preventDefault();
-      selectSpan(anchor, key);
+      if (touchSelection === selection) selectSpan(selection.anchorId, key);
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onDown, true);
@@ -793,6 +801,7 @@ export function SelectionActionsMenu({
   const active = useIsSelectionActive();
   const rootIds = useSelectionRootIds();
   const firstItemRef = useRef<HTMLElement | null>(null);
+  const focusText = useRef<HTMLElement | null>(null);
   const [anchor, setAnchor] = useState<{
     element: HTMLElement;
     side: "bottom" | "top";
@@ -805,28 +814,30 @@ export function SelectionActionsMenu({
   // render where the compiler can memoize the imperative getter across changes.
   useLayoutEffect(() => {
     const focusId = getSelectionState()?.focusId;
-    if (!active || !focusId) {
-      setAnchor(null);
-      return;
+    if (
+      !focusText.current?.isConnected ||
+      focusText.current.dataset.historyKey !== focusId
+    ) {
+      focusText.current =
+        active && focusId
+          ? document.querySelector<HTMLElement>(
+              `[data-history-key="${CSS.escape(focusId)}"]`,
+            )
+          : null;
     }
-    const row = document
-      .querySelector(`[data-history-key="${CSS.escape(focusId)}"]`)
-      ?.closest(".outline-row");
-    if (row instanceof HTMLElement) {
-      // Keep the node you're selecting on screen -- selection extension never
-      // focuses a row, so nothing else scrolls it. floating-ui then keeps the
-      // MENU on screen relative to the row.
-      row.scrollIntoView({ block: "nearest" });
-      setAnchor({
-        element: row,
-        side:
-          instanceIdForKey(focusId) === rootIds[rootIds.length - 1]
-            ? "bottom"
-            : "top",
-      });
-    } else {
-      setAnchor(null);
-    }
+    const row = focusText.current?.closest<HTMLElement>(".outline-row");
+    row?.scrollIntoView({ block: "nearest" });
+    setAnchor(
+      row && focusId
+        ? {
+            element: row,
+            side:
+              instanceIdForKey(focusId) === rootIds[rootIds.length - 1]
+                ? "bottom"
+                : "top",
+          }
+        : null,
+    );
   }, [active, rootIds]);
 
   const items =

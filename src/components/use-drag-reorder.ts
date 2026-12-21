@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -11,6 +12,7 @@ import type { ExternalDropTargetSpec, PluginContext } from "../plugins/types";
 import { isMirrorsEnabled } from "../data/flags";
 import { getOutlineScroller } from "../data/outline-scroll";
 import { getSelectionDragSet } from "../data/selection-fill";
+import { getSelectionState, subscribeSelection } from "../data/selection-state";
 import { type Node, type TreeIndex } from "../data/tree";
 import { virtualRowRect } from "../data/virtual-nav";
 import {
@@ -156,11 +158,14 @@ interface DragState {
   moveHandler: (e: PointerEvent) => void;
   upHandler: (e: PointerEvent) => void;
   cancelHandler: (e: PointerEvent) => void;
+  unsubscribeSelection?: () => void;
 }
 
 export function useDragReorder(deps: DragDeps) {
   const depsRef = useRef(deps);
-  depsRef.current = deps;
+  useLayoutEffect(() => {
+    depsRef.current = deps;
+  }, [deps]);
 
   const state = useRef<DragState | null>(null);
   // Set on a real drag so the dot's click (which follows pointerup) skips zoom.
@@ -169,6 +174,7 @@ export function useDragReorder(deps: DragDeps) {
   const cleanup = useCallback(() => {
     const s = state.current;
     if (!s) return;
+    s.unsubscribeSelection?.();
     if (s.raf != null) cancelAnimationFrame(s.raf);
     s.external?.element.removeAttribute("data-external-drop-active");
     s.indicator?.remove();
@@ -444,7 +450,7 @@ export function useDragReorder(deps: DragDeps) {
   // scroll vertically or horizontally, then re-project so off-screen drop
   // targets and depths become reachable. Outside the editor, leave scrolling
   // alone so chrome drop targets (such as calendar days) stay reachable.
-  const tickScroll = useCallback(() => {
+  function tickScroll() {
     const s = state.current;
     if (!s || !s.dragging) return;
     s.raf = requestAnimationFrame(tickScroll);
@@ -478,7 +484,7 @@ export function useDragReorder(deps: DragDeps) {
     if (dx !== 0 || dy !== 0) {
       project(s.lastX, s.lastY);
     }
-  }, [project]);
+  }
 
   function onMove(e: PointerEvent) {
     const s = state.current;
@@ -601,6 +607,16 @@ export function useDragReorder(deps: DragDeps) {
         upHandler: onUp,
         cancelHandler: onCancel,
       };
+      // A new selection invalidates both the pending gap and external drops.
+      // Mouse presses can themselves clear selection through mousedown.
+      if (e.pointerType === "touch") {
+        const selection = getSelectionState();
+        state.current.unsubscribeSelection = subscribeSelection(() => {
+          if (getSelectionState() === selection) return;
+          consumed.current = true;
+          cleanup();
+        });
+      }
       document.addEventListener("pointermove", onMove, { passive: false });
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);

@@ -1,6 +1,8 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+
+import { getSelectionState, subscribeSelection } from "../data/selection-state";
 
 /**
  * Touch swipe on an outline row to select it, or unselect it when it is
@@ -68,7 +70,9 @@ const glides = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
 export function useRowSwipe(deps: SwipeDeps) {
   const depsRef = useRef(deps);
-  depsRef.current = deps;
+  useLayoutEffect(() => {
+    depsRef.current = deps;
+  }, [deps]);
   const state = useRef<SwipeState | null>(null);
   const listeners = useRef<(() => void) | null>(null);
 
@@ -206,10 +210,17 @@ export function useRowSwipe(deps: SwipeDeps) {
         if (state.current && ev.pointerId === state.current.pointerId) end();
       };
 
+      // Escape or another selection command supersedes this gesture. A final
+      // move before lift must not arm a new action against the new selection.
+      const selection = getSelectionState();
+      const unsubscribe = subscribeSelection(() => {
+        if (getSelectionState() !== selection) end();
+      });
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
       listeners.current = () => {
+        unsubscribe();
         document.removeEventListener("pointermove", onMove);
         document.removeEventListener("pointerup", onUp);
         document.removeEventListener("pointercancel", onCancel);
