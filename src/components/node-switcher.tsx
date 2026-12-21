@@ -506,6 +506,11 @@ function SwitcherDialog({
     setCaret(next.length);
   }
   function insertQuery(next: string) {
+    // Move focus before a shortcut swaps into its active menu or unmounts.
+    // Otherwise the dialog restores focus to its container instead of the input.
+    focusInputNow();
+    // On phones the filters sit above the suggestions in the same scroller.
+    if (mobile && /(?:^|\s)-?(?:#|[a-z]+:)$/i.test(next)) setFiltersOpen(false);
     changeQuery(next);
     requestAnimationFrame(() => {
       inputRef.current?.focus({ preventScroll: true });

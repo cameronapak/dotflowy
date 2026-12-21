@@ -4,11 +4,16 @@ import {
   ChevronDownIcon,
   CircleCheckIcon,
   CloseIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
   HighlighterIcon,
   IndentIcon,
   LinkIcon,
+  ListIcon,
+  SelectIcon,
   SquareCheckIcon,
   TextIcon,
+  UserIcon,
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +22,7 @@ import {
   setFilterTerm,
   tokenizeQuery,
 } from "../data/filter-query";
+import { sourcesByValue, SOURCE_SERVICES } from "../data/source-apps";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -31,6 +37,20 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 const shortcuts = [
+  { icon: UserIcon, label: "Created by", term: "from:", prefix: true as const },
+  {
+    icon: ExternalLinkIcon,
+    label: "Original service",
+    term: "source:",
+    prefix: true as const,
+  },
+  { icon: ListIcon, label: "Node type", term: "is:", prefix: true as const },
+  {
+    icon: GlobeIcon,
+    label: "Link domain",
+    term: "site:",
+    prefix: true as const,
+  },
   {
     icon: SquareCheckIcon,
     label: "To-do",
@@ -46,6 +66,7 @@ const shortcuts = [
     label: "Has link",
     term: "has:link",
   },
+  { icon: SelectIcon, label: "Source link", term: "has:source-link" },
   {
     icon: IndentIcon,
     label: "Has children",
@@ -75,6 +96,18 @@ export function filterTermLabel(term: string) {
   );
   if (shortcut)
     return `${shortcut.label}: ${term.startsWith("-") ? "No" : "Yes"}`;
+  const [key, value] = term.replace(/^-/, "").toLowerCase().split(":");
+  const neg = term.startsWith("-") ? "Not " : "";
+  if (key === "from" && value) {
+    const app = sourcesByValue.get(value);
+    if (app) return `${neg}Created by ${app}`;
+  }
+  if (key === "source" && value) {
+    const service = SOURCE_SERVICES.find(
+      (name) => name.toLowerCase() === value,
+    );
+    if (service) return `${neg}From ${service}`;
+  }
   return term.replace(/^"(.*)"$/, "$1");
 }
 
@@ -171,9 +204,12 @@ function currentTextMode(query: string): TextMode | "mixed" | null {
 
 function matchesShortcut(token: string, shortcut: (typeof shortcuts)[number]) {
   const term = token.replace(/^-/, "").toLowerCase();
-  return shortcut.prefix
-    ? term.startsWith(shortcut.term)
-    : term === shortcut.term;
+  if (!shortcut.prefix) return term === shortcut.term;
+  // Exact Yes/No controls take precedence over the broader Node type picker.
+  return (
+    term.startsWith(shortcut.term) &&
+    !shortcuts.some((item) => !item.prefix && item.term === term)
+  );
 }
 
 export function activeFilterLabels(query: string) {
@@ -216,6 +252,9 @@ export function QueryFilterChips({
           onChange={onChange}
         />
       ))}
+      <p className="px-3 py-2 text-xs text-muted-foreground">
+        Use OR between alternatives. Start a term with - to exclude it.
+      </p>
     </div>
   );
 }
@@ -273,11 +312,28 @@ function QueryShortcut({
       </div>
     );
   }
+  if (!selected && shortcut.include === undefined) {
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        appearance="filter"
+        className="h-8 justify-start gap-2 [@media(pointer:coarse)]:min-h-11"
+        onClick={() => choose(shortcut.term, shortcut.term)}
+      >
+        <shortcut.icon className="text-muted-foreground" />
+        {shortcut.label}
+        <span aria-hidden className="ms-auto text-xs text-muted-foreground">
+          {shortcut.term}
+        </span>
+      </Button>
+    );
+  }
   const label = !selected
     ? shortcut.label
     : active.length > 1
       ? `${shortcut.label} (${active.length})`
-      : `${selected.startsWith("-") ? "Not " : ""}${selected.replace(/^-/, "")}`;
+      : `${selected.startsWith("-") ? "Not " : ""}${filterTermLabel(selected.replace(/^-/, ""))}`;
 
   const clearable = active.length === 1;
   return (
@@ -373,14 +429,14 @@ function QueryShortcut({
             </DropdownMenuGroup>
           ))}
           <DropdownMenuGroup>
-            {active.length > 0 && (
+            {active.length > 0 && shortcut.term === "#" && (
               <DropdownMenuItem
                 onClick={() => choose(shortcut.term, shortcut.term)}
               >
-                {shortcut.term === "#" ? "Add tag…" : "Choose color…"}
+                Add tag…
               </DropdownMenuItem>
             )}
-            {active.length === 0 && shortcut.term === "highlight:" && (
+            {shortcut.term === "highlight:" && (
               <DropdownMenuItem
                 onClick={() => choose(shortcut.term, shortcut.term)}
               >

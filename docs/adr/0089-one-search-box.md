@@ -32,8 +32,11 @@ to keep working in the filtered view. This amends
    choice; a prefix would hide commands from people who never learn it.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
    (Everywhere, This node, Commands, each with a live count), **Filters** (expand
-   for Match and the six include/exclude shortcuts), and **Saved**. On both
-   layouts the four binary filters have inline Yes and No choices. Choosing
+   for Match and the filter shortcuts), and **Saved**. **Created by**, **Original service**
+   and **Node type** insert `from:`, `source:` and `is:` and show the registered
+   suggestions in Find. **Link domain** starts `site:` for the user to complete.
+   On phones the shortcuts fold away to make room for suggestions. On both
+   layouts binary filters, including **Source link**, have inline Yes and No choices. Choosing
    the pressed answer again clears it. Tags and highlights keep their menus
    because each can have several values. After opening a result, a core pill
    in the shared subheader shows the previous query and returns to that result
