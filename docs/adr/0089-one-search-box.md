@@ -27,9 +27,15 @@ to keep working in the filtered view. This amends
    outline order (0083 #2's nearby partition, now visible as headings instead
    of a "here" label). The 50-row cap applies after that partition; when this
    node fills it, a line still counts what is left everywhere else. At Home
-   there is no narrower place, so one **Nodes · n** section lists everything. Literal matches lead so Enter opens a matching note before a similarly named command. Commands follow in their
-   own **Commands** section, with no `>` prefix. Cam asked for the robust
-   choice; a prefix would hide commands from people who never learn it.
+   there is no narrower place, so one **Nodes · n** section lists everything.
+   Plain words show up to three commands above the notes so a long list cannot
+   bury them. The first literal note still gets Enter by default. ↑ reaches the
+   commands. Without a literal note, Find selects the first enabled command if
+   available. Commands scope shows all matches. If no label or keyword matches
+   all the words, Find also checks for typos in command labels for queries of
+   four or more characters. Delete and Sign out require a literal match so a
+   typo cannot make either the default. Structured queries keep their suggestions
+   and hide commands.
 2. **Scope only shortens the list.** Desktop shows a left rail: **Search in**
    (Everywhere, This node, Commands, each with a live count), **Filters** (expand
    for Match and the filter shortcuts), and **Saved**. **Created by**, **Original service**

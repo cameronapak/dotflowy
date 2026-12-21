@@ -152,7 +152,7 @@ const FUSE_OPTIONS: IFuseOptions<Searchable> = {
 const RESULT_LIMIT = 50;
 /** Close matches are a typo safety net under the exact list, not a second list. */
 const CLOSE_LIMIT = 10;
-const ACTIONS_CAP = 6;
+const ACTIONS_CAP = 3;
 
 const BOOKMARKS_HEADING = (
   <div className="flex items-center gap-1">
@@ -187,17 +187,27 @@ function buildFuse(
   return new Fuse(searchable, FUSE_OPTIONS);
 }
 
-/** Lightweight action match: every whitespace-token of the query must appear in
- *  the row's label or keywords. Fuse drives the (larger) node corpus; the action
- *  set is tiny, so a substring/token match is enough and dependency-free. */
-function matchAction(q: string, action: CommandCenterAction): boolean {
-  const hay =
-    `${action.label} ${(action.keywords ?? []).join(" ")}`.toLowerCase();
-  return q
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((tok) => hay.includes(tok));
+/** Prefer literal label and keyword matches. Only fall back to similar labels
+ * when no command matches, so typos never crowd out an explicit request. */
+function matchingActions(q: string, actions: CommandCenterAction[]) {
+  if (!q) return actions;
+  const words = q.toLowerCase().split(/\s+/);
+  const matches = actions.filter(({ label, keywords }) => {
+    const text = `${label} ${keywords?.join(" ") ?? ""}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  if (matches.length || q.length < 4 || !actions.length) return matches;
+  return (
+    new Fuse(actions, {
+      keys: ["label"],
+      ignoreLocation: true,
+      threshold: 0.3,
+    })
+      .search(q)
+      .map(({ item }) => item)
+      // A near miss alone must never make Enter delete a bullet or end a session.
+      .filter(({ id }) => id !== "node:delete" && id !== "g:signout")
+  );
 }
 
 /** Capture the occurrence before Find takes focus (ADR 0034). */
@@ -684,19 +694,18 @@ function SwitcherDialog({
         })
       : [];
 
-  const shownAmbient = exact
-    ? []
-    : q
-      ? ambientActions.filter((a) => matchAction(q, a))
-      : ambientActions;
   const browsing = !q && requestedScope !== "commands";
-  // Give bookmarks and focused-node actions priority over generic shortcuts.
-  const matchingGlobals = exact
+  const matches = exact
     ? []
-    : q
-      ? globalActions.filter((a) => matchAction(q, a))
-      : globalActions;
-  // The Commands scope lists every match; mixed results cap so nodes stay visible.
+    : matchingActions(q, [...ambientActions, ...globalActions]);
+  // Share one preview budget across focused actions, date shortcuts and globals.
+  const limit = q && requestedScope !== "commands" ? ACTIONS_CAP : Infinity;
+  const shownAmbient = matches
+    .filter((a) => a.scope === "node")
+    .slice(0, limit);
+  const shownActions = actions.slice(0, limit - shownAmbient.length);
+  const matchingGlobals = matches.filter((a) => a.scope === "global");
+  // Give bookmarks and focused-node actions priority over generic shortcuts.
   const shownGlobals = browsing
     ? bookmarks.length || shownAmbient.length
       ? []
@@ -710,10 +719,11 @@ function SwitcherDialog({
               "g:expand-all",
             ].includes(id),
         )
-    : q && requestedScope !== "commands"
-      ? matchingGlobals.slice(0, ACTIONS_CAP)
-      : matchingGlobals;
-  const shownSub = q ? subActions.filter((a) => matchAction(q, a)) : subActions;
+    : matchingGlobals.slice(
+        0,
+        limit - shownAmbient.length - shownActions.length,
+      );
+  const shownSub = matchingActions(q, subActions);
   // Empty query: all saved filters (newest-first from the hook). A query: matches.
   const shownSaved = q
     ? savedQueries.filter((r) => matchSavedQuery(q, r))
@@ -754,9 +764,31 @@ function SwitcherDialog({
   const showCommands = scope !== "here";
   const filters = activeFilterLabels(query);
   const canShowInOutline = q !== "" && scope !== "commands";
-  const commandCount = q
-    ? shownAmbient.length + actions.length + matchingGlobals.length
-    : undefined;
+  const commandCount = q ? matches.length + actions.length : undefined;
+
+  // cmdk reads the previous selection during a query reset. After the new rows
+  // commit, expose the actual default to assistive tech and reveal the preview
+  // even if the previous query was scrolled to the end. On a short sheet the
+  // highlighted row must still fit above the keyboard.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!open || !input) return;
+    const frame = requestAnimationFrame(() => {
+      const row = input
+        .closest("[cmdk-root]")
+        ?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+      if (!row) {
+        input.removeAttribute("aria-activedescendant");
+        return;
+      }
+      input.setAttribute("aria-activedescendant", row.id);
+      row
+        .closest(mobile ? "[data-find-scroll]" : "[cmdk-list]")
+        ?.scrollTo(0, 0);
+      row.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, query, scope, mobile]);
 
   /** The rail, tabs, saved rows, and outline button sit inside cmdk's root, whose
    *  Enter selects the highlighted row and whose Tab opens a node's actions.
@@ -771,8 +803,10 @@ function SwitcherDialog({
   }
 
   function chooseScope(next: FindScope) {
-    setScope(next);
-    setSelection("");
+    if (next !== scope) {
+      setScope(next);
+      setSelection("");
+    }
     requestAnimationFrame(focusInputNow);
   }
 
@@ -920,7 +954,14 @@ function SwitcherDialog({
         shouldFilter={false}
         label={actionNodeId ? "Filter actions" : "Find nodes and actions"}
         value={selection}
-        onValueChange={setSelection}
+        onValueChange={(next) => {
+          // cmdk proposes its first enabled row after a query or scope reset.
+          // Prefer a literal note once, then let arrows and the pointer choose.
+          const preferNote = !selection && !actionNodeId && !suggestions.length;
+          setSelection(
+            preferNote ? (shownNodes[0]?.item.node.id ?? next) : next,
+          );
+        }}
       >
         {actionNodeId && (
           <ActionButton
@@ -1100,6 +1141,7 @@ function SwitcherDialog({
                 </div>
               )}
               <CommandList
+                key={scope}
                 className={cn(
                   "max-h-none",
                   mobile ? "shrink-0 overflow-visible" : "flex-1",
@@ -1165,6 +1207,38 @@ function SwitcherDialog({
                       </CommandGroup>
                     ),
                 )}
+                {showCommands && shownAmbient.length > 0 && (
+                  <CommandGroup heading={`Acting on: ${ambientLabel}`}>
+                    {shownAmbient.map((a) => (
+                      <ActionCommandRow
+                        key={a.id}
+                        action={a}
+                        compact={browsing}
+                        onRun={() => runAction(a)}
+                      />
+                    ))}
+                  </CommandGroup>
+                )}
+
+                {showCommands &&
+                  (shownActions.length > 0 || shownGlobals.length > 0) && (
+                    <CommandGroup
+                      heading={browsing ? "Quick actions" : "Commands"}
+                    >
+                      {shownActions.map((a) => (
+                        <SearchActionRow key={a.key} action={a} />
+                      ))}
+                      {shownGlobals.map((a) => (
+                        <ActionCommandRow
+                          key={a.id}
+                          action={a}
+                          compact={browsing}
+                          onRun={() => runAction(a)}
+                        />
+                      ))}
+                    </CommandGroup>
+                  )}
+
                 {shownHere.length > 0 && (
                   <CommandGroup heading={`In this node · ${hereCount}`}>
                     {nodeRows(shownHere)}
@@ -1185,37 +1259,6 @@ function SwitcherDialog({
                     </p>
                   )
                 )}
-                {showCommands && shownAmbient.length > 0 && (
-                  <CommandGroup heading={`Acting on: ${ambientLabel}`}>
-                    {shownAmbient.map((a) => (
-                      <ActionCommandRow
-                        key={a.id}
-                        action={a}
-                        compact={browsing}
-                        onRun={() => runAction(a)}
-                      />
-                    ))}
-                  </CommandGroup>
-                )}
-
-                {showCommands &&
-                  (actions.length > 0 || shownGlobals.length > 0) && (
-                    <CommandGroup
-                      heading={browsing ? "Quick actions" : "Commands"}
-                    >
-                      {actions.map((a) => (
-                        <SearchActionRow key={a.key} action={a} />
-                      ))}
-                      {shownGlobals.map((a) => (
-                        <ActionCommandRow
-                          key={a.id}
-                          action={a}
-                          compact={browsing}
-                          onRun={() => runAction(a)}
-                        />
-                      ))}
-                    </CommandGroup>
-                  )}
 
                 {/* Desktop runs typed saved-filter matches from the keyboard; the
                   rail already lists them all. Phones have no rail, so their

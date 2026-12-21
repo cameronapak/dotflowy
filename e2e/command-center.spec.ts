@@ -191,7 +191,9 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
   await expect(bookmark).toHaveCount(0);
 });
 
-test("Enter opens a matching note before a theme command", async ({ page }) => {
+test("Find shows commands above notes but Enter still opens the first literal match", async ({
+  page,
+}) => {
   await seedOutline(page, [
     {
       id: "trip",
@@ -199,14 +201,45 @@ test("Enter opens a matching note before a theme command", async ({ page }) => {
       parentId: null,
       prevSiblingId: null,
     },
+    ...Array.from({ length: 29 }, (_, i) => ({
+      id: `lake-${i}`,
+      text: `Lake theme idea ${i + 1}`,
+      parentId: null,
+      prevSiblingId: i ? `lake-${i - 1}` : "trip",
+    })),
   ]);
   await openSeededOutline(page, { anchorId: "trip" });
+  await text(page, "trip").click();
   await openPalette(page);
   const input = page.getByRole("combobox");
+  const options = page.getByRole("option");
+  await input.fill("delete");
+  await expect(options.first()).toContainText("Delete this bullet");
+  await input.fill("deleted");
+  await expect(page.getByRole("option", { name: /^Delete/ })).toHaveCount(0);
+  await input.fill("theme");
+  await expect(options.nth(3)).toHaveAttribute("data-result-id", "lake-0");
+  await expect(options.nth(3)).toHaveAttribute("aria-selected", "true");
+  await input.fill("spotlght");
+  await expect(options.first()).toContainText("Spotlight mode");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await input.fill("lak");
+  await input.press("End");
+  await expect(options.last()).toBeInViewport();
   await input.fill("lake");
-  await expect(
-    page.getByRole("option", { name: /Mountain Lake/ }),
-  ).toBeVisible();
+  await expect(options.first()).toContainText("Mountain Lake");
+  await expect(options.first()).toBeInViewport();
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(input).toHaveAttribute(
+    "aria-activedescendant",
+    await options.nth(1).evaluate((row) => row.id),
+  );
+  await input.press("ArrowUp");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: /^Commands/ }).click();
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: /^Everywhere/ }).click();
   await input.press("Enter");
   await expect(page).toHaveURL(/\/trip$/);
 });

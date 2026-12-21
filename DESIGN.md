@@ -122,7 +122,7 @@ Clicking the bullet zooms. Right-click, the row ⋯ and `Mod+Shift+.` open the [
 
 ### Find and filters
 
-Start with bookmarks and a short set of useful actions. Keep the full catalog behind Commands. After suggestions, show [literal note matches](./docs/adr/0102-exact-text-search.md) ahead of commands. Typing “lake” should find a note about a lake before a theme action.
+Start with bookmarks and a short set of useful actions. Keep the full catalog behind Commands. For plain words, show up to three matching commands above the notes. Highlight the first [literal note match](./docs/adr/0102-exact-text-search.md) so typing “lake” and pressing Enter opens the note. Pressing ↑ reaches the Mountain Lake theme action.
 
 Expose Yes and No directly for binary filters. Tap the selected answer again to unset it. Use pickers for tags and highlights. Stack filters on phones and summarize active choices when collapsed. Keep Show in outline (`Shift+Enter`) beside the desktop query and reserve the footer for navigation hints. See [one search box](./docs/adr/0089-one-search-box.md).
 
