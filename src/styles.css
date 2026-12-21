@@ -3348,22 +3348,21 @@ h2.zoomed-title .row-body > .title-number {
    text-free, so source/caret math is unaffected. */
 .link-edit-icon {
   display: inline-block;
-  width: 0.7em;
-  height: 0.7em;
-  margin-left: 0.12em;
+  width: 1em;
+  height: 1em;
   vertical-align: -0.02em;
   background-color: currentColor;
-  opacity: 0.55;
+  forced-color-adjust: none;
   cursor: pointer;
   user-select: none;
   -webkit-mask: var(--link-edit-icon) no-repeat center / contain;
   mask: var(--link-edit-icon) no-repeat center / contain;
 }
 
-.node-link:hover .link-edit-icon,
-.link-edit-button:hover .link-edit-icon,
-.link-url-chip:hover .link-edit-icon {
-  opacity: 1;
+@media (forced-colors: active) {
+  .link-edit-icon {
+    color: ButtonText;
+  }
 }
 
 .link-edit-button,
@@ -3396,8 +3395,19 @@ h2.zoomed-title .row-body > .title-number {
   margin-left: calc(-1 * var(--link-edit-size));
 }
 
-.link-edit-button .link-edit-icon {
-  margin-left: 0;
+.link-edit-button {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  cursor: pointer;
+}
+
+.link-with-editor:is(:hover, :focus-within) > .link-edit-button {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.link-edit-button:hover,
+.link-url-chip:hover {
+  outline: 1px solid currentColor;
 }
 
 .link-edit-button:focus-visible,
@@ -3443,10 +3453,6 @@ h2.zoomed-title .row-body > .title-number {
   min-height: 0;
   margin-left: 0;
   vertical-align: -0.02em;
-}
-
-.link-url-chip .link-edit-icon {
-  margin-left: 0;
 }
 
 dotflowy-widget[data-bible-ref][data-atom-selected] > span {
