@@ -921,9 +921,16 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
   await page.goto("/");
   const row = text(page, "alpha");
   await expect(row).toBeVisible({ timeout: 15000 });
-  await openPalette(page);
-  await page.getByPlaceholder(/Search nodes and commands/).fill("scribble");
-  await page.getByRole("option", { name: /Turn on Scribble mode/ }).click();
+  const sample = text(page, "zephyr");
+  const normalFont = await sample.evaluate(
+    (el) => getComputedStyle(el).fontFamily,
+  );
+  async function enableScribble() {
+    await openPalette(page);
+    await page.getByPlaceholder(/Search nodes and commands/).fill("scribble");
+    await page.getByRole("option", { name: /Turn on Scribble mode/ }).click();
+  }
+  await enableScribble();
   const off = page.getByRole("button", {
     name: "Turn off Scribble mode",
     exact: true,
@@ -932,7 +939,6 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
   const scribble = '"Redacted Script", "Dotflowy Scribble"';
   await expect(row).toHaveCSS("font-family", scribble);
   // Computed font-family stays the same even when readable system glyphs leak through.
-  const sample = text(page, "zephyr");
   await expect(sample).toHaveText(mixed);
   await expect(sample).toHaveCSS("font-family", scribble);
   await page.evaluate(async () => {
@@ -952,6 +958,10 @@ test("Scribble mode covers active text, tokens, titles, and Quick-add without ch
     "Dotflowy Scribble",
     "Redacted Script",
   ]);
+  await off.click();
+  await expect(sample).toHaveCSS("font-family", normalFont);
+  expect(await sample.textContent()).toBe(mixed);
+  await enableScribble();
   // Code and React widget text must not escape the font through their own styles.
   await expect(row.locator("code")).toHaveCSS("font-family", scribble);
   await expect(row.locator("[data-bible-ref]")).toBeVisible();
