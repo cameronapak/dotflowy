@@ -53,7 +53,15 @@ async function picker(page: Page, id = "draft") {
   await page
     .getByPlaceholder(/Search nodes and commands/)
     .fill("Focus session");
-  await page.getByRole("option", { name: /Focus session…/ }).click();
+  const find = page.getByRole("dialog", { name: "Find" });
+  const command = find.getByRole("option", { name: /Focus session…/ });
+  await expect(command).toBeVisible();
+  // Filtering shrinks and recenters Find. The row can move after Playwright
+  // measures its click point but before the browser receives the click.
+  await expect
+    .poll(() => find.evaluate((el) => el.getAnimations().length))
+    .toBe(0);
+  await command.click();
   await expect(
     page.getByRole("dialog", { name: "Focus session" }),
   ).toBeVisible();
