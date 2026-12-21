@@ -929,6 +929,7 @@ export function buildFilterSuggestions(
   token: string,
   keyInfos: readonly OperatorKeyInfo[],
   tags: readonly string[],
+  usedSources?: ReadonlyMap<string, string>,
 ): FilterSuggestion[] {
   const neg = token.startsWith("-") ? "-" : "";
   const body = neg ? token.slice(1) : token;
@@ -972,8 +973,14 @@ export function buildFilterSuggestions(
         display: "value",
       });
     }
-    for (const v of info.values) {
-      if (partial && !v.startsWith(partial)) continue;
+    const values =
+      key === "from" && usedSources
+        ? new Set([...usedSources.keys(), ...info.values])
+        : info.values;
+    for (const v of values) {
+      // A quoted client name is discoverable without typing the opening quote.
+      if (partial && !v.startsWith(partial) && !v.startsWith(`"${partial}`))
+        continue;
       const suggestion: FilterSuggestion = {
         id: `val:${key}:${v}`,
         insert: `${neg}${key}:${v} `,

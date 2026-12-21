@@ -1036,6 +1036,20 @@ describe("buildQueryFilter", () => {
     expect(ids("highlight:blue")).toEqual(new Set(["h"])); // bare run = blue
   });
 
+  test("registering a creator keeps quoted searches distinct from literal slugs", () => {
+    const tree = index([
+      r,
+      createNode({ id: "bot", parentId: "r", origin: "Grok Bot" }),
+      createNode({ id: "literal", parentId: "r", origin: "Grok-Bot" }),
+      createNode({ id: "chat", parentId: "r", origin: "Grok" }),
+    ]);
+    const ids = (q: string) =>
+      buildQueryFilter(tree, "r", q, never, ops)!.matchIds;
+    expect(ids('from:"GROK BOT"')).toEqual(new Set(["bot"]));
+    expect(ids('from:"grok-bot"')).toEqual(new Set(["literal"]));
+    expect(ids("from:grok-bot")).toEqual(new Set(["bot"]));
+  });
+
   test("has:children includes collapsed parents and mirrors, but not leaves", () => {
     const tree = index([
       r,

@@ -50,9 +50,11 @@ Most logos come from Simple Icons, already a dependency. Simple Icons has no
 OpenAI mark (removed in v16 for lack of permission), so ChatGPT and Codex use
 OpenAI's published Blossom, and Amp, Grok, Devin, Poke, and Muse use their own
 published files (`src/plugins/provenance/brand-marks.ts`, with sources).
+Dots, Goose, Hermes Agent, Kody, OpenClaw and Pi use local SVG masks from
+Kody's collection (see [third-party notices](../../THIRD_PARTY_NOTICES.md)).
 
 Marks are muted. OpenAI and xAI require their logos "exactly as provided", and
-both ship only black or white, so ChatGPT, Codex, and Grok use the text color.
+both ship only black or white, so ChatGPT, Codex, Dots and all three Grok apps use the text color.
 Wide marks, Amp's wordmark and Sandbar's mark, fill the slot's width and scale
 down in height instead of widening the row. The sparkle is
 not the fallback because at row size it reads as Gemini's star.
@@ -111,6 +113,9 @@ tap, Enter or Space on a mark with just one action opens Find with `from:` and
 the source value. Escape returns focus to the mark. Only **Show in outline**
 applies the query to the current view. No tags, inherited origins or grouping.
 Suggestions use the same marks and appearance preference as the outline.
+Quoted `from:` terms match the exact creator name ignoring case, even after
+registration. This keeps saved searches like `from:"Grok Bot"` working without
+conflating the literal name `Grok-Bot` with the registered `from:grok-bot`.
 
 ### Original items and source links
 

@@ -9,15 +9,24 @@ export const SOURCE_APPS = [
   "Claude Code",
   "ChatGPT",
   "Codex",
+  "Dots",
   "Gemini",
   "Gemini CLI",
   "Grok",
+  "Grok Bot",
+  "Grok CLI",
   "Cursor",
   "GitHub Copilot",
   "Windsurf",
   "Zed",
   "Cline",
   "OpenCode",
+  "OpenClaw",
+  "Hermes Agent",
+  "Goose",
+  "Pi",
+  "Warp",
+  "Kody",
   "Amp",
   "Devin",
   "Poke",
@@ -85,6 +94,12 @@ export function sourceValue(origin: string): string {
   if (capture) return captureValues[capture];
   const app = knownSourceApp(origin);
   if (app) return app.toLowerCase().replaceAll(" ", "-");
+  return quotedSourceValue(origin);
+}
+
+// A saved query can predate an app's registration. Quoted names always
+// refer to the original spelling, never a slug ("Grok-Bot" ≠ "Grok Bot").
+export function quotedSourceValue(origin: string): string {
   const name = origin
     .trim()
     .toLowerCase()

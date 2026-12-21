@@ -16,6 +16,7 @@ import {
   SiOpencode,
   SiPerplexity,
   SiRaycast,
+  SiWarp,
   SiWindsurf,
   SiZedindustries,
 } from "@icons-pack/react-simple-icons";
@@ -45,8 +46,9 @@ type Glyph = ComponentType<{
 }>;
 
 type Mark = (
-  | { icon: Glyph; brand?: never }
-  | { brand: keyof typeof BRAND_MARKS; icon?: never }
+  | { icon: Glyph }
+  | { brand: keyof typeof BRAND_MARKS }
+  | { mask: string }
 ) & {
   /** Hugeicons stroke icon: takes no Simple Icons `title` prop. */
   stroke?: true;
@@ -63,9 +65,18 @@ const MARKS = {
   "Claude Code": { icon: SiAnthropic },
   ChatGPT: { brand: "openai", fullTone: true },
   Codex: { brand: "openai", fullTone: true },
+  Dots: { mask: "dots", fullTone: true },
   Gemini: { icon: SiGooglegemini },
   "Gemini CLI": { icon: SiGooglegemini },
   Grok: { brand: "grok", fullTone: true },
+  "Grok Bot": { brand: "grok", fullTone: true },
+  "Grok CLI": { brand: "grok", fullTone: true },
+  Kody: { mask: "kody" },
+  OpenClaw: { mask: "openclaw" },
+  "Hermes Agent": { mask: "hermes" },
+  Goose: { mask: "goose" },
+  Pi: { mask: "pi" },
+  Warp: { icon: SiWarp },
   Cursor: { icon: SiCursor },
   "GitHub Copilot": { icon: SiGithubcopilot },
   Windsurf: { icon: SiWindsurf },
@@ -89,23 +100,10 @@ const FALLBACK: Mark = { icon: BotIcon, stroke: true };
 
 const GENERIC_AI_MARK: Mark = { icon: SparklesIcon, stroke: true };
 
-/** Sandbar's website-header mark (ADR 0097), masked so it takes the text color. */
-function SandbarGlyph({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("inline-block aspect-[35/16] bg-current", className)}
-      style={{
-        mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
-      }}
-    />
-  );
-}
-
 /** Capture marks identify the delivery service. */
 const CAPTURE_MARKS = {
   Voicenotes: { icon: AudioWaveIcon, stroke: true },
-  "Sandbar Stream": { icon: SandbarGlyph, wide: true },
+  "Sandbar Stream": { mask: "sandbar", wide: true },
   "Apple Shortcut": { icon: SmartphoneIcon, stroke: true },
 } satisfies Record<CaptureSource, Mark>;
 
@@ -145,7 +143,22 @@ export function SourceAppGlyph({
         ? "size-4.5"
         : "aspect-square h-full w-auto",
   );
-  if (mark.icon) {
+  if ("mask" in mark) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-block bg-current",
+          mark.wide && "aspect-[35/16]",
+          className,
+        )}
+        style={{
+          mask: `url('/integrations/${mark.mask}.svg') center / contain no-repeat`,
+        }}
+      />
+    );
+  }
+  if ("icon" in mark) {
     const Icon = mark.icon;
     // Simple Icons render a <title> the browser would show as a second,
     // native tooltip over ours; an empty one suppresses it.

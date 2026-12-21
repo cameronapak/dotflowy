@@ -61,7 +61,7 @@ import {
   matchSavedQuery,
   type SavedQueryRow,
 } from "../data/saved-queries-core";
-import { sourcesByValue } from "../data/source-apps";
+import { sourcesByValue, sourceValue } from "../data/source-apps";
 import { collectTagCorpus } from "../data/tags";
 import {
   buildTrail,
@@ -479,6 +479,19 @@ function SwitcherDialog({
     ];
   }, [results, exact, fuse, q, nearby]);
   const token = caretToken(query, caret);
+  const choosingSource = !!/^-?from:/i.test(token.token);
+  const usedSources = useMemo(() => {
+    const used = new Map<string, string>();
+    if (choosingSource) {
+      for (const { origin } of nodes) {
+        if (!origin?.trim()) continue;
+        const value = sourceValue(origin);
+        if (!used.has(value))
+          used.set(value, sourcesByValue.get(value) ?? origin.trim());
+      }
+    }
+    return used;
+  }, [choosingSource, nodes]);
   const tokenSuggestions =
     // Tags and every `key:` value, such as `is:todo` and `highlight:red`. A
     // bare word suggests nothing so commands and nodes stay on top.
@@ -487,6 +500,7 @@ function SwitcherDialog({
           token.token,
           filterOperatorInfos,
           collectTagCorpus(index.tagCorpus),
+          usedSources,
         )
       : [];
   // A finished term, such as a reopened filter's last token, keeps Enter for
@@ -499,6 +513,18 @@ function SwitcherDialog({
   )
     ? []
     : tokenSuggestions;
+  const suggestionGroups = choosingSource
+    ? [
+        {
+          heading: "Your sources",
+          items: suggestions.filter((s) => usedSources.has(s.label.slice(5))),
+        },
+        {
+          heading: "Other sources",
+          items: suggestions.filter((s) => !usedSources.has(s.label.slice(5))),
+        },
+      ]
+    : [{ heading: "Suggestions", items: suggestions }];
 
   function changeQuery(next: string) {
     setQuery(next);
@@ -1088,56 +1114,64 @@ function SwitcherDialog({
                 )}
                 onMouseDown={keepInputFocus}
               >
-                {suggestions.length > 0 && (
-                  <CommandGroup heading="Suggestions">
-                    {suggestions.map((suggestion) => {
-                      const source = suggestion.label.startsWith("from:")
-                        ? sourcesByValue.get(suggestion.label.slice(5))
-                        : undefined;
-                      const mark = source && markFor(source, aiAppIcons);
-                      return (
-                        <CommandItem
-                          key={suggestion.id}
-                          value={`suggest:${suggestion.id}`}
-                          onSelect={() =>
-                            insertQuery(
-                              query.slice(0, token.start) +
-                                suggestion.insert +
-                                query.slice(token.end),
-                            )
-                          }
-                        >
-                          {suggestion.swatch && (
-                            <span
-                              aria-hidden="true"
-                              className="size-3.5 shrink-0 rounded-full border"
-                              style={{
-                                background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
-                              }}
-                            />
-                          )}
-                          {mark ? (
-                            <>
-                              <span
-                                className={cn(
-                                  "flex w-5 justify-center",
-                                  !mark.fullTone && "text-muted-foreground",
-                                )}
-                              >
-                                <SourceAppGlyph mark={mark} placement="row" />
-                              </span>
-                              {source}
-                              <CommandShortcut>
-                                {suggestion.label}
-                              </CommandShortcut>
-                            </>
-                          ) : (
-                            suggestion.label
-                          )}
-                        </CommandItem>
-                      );
-                    })}
-                  </CommandGroup>
+                {suggestionGroups.map(
+                  ({ heading, items }) =>
+                    items.length > 0 && (
+                      <CommandGroup key={heading} heading={heading}>
+                        {items.map((suggestion) => {
+                          const value = suggestion.label.slice(5);
+                          const source = choosingSource
+                            ? (usedSources.get(value) ??
+                              sourcesByValue.get(value))
+                            : undefined;
+                          const mark = source && markFor(source, aiAppIcons);
+                          return (
+                            <CommandItem
+                              key={suggestion.id}
+                              value={`suggest:${suggestion.id}`}
+                              onSelect={() =>
+                                insertQuery(
+                                  query.slice(0, token.start) +
+                                    suggestion.insert +
+                                    query.slice(token.end),
+                                )
+                              }
+                            >
+                              {suggestion.swatch && (
+                                <span
+                                  aria-hidden="true"
+                                  className="size-3.5 shrink-0 rounded-full border"
+                                  style={{
+                                    background: `color-mix(in oklab, var(--tag-${suggestion.swatch}-fg) 70%, var(--tag-${suggestion.swatch}))`,
+                                  }}
+                                />
+                              )}
+                              {mark ? (
+                                <>
+                                  <span
+                                    className={cn(
+                                      "flex w-5 justify-center",
+                                      !mark.fullTone && "text-muted-foreground",
+                                    )}
+                                  >
+                                    <SourceAppGlyph
+                                      mark={mark}
+                                      placement="row"
+                                    />
+                                  </span>
+                                  <span className="truncate">{source}</span>
+                                  <CommandShortcut className="max-w-1/2 truncate">
+                                    {suggestion.label}
+                                  </CommandShortcut>
+                                </>
+                              ) : (
+                                suggestion.label
+                              )}
+                            </CommandItem>
+                          );
+                        })}
+                      </CommandGroup>
+                    ),
                 )}
                 {shownHere.length > 0 && (
                   <CommandGroup heading={`In this node · ${hereCount}`}>

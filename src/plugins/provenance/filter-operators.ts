@@ -2,6 +2,7 @@ import type { FilterOperator } from "../../data/filter-query";
 
 import {
   isAgentOrigin,
+  quotedSourceValue,
   SOURCE_SERVICES,
   sourcesByValue,
   sourceValue,
@@ -38,6 +39,9 @@ export const PROVENANCE_FILTER_OPERATORS: FilterOperator[] = [
     anyValue: true,
     description: "Find notes by source app",
     predicate: (node, _index, value) =>
-      node.origin !== null && sourceValue(node.origin) === value,
+      node.origin !== null &&
+      (value?.startsWith('"')
+        ? quotedSourceValue(node.origin)
+        : sourceValue(node.origin)) === value,
   },
 ];

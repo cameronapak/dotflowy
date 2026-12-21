@@ -30,7 +30,7 @@ const row = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"]`);
 const suggestions = (page: Page) =>
   page.getByRole("dialog", { name: "Find" }).getByRole("group", {
-    name: "Suggestions",
+    name: /^(Suggestions|Your sources|Other sources)$/,
   });
 const option = (page: Page, name: string | RegExp) =>
   suggestions(page).getByRole("option", { name, exact: true });
@@ -81,6 +81,48 @@ test("browser autocomplete and Worker search register the same operator metadata
   ).toBeVisible();
   await option(page, /Sandbar Stream from:sandbar/).click();
   await expect(findInput(page)).toHaveValue("from:sandbar ");
+});
+
+test("Find prioritizes used sources and quotes custom app names", async ({
+  page,
+}) => {
+  await seedOutline(page, [
+    {
+      id: "one",
+      parentId: null,
+      prevSiblingId: null,
+      text: "Flight",
+      origin: "Dots",
+    },
+    {
+      id: "two",
+      parentId: null,
+      prevSiblingId: "one",
+      text: "Train",
+      origin: "My Assistant",
+    },
+    {
+      id: "three",
+      parentId: null,
+      prevSiblingId: "two",
+      text: "Hotel",
+      origin: "my assistant",
+    },
+  ]);
+  await openSeededOutline(page, { anchorId: "one" });
+  await page.keyboard.press("ControlOrMeta+k");
+  const find = findInput(page);
+  await find.fill("from:");
+  await expect(suggestions(page).first()).toHaveAccessibleName("Your sources");
+  await expect(suggestions(page).first().getByRole("option")).toHaveCount(2);
+  await expect(option(page, /Dots from:dots/)).toHaveCount(1);
+  await expect(option(page, /Pi from:pi$/)).toHaveCount(1);
+  await find.fill("from:my");
+  await option(page, /My Assistant from:"my assistant"/).click();
+  await expect(find).toHaveValue('from:"my assistant" ');
+  await expect(page.locator('[data-result-id="two"]')).toBeVisible();
+  await expect(page.locator('[data-result-id="three"]')).toBeVisible();
+  await expect(page.locator('[data-result-id="one"]')).toHaveCount(0);
 });
 
 test("Command K filters lead to app, service, type, link and domain searches", async ({

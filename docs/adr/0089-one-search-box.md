@@ -70,7 +70,10 @@ to keep working in the filtered view. This amends
    Escape ladder are removed.
 6. **Query suggestions follow the token, not the box.** Any `key:` token (such
    as `is:`, `has:`, `highlight:`) and `#` show their registered values or the
-   tag corpus at the top of Find's list, and selecting one inserts text. A bare
+   tag corpus at the top of Find's list, and selecting one inserts text.
+   For `from:`, **Your sources** lists distinct creators from the same searchable
+   nodes, including unlisted names. **Other sources** lists the remaining registered
+   options. Find derives both groups locally without storing usage history. A bare
    word suggests nothing, so nodes and commands stay on top; the operator cheat
    sheet on an empty box is not carried over. A token that is already a
    complete suggestion, such as a reopened filter's `#work`, suggests nothing,

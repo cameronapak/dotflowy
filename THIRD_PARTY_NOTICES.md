@@ -2,6 +2,13 @@
 
 Dotflowy uses icons and color values from the following projects.
 
+## Source app marks
+
+The Kody mark and the Dots, Goose, Hermes Agent, OpenClaw and Pi icons in
+`public/integrations` come from [Kody's brand and icon assets](https://github.com/kody-hq/kody/tree/517371730437ef619238cbb8cb6e19172bcc0c51/packages/worker/public/images).
+They identify the creating app. Names and marks belong to their respective owners.
+The Hermes Agent artwork uses the MIT license reproduced below.
+
 ## Stream by Sandbar
 
 Used for: identifying the independent Sandbar Stream connection in Settings.
@@ -119,7 +126,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## Hugeicons
+## Hugeicons and Hermes Agent artwork
 
 Used for: app UI icons and the inline pencil and highlighter SVG masks.
 Source: https://github.com/hugeicons/hugeicons-react and the
@@ -129,6 +136,7 @@ Source: https://github.com/hugeicons/hugeicons-react and the
 MIT License
 
 Copyright (c) 2025 Hugeicons
+Copyright (c) 2025 Nous Research (Hermes Agent artwork)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
