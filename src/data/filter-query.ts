@@ -534,30 +534,40 @@ function queryNode(index: TreeIndex, node: Node, mirrorsEnabled = true): Node {
 /** Preorder over the reachable view, with mirror-cycle capping and no recursion.
  * `path` and `ancestorKeys` exclude the current row and are borrowed until the
  * next iteration. Keys follow the renderer's crossed-mirror convention.
+ * A list of roots starts one walk including each root in the supplied order.
  * Search deduplicates both node emissions and source expansion; the app walks
  * every instance path so all contextual ancestors remain visible. */
 export function* walkQueryNodes(
   index: TreeIndex,
-  rootId: string | null,
+  rootId: string | null | string[],
   options: {
     includeRoot?: boolean;
     mirrorsEnabled?: boolean;
-    isHidden?: (node: Node) => boolean;
+    isHidden?: (node: Node, depth: number) => boolean;
+    isLeaf?: (node: Node) => boolean;
     deduplicate?: boolean;
+    maxDepth?: number;
   } = {},
 ): Generator<{
   node: Node;
+  capped: boolean;
   path: readonly Node[];
   key: string;
   ancestorKeys: readonly string[];
 }> {
   const mirrorsEnabled = options.mirrorsEnabled ?? true;
-  const root = rootId === null ? undefined : index.byId.get(rootId);
-  if (rootId !== null && !root) return;
+  const singleRoot = rootId !== null && !Array.isArray(rootId);
+  const root = singleRoot ? index.byId.get(rootId) : undefined;
+  if (singleRoot && !root) return;
   const rootContentId =
-    root && mirrorsEnabled ? trueSourceOf(index, root.id) : rootId;
-  const roots =
-    root && options.includeRoot ? [root] : childrenOf(index, rootContentId);
+    root && mirrorsEnabled ? trueSourceOf(index, root.id) : (root?.id ?? null);
+  const roots = Array.isArray(rootId)
+    ? rootId
+        .map((id) => index.byId.get(id))
+        .filter((node) => node !== undefined)
+    : root && options.includeRoot
+      ? [root]
+      : childrenOf(index, rootContentId);
   const rootPrefix =
     root && !options.includeRoot && rootContentId !== root.id ? root.id : null;
   const stack: Array<{ node: Node; prefix: string | null } | { exit: string }> =
@@ -581,16 +591,22 @@ export function* walkQueryNodes(
       continue;
     }
     const node = queryNode(index, step.node, mirrorsEnabled);
-    if (options.isHidden?.(node)) continue;
+    if (options.isHidden?.(node, path.length)) continue;
     const contentId = mirrorsEnabled ? trueSourceOf(index, node.id) : node.id;
+    const capped = expanded.has(contentId);
     const key = rowKeyFor(step.prefix, node.id);
     if (!options.deduplicate || !emitted.has(node.id)) {
-      emitted.add(node.id);
-      yield { node, path, key, ancestorKeys };
+      if (options.deduplicate) emitted.add(node.id);
+      yield { node, path, key, ancestorKeys, capped };
     }
-    if (expanded.has(contentId)) continue;
+    if (
+      capped ||
+      options.isLeaf?.(node) ||
+      (options.maxDepth !== undefined && path.length >= options.maxDepth)
+    )
+      continue;
     if (options.deduplicate && searchedSources.has(contentId)) continue;
-    searchedSources.add(contentId);
+    if (options.deduplicate) searchedSources.add(contentId);
     path.push(node);
     ancestorKeys.push(key);
     expanded.add(contentId);

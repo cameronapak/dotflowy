@@ -14,7 +14,9 @@ Use the connected Dotflowy MCP server for all outline reads and changes. Do not 
 - Prefer the smallest useful change. Preserve existing wording, hierarchy, IDs, and unrelated branches.
 - Use `add_to_today` for quick captures intended for the current daily note. Supply the user's local IANA timezone or an explicit date when possible; otherwise UTC may define today.
 - Use `add_subtree` for a nested plan that should be created atomically. Use `mirror_node` or `mirror_to_today` only when the user wants a shared reference to the same content, not a copy.
-- Follow search continuation cursors when results are incomplete. `get_outline` may truncate at 500 nodes; retrieve a narrower subtree when needed.
+- For a calendar recap, use `search_nodes` with `format: "compact"`, `query: ""`, and inclusive `startDate` and `endDate` (YYYY-MM-DD). Read `text` on each page. A month folder can miss days in a neighboring week.
+- For totals alone, use `format: "count"` without `limit` or `cursor`, e.g. `query: "is:todo -is:complete"` for open tasks. Omit `format` when you need node IDs for edits.
+- For complete `search_nodes` or `get_outline` results, repeat the same arguments with `cursor` set to `nextCursor` until it is null. If the data changes, discard the partial results and restart.
 - Use OPML dry-run before a consequential import when practical. Do not describe an import as replacing the outline; Dotflowy imports add nodes.
 
 ## Confirmations and destructive changes

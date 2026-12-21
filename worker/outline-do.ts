@@ -55,6 +55,7 @@ import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import { legacyNumberedFrame, touchesNumbered } from "./numbered-compat";
 import { planAddSubtreeToDaily, rebaseSplit } from "./outline-ops";
 import { batchExceedsNodeLimit, countNetGrowth } from "./plan";
+import { searchSnapshot, type SearchInput } from "./search";
 import { APP_VERSION } from "./version";
 import { NodeChangesSchema } from "./wire";
 
@@ -424,13 +425,20 @@ export class UserOutlineDO extends DurableObject<Env> {
     return this.getKv("source-links").filter(Schema.is(SourceLinkSchema));
   }
 
-  getSearchSnapshot() {
+  search(input: typeof SearchInput.Type) {
+    const sources = /source:|has:source-link/i.test(input.query);
     const sourceFacts = new Map<string, SourceFact>();
-    for (const link of this.sourceLinks()) {
+    for (const link of sources ? this.sourceLinks() : []) {
       const fact = sourceFact(link);
       if (fact) sourceFacts.set(link.nodeId, fact);
     }
-    return { nodes: this.getNodes(), sourceFacts };
+    // Keep date assignments and their nodes in the same synchronous read.
+    return searchSnapshot(
+      input,
+      this.getNodes(),
+      sourceFacts,
+      input.startDate !== undefined ? this.getKv("daily-index") : undefined,
+    );
   }
 
   getNodes(): Node[] {

@@ -1045,6 +1045,24 @@ describe("reads", () => {
     expect(result.lines).toHaveLength(3);
   });
 
+  test("deep continuation keeps its depth and caps a mirror back to an earlier page", () => {
+    const chain = Array.from({ length: 10_000 }, (_, i) =>
+      createNode({ id: `n${i}`, parentId: i ? `n${i - 1}` : null }),
+    );
+    chain.push(createNode({ id: "loop", parentId: "n9999", mirrorOf: "n0" }));
+    const tail = flattenSubtree(index(chain), "n0", {
+      maxDepth: Infinity,
+      maxNodes: 500,
+      offset: 10_000,
+    });
+    if (tail instanceof Error) throw tail;
+    expect(tail.truncated).toBe(false);
+    expect(tail.lines).toEqual([
+      expect.objectContaining({ id: "loop", depth: 10_000, capped: true }),
+    ]);
+    expect(formatOutlineLines(tail.lines)).toStartWith("[depth 10000] - ");
+  });
+
   test("flattenSubtree truncates at maxNodes and reports it", () => {
     const result = flattenSubtree(index(fixture()), null, {
       maxDepth: 99,

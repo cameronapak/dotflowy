@@ -61,6 +61,7 @@ export const commands = {
     positional: "query",
     fields: {
       node: string("nodeId"),
+      format: string("format"),
       limit: { wire: "limit", type: "integer" },
       cursor: string("cursor"),
     },

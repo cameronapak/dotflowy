@@ -18,7 +18,7 @@ import { Clock, Data, Effect, Iterable, Schema } from "effect";
 
 import type { PermissionPath } from "../src/data/permissions";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
-import type { KvClaim } from "./outline-do";
+import type { KvClaim, UserOutlineDO } from "./outline-do";
 
 import {
   DEFAULT_WEEK_START,
@@ -53,7 +53,6 @@ import {
   collectUsedSources,
   serviceForUrl,
   NAMED_SOURCE_SERVICES,
-  type SourceFact,
   SOURCE_APPS,
   knownCaptureSource,
   knownSourceApp,
@@ -97,10 +96,14 @@ import {
   redactSpoilerIndex,
   trueSourceOf,
 } from "./outline-ops";
-import { SearchInput, SearchPage, searchPage } from "./search";
+import {
+  DailyRowSchema,
+  dailyReverseMap,
+  SearchInput,
+  SearchPage,
+  readContinuation,
+} from "./search";
 import { APP_VERSION } from "./version";
-
-type SearchSnapshot = { nodes: Node[]; sourceFacts: Map<string, SourceFact> };
 
 /**
  * The slice of the per-user DO a tool needs. `DurableObjectStub<UserOutlineDO>`
@@ -108,7 +111,7 @@ type SearchSnapshot = { nodes: Node[]; sourceFacts: Map<string, SourceFact> };
  * cover an in-process fake in tests).
  */
 export interface OutlineStore {
-  getSearchSnapshot(): SearchSnapshot | Promise<SearchSnapshot>;
+  search: UserOutlineDO["search"];
   getNodes(): Node[] | Promise<Node[]>;
   getNodesWithSeq():
     | { nodes: Node[]; seq: number }
@@ -158,6 +161,7 @@ export interface ToolResult {
   content: Array<{ type: "text"; text: string }>;
   structuredContent?:
     | SearchPage
+    | typeof OutlinePage.Type
     | typeof SourceList.Type
     | typeof FeedbackReceipt.Type
     | FeedbackList
@@ -226,17 +230,24 @@ export interface ToolDef {
 const toolErrorFrom = (error: Error): ToolError =>
   new ToolError({ reason: error.message });
 
-const loadIndex = (
+const loadSearch = Effect.fn("MCP.loadSearch")(function* (
   store: OutlineStore,
-  query?: string,
-): Effect.Effect<TreeIndex, ToolError> =>
+  input: typeof SearchInput.Type,
+) {
+  const page = yield* Effect.tryPromise({
+    try: () => store.search(input),
+    catch: (error) =>
+      new ToolError({
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+  });
+  if ("error" in page) return yield* new ToolError({ reason: page.error });
+  return page;
+});
+
+const loadIndex = (store: OutlineStore): Effect.Effect<TreeIndex, ToolError> =>
   Effect.tryPromise({
-    try: async () => {
-      if (!query || !/source:|has:source-link/i.test(query))
-        return buildTreeIndex(await store.getNodes());
-      const { nodes, sourceFacts } = await store.getSearchSnapshot();
-      return { ...buildTreeIndex(nodes), sourceFacts };
-    },
+    try: async () => buildTreeIndex(await store.getNodes()),
     // SAFETY: Effect's catch hands us the untyped rejection; Error messages carry the real diagnostics (e.g. the shard's SQLite error), anything else stringifies.
     catch: (error) =>
       error instanceof Error
@@ -388,11 +399,6 @@ const normalizeForest = (
 const KV_DAILY = "daily-index";
 const CONTAINER_KEY = "container";
 
-const DailyRowSchema = Schema.Struct({
-  key: Schema.String,
-  nodeId: Schema.String,
-});
-
 /** Atomically claim `key -> candidate` in the daily index and return the
  *  authoritative winner — the DO-side twin of the client's `claimMapping`. */
 const claimDailyId = (
@@ -439,12 +445,7 @@ const loadDailyReverseMap = (
           ? toolErrorFrom(error)
           : new ToolError({ reason: String(error) }),
     });
-    const map = new Map<string, string>();
-    for (const raw of rows) {
-      const row = Schema.decodeUnknownOption(DailyRowSchema)(raw);
-      if (row._tag === "Some") map.set(row.value.nodeId, row.value.key);
-    }
-    return map;
+    return dailyReverseMap(rows);
   });
 
 const loadWeekStart = (
@@ -794,7 +795,7 @@ const sourceReceipt = (sources: SourceLink[]) => {
   return `\nSources: ${linked} linked, ${sources.length - linked} service only.`;
 };
 
-const GetOutlineInput = Schema.Struct({
+const ShowOutlineInput = Schema.Struct({
   nodeId: optional(
     Schema.String.annotate({
       description:
@@ -803,9 +804,24 @@ const GetOutlineInput = Schema.Struct({
   ),
   maxDepth: optional(
     Schema.Int.annotate({
-      description: "How many levels deep to read (default: unlimited).",
+      description:
+        "Maximum depth, counting the selected root or top-level bullets as 0 (default: unlimited).",
     }),
   ),
+});
+
+const GetOutlineInput = Schema.Struct({
+  ...ShowOutlineInput.fields,
+  cursor: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(512)).annotate({
+      description:
+        "Pass nextCursor with the same nodeId and maxDepth to continue.",
+    }),
+  ),
+});
+const OutlinePage = Schema.Struct({
+  text: Schema.String,
+  nextCursor: Schema.NullOr(Schema.String),
 });
 
 const AddNodeInput = Schema.Struct({
@@ -1145,21 +1161,40 @@ const ShowSearch = Schema.Struct({
   nodeId: SearchInput.fields.nodeId,
 });
 
-function outlineText(input: typeof GetOutlineInput.Type, store: OutlineStore) {
+function outlinePage(input: typeof GetOutlineInput.Type, store: OutlineStore) {
   return Effect.gen(function* () {
     const index = yield* loadIndex(store);
+    const maxDepth = input.maxDepth ?? Infinity;
+    const continuation = readContinuation(
+      index,
+      input.cursor,
+      input.nodeId ?? null,
+      { mode: "outline", maxDepth },
+    ).pipe(Effect.mapError((error) => new ToolError({ reason: error.reason })));
+    const page = input.cursor === undefined ? undefined : yield* continuation;
     const result = yield* unwrap(
       flattenSubtree(index, input.nodeId ?? null, {
-        maxDepth: input.maxDepth ?? Number.POSITIVE_INFINITY,
+        maxDepth,
         maxNodes: MAX_OUTLINE_NODES,
+        offset: page?.offset ?? 0,
       }),
     );
-    if (!result.lines.length) return "The outline is empty.";
-    const body = formatOutlineLines(result.lines);
-    return result.truncated
-      ? `${body}\n\n(truncated at ${MAX_OUTLINE_NODES} nodes — read a subtree via nodeId for more)`
-      : body;
+    if (page && !result.lines.length)
+      return yield* new ToolError({
+        reason: "Invalid outline cursor. Restart without the cursor.",
+      });
+    const text = formatOutlineLines(result.lines) || "The outline is empty.";
+    const nextCursor = result.truncated
+      ? (page ?? (yield* continuation)).next(result.lines.length)
+      : null;
+    return { text, nextCursor };
   });
+}
+
+function outlineText(page: typeof OutlinePage.Type) {
+  return page.nextCursor
+    ? `(truncated at ${MAX_OUTLINE_NODES} nodes; continue get_outline with the same scope and depth and cursor: ${page.nextCursor})\n\n${page.text}`
+    : page.text;
 }
 
 function view(
@@ -1212,12 +1247,12 @@ export const tools: ReadonlyArray<ToolDef> = [
     widget: true,
     description:
       "Open the live outline or a branch in chat. maxDepth limits the text only. For background reads use get_outline.",
-    input: GetOutlineInput,
+    input: ShowOutlineInput,
     requires: ["agent.use"],
     destructive: false,
-    handle: (input: typeof GetOutlineInput.Type, store) =>
-      outlineText(input, store).pipe(
-        Effect.map((text) => view(text, input.nodeId)),
+    handle: (input: typeof ShowOutlineInput.Type, store) =>
+      outlinePage(input, store).pipe(
+        Effect.map((page) => view(outlineText(page), input.nodeId)),
       ),
   },
   {
@@ -1231,12 +1266,7 @@ export const tools: ReadonlyArray<ToolDef> = [
     destructive: false,
     handle: (input: typeof ShowSearch.Type, store) =>
       Effect.gen(function* () {
-        const page = yield* searchPage(
-          yield* loadIndex(store, input.query),
-          input,
-        ).pipe(
-          Effect.mapError((error) => new ToolError({ reason: error.reason })),
-        );
+        const page = yield* loadSearch(store, input);
         return view(
           page.nodes.map((n) => n.text).join("\n") || "No matches.",
           input.nodeId,
@@ -1263,7 +1293,10 @@ export const tools: ReadonlyArray<ToolDef> = [
         const days = yield* loadDailyReverseMap(store);
         const nodeId = Array.from(days).find(([, key]) => key === day)?.[0];
         if (!nodeId) return `No daily note for ${day}.`;
-        return view(`${day}\n${yield* outlineText({ nodeId }, store)}`, nodeId);
+        return view(
+          `${day}\n${outlineText(yield* outlinePage({ nodeId }, store))}`,
+          nodeId,
+        );
       }),
   },
   {
@@ -1410,12 +1443,18 @@ export const tools: ReadonlyArray<ToolDef> = [
   {
     name: "get_outline",
     title: "Get outline",
-    description:
-      "Read the outline (or one node and its subtree) as an indented bullet list. Every line carries its node id — use those ids with the other tools.",
+    description: `Read indented bullets with ids. Use nodeId for a branch and maxDepth for depth. Pages hold up to ${MAX_OUTLINE_NODES} nodes. Repeat with cursor set to nextCursor until null. For calendar dates or filters use search_nodes.`,
     input: GetOutlineInput,
+    output: OutlinePage,
     requires: ["agent.use"],
     destructive: false,
-    handle: outlineText,
+    handle: (input: typeof GetOutlineInput.Type, store) =>
+      outlinePage(input, store).pipe(
+        Effect.map((page) => ({
+          content: [{ type: "text" as const, text: outlineText(page) }],
+          structuredContent: page,
+        })),
+      ),
   },
   {
     name: "list_sources",
@@ -1453,28 +1492,31 @@ export const tools: ReadonlyArray<ToolDef> = [
     name: "search_nodes",
     title: "Search nodes",
     description:
-      "Find nodes with DQL, the same grammar as the app filter. Mirrors match source content. Spoiler interiors cannot match. Returns readable text and structured nodes with ids and breadcrumbs. Pages default to 25 matches; use nextCursor until null for a complete list. Restart if searchable data changes.",
+      'Search with DQL, e.g. query: "is:todo -is:complete" for open tasks. Scope by nodeId or inclusive Daily startDate and endDate (YYYY-MM-DD). For recaps use query: "" with dates and format: "compact". Use format: "count" for totals or omit format for IDs and breadcrumbs. Mirrors match source content; spoilers cannot match. Repeat with cursor set to nextCursor until null. Restart if data changes.',
     input: SearchInput,
     output: SearchPage,
     requires: ["agent.use"],
     destructive: false,
     handle: (input: typeof SearchInput.Type, store) =>
       Effect.gen(function* () {
-        const index = yield* loadIndex(store, input.query);
-        const page = yield* searchPage(index, input).pipe(
-          Effect.mapError((error) => new ToolError({ reason: error.reason })),
-        );
-        const body = page.nodes
-          .map((h) => {
-            const path = h.path.length ? ` — in: ${h.path.join(" > ")}` : "";
-            const meta = [`id: ${h.id}`];
-            if (h.kind) meta.push(h.kind);
-            if (h.mirrorOf) meta.push(`mirror of ${h.mirrorOf}`);
-            if (h.completed) meta.push("completed");
-            if (h.locked) meta.push("locked");
-            return `- ${h.isTask ? (h.completed ? "[x] " : "[ ] ") : ""}"${h.text}" (${meta.join(", ")})${path}`;
-          })
-          .join("\n");
+        const page = yield* loadSearch(store, input);
+        const body =
+          page.count !== undefined
+            ? `Matches: ${page.count}`
+            : (page.text ??
+              page.nodes
+                .map((h) => {
+                  const path = h.path.length
+                    ? ` — in: ${h.path.join(" > ")}`
+                    : "";
+                  const meta = [`id: ${h.id}`];
+                  if (h.kind) meta.push(h.kind);
+                  if (h.mirrorOf) meta.push(`mirror of ${h.mirrorOf}`);
+                  if (h.completed) meta.push("completed");
+                  if (h.locked) meta.push("locked");
+                  return `- ${h.isTask ? (h.completed ? "[x] " : "[ ] ") : ""}"${h.text}" (${meta.join(", ")})${path}`;
+                })
+                .join("\n"));
         const content: ToolResult["content"] = [
           {
             type: "text",
@@ -1484,7 +1526,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         if (page.nextCursor)
           content.push({
             type: "text",
-            text: `More matches remain. Repeat the same query, scope, and limit with cursor: ${page.nextCursor}`,
+            text: `More matches remain. Repeat the same arguments with cursor: ${page.nextCursor}`,
           });
         return { content, structuredContent: page };
       }),

@@ -158,6 +158,42 @@ test("read-only CLI sources returns reusable queries for distinct creators, not 
   }
 });
 
+test("built CLI continues a scoped outline through --args after an unrelated edit", async () => {
+  const fake = makeStore([
+    createNode({ id: "branch" }),
+    ...Array.from({ length: 500 }, (_, i) =>
+      createNode({
+        id: `child${i}`,
+        parentId: "branch",
+        prevSiblingId: i ? `child${i - 1}` : null,
+      }),
+    ),
+  ]);
+  const { server, run } = loopback(fake, "read");
+  try {
+    const first = await run("outline", "branch");
+    const cursor = JSON.parse(first.stdout).structuredContent.nextCursor;
+    expect(cursor).toBeString();
+    fake.nodes.set(
+      "other",
+      createNode({ id: "other", prevSiblingId: "branch" }),
+    );
+    const last = await run(
+      "outline",
+      "branch",
+      "--args",
+      JSON.stringify({ cursor }),
+    );
+    expect(last.code).toBe(0);
+    expect(JSON.parse(last.stdout).structuredContent).toEqual({
+      text: "  - (empty) (id: child499)",
+      nextCursor: null,
+    });
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("built CLI search --all reads every real search_nodes page", async () => {
   const fake = makeStore([
     createNode({ id: "p", text: "Project ||hidden-parent||" }),
@@ -181,7 +217,12 @@ test("built CLI search --all reads every real search_nodes page", async () => {
       if (changeAfterFirstPage && count === 2)
         fake.nodes.set(
           "late",
-          createNode({ id: "late", text: "Ship late", prevSiblingId: "other" }),
+          createNode({
+            id: "late",
+            text: "Ship late",
+            parentId: "p",
+            prevSiblingId: "t2",
+          }),
         );
     },
   });
@@ -244,6 +285,56 @@ test("built CLI search --all reads every real search_nodes page", async () => {
     expect(JSON.parse(amp.stdout).structuredContent.nodes).toEqual([
       row("t1", "Ship 1 [spoiler]", "numbered"),
     ]);
+
+    fake.kv.set("2026-06-29", { key: "2026-06-29", nodeId: "p" });
+    const dated = await run(
+      "search",
+      "is:todo -is:complete",
+      "--args",
+      '{"startDate":"2026-06-01","endDate":"2026-06-30"}',
+      "--limit",
+      "1",
+      "--all",
+    );
+    expect(dated.code).toBe(0);
+    expect(JSON.parse(dated.stdout).structuredContent.nodes).toEqual([
+      expect.objectContaining({ id: "t0", path: ["2026-06-29"] }),
+      expect.objectContaining({ id: "t2", path: ["2026-06-29"] }),
+    ]);
+
+    const range = '{"startDate":"2026-06-01","endDate":"2026-06-30"}';
+    const compact = await run(
+      "search",
+      "",
+      "--args",
+      range,
+      "--format",
+      "compact",
+      "--limit",
+      "2",
+      "--all",
+    );
+    expect(compact.code).toBe(0);
+    const text =
+      "## 2026-06-29: Project [spoiler]\n[ ] Ship 0 [spoiler]\n## 2026-06-29\n- Ship 1 [spoiler]\n[ ] Ship 2 [spoiler]";
+    expect(JSON.parse(compact.stdout)).toEqual({
+      content: [{ type: "text", text }],
+      structuredContent: { text, nodes: [], nextCursor: null },
+    });
+    const count = await run(
+      "search",
+      "is:todo",
+      "--args",
+      range,
+      "--format",
+      "count",
+      "--all",
+    );
+    expect(JSON.parse(count.stdout).structuredContent).toEqual({
+      count: 2,
+      nodes: [],
+      nextCursor: null,
+    });
 
     // The real server's stale-cursor refusal reaches the user unchanged.
     calls.length = 0;

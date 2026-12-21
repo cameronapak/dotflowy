@@ -228,6 +228,21 @@ The frame opens the actual editor. **Your edits save immediately.** The editor s
 
 To test the frame, run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium`; it simulates the ChatGPT host on another site. For a live test, deploy a preview Worker and connect it through the [ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt) with a copy of `chatgpt/mcp.json` that points at it. ChatGPT must load `/embed` from that preview, so a tunnel to `localhost` is not enough. Use a test account: show a branch, complete a task in the card, and check the same node in a separate Dotflowy tab. Check the ChatGPT iOS and Android apps as well as the web, since the frame depends on partitioned cookies.
 
+## Read a complete branch
+
+`get_outline` returns indented text with node IDs and `structuredContent: { text, nextCursor }`. Each page holds up to 500 nodes. Pass `nodeId` to select a branch and `maxDepth` to limit nesting (0 means just the selected root or top-level bullets). On partial pages the readable text also starts with a continuation notice. Repeat the same arguments with `cursor` set to `nextCursor` until it is null. Join the structured text pages with newlines to preserve indentation. If a cursor expires because the outline changed, discard partial results and restart.
+
+Beyond 32 levels, outline and compact search results use a `[depth N]` prefix instead of repeating spaces. Treat cursors as opaque and pass them back unchanged.
+
+`get_outline` and `search_nodes` reject unknown arguments with JSON-RPC `-32602`. Refresh cached tool schemas. Replace `depth` with `maxDepth`, remove `maxNodes`, and use `nodeId` for a subtree. Put task filters in the DQL query instead of passing `isTask` or `completed` as arguments.
+
+In the CLI, copy `structuredContent.nextCursor` from the first page into `--args` for the next page. Keep the same branch and depth.
+
+```sh
+dotflowy outline NODE_ID --json
+dotflowy outline NODE_ID --args '{"cursor":"NEXT_CURSOR"}' --json
+```
+
 ## Search with DQL
 
 `search_nodes` uses DQL (Dotflowy Query Language), the same grammar as the app's
@@ -263,7 +278,8 @@ domain and its subdomains, `site:github` matches any host with that label, and
 Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete`,
 `is:mirror`, `is:agent`, `has:link`, `highlight:`, and `highlight:COLOR`.
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.
-Date ranges, sorting expressions, and parentheses are not supported.
+DQL has no date-range, sorting or grouping syntax. Pass calendar dates as
+`startDate` and `endDate` arguments to `search_nodes`, outside the query string.
 
 Call `list_sources` with `{}` to discover the creators and capture sources in the
 outline. Each entry in `structuredContent.sources` has a `name` and a `query`
@@ -281,33 +297,52 @@ Sandbar, Apple Shortcut and Dotflowy CLI.
 
 `source:gmail` and `source:amp` match the original service. `source:web` finds other sites, including Slack HTTPS permalinks. `source:slack` and `source:obsidian` find native links. `has:source-link` finds linked notes across all services. Searches never return the private URL.
 
+For dates, pass both `startDate` and `endDate` instead of `nodeId`. The range includes both endpoints and selects existing Daily notes by calendar date, regardless of which folder owns the week. A day moved under another day keeps its own date and contents. A mirror of another Daily note appears where you placed the mirror, but its children stay with the source date. Search does not create missing days or filter by creation or completion time. Results start with the earliest date and each breadcrumb path starts with the date. Use `query: ""` in a date range for every day node and its contents, or add a filter:
+
+```json
+{
+  "query": "is:todo -is:complete",
+  "startDate": "2026-06-01",
+  "endDate": "2026-06-30",
+  "limit": 100
+}
+```
+
 Search covers the whole outline by default. Supply `nodeId` to include that node
 and its reachable descendants, including mirrored subtrees. Collapse and
 hide-completed settings do not restrict agent search. Mirrors match source
 content, while `is:mirror` tests the instance. Each node ID appears once, with
 breadcrumbs from the first path encountered in outline order.
 
-Results contain readable `content` and
+For a recap, request `{"query":"","startDate":"2026-06-01","endDate":"2026-06-30","format":"compact"}`. Read `structuredContent.text` or the readable text, not both. Compact pages group matches by date, repeat the date when a page starts mid-day, and use indentation for depth. A filtered search omits unmatched parents. Use full results for breadcrumbs, node IDs or edits. Compact pages default to 500 matches (limit 1–500) and target 32 KiB of JSON-escaped text per page. An oversized note travels alone. Always check `nextCursor`, even on short pages.
+
+For totals alone, use `format: "count"` without a cursor or limit. `structuredContent.count` counts all matches in one call, including Daily roots for an empty date-range query. For example, `query: "is:todo -is:complete"` counts open tasks. Both compact and count leave `nodes` empty.
+
+Default (`full`) results contain readable `content` and
 `structuredContent: { nodes, nextCursor }`. Each node includes `id`, `text`,
 `kind`, `isTask`, `completed`, `mirrorOf`, and a `path` of ancestor text.
 Spoilers are redacted before all matching and in both result formats and
 breadcrumbs. Unlike the app's contextual filter rows, only matches are returned.
 
-Pages default to 25 matches; `limit` accepts 1 through 100. When `nextCursor` is
-not null, repeat the same query, scope, and limit with that value as `cursor`.
-A null cursor means the result is complete. If searchable data or the day used
+Full pages default to 25 matches; `limit` accepts 1 through 100. When `nextCursor` is
+not null, repeat the same arguments with that value as `cursor`.
+A null cursor means the result is complete. If searchable data in scope or the day used
 to evaluate date labels changes, the server rejects continuation and asks you
-to restart without the cursor. Edits confined to spoiler interiors do not
-invalidate continuation.
+to restart without the cursor. Both outline and search cursors ignore edits to
+unrelated branches and spoiler interiors. Changes to visible mirror sources or
+inherited locks can affect the selected branch even when made elsewhere.
 
 The [CLI](../cli/README.md) uses this same tool:
 
 ```sh
 dotflowy search 'is:todo -is:complete #dotflowy'
 dotflowy search 'is:todo -is:complete #dotflowy' --node NODE_ID --limit 100 --all --json
+dotflowy search 'is:todo -is:complete' --args '{"startDate":"2026-06-01","endDate":"2026-06-30"}' --limit 100 --all --json
+dotflowy search '' --args '{"startDate":"2026-06-01","endDate":"2026-06-30"}' --format compact --all
+dotflowy search 'is:todo -is:complete' --format count
 ```
 
-The first command returns one page. `--cursor` continues a page; `--all` starts
+The first command returns one page. `--cursor` continues a search; `--all` starts
 from the beginning and validates every page before printing a combined result.
 It fails without partial output if continuation fails.
 

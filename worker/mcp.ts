@@ -68,7 +68,7 @@ const SERVER_INFO = {
 
 const SERVER_INSTRUCTIONS =
   'Dotflowy is the user\'s personal outline (nested bullets; some are to-dos; daily notes live under a "Daily" container). ' +
-  "Read with get_outline / search_nodes — every line carries the node id the write tools need. " +
+  "Use get_outline or the default search_nodes format for the node IDs that writes need. " +
   "add_to_today and mirror_to_today are the fastest ways to put something on the user's daily note; " +
   'pass `timeZone` (e.g. "America/New_York") so an omitted `date` resolves to the user\'s own today. ' +
   "Set `sourceApp` to the app you run in, not the model. Supply the original item's exact `sourceUrl` if known: HTTPS from any site or a supported Obsidian or Slack navigation link. Without a link, use `sourceService` only for a listed service. Mirrors use the original note's source.";
@@ -220,13 +220,21 @@ type RpcResult =
     }
   | Record<string, never>;
 
-function publishedSchema(schema: Schema.Top): EffectJsonSchema.JsonSchema {
+const readOptions = (name: string) =>
+  name === "get_outline" || name === "search_nodes"
+    ? ({ onExcessProperty: "error", errors: "all" } as const)
+    : undefined;
+
+function publishedSchema(
+  schema: Schema.Top,
+  options?: ReturnType<typeof readOptions>,
+): EffectJsonSchema.JsonSchema {
   // Effect exports an empty Struct as "any non-null value". MCP requires an
   // object schema, and SDK clients such as Kody reject the whole tools/list
   // when one tool lacks it.
   // Check the encoded side: that is the shape arguments arrive in.
   const ast = SchemaAST.toEncoded(schema.ast);
-  const doc = Schema.toJsonSchemaDocument(schema);
+  const doc = Schema.toJsonSchemaDocument(schema, options);
   if (
     ast._tag === "Objects" &&
     !ast.propertySignatures.length &&
@@ -250,7 +258,7 @@ const describe = (tool: (typeof tools)[number]): ToolDescriptor => {
   const descriptor: ToolDescriptor = {
     name: tool.name,
     description: tool.description,
-    inputSchema: publishedSchema(tool.input),
+    inputSchema: publishedSchema(tool.input, readOptions(tool.name)),
     annotations: {
       title: tool.title,
       readOnlyHint: !tool.requires.includes("outline.write"),
@@ -367,15 +375,22 @@ function handleToolCall(
       }),
     );
 
+  const options = readOptions(tool.name);
   const decodeInput = Schema.decodeUnknownEffect(
     tool.input,
     ["submit_feedback", "list_my_feedback"].includes(tool.name) ||
       tool.requires.includes("admin.readFeedback")
       ? { onExcessProperty: "error" }
-      : undefined,
+      : options,
   );
   return decodeInput(call.arguments ?? {}).pipe(
-    Effect.mapError((issue) => rpcError(id, INVALID_PARAMS, issue.message)),
+    Effect.mapError((issue) =>
+      rpcError(
+        id,
+        INVALID_PARAMS,
+        options ? `${issue.message}\n${tool.description}` : issue.message,
+      ),
+    ),
     Effect.flatMap((input) =>
       tool.handle(input, store, afterTextWrite, context).pipe(
         Effect.flatMap((result) => {

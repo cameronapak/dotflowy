@@ -8,6 +8,7 @@ import type { SourceFact } from "../src/data/source-apps";
 import type { OutlineStore } from "./mcp-tools";
 
 import { sourceFact, type ChangeOp, type Node } from "../src/data/wire-schema";
+import { searchSnapshot } from "./search";
 
 export interface FakeStore {
   store: OutlineStore;
@@ -29,10 +30,10 @@ export function makeStore(
   const expectedWeekStarts: Array<"sunday" | "monday" | undefined> = [];
   const store: OutlineStore = {
     getNodes: () => [...nodes.values()],
-    getSearchSnapshot: () => ({
-      nodes: [...nodes.values()],
-      sourceFacts: new Map(sourceFacts),
-    }),
+    search: (input) =>
+      searchSnapshot(input, [...nodes.values()], new Map(sourceFacts), [
+        ...kv.values(),
+      ]),
     getNodesWithSeq: () => ({
       nodes: [...nodes.values()],
       seq: batches.length,

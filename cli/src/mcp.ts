@@ -48,6 +48,10 @@ const SearchPage = Schema.Struct({
   ),
   structuredContent: Schema.Struct({
     nodes: Schema.Array(SearchNode),
+    text: Schema.optionalKey(Schema.String),
+    count: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
     nextCursor: Schema.NullOr(Schema.String),
   }),
   isError: Schema.optionalKey(Schema.Boolean),
@@ -185,6 +189,7 @@ export const invokeAllSearch = Effect.fn("MCP.invokeAllSearch")(function* (
 ) {
   const nodes: Array<typeof SearchNode.Type> = [];
   const bodies: string[] = [];
+  const compact: string[] = [];
   const nodeIds = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
@@ -205,6 +210,30 @@ export const invokeAllSearch = Effect.fn("MCP.invokeAllSearch")(function* (
     const body = page.content[0];
     if (body === undefined)
       return yield* Effect.fail(fail("Invalid search page."));
+    const { text, count, nextCursor } = page.structuredContent;
+    if (args.format === "count") {
+      if (
+        count === undefined ||
+        nextCursor !== null ||
+        text !== undefined ||
+        page.structuredContent.nodes.length
+      )
+        return yield* fail("Invalid search count.");
+      return { content: [body], structuredContent: page.structuredContent };
+    }
+    if (
+      (args.format === "compact") !== (text !== undefined) ||
+      count !== undefined
+    )
+      return yield* fail("Unexpected search format.");
+    if (text !== undefined) {
+      if (
+        page.structuredContent.nodes.length ||
+        (!text && (cursor || nextCursor))
+      )
+        return yield* fail("Invalid compact search page.");
+      compact.push(text);
+    }
     bodies.push(body.text);
     for (const node of page.structuredContent.nodes) {
       if (nodeIds.has(node.id))
@@ -214,7 +243,7 @@ export const invokeAllSearch = Effect.fn("MCP.invokeAllSearch")(function* (
       nodeIds.add(node.id);
       nodes.push(node);
     }
-    cursor = page.structuredContent.nextCursor;
+    cursor = nextCursor;
     if (cursor !== null) {
       if (cursors.has(cursor))
         return yield* Effect.fail(fail("Server repeated a search cursor."));
@@ -223,6 +252,10 @@ export const invokeAllSearch = Effect.fn("MCP.invokeAllSearch")(function* (
   } while (cursor !== null);
   return {
     content: [{ type: "text", text: bodies.join("\n") }],
-    structuredContent: { nodes, nextCursor: null },
+    structuredContent: {
+      nodes,
+      nextCursor: null,
+      ...(args.format === "compact" && { text: compact.join("\n") }),
+    },
   };
 });

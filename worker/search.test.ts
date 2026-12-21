@@ -234,6 +234,72 @@ describe("DQL agent matching", () => {
 });
 
 describe("search continuation", () => {
+  test("compact indentation never attaches a match to an unrelated task when its parent is filtered out", async () => {
+    const rows = [
+      createNode({ id: "a", text: "Plan", isTask: true }),
+      createNode({ id: "b", parentId: "a", text: "Draft", isTask: true }),
+      createNode({ id: "c", prevSiblingId: "a", text: "Other project" }),
+      createNode({ id: "d", parentId: "c", text: "Review", isTask: true }),
+    ];
+    expect(
+      await page(rows, { query: "is:todo", format: "compact" }),
+    ).toMatchObject({ text: "[ ] Plan\n  [ ] Draft\n[ ] Review" });
+    const input = { query: "is:todo", format: "compact", limit: 1 } as const;
+    const first = await page(rows, input);
+    if (!first.nextCursor) throw new Error("Missing parent continuation");
+    expect(
+      await page(rows, { ...input, cursor: first.nextCursor }),
+    ).toMatchObject({ text: "  [ ] Draft" });
+    const oversized = "界".repeat(12000);
+    const large = rows.map((n) =>
+      n.id === "a" ? { ...n, text: oversized } : n,
+    );
+    const start = await page(large, { ...input, limit: 500 });
+    expect(start).toMatchObject({ text: `[ ] ${oversized}` });
+    if (!start.nextCursor) throw new Error("Missing byte continuation");
+    expect(
+      await page(large, { ...input, limit: 500, cursor: start.nextCursor }),
+    ).toMatchObject({ text: "  [ ] Draft\n[ ] Review" });
+  });
+
+  test("compact search resumes at the first unreturned match across row and byte limits", async () => {
+    const input = { query: "is:todo", format: "compact" } as const;
+    const nodes = tasks(503);
+    const long = "界".repeat(6000);
+    const rows = nodes.map((node, i) =>
+      i === 501 || i === 502 ? { ...node, text: `${i} ${long}` } : node,
+    );
+    const first = await page(rows, input);
+    if (!("text" in first) || !first.nextCursor)
+      throw new Error("Missing compact page");
+    expect(first.text?.split("\n")).toEqual(
+      Array.from(
+        { length: 500 },
+        (_, i) => `[ ] Task ${i} #dotflowy [spoiler]`,
+      ),
+    );
+    const second = await page(rows, { ...input, cursor: first.nextCursor });
+    expect(second).toMatchObject({
+      text: `[ ] Task 500 #dotflowy [spoiler]\n[ ] 501 ${long}`,
+    });
+    if (!second.nextCursor) throw new Error("Missing byte continuation");
+    expect(await page(rows, { ...input, cursor: second.nextCursor })).toEqual({
+      text: `[ ] 502 ${long}`,
+      nodes: [],
+      nextCursor: null,
+    });
+    expect(await page(rows, { ...input, format: "count" })).toEqual({
+      count: 503,
+      nodes: [],
+      nextCursor: null,
+    });
+    expect(await page(rows, { query: "private", format: "count" })).toEqual({
+      count: 0,
+      nodes: [],
+      nextCursor: null,
+    });
+  });
+
   test("date-label matching shares the captured clock and rejects continuation after midnight", async () => {
     const nodes = ["a", "b", "c", "d"].map((id, i) =>
       createNode({
@@ -339,6 +405,7 @@ describe("search continuation", () => {
     for (const options of [
       { query: "#dotflowy" },
       { limit: 2 },
+      { format: "compact" as const },
       { nodeId: "task-1" },
     ]) {
       await expect(
@@ -358,6 +425,48 @@ describe("search continuation", () => {
         cursor: scoped.nextCursor,
       }),
     ).rejects.toBeInstanceOf(SearchError);
+  });
+
+  test("scoped cursors track mirrored content and inherited locks, not unrelated edits", async () => {
+    const nodes = [
+      createNode({ id: "parent" }),
+      createNode({ id: "scope", parentId: "parent" }),
+      createNode({ id: "other", prevSiblingId: "parent" }),
+      createNode({
+        id: "source",
+        text: "Task ||hidden||",
+        isTask: true,
+        prevSiblingId: "other",
+      }),
+      ...[0, 1].map((i) =>
+        createNode({
+          id: `m${i}`,
+          mirrorOf: "source",
+          parentId: "scope",
+          prevSiblingId: i ? "m0" : null,
+        }),
+      ),
+    ];
+    const args = { nodeId: "scope", query: "is:todo", limit: 1 };
+    const { nextCursor } = await page(nodes, args);
+    if (!nextCursor) throw new Error("Expected continuation");
+    const resume = (id: string, change: Partial<Node>) =>
+      page(
+        nodes.map((n) => (n.id === id ? { ...n, ...change } : n)),
+        { ...args, cursor: nextCursor },
+      );
+    expect((await resume("other", { text: "unrelated" })).nodes[0]?.id).toBe(
+      "m1",
+    );
+    expect(
+      (await resume("source", { text: "Task ||new||" })).nodes[0]?.id,
+    ).toBe("m1");
+    await expect(resume("parent", { locked: true })).rejects.toBeInstanceOf(
+      SearchError,
+    );
+    await expect(resume("source", { text: "Revised" })).rejects.toBeInstanceOf(
+      SearchError,
+    );
   });
 
   test("spoiler-only changes and non-search view state keep continuation valid", async () => {

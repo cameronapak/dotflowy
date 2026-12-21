@@ -4933,6 +4933,19 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(read.body.result?.isError).not.toBe(true);
   expect(JSON.stringify(read.body)).toContain("Visible");
   expect(JSON.stringify(read.body)).not.toContain("hidden-secret");
+  for (const [date, included] of [
+    ["2026-01-02", true],
+    ["2026-01-03", false],
+  ] as const) {
+    const daily = await rpc(reader.key, "tools/call", {
+      name: "search_nodes",
+      arguments: { query: "", startDate: date, endDate: date },
+    });
+    expect(daily.body.result?.content?.[0]?.text?.includes("Visible")).toBe(
+      included,
+    );
+    expect(JSON.stringify(daily.body)).not.toContain("hidden-secret");
+  }
   const namespace = await mf.getDurableObjectNamespace("USER_OUTLINE");
   const outline = namespace.get(namespace.idFromName(userId));
   const connect = async (path: string) => {

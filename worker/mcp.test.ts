@@ -249,7 +249,7 @@ interface RpcRequestBody {
 
 /** Every node-creating tool requires `sourceApp`. Tool calls in
  *  these tests name a fixed test app, so the stamping assertions have something
- *  to check; read tools ignore the extra key. The requirement itself is tested
+ *  to check. The requirement itself is tested
  *  through `raw`, which sends arguments untouched. */
 const withSourceApp = (args: RpcParams) => ({
   sourceApp: "TestAgent",
@@ -305,7 +305,15 @@ async function callTool(
   const res = await rpc(
     store,
     "tools/call",
-    { name, arguments: withSourceApp(args) },
+    {
+      name,
+      arguments:
+        name.startsWith("add_") ||
+        name.startsWith("mirror_") ||
+        name === "import_opml"
+          ? withSourceApp(args)
+          : args,
+    },
     1,
     true,
     now,
@@ -557,10 +565,20 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
 
   // search_nodes publishes both its input bounds and its output contract.
   const search = tool("search_nodes");
+  expect(search.inputSchema.additionalProperties).toBe(false);
+  expect(tool("get_outline").inputSchema.additionalProperties).toBe(false);
+  expect(tool("get_outline").inputSchema.properties.cursor).toBeDefined();
+  expect(search.inputSchema.properties.startDate).toBeDefined();
+  expect(search.inputSchema.properties.endDate).toBeDefined();
   expect(search.inputSchema.required).toEqual(["query"]);
+  expect(search.inputSchema.properties.format.enum).toEqual([
+    "full",
+    "compact",
+    "count",
+  ]);
   expect(search.inputSchema.properties.limit).toMatchObject({
     minimum: 1,
-    maximum: 100,
+    maximum: 500,
   });
   expect(search.inputSchema.properties.nodeId).toBeDefined();
   expect(search.inputSchema.properties.cursor).toBeDefined();
@@ -772,6 +790,224 @@ test("DQL search returns validated structured pages and explicit continuation", 
   expect(second.result?.structuredContent?.nextCursor).toBeNull();
   expect(second.result?.content).toHaveLength(1);
   expect(fake.batches).toEqual([]);
+});
+
+test("unsupported read arguments never silently broaden the result", async () => {
+  const { store } = makeStore(fixture());
+  for (const [name, args, hint] of [
+    ["get_outline", { depth: 1, maxNodes: 800 }, "maxDepth"],
+    [
+      "search_nodes",
+      { query: "alpha", parentId: "a", completed: false, isTask: true },
+      "is:todo -is:complete",
+    ],
+  ] satisfies Array<[string, RpcParams, string]>) {
+    const reply = await callTool(store, name, args);
+    expect(reply.error?.code).toBe(-32602);
+    for (const key of Object.keys(args).filter((k) => k !== "query"))
+      expect(reply.error?.message).toContain(key);
+    expect(reply.error?.message).toContain(hint);
+  }
+});
+
+test("outline continuation reaches unseen siblings and refuses changed views", async () => {
+  const { store, nodes } = makeStore(
+    Array.from({ length: 501 }, (_, i) =>
+      createNode({ id: `n${i}`, prevSiblingId: i ? `n${i - 1}` : null }),
+    ),
+  );
+  const first = await callTool(store, "get_outline", {});
+  const cursor = first.result?.structuredContent?.nextCursor;
+  if (!cursor) throw new Error("Missing outline continuation");
+  expect(toolText(first)).toContain(cursor);
+  expect(toolText(first)).toContain("id: n499)");
+  expect(toolText(first)).not.toContain("id: n500)");
+  const shifted = btoa(
+    JSON.stringify({ ...JSON.parse(atob(cursor)), offset: 1 }),
+  );
+  expect(
+    (await callTool(store, "get_outline", { cursor: shifted })).result?.isError,
+  ).toBe(true);
+  const last = await callTool(store, "get_outline", { cursor });
+  expect(toolText(last)).toBe("- (empty) (id: n500)");
+  expect(last.result?.structuredContent?.nextCursor).toBeNull();
+  expect(
+    (await callTool(store, "get_outline", { cursor, maxDepth: 1 })).result
+      ?.isError,
+  ).toBe(true);
+  nodes.delete("n0");
+  expect(
+    (await callTool(store, "get_outline", { cursor })).result?.isError,
+  ).toBe(true);
+});
+
+test("Daily search uses indexed calendar days across month folders, without creating missing days", async () => {
+  const days = ["2026-06-28", "2026-06-29", "2026-07-01"] as const;
+  const { store, kv, nodes } = makeStore(
+    [
+      createNode({ id: "June" }),
+      createNode({ id: "July", prevSiblingId: "June" }),
+      ...days.flatMap((id, i) => [
+        createNode({
+          id,
+          // The user moved July 1 under June 29, which belongs to July's first week.
+          parentId: i === 2 ? days[1] : i ? "July" : "June",
+          prevSiblingId: i === 2 ? "task1" : null,
+        }),
+        createNode({ id: `task${i}`, parentId: id, isTask: true }),
+      ]),
+      createNode({
+        id: "done",
+        parentId: days[0],
+        prevSiblingId: "task0",
+        isTask: true,
+        completed: true,
+      }),
+    ],
+    days.map((key) => ({ key, nodeId: key })),
+  );
+  const args = {
+    query: "is:todo -is:complete",
+    startDate: "2026-06-01",
+    endDate: "2026-06-30",
+    limit: 1,
+  };
+  const first = await callTool(store, "search_nodes", args);
+  expect(first.result?.structuredContent?.nodes.map((n) => n.id)).toEqual([
+    "task0",
+  ]);
+  const cursor = first.result?.structuredContent?.nextCursor;
+  if (!cursor) throw new Error("Missing search continuation");
+  nodes.set(
+    "task2",
+    createNode({
+      id: "task2",
+      parentId: days[2],
+      text: "Unrelated July edit",
+      isTask: true,
+    }),
+  );
+  const last = await callTool(store, "search_nodes", { ...args, cursor });
+  expect(last.result?.structuredContent?.nodes.map((n) => n.id)).toEqual([
+    "task1",
+  ]);
+  expect(last.result?.structuredContent?.nextCursor).toBeNull();
+  for (const query of ["", args.query]) {
+    const both = await callTool(store, "search_nodes", {
+      ...args,
+      query,
+      limit: 100,
+      endDate: "2026-07-01",
+    });
+    expect(
+      both.result?.structuredContent?.nodes
+        .filter((n) => n.id === "task2")
+        .map((n) => n.path),
+    ).toEqual([["2026-07-01"]]);
+    const june = await callTool(store, "search_nodes", {
+      ...args,
+      query,
+      limit: 100,
+    });
+    expect(june.result?.structuredContent?.nodes.map((n) => n.id)).toEqual(
+      query ? ["task0", "task1"] : [days[0], "task0", "done", days[1], "task1"],
+    );
+  }
+  expect(kv.size).toBe(3);
+  const range = { startDate: args.startDate, endDate: args.endDate };
+  const total = await callTool(store, "search_nodes", {
+    ...range,
+    query: args.query,
+    format: "count",
+  });
+  expect(total.result?.structuredContent).toEqual({
+    nodes: [],
+    count: 2,
+    nextCursor: null,
+  });
+  expect(toolText(total)).toBe("Matches: 2");
+  const compact = await callTool(store, "search_nodes", {
+    ...range,
+    query: "",
+    format: "compact",
+  });
+  expect(compact.result?.structuredContent).toEqual({
+    nodes: [],
+    text: "## 2026-06-28\n[ ] (empty)\n[x] (empty)\n## 2026-06-29\n[ ] (empty)",
+    nextCursor: null,
+  });
+  const invalidCountOptions: RpcParams[] = [{ limit: 1 }, { cursor }];
+  for (const options of invalidCountOptions) {
+    expect(
+      (
+        await callTool(store, "search_nodes", {
+          ...range,
+          query: args.query,
+          format: "count",
+          ...options,
+        })
+      ).error?.code,
+    ).toBe(-32602);
+  }
+  nodes.set(
+    "alias",
+    createNode({
+      id: "alias",
+      parentId: days[0],
+      prevSiblingId: "done",
+      mirrorOf: days[2],
+    }),
+  );
+  const aliases = await callTool(store, "search_nodes", {
+    ...range,
+    query: "is:mirror",
+    format: "count",
+  });
+  expect(aliases.result?.structuredContent?.count).toBe(1);
+  const withMirror = await callTool(store, "search_nodes", {
+    ...range,
+    query: "",
+  });
+  expect(withMirror.result?.structuredContent?.nodes.map((n) => n.id)).toEqual([
+    days[0],
+    "task0",
+    "done",
+    "alias",
+    days[1],
+    "task1",
+  ]);
+  const extended = await callTool(store, "search_nodes", {
+    ...range,
+    endDate: days[2],
+    query: args.query,
+  });
+  expect(extended.result?.structuredContent?.nodes.at(-1)?.path).toEqual([
+    days[2],
+  ]);
+  nodes.delete("alias");
+  kv.set("2026-06-29", { key: "2026-06-29", nodeId: "July" });
+  expect(
+    (await callTool(store, "search_nodes", { ...args, cursor })).result
+      ?.isError,
+  ).toBe(true);
+  expect(
+    (
+      await callTool(store, "search_nodes", {
+        ...args,
+        cursor,
+        endDate: "2026-07-01",
+      })
+    ).result?.isError,
+  ).toBe(true);
+  for (const invalid of [
+    { ...args, nodeId: "June" },
+    { ...args, endDate: "2026-06-31" },
+    { query: "x", startDate: args.startDate },
+  ]) {
+    expect((await callTool(store, "search_nodes", invalid)).error?.code).toBe(
+      -32602,
+    );
+  }
 });
 
 test("DQL search rejects invalid page bounds and reports empty and missing scopes", async () => {

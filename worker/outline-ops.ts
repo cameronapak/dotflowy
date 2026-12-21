@@ -15,7 +15,7 @@
  * uses — so the two sides can't drift.
  */
 
-import { Data, Schema } from "effect";
+import { Data, Predicate, Schema } from "effect";
 
 import type { NodeKind } from "../src/data/schema";
 import type { SourceService } from "../src/data/source-apps";
@@ -1263,64 +1263,41 @@ export interface OutlineLine {
 export function flattenSubtree(
   index: TreeIndex,
   rootId: string | null,
-  options: { maxDepth: number; maxNodes: number },
+  options: { maxDepth: number; maxNodes: number; offset?: number },
 ): { lines: OutlineLine[]; truncated: boolean } | NodeNotFound {
   if (rootId !== null && !index.byId.has(rootId))
     return new NodeNotFound({ nodeId: rootId });
 
   const lines: OutlineLine[] = [];
-  let truncated = false;
-
-  const visit = (
-    id: string,
-    depth: number,
-    sourcesOnPath: ReadonlySet<string>,
-  ): void => {
-    if (lines.length >= options.maxNodes) {
-      truncated = true;
-      return;
+  let skip = options.offset ?? 0;
+  for (const { node, path, capped } of walkQueryNodes(index, rootId, {
+    includeRoot: true,
+    maxDepth: options.maxDepth,
+  })) {
+    if (skip > 0) {
+      skip--;
+      continue;
     }
-    const node = index.byId.get(id);
-    if (!node) return;
-    const contentId = trueSourceOf(index, id);
-    const content = index.byId.get(contentId) ?? node;
-    const isMirror = node.mirrorOf !== null;
-    const capped = isMirror && sourcesOnPath.has(contentId);
+    if (lines.length >= options.maxNodes) return { lines, truncated: true };
     lines.push({
-      id,
-      depth,
-      // MCP egress: redact spoiler runs to `[spoiler]` so the interior never
-      // enters the agent's context window. In-app copy/export read
-      // the raw node text, not this path.
-      text: redactSpoilers(content.text),
-      // `kind` outranks `isTask`. The renderer applies this tie-break,
-      // so the agent must see the same node the user does: an illegal pair from a
-      // raw PATCH or a stale client reads as a paragraph with no checkbox, never
-      // as a `- [ ]` to-do the app never draws.
-      isTask: content.kind === null ? content.isTask : false,
-      completed: content.completed,
-      locked: isNodeLocked(index, contentId),
+      id: node.id,
+      depth: path.length,
+      text: redactSpoilers(node.text),
+      // Match the renderer: prose wins over a conflicting checkbox flag.
+      isTask: node.kind === null && node.isTask,
+      completed: node.completed,
+      locked: isNodeLocked(index, node.id),
       bookmarked: node.bookmarkedAt !== null,
-      kind: content.kind,
+      kind: node.kind,
       mirrorOf: node.mirrorOf,
       capped,
     });
-    if (capped || depth + 1 > options.maxDepth) return;
-    const nextSources = new Set(sourcesOnPath);
-    nextSources.add(contentId);
-    for (const child of childrenOf(index, contentId)) {
-      visit(child.id, depth + 1, nextSources);
-    }
-  };
-
-  const roots =
-    rootId === null ? childrenOf(index, null).map((n) => n.id) : [rootId];
-  for (const id of roots) visit(id, 0, new Set());
-  return { lines, truncated };
+  }
+  return { lines, truncated: false };
 }
 
 /**
- * A clone of `index` with every node's `text` spoiler-redacted, rebuilt so all
+ * A read-only view with every node's `text` spoiler-redacted, rebuilt when needed so all
  * derived structure (children, links, mirrors) is consistent with the redacted
  * text. For the `export_opml` MCP tool, which serializes node text INSIDE the
  * shared `exportOpml` walk -- that walk must stay verbatim for the
@@ -1328,6 +1305,7 @@ export function flattenSubtree(
  * a redacted index rather than by touching the serializer.
  */
 export function redactSpoilerIndex(index: TreeIndex): TreeIndex {
+  if (![...index.byId.values()].some((n) => n.text.includes("|"))) return index;
   const safe = buildTreeIndex(
     [...index.byId.values()].map((n) => ({
       ...n,
@@ -1338,11 +1316,15 @@ export function redactSpoilerIndex(index: TreeIndex): TreeIndex {
   return safe;
 }
 
+export function outlineIndent(depth: number): string {
+  return depth > 32 ? `[depth ${depth}] ` : "  ".repeat(depth);
+}
+
 /** Render flattened lines as the agent-facing text outline. */
 export function formatOutlineLines(lines: ReadonlyArray<OutlineLine>): string {
   return lines
     .map((l) => {
-      const indent = "  ".repeat(l.depth);
+      const indent = outlineIndent(l.depth);
       const check = l.isTask ? (l.completed ? "[x] " : "[ ] ") : "";
       const meta: string[] = [`id: ${l.id}`];
       if (l.kind) meta.push(l.kind);
@@ -1369,41 +1351,84 @@ export interface SearchHit {
   path: string[];
 }
 
+export type ReadScope =
+  | string
+  | null
+  | { roots: string[]; dates: ReadonlyMap<string, string> };
+
+// A mirror of a Daily note is a reference on this day. Its children belong
+// to the source day, even when the range includes both dates.
+export function isDailyReference(scope: ReadScope, node: Node) {
+  return (
+    Predicate.isObject(scope) &&
+    node.mirrorOf !== null &&
+    scope.dates.has(node.mirrorOf)
+  );
+}
+
 /** DQL over spoiler-redacted content, in outline preorder. Each node ID appears
  * once, mirrors follow source content, and scope includes its root.
- * The offset counts matches, not nodes. Payload allocation stays page-bounded. */
+ * The path is borrowed until the next match. Count and compact reads need
+ * neither lock lookups nor copies of every hit's full breadcrumb trail. */
+export function* searchMatches(
+  index: TreeIndex,
+  query: string,
+  scope: ReadScope = null,
+  today = localDateKey(),
+) {
+  const parsed = parseFilterQuery(query);
+  const daily = Predicate.isObject(scope);
+  const allDaily = daily && query.trim() === "";
+  if (!allDaily && parsed.groups.length === 0) return;
+  // Redact the entire index BEFORE evaluating any condition, including tags,
+  // links, highlights, and content resolved through a mirror.
+  const safeIndex = redactSpoilerIndex(index);
+  for (const { node, path } of walkQueryNodes(
+    safeIndex,
+    daily ? scope.roots : scope,
+    {
+      includeRoot: true,
+      deduplicate: true,
+      // A relocated day owns its subtree even when nested under a selected day.
+      isHidden: (node, depth) => daily && depth > 0 && scope.dates.has(node.id),
+      isLeaf: (node) => isDailyReference(scope, node),
+    },
+  )) {
+    if (
+      !allDaily &&
+      !nodeMatches(parsed, node, safeIndex, queryOperators, today)
+    )
+      continue;
+    const day = daily ? scope.dates.get(path[0]?.id ?? node.id) : undefined;
+    yield { node, path, day };
+  }
+}
+
 export function searchNodes(
   index: TreeIndex,
   query: string,
   limit: number,
-  rootId: string | null = null,
+  scope: ReadScope = null,
   offset = 0,
   today = localDateKey(),
 ): SearchHit[] {
-  const parsed = parseFilterQuery(query);
   const hits: SearchHit[] = [];
-  if (parsed.groups.length === 0 || limit <= 0) return hits;
-  // Redact the entire index BEFORE evaluating any condition, including tags,
-  // links, highlights, and content resolved through a mirror.
-  const safeIndex = redactSpoilerIndex(index);
-  let skipped = 0;
-  for (const { node, path } of walkQueryNodes(safeIndex, rootId, {
-    includeRoot: true,
-    deduplicate: true,
-  })) {
-    if (!nodeMatches(parsed, node, safeIndex, queryOperators, today)) continue;
-    if (skipped++ < offset) continue;
+  if (limit <= 0) return hits;
+  for (const { node, path, day } of searchMatches(index, query, scope, today)) {
+    if (offset-- > 0) continue;
     hits.push({
       id: node.id,
       text: node.text,
       kind: node.kind,
       isTask: node.kind === null && node.isTask,
       completed: node.completed,
-      locked: isNodeLocked(safeIndex, node.id),
+      locked: isNodeLocked(index, node.id),
       mirrorOf: node.mirrorOf,
-      path: path.map((ancestor) => ancestor.text),
+      path: day
+        ? [day, ...path.slice(1).map((ancestor) => ancestor.text)]
+        : path.map((ancestor) => ancestor.text),
     });
-    if (hits.length >= limit) break;
+    if (hits.length >= limit) return hits;
   }
   return hits;
 }

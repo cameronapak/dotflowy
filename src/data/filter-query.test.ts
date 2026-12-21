@@ -13,12 +13,40 @@ import {
   parseFilterQuery,
   updateQueryFilter,
   tokenizeQuery,
+  walkQueryNodes,
 } from "./filter-query";
 import { buildTreeIndex, createNode, type Node } from "./tree";
 import { rowKeyFor } from "./visible-order";
 
 const index = (nodes: Node[]) => buildTreeIndex(nodes);
 const never = () => false;
+
+test("ordered roots expand a shared mirror source once and keep the first path", () => {
+  const roots = ["earlier", "later"];
+  const tree = index([
+    createNode({ id: "project" }),
+    createNode({ id: "task", parentId: "project" }),
+    ...roots.flatMap((id) => [
+      createNode({ id }),
+      createNode({ id: `mirror-${id}`, parentId: id, mirrorOf: "project" }),
+    ]),
+  ]);
+  let visits = 0;
+  const rows = walkQueryNodes(tree, roots, {
+    deduplicate: true,
+    isHidden(node) {
+      if (node.id === "task") visits++;
+      return false;
+    },
+  });
+  const paths = Array.from(rows, ({ node, path }) => [
+    ...path.map((n) => n.id),
+    node.id,
+  ]);
+  expect(visits).toBe(1);
+  expect(paths).toContainEqual(["earlier", "mirror-earlier", "task"]);
+  expect(paths).toContainEqual(["later", "mirror-later"]);
+});
 
 test.each<[string, boolean]>([
   ["release checklist", false],
