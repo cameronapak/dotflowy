@@ -49,14 +49,66 @@ const AMP_THREAD_URL =
 const GMAIL_THREAD_URL =
   /^https:\/\/mail\.google\.com\/mail\/u\/\d{1,3}\/#(?:inbox|all|sent|starred|important|archive)\/(?:[a-f0-9]{16}|[A-Za-z0-9_-]{20,128})$/;
 
-export const SOURCE_SERVICES = ["Amp", "Gmail"] as const;
+export const NAMED_SOURCE_SERVICES = ["Amp", "Gmail"] as const;
+export const SOURCE_SERVICES = [
+  ...NAMED_SOURCE_SERVICES,
+  "Web",
+  "Obsidian",
+  "Slack",
+] as const;
 export type SourceService = (typeof SOURCE_SERVICES)[number];
 export type SourceFact = { service: SourceService; linked: boolean };
+
+// Native schemes are command dispatchers. Match the entire action and parameter
+// set so callbacks, writes and duplicate parameters can't ride along with a link.
+function nativeSource(url: string): SourceService | undefined {
+  const [, action, query] =
+    /^(obsidian:\/\/open|slack:\/\/(?:channel|user|file))\?([a-z]+=[^&#]+(?:&[a-z]+=[^&#]+)?)$/.exec(
+      url,
+    ) ?? [];
+  if (!query) return undefined;
+  const params = new URLSearchParams(query);
+  if (action === "obsidian://open") {
+    const vault = params.get("vault");
+    const file = params.get("file");
+    if (!vault || params.size !== (file === null ? 1 : 2)) return undefined;
+    if (vault.includes("/") || /%(?![a-f\d]{2})/i.test(query)) return undefined;
+    for (const part of [vault, ...(file?.split("/") ?? [])]) {
+      if (
+        !part.trim() ||
+        /^\.{1,2}$/.test(part.trim()) ||
+        /[\\:\p{Cc}\p{Bidi_Control}\uFFFD]|%[a-f\d]{2}|&[^&]*=/iu.test(part)
+      )
+        return undefined;
+    }
+    return "Obsidian";
+  }
+  if (query.includes("%") || !/^T[A-Z0-9]+$/.test(params.get("team") ?? ""))
+    return undefined;
+  const id = params.get("id") ?? "";
+  if (action === "slack://channel" && /^[CGD][A-Z0-9]+$/.test(id))
+    return "Slack";
+  if (action === "slack://user" && /^[UW][A-Z0-9]+$/.test(id)) return "Slack";
+  if (action === "slack://file" && /^F[A-Z0-9]+$/.test(id)) return "Slack";
+  return undefined;
+}
 
 export function serviceForUrl(url: string): SourceService | undefined {
   if (AMP_THREAD_URL.test(url)) return "Amp";
   if (GMAIL_THREAD_URL.test(url)) return "Gmail";
-  return undefined;
+  // Reject ambiguous authorities and characters browsers silently strip or reinterpret.
+  if (/[\s\\\p{Cc}\p{Bidi_Control}]/u.test(url)) return undefined;
+  if (!/^https:\/\/[^/?#@%]+(?:[/?#]|$)/i.test(url)) return nativeSource(url);
+  try {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return undefined;
+    // A malformed direct link or a lookalike must not fall through as a Web link.
+    if (/(^|\.)(ampcode\.com|mail\.google\.com)(\.|$)/.test(parsed.hostname))
+      return undefined;
+    return "Web";
+  } catch {
+    return undefined;
+  }
 }
 
 const byLowerName = new Map<string, SourceApp>(

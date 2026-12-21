@@ -71,7 +71,7 @@ const SERVER_INSTRUCTIONS =
   "Read with get_outline / search_nodes — every line carries the node id the write tools need. " +
   "add_to_today and mirror_to_today are the fastest ways to put something on the user's daily note; " +
   'pass `timeZone` (e.g. "America/New_York") so an omitted `date` resolves to the user\'s own today. ' +
-  "Set `sourceApp` to the app you run in, not the model. When saving an original item, supply its exact private `sourceUrl` if known, otherwise just `sourceService` if known. Mirrors use the original note's source.";
+  "Set `sourceApp` to the app you run in, not the model. Supply the original item's exact `sourceUrl` if known: HTTPS from any site or a supported Obsidian or Slack navigation link. Without a link, use `sourceService` only for a listed service. Mirrors use the original note's source.";
 
 // JSON-RPC 2.0 error codes.
 const PARSE_ERROR = -32700;

@@ -334,15 +334,52 @@ test.describe("native WebMCP", () => {
 
       await execute("open_outline_node", { nodeId: "branch" });
       await expect(page).toHaveURL(`${origin}/branch`);
+      const sourceUrl =
+        "https://notes.example.org/design?section=one%20two#intro";
       const write = await execute("add_node", {
         expectedBranchId: observed.openBranch.id,
         text: "Through browser tools",
         sourceApp: "Codex",
+        sourceUrl,
       });
       expect(write.content[0].text).toContain("Added");
+      expect(JSON.stringify(write)).not.toContain(sourceUrl);
       await expect(
         page.getByText("Through browser tools", { exact: true }),
       ).toBeVisible();
+      const noteUrl =
+        "obsidian://open?vault=My%20Vault&file=Projects%2FBrief%23Scope";
+      const note = await execute("add_node", {
+        parentId: "branch",
+        text: "Review project notes",
+        sourceApp: "Muse",
+        sourceUrl: noteUrl,
+      });
+      expect(note.content[0].text).toContain("1 linked");
+      expect(JSON.stringify(note)).not.toContain(noteUrl);
+      await page.reload();
+      await context.route("https://notes.example.org/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "Original item" }),
+      );
+      await page.getByRole("button", { name: "Codex source actions" }).click();
+      const popup = page.waitForEvent("popup");
+      await page.getByRole("link", { name: "Open notes.example.org" }).click();
+      const opened = await popup;
+      await expect(opened).toHaveURL(sourceUrl);
+      expect(await opened.evaluate(() => document.referrer)).toBe("");
+      await opened.close();
+      // Chromium requests external navigation even without an installed handler.
+      const session = await context.newCDPSession(page);
+      await session.send("Page.enable");
+      const requests: string[] = [];
+      session.on("Page.frameRequestedNavigation", ({ url }) =>
+        requests.push(url),
+      );
+      await page.getByRole("button", { name: "Muse source actions" }).click();
+      await page.getByRole("link", { name: "Open in Obsidian" }).click();
+      await expect.poll(() => requests).toContain(noteUrl);
+      await session.detach();
+      await expect.poll(names).toContain("get_editor_context");
       await page.locator(".zoomed-title-text").focus();
       const beforeFocusedUpdate = (await inspect()).nodes;
       expect(

@@ -920,9 +920,25 @@ test("source overrides replace the whole inherited item, before any daily claim"
         ],
       },
       { text: "conversation" },
+      {
+        text: "note",
+        sourceUrl:
+          "obsidian://open?vault=My%20Vault&file=Projects%2FBrief%23Scope",
+      },
+      {
+        text: "channel",
+        sourceUrl: "slack://channel?team=T12345&id=C123ABC456",
+      },
+      { text: "dm", sourceUrl: "slack://user?id=U12345&team=T12345" },
+      { text: "file", sourceUrl: "slack://file?team=T12345&id=F12345" },
+      {
+        text: "issue",
+        sourceUrl:
+          "https://github.com/example/project/issues/42#issuecomment-12",
+      },
     ],
   });
-  expect(toolText(added)).toContain("3 linked, 1 service only");
+  expect(toolText(added)).toContain("8 linked, 1 service only");
   expect(JSON.stringify(added)).not.toContain(mail);
   const search = async (query: string) =>
     (
@@ -934,7 +950,10 @@ test("source overrides replace the whole inherited item, before any daily claim"
   ]);
   expect(await search("source:gmail -has:source-link")).toEqual(["label"]);
   expect(await search("source:amp")).toEqual(["conversation"]);
-  expect(await search("from:amp -source:gmail -source:amp")).toEqual([
+  expect(await search("source:web has:source-link")).toEqual(["issue"]);
+  expect(await search("source:obsidian")).toEqual(["note"]);
+  expect(await search("source:slack")).toEqual(["channel", "dm", "file"]);
+  expect(await search("from:amp -has:source-link -source:gmail")).toEqual([
     "alone",
     "independent",
   ]);
@@ -966,7 +985,8 @@ test("every node-creating tool requires sourceApp and stamps its canonical name"
     for (const field of ["sourceService", "sourceUrl"]) {
       const property = t.inputSchema.properties?.[field];
       expect(!!property).toBe(original);
-      if (original) expect(property.description).toContain("Gmail");
+      if (original && field === "sourceUrl")
+        expect(property.description).toContain("any site");
     }
   }
   // Published as "a listed app, or any name": the enum offers the logos.
@@ -1011,6 +1031,29 @@ test("every node-creating tool requires sourceApp and stamps its canonical name"
     ["Amp", url.replace("ampcode.com", "ampcode.com.example")],
     ["Amp", url.replace("ampcode.com", "user@ampcode.com")],
     ["Amp", url.slice(0, -1)],
+    [
+      "Muse",
+      "https://mail.google.com.example/mail/u/0/#inbox/0123456789abcdef",
+    ],
+    ["Muse", "https://mail.google.com/mail/u/0/#search/0123456789abcdef"],
+    ["Muse", "https://trusted.test@evil.test/item"],
+    ["Muse", "https://trusted.test\\@evil.test/item"],
+    ["Muse", "https://example.test/a\nb"],
+    ["Muse", "javascript:alert(1)"],
+    ["Muse", "data:text/html,hello"],
+    ["Muse", "file:///etc/passwd"],
+    ["Muse", "obsidian://new?vault=work&file=log&overwrite=true"],
+    ["Muse", "obsidian://open?vault=work&file=log&x-success=evil%3A%2F%2Fgo"],
+    ["Muse", "obsidian://open?vault=work&file=..%2Fsecret"],
+    ["Muse", "obsidian://open?vault=work&file=log&file=other"],
+    ["Muse", "obsidian://open?vault=work&file=%00"],
+    ["Muse", "obsidian://open?path=%2Fetc%2Fpasswd"],
+    ["Muse", "slack://share-file?team=T12345&id=F12345"],
+    ["Muse", "slack://channel?team=T12345&id=C12345&text=send"],
+    ["Muse", "slack://channel?team=T12345&id=F12345"],
+    ["Muse", "slack://channel@evil?team=T12345&id=C12345"],
+    ["Muse", "slack://channel?team=T12345&id=C12345#other"],
+    ["Muse", "http://example.test/item"],
   ] as const) {
     const rejected = await send({ text: "x", sourceApp, sourceUrl });
     expect(rejected.result.isError).toBe(true);

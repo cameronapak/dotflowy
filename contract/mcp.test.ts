@@ -109,6 +109,15 @@ test("the built CLI separates the creating app from the original service", async
     expect(JSON.parse(found.stdout).structuredContent.nodes).toMatchObject([
       { text: "Receipt" },
     ]);
+    const url = "https://team.slack.com/archives/C123/p1234567890123456";
+    const linked = await run("add", "Decision", "--source-url", url, "--yes");
+    expect(linked.stdout).toContain("1 linked");
+    expect(linked.stdout).not.toContain(url);
+    const web = await run("search", "source:web has:source-link");
+    expect(JSON.parse(web.stdout).structuredContent.nodes).toMatchObject([
+      { text: "Decision" },
+    ]);
+    expect(web.stdout).not.toContain(url);
   } finally {
     server.stop(true);
   }

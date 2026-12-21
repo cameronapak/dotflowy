@@ -52,7 +52,7 @@ import {
 import {
   collectUsedSources,
   serviceForUrl,
-  SOURCE_SERVICES,
+  NAMED_SOURCE_SERVICES,
   type SourceFact,
   SOURCE_APPS,
   knownCaptureSource,
@@ -742,13 +742,13 @@ const sourceAppField = Schema.Union([
 const itemFields = {
   sourceUrl: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description:
-      "Use the exact private Gmail thread URL or, in Amp, the current Amp conversation URL when it is the original item. Never guess from an ID, generate share links, change permissions or paste the URL into note text.",
+      "Use the original item's exact HTTPS link from any site, obsidian://open with vault and optional file, or slack://channel, slack://user or slack://file with team and id. Use HTTPS for Slack messages. Omit sourceService when linking. Gmail requires a direct mailbox thread and Amp requires the current conversation with sourceApp Amp. Never guess from an ID, generate share links, change permissions or paste the URL into note text.",
   }),
   sourceService: Schema.optionalKey(
-    Schema.NullOr(Schema.Literals(SOURCE_SERVICES)),
+    Schema.NullOr(Schema.Literals(NAMED_SOURCE_SERVICES)),
   ).annotate({
     description:
-      "Original service, e.g. Gmail for mail saved by Muse. Inferred from sourceUrl. If the service is known but no reliable URL is available, supply just the service.",
+      "Optional attribution for a listed service when no reliable URL is available. This list does not limit sourceUrl.",
   }),
 };
 const sourceFields = { sourceApp: sourceAppField, ...itemFields };
@@ -763,7 +763,7 @@ const resolveSource = Effect.fnUntraced(function* (
   const service = sourceUrl == null ? sourceService : serviceForUrl(sourceUrl);
   if (sourceUrl != null && !service)
     return yield* new ToolError({
-      reason: `${path}.sourceUrl: use a direct https://mail.google.com/mail/u/0/#inbox/<thread> or https://ampcode.com/threads/T-<uuid> URL, or omit it and supply sourceService.`,
+      reason: `${path}.sourceUrl: use HTTPS without credentials, obsidian://open (vault, optional file), or slack://channel, user or file (team and id). Gmail requires a direct mailbox thread and Amp requires https://ampcode.com/threads/T-<uuid>.`,
     });
   if (sourceService && service !== sourceService)
     return yield* new ToolError({
@@ -780,10 +780,14 @@ const originOf = (sourceApp: string) => knownSourceApp(sourceApp) ?? sourceApp;
 const sourcesFor = (
   { sourceService, sourceUrl }: SourceInput,
   nodeId: string,
-): SourceLink[] =>
-  sourceService
+): SourceLink[] => {
+  // Older tabs only decode Amp and Gmail. Infer new services from the URL on read.
+  if (sourceUrl && sourceService !== "Amp" && sourceService !== "Gmail")
+    return [{ nodeId, url: sourceUrl }];
+  return sourceService
     ? [{ nodeId, service: sourceService, url: sourceUrl ?? "" }]
     : [];
+};
 const sourceReceipt = (sources: SourceLink[]) => {
   if (!sources.length) return "";
   const linked = sources.filter((s) => s.url).length;

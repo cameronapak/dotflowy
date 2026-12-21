@@ -62,6 +62,7 @@ function ProvenanceMark({
   const { origin } = node;
   if (!origin) return null;
   const service = source?.service;
+  const native = service === "Obsidian" || service === "Slack";
   const dual = service && service.toLowerCase() !== origin.toLowerCase();
   const creatorQuery = `from:${sourceValue(origin)}`;
   const findLabel = `Find all notes from ${origin}`;
@@ -127,17 +128,21 @@ function ProvenanceMark({
           <a
             className={cn(
               buttonVariants({ variant: "ghost" }),
-              "min-h-9 justify-start rounded-xl pointer-coarse:min-h-11",
+              "h-auto min-h-9 max-w-full justify-start rounded-xl wrap-anywhere whitespace-normal pointer-coarse:min-h-11",
             )}
             href={source.url}
-            target="_blank"
+            target={native ? undefined : "_blank"}
             rel="noopener noreferrer"
             onClick={() => setOpen(false)}
           >
             <ExternalLinkIcon aria-hidden="true" />
-            {service === "Gmail"
-              ? "Open email in Gmail"
-              : "Open original conversation"}
+            {native
+              ? `Open in ${service}`
+              : service === "Gmail"
+                ? "Open email in Gmail"
+                : service === "Web"
+                  ? `Open ${new URL(source.url).host}`
+                  : "Open original conversation"}
           </a>
         )}
         {dual ? (

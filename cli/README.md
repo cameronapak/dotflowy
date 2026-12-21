@@ -240,6 +240,10 @@ Commands that create nodes (`add`, `subtree`, `today`, `mirror`, `mirror-today`,
 terminal icon. An agent driving the CLI should name its own app with
 `--source-app "Claude Code"`. Raw `call` requires `sourceApp` in its arguments.
 
+Use `--source-url "$ITEM_URL"` with the exact HTTPS link from any site, such as a GitHub issue or a Slack message. Omit `--source-service` when linking. Use a web URL without credentials. Search with `dotflowy search 'has:source-link'` across all sources or `source:web` for sites other than Gmail and Amp.
+
+Native links can open Obsidian vaults and notes (`obsidian://open` with `vault` and optional `file`) or Slack channels, direct messages and files (`slack://channel`, `slack://user`, `slack://file` with `team` and `id`). Quote the whole link so the shell preserves `&`. Search native links with `source:obsidian` or `source:slack`. Use the HTTPS permalink for an individual Slack message.
+
 For an Amp note, pass `--source-app Amp --source-url "$THREAD_URL"` only when
 Amp provides the exact `https://ampcode.com/threads/T-<uuid>` conversation URL.
 Omit the URL otherwise. The link stays separate from the note text and does
