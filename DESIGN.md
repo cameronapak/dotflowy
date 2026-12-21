@@ -68,13 +68,19 @@ components:
 
 ## Overview
 
-The outline is the page. A reader should see their words, where they are in the tree and how to get back, in that order. Keep writing space open. Put occasional actions in a menu near their target and keep the same action reachable by keyboard.
+The outline is the page. People come here to finish a thought. Let them see their words first, where they are in the tree second, and how to get back third.
+
+Before adding a control, ask: what did the writer just do that makes this useful now? When they finish, give the space back. Put occasional actions in a menu near their target and keep the same action reachable by keyboard. If their words are at risk, say so even if it breaks the quiet.
 
 This guide covers the app. The [brand guide](https://dotflowy.com/brand-guide) covers the public identity. The tokens above describe the default theme and shared measurements. Use the live variables in [styles.css](./src/styles.css) and the [shared controls](./src/components/ui/) in code. When those defaults change, update the matching tokens here and run `npx @google/design.md lint DESIGN.md` ([format specification](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)).
 
+Start with the [shared control catalog](./src/components/ui/INDEX.md). Use `ResponsiveMenu` when the same action needs a desktop dropdown and a phone sheet. Before adding a variant, compare the same task on both devices at rest, in use and after dismissal. Include failure and recovery if the action changes writing. Record what must stay true in this guide and keep the examples with the change.
+
 ## Colors
 
-Use `background` and `foreground` for reading, `muted-foreground` for supporting detail, `accent` for quiet menu highlights and `primary` with `primary-foreground` for the main action. A theme's loudest color should never fill every hovered row. Use the app's derived roles rather than copying colors from a [theme](./src/themes.css).
+Change the theme without changing what draws the eye first. Use `--background` and `--foreground` for reading, `--muted-foreground` for supporting detail and `--primary` with `--primary-foreground` for the main action.
+
+A bright primary can work on a button and still be wrong for a line of text. Use the app's derived roles rather than copying colors from a [theme](./src/themes.css): `--link` for links, `--primary-ink` for text in node-link chips, `--accent` for quiet menu highlights and `--chrome-selected` for selection on a Soft surface.
 
 Keep Mountain Lake visible behind the outline without letting the image determine text or control contrast. Check the lightest and darkest parts of the image. Pair a highlight swatch with its color name and a selected state with a visible mark or fill and an accessible state.
 
@@ -98,7 +104,7 @@ Use **Soft** for raised controls. One container paints the surface and casts `--
 - Dark: mix 10% foreground into the background in sRGB, then 12% foreground into that raised surface for selection. This keeps three visible levels even on black.
 - Phone menus use the theme popover in light mode and the raised surface in dark mode. Dim the page behind the sheet without blurring it. Preserve a visible edge in increased contrast and forced colors, where shadows may disappear.
 
-Glass made opening More stutter. In [throttled Chromium](./docs/adr/0076-mobile-navigation-dock.md), the original glass implementation missed 25 frames versus 6 for solid controls at 3× CPU slowdown. A separate Glisse trial still dropped frames. These were simulated conditions, not a phone benchmark. Soft is the only navigation style, including where older class names still say `glass`.
+[Soft is the only navigation style](./docs/adr/0076-mobile-navigation-dock.md), even where older class names still say `glass`.
 
 ## Shapes
 
@@ -114,7 +120,25 @@ Keep scrolling and text entry responsive while controls change. The touch select
 
 Use sentence case and name the outcome: “Show in outline”, “Back to search”, “Report a bug”. Give empty states a way out. For a filter with no matches, show what removing a condition would reveal and offer to clear it. For recent edits show relative time with the exact date and time available on hover. A source app identifies where a node originated. It cannot tell us who edited it last.
 
+### When writing is at risk
+
+Keep ordinary saves silent. Seeing text in the outline doesn't mean the server saved it. Never infer save status from the connection or show a permanent sync indicator.
+
+Say what happened, where the words are and what the writer can do next. Keep one [recovery notice](./src/data/save-failure.ts) available while a draft needs attention. Never promise a copy you don't have.
+
+| What the editor knows                              | What to say and offer                                                                                                                                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The device holds a draft                           | “Your text is on this device.” Offer [Review](./src/components/recovery-drafts.tsx), then Copy or Save as new bullet. Explain that the new bullet goes at the bottom of Home and leaves the original alone. |
+| Only this tab holds the draft                      | “Copy your text before closing this tab. Device storage is unavailable.”                                                                                                                                    |
+| The edit was undone and there's no draft to review | “Your recent edits were undone. Check your connection and try again.”                                                                                                                                       |
+
 ## Components
+
+### Writing and selecting
+
+On desktop, a caret is enough for typing. Show formatting when someone selects words. On touch, use the space above the software keyboard for editing actions. Replace those actions with formatting while words are selected. When the keyboard closes, hide the strip even if the bullet still has focus. Screen width alone can't tell you when to show it.
+
+Teach one useful next move when the writer can use it. While selecting bullets, keep the row under the finger and show the count, “Tap bullets to add” and Done. Done removes the hint and controls without opening the keyboard. Keep an alternative to swiping in plain sight: Select in the editing strip.
 
 ### Node actions
 
@@ -136,5 +160,6 @@ Separate bugs from ideas. Every plan can report a bug without a subscription pro
 
 - Check Home, a deep path and a zoomed note at 1128 × 657. Tab through the toolbar and open a menu. Keep focus visible and return it to the trigger on dismissal.
 - Try Find at 390px wide with filters open, empty results and a long list. At 466 × 288, check that the keyboard leaves the current row and sheet actions reachable. Avoid fixed heights based only on the unoccluded screen.
-- Compare default light, dark and Mountain Lake at small and large reading sizes. Check hover, selection, focus and disabled states. Don't depend on a shadow, blur or color alone to distinguish them.
+- Compare the same wrapped, nested bullet with a link, tag and highlight at rest, selected and under an open menu. Try default light and dark, Mountain Lake and a vivid custom theme with different primary and accent colors at small and large reading sizes.
+- Check hover, selection, focus and disabled states. Don't depend on a shadow, blur or color alone to distinguish them.
 - Try reduced motion, reduced transparency, increased contrast and forced colors. Check touch and the installed title bar on real devices before drawing conclusions from emulation.
