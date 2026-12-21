@@ -228,6 +228,10 @@ test("the creator and original service chips find different notes, including a m
   const trigger = page
     .locator('li[data-node-id="mirror"]')
     .getByRole("button", { name: "Muse source actions" });
+  await expect(trigger).toHaveAccessibleDescription(/Source link available/);
+  await expect(
+    page.getByRole("button", { name: "Claude source actions" }),
+  ).not.toHaveAccessibleDescription(/Source link available/);
   await trigger.press("Enter");
   await expect(
     page.getByRole("link", { name: "Open email in Gmail" }),

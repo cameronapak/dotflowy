@@ -91,18 +91,20 @@ function ProvenanceMark({
         openOnHover
         delay={350}
         closeDelay={150}
-        className="touch-hitbox flex cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        className="touch-hitbox flex cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring pointer-fine:before:min-h-6"
         ref={trigger}
         aria-label={
           source?.url || dual ? `${origin} source actions` : findLabel
         }
-        aria-description={label}
+        aria-description={
+          source?.url ? `${label} · Source link available` : label
+        }
         onClick={(event) => event.stopPropagation()}
       >
         <span
           role="img"
           className={cn([
-            "inline-flex shrink-0 items-center justify-center",
+            "relative inline-flex shrink-0 items-center justify-center",
             mark.fullTone ? "text-foreground" : "text-muted-foreground",
             // Row vertical alignment is the shared `.outline-row [data-origin]`
             // rule (scales with reading size); only fix the box size.
@@ -114,6 +116,12 @@ function ProvenanceMark({
           data-origin={node.origin}
         >
           <SourceAppGlyph mark={mark} placement={placement} />
+          {source?.url && (
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.75 h-0.5 w-3 origin-bottom scale-y-75 rounded-full bg-muted-foreground"
+            />
+          )}
         </span>
       </PopoverTrigger>
       <PopoverContent
