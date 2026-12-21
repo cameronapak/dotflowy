@@ -24,7 +24,7 @@ export default defineConfig({
     allowedHosts: [".onamp.dev"],
   },
   plugins: [
-    // Same archive the in-app dialog uses (ADR 0046). packageVersion is the
+    // Same archive the in-app dialog uses. packageVersion is the
     // ROOT app's version — landing's own package.json is unrelated.
     changelogPlugin({
       dir: join(rootDir, "changelog"),

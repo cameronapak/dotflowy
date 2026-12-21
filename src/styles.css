@@ -14,7 +14,7 @@
   --google-blue: #1976d2;
 }
 
-/* Allo font experiment (ADR 0104): Allo, SIL OFL 1.1, by Josh Puckett.
+/* Allo font experiment: Allo, SIL OFL 1.1, by Josh Puckett.
    Optical size is fixed at Text; weight and roundness stay variable. Split by
    script so a page downloads only the files its text needs. The ranges match
    scripts/allo-subsets.sh. Where ranges overlap, the face declared last wins,
@@ -168,11 +168,11 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  /* 0.55, not shadcn's 0.556: 4.5:1 on this background (ADR 0082). */
+  /* 0.55, not shadcn's 0.556: 4.5:1 on this background. */
   --muted-foreground: oklch(0.55 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  /* 0.56, not shadcn's 0.577: 4.5:1 on this background (ADR 0082). */
+  /* 0.56, not shadcn's 0.577: 4.5:1 on this background. */
   --destructive: oklch(0.56 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
@@ -191,7 +191,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  /* Outline ink (ADR 0082): bullet dots, quote bars, paragraph glyphs. The
+  /* Outline ink: bullet dots, quote bars, paragraph glyphs. The
    * default theme keeps its historical accent-foreground; any other theme
    * draws them from foreground, since shadcn pairs accent-foreground with
    * accent, not with the page background. */
@@ -241,7 +241,7 @@
 }
 
 /*
- * Blended accents (ADR 0082): tags, highlights, mirror rings, links, and the
+ * Blended accents: tags, highlights, mirror rings, links, and the
  * selected Bible-ref atom, in every theme. Each palette color is ONE
  * mid-lightness hue. A fill keeps a small share of it and takes the rest from
  * the page background; an ink keeps a larger share and takes the rest from the
@@ -400,7 +400,7 @@
       color-mix(in oklab, var(--hue-pink) var(--tag-ink-mix), var(--foreground))
       clamp(var(--ink-l-min), l, var(--ink-l-max)) c h
   );
-  /* Node mirrors (ADR 0022) and links lean toward the foreground, so they
+  /* Node mirrors and links lean toward the foreground, so they
      keep 3:1 and 4.5:1 against any background. */
   --mirror-source: color-mix(in oklab, var(--hue-blue) 75%, var(--foreground));
   --mirror-instance: color-mix(
@@ -441,7 +441,7 @@
 :root.themed.themed {
   --popover: color-mix(in oklab, var(--background), white 55%);
   --popover-foreground: var(--foreground);
-  /* A two-color custom theme (ADR 0088) sets accent-source to its second
+  /* A two-color custom theme sets accent-source to its second
      color; every other theme keeps primary. */
   --accent: color-mix(
     in oklab,
@@ -507,7 +507,7 @@
   --destructive-l-max: 1;
 }
 
-/* A custom theme (ADR 0088). color-theme.ts injects its colors, light and
+/* A custom theme. color-theme.ts injects its colors, light and
    dark, as `:root.theme-custom` rules; its primary already reads with its own
    text, so the clamp is open, and links follow it unless a second color
    sets link-source. */
@@ -517,7 +517,7 @@
   --link-source: var(--primary-raw);
 }
 
-/* The custom theme's Page slider (ADR 0088): a quiet track filled with
+/* The custom theme's Page slider: a quiet track filled with
    primary up to --fill, and a thumb drawn like the switch thumbs. */
 .custom-theme-range {
   appearance: none;
@@ -605,7 +605,7 @@
   }
 }
 
-/* ADR 0092: only an active installed-PWA overlay shares the native row.
+/* only an active installed-PWA overlay shares the native row.
  * CSS environment values update with the browser's control geometry. */
 @media (display-mode: window-controls-overlay) {
   /* Settings, auth, loading and the narrow toolbar keep a separate drag strip.
@@ -792,7 +792,7 @@ body:has(.outline-shell) {
 
 @media (pointer: coarse) {
   /* Together with the 50vh bottom margin, keep a viewport of scrollable
-     content even on short lists so the selection bar can anchor rows (ADR 0099). */
+     content even on short lists so the selection bar can anchor rows. */
   .outline-scroll > [role="region"] {
     min-height: 50vh;
   }
@@ -919,7 +919,7 @@ body:has(.outline-shell) {
   }
 }
 
-/* ADR 0076: the narrow-screen toolbar. */
+/* the narrow-screen toolbar. */
 .mobile-glass-header {
   position: sticky;
   top: 0;
@@ -1056,7 +1056,7 @@ body:has(.outline-shell) {
   outline: none;
 }
 
-/* ADR 0066: the narrow-screen sheet floats 8px above the visible viewport's
+/* the narrow-screen sheet floats 8px above the visible viewport's
    bottom edge with every corner rounded, and only its content scrolls.
    menu-sheet-content.tsx sets the space a docked keyboard covers below it and
    the visible top, so a panned or shrunken viewport keeps the whole sheet in
@@ -1167,7 +1167,7 @@ body:has(.outline-shell) {
 }
 
 /*
- * Indent guides (ADR 0093). Every ancestor of a row is an expanded parent in
+ * Indent guides. Every ancestor of a row is an expanded parent in
  * view, so a row at depth d paints one faint line per ancestor level in its own
  * indent gutter. Rows stack flush, so a level's segments join into one line
  * that runs exactly as long as that ancestor's visible subtree, and breaks at
@@ -1249,7 +1249,7 @@ body:has(.outline-shell) {
   background: var(--row-hover);
 }
 
-/* Swipe to select (ADR 0099, use-row-swipe.ts). Rows keep vertical
+/* Swipe to select (use-row-swipe.ts). Rows keep vertical
    scrolling and pinch zoom; horizontal touch moves belong to the swipe. The
    offset applies only during the gesture, so idle rows create no containing
    block for fixed descendants. */
@@ -1288,7 +1288,7 @@ body:has(.outline-shell) {
   }
 }
 
-/* Selection circles (ADR 0099, after Craft): while a selection is open, every row shows a
+/* Selection circles (after Craft): while a selection is open, every row shows a
    circle at its right end, filled on selected rows. Tapping a row already
    adds it, so the circles only make that visible. The circle takes the
    chevron's place. */
@@ -1345,15 +1345,14 @@ body:has(.outline-shell) {
 }
 
 /*
- * Trailing node decoration zone (Seam F `*:after-text`, ADR 0031 -- the
- * anti-ugly node budget). A plugin's rich decorations render at the row's
- * trailing edge, but the core caps how much of the bullet they may occupy:
+ * Trailing node decorations (Seam F `*:after-text`). The core limits how
+ * much space a plugin can occupy at the trailing edge of a bullet:
  * `--node-deco-budget` clips the zone and a trailing fade + overflow affordance
  * signal "more". Freedom is capped by SPACE, not vocabulary, so the outline
  * surface can't be crowded out no matter what a (trusted, compiled-in) plugin
  * renders. Spans (valid in both the `<li>` row and the phrasing-only `<h2>`
  * title), laid out flex. The overflow boolean comes from one ResizeObserver in
- * NodeDecorations.tsx -- never measured per scroll frame (ADR 0019 / ADR 0014).
+ * NodeDecorations.tsx -- never measured per scroll frame.
  */
 :root {
   --node-deco-budget: 200px;
@@ -1436,7 +1435,7 @@ h2 span.protection-indicator {
  * Completion fade. A row is faded when it's completed or sits under something
  * completed (data-faded set in OutlineRow). Opacity lives on the row, NOT on
  * .outline-node, so it never nests with descendant rows -- one uniform fade
- * level at any depth, never compounding. See ADR 0002.
+ * level at any depth, never compounding.
  */
 .outline-row[data-faded="true"] {
   opacity: 0.4;
@@ -1446,7 +1445,7 @@ h2 span.protection-indicator {
  * Tag-filter context dim. While a tag filter is active, a row that's only on
  * screen as ancestor context for a match below it (not itself a match) is
  * dimmed so the actual matches read as the foreground. Same opacity lever as
- * the completion fade, on the row. See ADR 0015.
+ * the completion fade, on the row.
  */
 .outline-row[data-context="true"] {
   opacity: 0.45;
@@ -1482,10 +1481,10 @@ h2 span.protection-indicator {
 }
 
 /*
- * Spotlight focus mode (ADR 0033). `spotlight-on` on <body> = mode enabled; the
+ * Spotlight focus mode. `spotlight-on` on <body> = mode enabled; the
  * dim itself is PURE CSS. While a bullet caret is focused (`:has(.node-text:
  * focus)`) every content row drops to 0.3, and the focused row -- and ONLY it
- * (`:focus-within`) -- stays full. Single-node by design (ADR 0033): dimmed
+ * (`:focus-within`) -- stays full. Single-node by design: dimmed
  * context is still legible. At rest (nothing focused) `:has` fails, so the whole
  * outline is full -- which also means node-selection mode (no caret) never dims.
  * `spotlight-fade` (present only after a pointer interaction) eases the change;
@@ -1585,7 +1584,7 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * Node multi-selection slab (ADR 0018). A contiguous run of selected sibling
+ * Node multi-selection slab. A contiguous run of selected sibling
  * roots + their subtrees reads as ONE rounded block. Each selected ROOT's `<li>`
  * is tinted full width -- the background sits behind the whole subtree (the row
  * and every descendant row nested inside the same `<li>`), so descendants need
@@ -1613,7 +1612,7 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * Revealed-spoiler tint (ADR 0043). A spoiler run under the caret unfolds to
+ * Revealed-spoiler tint. A spoiler run under the caret unfolds to
  * `||interior||`; the container wears the SAME theme-aware 10%-primary fill as
  * the multi-selection slab above, so an open spoiler reads clearly in both
  * themes (a near-white `bg-muted` washed out on the light page). The rest of the
@@ -1626,12 +1625,12 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * Node mirrors (ADR 0022, slice 1d). A mirror INSTANCE and its SOURCE each wear a
+ * Node mirrors. A mirror INSTANCE and its SOURCE each wear a
  * thin colored ring, revealed only while the caret is within
  * (:focus-within) -- so a mirror-free outline, and an idle mirror, look exactly as
  * before. Source hue vs instance hue tells the original apart from its live
  * copies; a capped row (a cycle) reuses the instance hue. Pure CSS keyed off the
- * row's `data-mirror`, zero JS -- the tag-color ethos (ADR 0007). The ring sits on
+ * row's `data-mirror`, zero JS -- the tag-color ethos. The ring sits on
  * `.outline-row` (the flex line), so depth indentation already offsets it.
  */
 .outline-node[data-mirror] > .outline-row {
@@ -1661,12 +1660,11 @@ body.drag-selecting [data-selection-menu] {
 .collapse-toggle {
   position: absolute;
   /* Centers the 16px box 8px left of the row, on the parent's bullet axis, so
-     the chevron sits on its indent guide (ADR 0093). */
+     the chevron sits on its indent guide. */
   left: -16px;
   /* Absolutely positioned, so it aligns via `top` (not margin) -- but to the
      same text optical center as the bullet, scaling with the reading size. The
-     24px box centers the chevron, so top = optical center - half the box
-     (ADR 0029). */
+     24px box centers the chevron, so top = optical center - half the box. */
   top: calc(var(--reading-line-box) / 2 - 6.25px);
   width: 16px;
   height: 24px;
@@ -1727,7 +1725,7 @@ body.drag-selecting [data-selection-menu] {
  * its box when hidden, so the reveal never reflows the text. Not a Tab stop:
  * Tab indents, and Mod+Shift+. opens the same menu from the keyboard. Coarse
  * pointers use the `/` palette instead, because the chevron owns the row's
- * right edge there (ADR 0029).
+ * right edge there.
  */
 .node-actions-trigger {
   flex: none;
@@ -1815,7 +1813,7 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * A paragraph's glyph (ADR 0045): the align-left mark standing exactly where the
+ * A paragraph's glyph: the align-left mark standing exactly where the
  * dot would, inside the same 16px `.bullet` button. The button carries the
  * optical alignment (`.outline-row .bullet` margin-top) and the flex centering,
  * so the glyph's box center lands on the dot's -- the K constant needs no
@@ -1880,12 +1878,12 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * A quote's bar (ADR 0079): it replaces the dot inside the same `.bullet`
+ * A quote's bar: it replaces the dot inside the same `.bullet`
  * button, so it is the zoom and drag target. The button stretches over the
  * quote's own line boxes -- the 3px margins match `.node-text`'s 3px padding --
  * so the bar is exactly as tall as the quotation, and children (sources,
  * commentary) stay outside it. Width is untouched: 16px on fine pointers, 24px
- * on coarse, so the bar never crowds the chevron or the caret (ADR 0029). This
+ * on coarse, so the bar never crowds the chevron or the caret. This
  * selector (0,3,0) outranks both the base optical margin and the coarse
  * `.outline-row .bullet` override, which a stretched box does not need.
  */
@@ -1955,7 +1953,7 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * Leading-decoration vertical alignment (ADR 0029). Every glyph/pill before the
+ * Leading-decoration vertical alignment. Every glyph/pill before the
  * text aligns to the text's OPTICAL center (its x-height midline), NOT the
  * geometric line-box center -- text mass sits low in the line box, so pure
  * geometric centering reads ~2.5px high (measured, near-constant across sizes).
@@ -1969,7 +1967,7 @@ body.drag-selecting [data-selection-menu] {
 }
 
 /*
- * Source marks (ADR 0081) are logos, not dots: they read as centered on the
+ * Source marks are logos, not dots: they read as centered on the
  * CAP height, not the x-height, or they look ~1.5px low and dip under the
  * baseline. The 18px box centers 1.5px above the bullet's optical line:
  * K = 4.25 + 1 (half the extra 2px of box) + 1.5 (cap vs x-height center).
@@ -2015,7 +2013,7 @@ button > [data-origin] {
 }
 
 /*
- * Coarse-pointer touch targets (ADR 0029). On touch the bullet's tap target was
+ * Coarse-pointer touch targets. On touch the bullet's tap target was
  * only 16px wide (the touch-hitbox expands height to 44px but leaves width at
  * the control's size). Grow the bullet box + dot toward a comfortable ~24px --
  * a full 44px WIDTH would overlap the chevron and text caret (see the
@@ -2035,7 +2033,7 @@ button > [data-origin] {
   }
   /* The box grew 8px, so the dot centers 4px lower in it -- K rises 4.25->8.25
      (desktop K + boxGrowth/2) to keep the dot on the SAME text optical center as
-     the fine-pointer bullet while still scaling (ADR 0029). MUST be
+     the fine-pointer bullet while still scaling. MUST be
      `.outline-row .bullet` (0,1,1), not `.bullet` (0,1,0): the base optical-align
      rule is `.outline-row .bullet` and a media query adds NO specificity, so a
      bare `.bullet` here silently loses to it and the coarse offset never lands. */
@@ -2057,7 +2055,7 @@ button > [data-origin] {
 
   /*
    * Checkbox: the same ~24px coarse target as the bullet, but bought with the
-   * touch-hitbox width opt-in rather than by growing the box (ADR 0029). The
+   * touch-hitbox width opt-in rather than by growing the box. The
    * bullet's box is invisible -- only the 9px dot shows -- so growing it 16->24
    * is free. The checkbox's box IS the drawn control, so growing it would fatten
    * the glyph, shrink the check's fill ratio, shove the text over (it floats),
@@ -2089,7 +2087,7 @@ button > [data-origin] {
   }
 
   /*
-   * Right-edge chevron (ADR 0029, Workflowy-mobile parity). CSS-only relocation:
+   * Right-edge chevron (Workflowy-mobile parity). CSS-only relocation:
    * the same absolutely-positioned .collapse-toggle flips from the left gutter
    * (left:-16px) to the row's right edge. Because <li> is width:100% with depth
    * as paddingInlineStart, right:0 lands on the viewport edge at every depth --
@@ -2134,8 +2132,7 @@ button > [data-origin] {
   }
 
   /*
-   * Reserve the chevron column for the trailing decoration zone (ADR 0031 x
-   * ADR 0029). On coarse the chevron flips to `right:0` and is `position:
+   * Reserve the chevron column for the trailing decoration zone. On coarse the chevron flips to `right:0` and is `position:
    * absolute` (out of the flex flow), so `.node-deco` -- which hugs the row's
    * trailing edge via `margin-inline-start:auto` -- would otherwise extend the
    * full content width and render a decoration directly UNDER the chevron. Any
@@ -2183,20 +2180,20 @@ button > [data-origin] {
    stays 16px there and only its touch-hitbox ::before widens. */
 
 /* The mirror badge is a 20px (`h-5`) bordered pill; K=5.25px aligns it to the
-   text optical center while scaling with the reading size (ADR 0029). */
+   text optical center while scaling with the reading size. */
 .outline-row .mirror-badge {
   margin-top: calc(var(--reading-line-box) / 2 - 5.25px);
 }
 
 /* The daily date badge is a 20px (`h-5`) pill; K=6.25px aligns it to the text
-   optical center while scaling with the reading size (ADR 0029). The week badge
+   optical center while scaling with the reading size. The week badge
    (issue #271) is the same pill, so it shares the nudge. */
 .outline-row [data-daily-date],
 .outline-row [data-daily-week] {
   margin-top: calc(var(--reading-line-box) / 2 - 6.25px);
 }
 
-/* A zoomed paragraph's glyph (ADR 0045). Deliberately inert -- there is no
+/* A zoomed paragraph's glyph. Deliberately inert -- there is no
    zoom target on the title -- and sized to the same 20px box as the title
    checkbox so it inherits that control's proven optical nudge below. */
 .title-paragraph {
@@ -2239,7 +2236,7 @@ h2.zoomed-title .row-body > .title-paragraph {
   margin-right: 0;
 }
 
-/* A zoomed quote's bar (ADR 0079), hung the same way as the paragraph mark:
+/* A zoomed quote's bar, hung the same way as the paragraph mark:
    inside a carved gutter on narrow screens, outdented into the margin on wide
    ones. It spans the title's lines, not a fixed glyph box. */
 .title-quote {
@@ -2312,7 +2309,7 @@ h2.zoomed-title .row-body > .title-quote {
 }
 
 /*
- * Reading size (ADR 0029). One lever scales the outline's body text and,
+ * Reading size. One lever scales the outline's body text and,
  * proportionally, the zoomed page title. Driven by `data-text-size` on <html>
  * (text-size-provider.tsx + the no-flash script in __root.tsx); absent = the
  * 17px default baseline. The old default was the inherited 16px with tight
@@ -2320,14 +2317,14 @@ h2.zoomed-title .row-body > .title-quote {
  */
 :root {
   --reading-font-size: 17px;
-  /* ADR 0069: minimum row width once indentation would otherwise squeeze it.
+  /* minimum row width once indentation would otherwise squeeze it.
      The viewport cap preserves the 16px mobile gutters. */
   --outline-node-min-width: min(288px, calc(100vw - 2rem));
   /* The first-line box height (font-size x line-height). Leading decorations
      center on it via `calc(var(--reading-line-box) / 2 - Kpx)` so their vertical
      offset tracks the reading size instead of a margin frozen at the old 16px
      line -- K is each glyph's historical default nudge, so DEFAULT is unchanged
-     and only the scaling is added (ADR 0029). */
+     and only the scaling is added. */
   --reading-line-box: calc(var(--reading-font-size) * 1.5);
 }
 :root[data-text-size="small"] {
@@ -2397,8 +2394,8 @@ h2.zoomed-title .row-body > .title-quote {
   display: inline-block;
 }
 
-/* Quick-add has no bullet column, so a quote draws its bar on the text itself
-   (ADR 0079). The marker renders as a folded atom or, near the caret, as
+/* Quick-add has no bullet column, so a quote draws its bar on the text itself.
+   The marker renders as a folded atom or, near the caret, as
    revealed `.quote-marker-reveal` text; either one leads the line. */
 .quick-add-editor .node-text:has(> .quote-marker, > .quote-marker-reveal) {
   padding-inline-start: 12px;
@@ -2479,9 +2476,9 @@ h2.zoomed-title .row-body > .title-quote {
 /* Once BORN, the node's before-text slots (Seam F -- the todos checkbox) render
    inline ahead of the text, mirroring the list row / zoomed title. Lay the
    surface out as a flex row so the checkbox sits beside the text and the
-   contentEditable takes the remaining width (ADR 0049 inline-decoration flow).
+   contentEditable takes the remaining width (inline-decoration flow).
    The 6px gap is load-bearing, not just rhythm: it's the clearance the coarse
-   checkbox tap target's 4px arm is sized against (ADR 0029 -- see the
+   checkbox tap target's 4px arm is sized against (see the
    `.checkbox.touch-hitbox::before` note). Below 4px the checkbox starts eating
    clicks meant for the capture text. Keep it in step with the list row's 6px. */
 .quick-add-editor {
@@ -2495,7 +2492,7 @@ h2.zoomed-title .row-body > .title-quote {
   min-width: 0;
 }
 
-/* --- Drag to reorder (ADR 0010) --- */
+/* --- Drag to reorder --- */
 
 /* While a drag is live: a grab cursor everywhere, and no accidental text
    selection as the pointer sweeps across rows. */
@@ -2831,7 +2828,7 @@ body.dragging-active * {
 }
 
 .zoomed-title-text {
-  /* Scales with the reading-size lever (ADR 0029). 1.4x the body size keeps the
+  /* Scales with the reading-size lever. 1.4x the body size keeps the
      title ~24px at the default (17px) -- its historical value -- while tracking
      Small/Large so the title never dwarfs or drowns in the body text. */
   font-size: calc(var(--reading-font-size) * 1.4);
@@ -2847,7 +2844,7 @@ body.dragging-active * {
 
 /* A completed zoom root shows full completed styling: line-through (from the
    shared .node-text rule) plus the fade. The title is an <h2>, not an
-   .outline-row, so it needs its own fade. See ADR 0002 decision 6. */
+   .outline-row, so it needs its own fade. */
 .zoomed-title-text[data-completed="true"] {
   opacity: 0.4;
 }
@@ -2950,7 +2947,7 @@ h2.zoomed-title .row-body > .title-number {
 }
 
 /* Only the selection pill moves across a day switch; sticky chrome must not
-   inherit the outgoing page's vertical scroll or scale (ADR 0054). */
+   inherit the outgoing page's vertical scroll or scale. */
 .week-calendar-selection-slide {
   animation: week-calendar-selection-slide 0.2s cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -3022,7 +3019,7 @@ h2.zoomed-title .row-body > .title-number {
   }
 }
 
-/* Rich links (ADR 0005, bracket reveal). A link FOLDS to a clean <a> with a
+/* Rich links (bracket reveal). A link FOLDS to a clean <a> with a
    leading site favicon and a trailing edit pencil when the caret isn't on it;
    when the caret is within/adjacent, the BRACKETS appear around the editable
    label but the URL stays folded behind a `(✎)` chip -- the raw url never
@@ -3069,7 +3066,7 @@ h2.zoomed-title .row-body > .title-number {
   @apply bg-muted;
 }
 
-/* Title-unfurl loading state (ADR 0016). While a just-pasted bare-url link's
+/* Title-unfurl loading state. While a just-pasted bare-url link's
    title is being fetched, the <a> wears `.link-unfurling`: the favicon slot
    becomes a spinner (same em box, so nothing shifts), the url label stays and
    the link stays clickable. A transient class applied imperatively by the links
@@ -3105,7 +3102,7 @@ h2.zoomed-title .row-body > .title-number {
   }
 }
 
-/* The edit affordance (ADR 0005, bracket reveal): a small pencil painted with
+/* The edit affordance (bracket reveal): a small pencil painted with
    the current text color via an SVG mask (Hugeicons `PencilEdit02Icon`, MIT). It trails the label
    beside a folded <a> and fills the revealed link's `(✎)` button. The icon is
    text-free, so source/caret math is unaffected. */
@@ -3225,7 +3222,7 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   --link-edit-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16.4249 4.60509L17.4149 3.6151C18.2351 2.79497 19.5648 2.79497 20.3849 3.6151C21.205 4.43524 21.205 5.76493 20.3849 6.58507L19.3949 7.57506M16.4249 4.60509L9.76558 11.2644C9.25807 11.772 8.89804 12.4078 8.72397 13.1041L8 16L10.8959 15.276C11.5922 15.102 12.228 14.7419 12.7356 14.2344L19.3949 7.57506M16.4249 4.60509L19.3949 7.57506"/><path d="M18.9999 13.5C18.9999 16.7875 18.9999 18.4312 18.092 19.5376C17.9258 19.7401 17.7401 19.9258 17.5375 20.092C16.4312 21 14.7874 21 11.4999 21H11C7.22876 21 5.34316 21 4.17159 19.8284C3.00003 18.6569 3 16.7712 3 13V12.5C3 9.21252 3 7.56879 3.90794 6.46244C4.07417 6.2599 4.2599 6.07417 4.46244 5.90794C5.56879 5 7.21252 5 10.5 5"/></svg>');
 }
 
-/* The highlight color affordance (ADR 0035, Bear-style): a small highlighter
+/* The highlight color affordance (Bear-style): a small highlighter
    pen painted with the current text color via an SVG mask (Hugeicons
    `HighlighterIcon`, MIT), leading a REVEALED run right after the opening `==`. A
    text-free span like the link pencil, so source/caret math is unaffected.
@@ -3395,7 +3392,7 @@ body:has(.typing-suggestions) [data-mobile-bar] {
 }
 
 /*
- * View stream (ADR 0070): section chrome in the windowed list. A section title
+ * View stream: section chrome in the windowed list. A section title
  * is the zoomed title in a list item; the space above it separates one day's
  * page from the previous one.
  */

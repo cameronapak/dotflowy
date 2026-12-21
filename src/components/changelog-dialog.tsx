@@ -21,7 +21,7 @@ import {
 import { UpdateNotifications } from "./update-notifications";
 
 /**
- * "What's new" — the in-app changelog (ADR 0046).
+ * "What's new" — the in-app changelog.
  *
  * A dialog, mounted once in `__root.tsx` beside the other module-singleton
  * dialogs, reached from three surfaces through `openChangelog()`: the header
@@ -31,14 +31,14 @@ import { UpdateNotifications } from "./update-notifications";
  * would be neither crawlable nor shareable, and everything under `AuthGate` is
  * authed-only anyway. The branded public page is `dotflowy.com/changelog`;
  * GitHub Releases stay the feed, linked in the header. Not the Tier-3 panel
- * either: `openPanel` is ADR 0031's containment boundary for untrusted Lane-B
+ * either: `openPanel` is containment boundary for untrusted Lane-B
  * code, and core chrome must not squat in the room built to hold it.
  *
  * Opening it marks everything read, regardless of notification frequency.
  */
 
 /** The reader's axis, straight off the bump type — there is no `category` field
- *  to keep honest, because MAJOR/MINOR/PATCH already say this (ADR 0046). */
+ *  to keep honest, because MAJOR/MINOR/PATCH already say this. */
 const BUMP_LABEL = {
   major: "Changed",
   minor: "Added",

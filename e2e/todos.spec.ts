@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Completion is now the todos plugin (ADR 0018 D9): the checkbox (Seam F), the
+// Completion is now the todos plugin: the checkbox (Seam F), the
 // `[]` autoformat (Seam I), Mod+Enter/Mod+D (Seam D), and `/todo` (Seam C) all
 // flow through plugin registrations rather than core branches. This spec is the
 // end-to-end lock on those surfaces -- nothing else covered them before.
@@ -68,7 +68,7 @@ test("`[]` autoformat turns a plain bullet into a task (Seam I + F)", async ({
 
 // Typing `[` sends a PATCH; `]` then sends the task change. When the `[` echo
 // lands after that second PATCH's ack, it must not roll the row back to a
-// plain bullet until the newer echo arrives (ADR 0010, acknowledged fields).
+// plain bullet until the newer echo arrives (acknowledged fields).
 test("`[]` on existing text keeps its checkbox while an older echo lands", async ({
   page,
 }) => {
@@ -475,9 +475,7 @@ test.describe("software-keyboard deletion", () => {
   });
 });
 
-test("the checkbox hitbox does not reach into the text (ADR 0029)", async ({
-  page,
-}) => {
+test("the checkbox hitbox does not reach into the text", async ({ page }) => {
   // Regression guard: shadcn's vendored ui/checkbox.tsx ships an invisible
   // `after:-inset-x-3` that inflates the 16px box to 40px wide. The checkbox
   // only has 6px of clearance to the text, so that arm overshoots by 6px and

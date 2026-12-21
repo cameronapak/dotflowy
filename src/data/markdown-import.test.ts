@@ -42,7 +42,7 @@ const outlineFixture = (
   kind: NodeKind = null,
 ): OutlineFixture => ({ text, isTask, completed, kind, children });
 
-/** A paragraph node, the reason this file grew a `kind` column (ADR 0045). */
+/** A paragraph node, the reason this file grew a `kind` column. */
 const para = (text: string, children: OutlineFixture[] = []): OutlineFixture =>
   outlineFixture(text, children, false, false, "paragraph");
 
@@ -136,8 +136,8 @@ const TEXTS = [
   "\tif x:",
 ];
 
-// The subset of TEXTS a PARAGRAPH may carry and still export as a bare line
-// (ADR 0045). Everything else in TEXTS is a lookalike -- empty, indented, a
+// The subset of TEXTS a PARAGRAPH may carry and still export as a bare line.
+// Everything else in TEXTS is a lookalike -- empty, indented, a
 // fence, or something the block grammar would eat -- and degrades to a bullet.
 const PARAGRAPH_SAFE_TEXTS = [
   "plain",
@@ -251,8 +251,8 @@ describe("parse(outlineToMarkdown(t)) === t", () => {
       [outlineFixture("buy milk", [], true, false)],
     ],
     // The marker eats exactly one space. Consuming `\s+` would drop the
-    // indentation of every fence interior the fence rule promises to keep
-    // (ADR 0044).
+    // indentation of every fence interior the fence rule promises to keep.
+    //
     ["two leading spaces", [outlineFixture("  x")], [outlineFixture("  x")]],
     ["a leading tab", [outlineFixture("\tx")], [outlineFixture("\tx")]],
     [
@@ -483,9 +483,9 @@ test.each<[string, string, OutlineFixture[]]>([
     [para("[ ] x"), para("y")],
   ],
   [
-    // ADR 0044 rule 2: the heading grammar fires only at content start, before
+    // the heading grammar fires only at content start, before
     // any marker. `>` is a marker, so `# A` stays literal text. A quote is a
-    // bullet whose text keeps `> ` (ADR 0079), never a paragraph: a paragraph
+    // bullet whose text keeps `> `, never a paragraph: a paragraph
     // starting with `> ` would export as `- > ` and come back a bullet.
     "a quoted heading is not a heading, and quotes land as bullets",
     "> # A\n> body\n> - [ ] todo",
@@ -650,7 +650,7 @@ describe("planMarkdownPaste", () => {
       "",
       { text: "plain", isTask: null, completed: null, kind: null },
     ],
-    // ADR 0044's amendment: multi-line prose pastes land as paragraphs.
+    // amendment: multi-line prose pastes land as paragraphs.
     [
       "a marker-less line 1 makes the anchor a paragraph when head is empty",
       "plain\nb",

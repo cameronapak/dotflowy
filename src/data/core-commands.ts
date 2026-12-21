@@ -31,14 +31,14 @@ import {
 } from "./tree";
 
 /**
- * `/paragraph` is CORE, not a plugin (ADR 0045): the paragraph glyph is core's
+ * `/paragraph` is CORE, not a plugin: the paragraph glyph is core's
  * own glyph on core's own field, the same way fade-inheritance reads `completed`. A
  * `paragraphs/` plugin that couldn't own its signifier would be a folder with one
  * command in it.
  *
  * Whole-node (no `caretScoped`), so the Cmd+K command center picks it up through
- * `buildCommandSpecActions`; `runMany` puts it in the node-selection actions menu
- * (ADR 0018). Both surfaces read this one spec, so the three palettes can't drift.
+ * `buildCommandSpecActions`; `runMany` puts it in the node-selection actions menu.
+ * Both surfaces read this one spec, so the three palettes can't drift.
  *
  * There is no `/paragraph`-off: `/bullet` (the todos plugin's) is the single
  * "back to a plain bullet, whatever you were" command, and `setIsTask` clears
@@ -180,7 +180,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
     run: (id, ctx) => ctx.mutations.onRequestMove(id, ctx.onCommandApplied),
   },
   // Mirror is structural like Move (it relinks the tree), so it stays core too.
-  // Hidden until the mirrors feature flag is on (ADR 0022) -- a mirror-free
+  // Hidden until the mirrors feature flag is on -- a mirror-free
   // build never offers it. Opens the SAME destination picker, in mirror mode.
   {
     id: "mirror",
@@ -194,7 +194,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
   // The row verbs the phone's ⋯ menu used to hold (#192): `/` is the phone's
   // one per-bullet menu, so these sit here too. They trail Move and Mirror so
   // `/move` still lands on the picker first. Move up/down re-resolve the
-  // focused instance (ADR 0022), as their Mod+Shift+arrow keys do. Collapse
+  // focused instance, as their Mod+Shift+arrow keys do. Collapse
   // and Expand are two specs, like Lock/Unlock, because a spec's label is fixed.
   {
     id: "move-up",
@@ -244,7 +244,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
     available: () => true,
     run: (id, ctx) => ctx.mutations.onZoom(id),
   },
-  // Select enters node multi-selection (ADR 0018) on this bullet. On phones it
+  // Select enters node multi-selection on this bullet. On phones it
   // is one of two touch entries, with the mobile bar's button; the bullet's
   // row key comes from the caret, so a mirror selects its instance, never the
   // source. No `runMany`: it starts a selection rather than acting on one.
@@ -262,7 +262,7 @@ export const CORE_COMMANDS: CommandSpec[] = [
   // cover it; this puts it in the `/` palette too. It delegates to the ONE
   // delete funnel (`onDeleteNode`), so it inherits protection guards, the
   // mirror-source guard, the big-subtree confirm dialog, the atomic
-  // `runStructural` batch, and neighbor-focus for free (ADR 0009/0015/0022). A
+  // `runStructural` batch, and neighbor-focus for free. A
   // protected node (the daily container) shakes + toasts rather than deleting,
   // exactly as Backspace does, so `available` stays true -- hiding the command
   // would swap a legible block for a silent absence. No `runMany`: the selection

@@ -9,7 +9,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// A node's row element. ADR 0019's flat windowed list has no DOM nesting, so
+// A node's row element. The flat windowed list has no DOM nesting, so
 // parent/child is asserted via `data-parent-id` (absent = top level), never a
 // containment selector.
 const row = (page: Page, id: string) =>
@@ -403,7 +403,7 @@ for (const collapsed of [undefined, false, true]) {
     await expect(text(page, "keepme")).toBeFocused();
     await page.keyboard.type("X");
     await expect(text(page, "keepme")).toHaveText("Xalpha");
-    // A field PATCH leaves a tick after its keystroke (ADR 0010). Reload only
+    // A field PATCH leaves a tick after its keystroke. Reload only
     // once the server store holds the edit, or the reload outruns the send.
     await expect
       .poll(() =>

@@ -1,4 +1,4 @@
-// The Edit Link popover (ADR 0005, bracket reveal). The URL half of a link
+// The Edit Link popover (bracket reveal). The URL half of a link
 // never expands into the line -- editing it happens HERE, opened from the
 // pencil affordance on a folded <a> or the `(✎)` chip of a revealed link.
 // URL, title, and display tiles share one draft, committed only on Done.
@@ -169,7 +169,7 @@ export function openLinkEditPopover(
   );
 }
 
-/** CREATE a link over a selection (ADR 0036): build `[label](url)` and splice it
+/** CREATE a link over a selection: build `[label](url)` and splice it
  *  into the node's LIVE text at the captured range. Verbatim-safe like
  *  submitLinkEdit -- if the line is unchanged since the popover opened we splice
  *  by offset, otherwise we fall back to the first occurrence of the selected

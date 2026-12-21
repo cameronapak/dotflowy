@@ -15,7 +15,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Markdown paste (ADR 0044): a multi-line paste builds a TREE of bullets, not
+// Markdown paste: a multi-line paste builds a TREE of bullets, not
 // one mashed line. The design is anchored on `parse(outlineToMarkdown(t)) === t`
 // -- the grammar itself is property-tested in `src/data/markdown-import.test.ts`;
 // these specs cover the behavior that only exists in a browser: the landing
@@ -214,7 +214,7 @@ test("a single-line paste is untouched (the links plugin still wraps a URL)", as
 // With hide-completed on, pasted `- [x]` lines arrive hidden -- exactly what
 // as-if-typed prescribes (completing a bullet hides it today). The paste must
 // not clear the transform; it discloses instead, because a paste that changes
-// nothing on screen is the one silent outcome (ADR 0044).
+// nothing on screen is the one silent outcome.
 test("bullets hidden by hide-completed still land, and say so", async ({
   page,
 }) => {

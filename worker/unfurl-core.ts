@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the link-title unfurl endpoint (ADR 0016): input validation,
+ * Pure helpers for the link-title unfurl endpoint: input validation,
  * the SSRF target guard, and server-side title sanitization. These use NO
  * Workers globals (no fetch/HTMLRewriter/caches), so they import cleanly under
  * `bun test` (worker/unfurl.test.ts) -- the security-critical decisions live
@@ -11,7 +11,7 @@ const MAX_TITLE_LEN = 300;
 
 /** True iff `s` is a well-formed http(s) URL. The route uses this for the only
  *  400 (a missing / non-http(s) `url` param); every other "can't get a title"
- *  reason collapses to a 200 `{title:null}` (ADR 0016). */
+ *  reason collapses to a 200 `{title:null}`. */
 export function isHttpUrlString(s: string): boolean {
   let u: URL;
   try {

@@ -62,14 +62,14 @@ import { useTextSize, type TextSize } from "./text-size-provider";
 import { useTheme } from "./theme-provider";
 
 /**
- * The GLOBAL-scope half of the Cmd+K command center (ADR 0034): the header +
+ * The GLOBAL-scope half of the Cmd+K command center: the header +
  * View and App menu actions re-expressed as flat `CommandCenterAction` rows. A hook, not
  * a module singleton, because it lives INSIDE the provider tree (the switcher is
  * mounted in `__root`, under ThemeProvider et al.) and reads those contexts
  * directly -- no bridge needed for globals.
  *
  * Duplication of the action definitions with `header-more-menu.tsx` is accepted
- * (ADR 0034: an action may live in several surfaces); the two NON-trivial ones
+ * (an action may live in several surfaces); the two NON-trivial ones
  * (Copy as Markdown, Collapse/Expand all) are reused from that module so their
  * logic isn't forked. Stateful multi-value settings (theme, text size) FLATTEN
  * into discrete rows here (keyboard-discoverable), alongside their controls in
@@ -236,7 +236,7 @@ export function useGlobalActions(opts: {
       { value: "dark", label: "Dark", icon: MoonIcon },
       { value: "system", label: "System", icon: MonitorIcon },
     ];
-    // Color themes (ADR 0082), then the light/dark Mode.
+    // Color themes, then the light/dark Mode.
     for (const t of COLOR_THEMES) {
       const locked = !!can && !can("theme.save", { theme: t.id });
       a.push({
@@ -264,7 +264,7 @@ export function useGlobalActions(opts: {
         },
       });
     }
-    // Custom (ADR 0088) opens its picker in Settings with the last one painted.
+    // Custom opens its picker in Settings with the last one painted.
     a.push({
       id: "g:color-theme-custom",
       label: "Theme: Custom",
@@ -321,7 +321,7 @@ export function useGlobalActions(opts: {
       });
     }
 
-    // Only when the server says this session is an admin (ADR 0090).
+    // Only when the server says this session is an admin.
     if (admin)
       a.push({
         id: "g:admin",

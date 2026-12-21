@@ -1,8 +1,7 @@
 import { Data } from "effect";
 
 /**
- * Domain errors for the data layer, as Effect tagged errors (`Data.TaggedError`;
- * see docs/adr/0012-effect-replaces-errore.md).
+ * Domain errors for the data layer, as Effect tagged errors (`Data.TaggedError`).
  *
  * The IO boundary with the sync API lives in api.ts / kv-api.ts, but those throws
  * are deliberately left as throws — TanStack DB's query/mutation handlers signal

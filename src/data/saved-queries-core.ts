@@ -1,12 +1,12 @@
-// Pure logic for saved filter queries (ADR 0048). Dependency-free on purpose --
+// Pure logic for saved filter queries. Dependency-free on purpose --
 // the `tag-colors.ts`/`highlight.ts` discipline: no collection imports, no DOM,
 // so it stays bun-testable and importing it never drags the TanStack DB
 // collection stack into a unit test. The collection + reactive reads live in
 // `saved-queries.ts`, which leans on these helpers.
 
 /** One saved filter query. `name` defaults to the query text at save time; the
- *  user can rename it later (ADR 0048 decision 4). `query` is the raw `?q=`
- *  string. Newest-first ordering is by `createdAt` (decision 6). */
+ *  user can rename it later. `query` is the raw `?q=`
+ *  string. Newest-first ordering is by `createdAt`. */
 export interface SavedQueryRow {
   id: string;
   name: string;
@@ -15,19 +15,19 @@ export interface SavedQueryRow {
 }
 
 /** Canonical form for equality + matching: trimmed. Applied consistently so the
- *  pin's pressed-state match isn't whitespace-flaky (ADR 0048). */
+ *  pin's pressed-state match isn't whitespace-flaky. */
 export function normalizeQuery(query: string): string {
   return query.trim();
 }
 
-/** The default name for a saved query -- the query text itself (ADR 0048
- *  decision 3: "click = instant save, no naming interruption"). */
+/** The default name for a saved query -- the query text itself (
+ *  "click = instant save, no naming interruption"). */
 export function defaultQueryName(query: string): string {
   return normalizeQuery(query);
 }
 
 /** Saved queries newest-first (createdAt desc), the sole ordering until manual
- *  reordering ships (ADR 0048 decision 6). Ties break on id for determinism. */
+ *  reordering ships. Ties break on id for determinism. */
 export function sortSavedNewestFirst(
   rows: readonly SavedQueryRow[],
 ): SavedQueryRow[] {
@@ -57,7 +57,7 @@ export function isQuerySaved(
   return findSavedQuery(rows, query) !== undefined;
 }
 
-/** Token match for the Cmd+K "Saved filters" group (ADR 0048 decision 2:
+/** Token match for the Cmd+K "Saved filters" group (
  *  "matchable by name while typing"). Every whitespace token of `q` must appear
  *  in the row's name or query -- mirrors the switcher's `matchAction`. */
 export function matchSavedQuery(q: string, row: SavedQueryRow): boolean {

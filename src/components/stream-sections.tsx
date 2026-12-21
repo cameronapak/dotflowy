@@ -1,4 +1,4 @@
-// Section chrome for the view stream (ADR 0070): the windowed list items that
+// Section chrome for the view stream: the windowed list items that
 // are not outline rows -- a placeholder section's title and first line, a fold
 // of empty sections, and the page end that fills each section to a screen.
 // Section titles with a node reuse the zoomed title (OutlineEditor).

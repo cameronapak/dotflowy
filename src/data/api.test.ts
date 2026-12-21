@@ -8,7 +8,7 @@ import { createNode } from "./tree";
 
 // Pins ordered outline persistence:
 // rapid batches must NOT overlap on the wire (else the DO can reorder them and
-// re-tear a sibling chain — ADR 0009), and a failed batch must not wedge the
+// re-tear a sibling chain), and a failed batch must not wedge the
 // queue. A controllable fetch parks each request until the test resolves it, so
 // we observe send order directly (the unit twin of the e2e `postDelayMs` seam).
 

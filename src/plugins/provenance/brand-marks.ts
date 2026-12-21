@@ -1,4 +1,4 @@
-// Generated from each brand's own published file (ADR 0081); do not hand-edit.
+// Generated from each brand's own published file; do not hand-edit.
 // openai: OpenAI-Logos-2025.zip from openai.com/brand (mono Blossom, cropped to the mark)
 // amp: ampcode.com/logo-light.svg from ampcode.com/press-kit (wordmark)
 // grok: SpaceXAI_Grok_Assets.zip from x.ai/legal/brand-guidelines (Grok logomark)

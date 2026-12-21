@@ -12,7 +12,7 @@ Bullets can now be pasted as markdown.
 ```
 
 The bump level is a **disclosure**, not a compatibility promise — nobody can pin
-Dotflowy (ADR 0046):
+Dotflowy:
 
 - **major** — a reader has to _do_ something: relearn a gesture, fix an agent
   prompt, re-export a file, update a tool call.

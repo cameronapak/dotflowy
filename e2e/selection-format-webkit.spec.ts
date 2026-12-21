@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { mockKeyboardViewport, seedOutline, text } from "./fixtures";
 
-// Touch formatting (ADR 0069) in WebKit, iOS Safari's engine, with real taps:
+// Touch formatting in WebKit, iOS Safari's engine, with real taps:
 // the bar's preventDefault-on-pointerdown must keep the selection alive across
 // a tap so the toggle sees it. Chromium covers the rest in
 // mobile-actions-bar.spec.ts; a real iPhone is still the final check.
@@ -45,7 +45,7 @@ test("tapping Bold over a selection toggles it on and off", async ({
 });
 
 // A plain autoFocus on the url field scrolled the page mid-entry in WebKit and
-// stranded the sheet below the viewport (ADR 0069).
+// stranded the sheet below the viewport.
 test("the link sheet settles on screen with the url focused", async ({
   page,
 }) => {

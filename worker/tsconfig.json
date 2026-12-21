@@ -13,7 +13,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     // worker/version.ts imports ../package.json -- one source for the version
-    // the MCP server advertises and the sync handshake stamps (ADR 0046).
+    // the MCP server advertises and the sync handshake stamps.
     "resolveJsonModule": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": false

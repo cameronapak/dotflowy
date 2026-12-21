@@ -1,7 +1,7 @@
 /**
- * Event-time bridge to the windowed list's virtualizer (Phase B, ADR 0019).
+ * Event-time bridge to the windowed list's virtualizer (Phase B).
  *
- * The editor's command/focus closures are referentially stable (ADR 0014) and
+ * The editor's command/focus closures are referentially stable and
  * read live state through module getters, never this render's values. Focusing a
  * node that has scrolled out of the window needs the virtualizer (to scroll it
  * back in) and the flat-list index of the id -- neither of which a stable
@@ -42,7 +42,7 @@ export function setVirtualNav(next: VirtualNav | null) {
  * measurements, NOT the DOM -- so an off-screen drop target during a drag still
  * has geometry (estimated until it renders). Reads the editor viewport at call
  * time (auto-scroll re-projects). Null when virtual nav is
- * inactive or the id isn't a visible row. See use-drag-reorder.ts (ADR 0019).
+ * inactive or the id isn't a visible row. See use-drag-reorder.ts.
  */
 export function virtualRowRect(
   id: string,

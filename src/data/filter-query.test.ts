@@ -664,7 +664,7 @@ test.each<[string, string[]]>([
   );
 });
 
-// Link domains (ADR 0103). Near misses: a lookalike host, a domain only in a
+// Link domains. Near misses: a lookalike host, a domain only in a
 // visible label, and a host that merely contains the label as a substring.
 test.each<[string, string[]]>([
   // Plain words match a folded link's host as well as its visible label.
@@ -923,7 +923,7 @@ describe("buildQueryFilter", () => {
     );
   });
 
-  test("node-kind operators follow the ADR 0045 tie-break", () => {
+  test("node-kind operators follow the tie-break", () => {
     const tree = index([
       r,
       createNode({ id: "t", parentId: "r", text: "t", isTask: true }),
@@ -1104,7 +1104,7 @@ describe("buildQueryFilter", () => {
     );
   });
 
-  describe("ADR 0047 §8: a match reveals its subtree", () => {
+  describe("a match reveals its subtree", () => {
     // r -> c -> g(match) -> d -> e
     const g2 = createNode({ id: "g", parentId: "c", text: "#x" });
     const d = createNode({ id: "d", parentId: "g", text: "child" });

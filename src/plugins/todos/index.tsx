@@ -1,10 +1,9 @@
-// Todos plugin (ADR 0001). Completion is the todo plugin's concept (D9): a plain
+// Todos plugin. Completion is the todo plugin's concept: a plain
 // outline is just nestable text; installing this plugin is what makes nodes
 // completable -- it grants the checkbox, hide-completed, the toggle keys, the
 // `/todo` command, and the `[]` autoformat. The `completed`/`isTask` FIELDS stay
-// node slots for hot-path speed (D9's named exception), but their meaning, UI,
-// transforms, and input shortcuts all live here. This supersedes ADR 0001/0002's
-// "core owns checkboxes" framing: the data slots remain, the behavior is a plugin.
+// node slots for hot-path speed, but their meaning, UI,
+// transforms, and input shortcuts all live here.
 //
 // Seams contributed: F (checkbox row slot), G (hide-completed view transform),
 // D (Mod+Enter / Mod+D toggle), C (`/todo` + `/bullet`), I (`[]` autoformat).
@@ -44,7 +43,7 @@ function TaskCheckbox({
   getCtx: () => PluginContext;
   placement: "row" | "title";
 }) {
-  // `kind` outranks `isTask` (ADR 0045): if a stale client or a raw PATCH ever
+  // `kind` outranks `isTask`: if a stale client or a raw PATCH ever
   // writes the illegal pair, the node renders as a paragraph with no checkbox,
   // and the next kind-touching edit normalizes it.
   if (node.kind !== null || !node.isTask) return null;
@@ -90,7 +89,7 @@ export default definePlugin({
   // Seam G: when show-completed is off, a completed bullet (and its whole
   // subtree) drops out of the render. The core ORs this into the composed
   // `isHidden` predicate; `useVisibleChildIds` and the tag filter both apply it,
-  // so neither hardcodes `completed` any longer (D9).
+  // so neither hardcodes `completed` any longer.
   viewTransforms: [
     {
       id: "hide-completed",
@@ -132,7 +131,7 @@ export default definePlugin({
       keywords: ["bullet", "plain", "text", "list", "into"],
       // The single "back to a plain bullet, whatever you were" command: it
       // offers itself to a task AND to a paragraph, and `onSetTask` clears both
-      // fields on the way through (ADR 0045). There is no `/paragraph`-off.
+      // fields on the way through. There is no `/paragraph`-off.
       available: (node) => node.isTask || node.kind !== null,
       run: (id, ctx) => ctx.mutations.onSetTask(id, false),
     },
@@ -147,7 +146,7 @@ export default definePlugin({
   // The `[x]` spelling exists so the SAME markdown a paste understands is also
   // typeable: todos speak markdown at every boundary a user or agent can touch
   // (paste, Copy as Markdown, OPML, MCP), even though the `isTask`/`completed`
-  // FIELDS remain the storage (ADR 0044: markdown is the interchange format for
+  // FIELDS remain the storage (markdown is the interchange format for
   // node state, never its storage).
   input: {
     autoformat: ({ text, node, caret }) => {
@@ -167,8 +166,8 @@ export default definePlugin({
     },
   },
 
-  // Query filter (ADR 0047 §4): `is:complete`. Completion is the todos plugin's
-  // concept (D9), so the operator that reads it lives here too -- registered
+  // Query filter: `is:complete`. Completion is the todos plugin's
+  // concept, so the operator that reads it lives here too -- registered
   // beside the core `is:todo|bullet|paragraph|mirror`, sharing the `is` key
   // without collision (the guard is on the (key, value) pair).
   filterOperators: TODO_FILTER_OPERATORS,

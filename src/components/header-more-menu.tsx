@@ -84,7 +84,7 @@ function GitHubIcon() {
   );
 }
 
-/** Current-view actions and display toggles, separate from account/help (ADR 0072). */
+/** Current-view actions and display toggles, separate from account/help. */
 function ViewMenuItems({
   onNodeAction,
   actionNodeId,
@@ -249,7 +249,7 @@ export function HeaderViewMenu({
   );
 }
 
-/** The signed-in person's photo, email initial, or a user glyph (ADR 0072). */
+/** The signed-in person's photo, email initial, or a user glyph. */
 function AccountAvatar() {
   const { data: session } = useSession();
   return (
@@ -308,7 +308,7 @@ function AppMenuItems() {
         </DropdownMenuItem>
       )}
 
-      {/* Only when the server says this session is an admin (ADR 0090). */}
+      {/* Only when the server says this session is an admin. */}
       {access === "admin" && (
         <DropdownMenuItem onAfterClose={() => void navigate({ to: "/admin" })}>
           <ShieldIcon />
@@ -317,7 +317,7 @@ function AppMenuItems() {
       )}
 
       <DropdownMenuSeparator />
-      {/* The permanent home for the changelog (ADR 0046). While releases
+      {/* The permanent home for the changelog. While releases
         are unread, it's emphasized -- bolder text + a solid count pill --
         so the eye lands here once the trigger's dot draws the menu open. */}
       <DropdownMenuItem
@@ -400,7 +400,7 @@ function AboutLinks() {
   );
 }
 
-/** Account, help, and the unread-release signal live on the avatar (ADR 0072). */
+/** Account, help, and the unread-release signal live on the avatar. */
 export function HeaderAppMenu() {
   const unseen = useUnseenReleaseCount();
 
@@ -444,8 +444,8 @@ export function HeaderAppMenu() {
 
 /**
  * Narrow screens: View options and Account and help share one More menu, as in
- * iOS toolbars, so the parent page name keeps its room (ADR 0076). Desktop
- * keeps the two separate menus (ADR 0072).
+ * iOS toolbars, so the parent page name keeps its room. Desktop
+ * keeps the two separate menus.
  */
 export function HeaderMoreMenu({
   trigger,
@@ -466,7 +466,7 @@ export function HeaderMoreMenu({
           </>
         )}
         <ViewMenuItems />
-        {/* The ChatGPT frame's session reaches only the outline (ADR 0101). */}
+        {/* The ChatGPT frame's session reaches only the outline. */}
         {!embedded && (
           <>
             <DropdownMenuSeparator />

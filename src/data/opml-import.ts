@@ -1,4 +1,4 @@
-// Shared OPML import core (ADR 0037): OPML source -> intermediate forest ->
+// Shared OPML import core: OPML source -> intermediate forest ->
 // `ChangeOp[]` plan. The wire-schema.ts shared-leaf precedent, import
 // direction: BOTH the app UI dialog and the Worker MCP `import_opml` tool
 // consume THIS module, so the mapping, the degradation counting, and the
@@ -7,7 +7,7 @@
 // layers) — no DOM globals, no workers types — so it compiles under the app,
 // worker, and test tsconfigs and runs under plain `bun test`.
 //
-// The fidelity bar is "degraded, never silent" (ADR 0037): content survives
+// The fidelity bar is "degraded, never silent": content survives
 // byte-exact, presentation may shift, and every shift lands in the typed
 // {@link OpmlImportReport} the app dialog and the MCP receipt both disclose.
 // The mapping is the one the fidelity probe (docs/spec-assets/opml/
@@ -30,7 +30,7 @@ import { createNode, type NodeKind } from "./tree";
 
 /** The document is not well-formed XML (or not OPML at all). Carries the
  *  parser's line/column when it has one — truncation always does, which is the
- *  whole point of the chosen parser (ADR 0037: fail loudly, never a silent
+ *  whole point of the chosen parser (fail loudly, never a silent
  *  partial tree). */
 export class OpmlParseError extends Data.TaggedError("OpmlParseError")<{
   reason: string;
@@ -80,9 +80,9 @@ export class OpmlEmpty extends Data.TaggedError("OpmlEmpty")<
  *  {@link planOpmlImport} is the real bound. */
 const DEFAULT_MAX_OPML_LENGTH = 20 * 1024 * 1024;
 
-/** App-UI import ceiling: 50,000 post-split nodes (ADR 0037). */
+/** App-UI import ceiling: 50,000 post-split nodes. */
 export const OPML_APP_MAX_NODES = 50_000;
-/** MCP `import_opml` ceiling: 5,000 post-split nodes (ADR 0037). */
+/** MCP `import_opml` ceiling: 5,000 post-split nodes. */
 export const OPML_MCP_MAX_NODES = 5_000;
 
 // --- The intermediate forest + report -------------------------------------------
@@ -93,7 +93,7 @@ export interface OpmlImportNode {
   completed: boolean;
   isTask: boolean;
   /** Recognized `_kind` identity; null (bullet-or-task) for unknown values
-   *  and foreign OPML without the attribute (ADR 0045). */
+   *  and foreign OPML without the attribute. */
   kind: NodeKind;
   /** The document's `id` attribute (the dotflowy mirror dialect), if any. */
   opmlId: string | null;
@@ -165,7 +165,7 @@ class Tally {
 // The attribute value is HTML *inside* XML. The XML parser decoded layer 1; the
 // text segments the scanner slices out still carry HTML entities that are
 // CONTENT (a user-typed literal `<` arrives as `&amp;lt;` -> `&lt;` after the
-// XML decode -> `<` here). The two layers must never be conflated (ADR 0037).
+// XML decode -> `<` here). The two layers must never be conflated.
 
 /** Named HTML entities the decoder resolves (keyed by entity body). */
 interface NamedEntityMap {
@@ -291,7 +291,7 @@ function flattenText(nodes: HtmlNode[]): string {
 }
 
 // --- HTML tree -> dotflowy token string ---------------------------------------------
-// Nested representable formatting is retained (ADR 0025). Code stays literal;
+// Nested representable formatting is retained. Code stays literal;
 // nested anchors/highlights and unrepresentable marker runs degrade with a
 // counted disclosure. Canonical <time> attrs become date tokens outside link
 // labels; unknown tags strip to inner text.
@@ -317,7 +317,7 @@ const FORMAT_MARKERS: FormatMarkerMap = {
 
 /** Workflowy palette name -> dotflowy highlight color. `teal`->green and
  *  `sky`/`pink` fold to their nearest neighbors; gray/brown have NO mapping
- *  (the shipped ADR 0035 palette has no white emoji — probe amendment) and
+ *  (the shipped palette has no white emoji — probe amendment) and
  *  degrade to the bare default-blue run. */
 interface MarkColorMap {
   [name: string]: HighlightColor;
@@ -346,7 +346,7 @@ interface ConvertState {
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 
-/** `<time start…>` -> the ADR 0038 date token, keyed on the CANONICAL
+/** `<time start…>` -> the date token, keyed on the CANONICAL
  *  attributes (never the display text). Returns null when the attrs are
  *  missing or don't name a real calendar day — the caller keeps the display
  *  text and counts the degradation. */
@@ -404,7 +404,7 @@ function convertEl(
       return `[${label}](${url})`;
     }
     case "time": {
-      // Adopted, not degraded (ADR 0038), except inside a link label where
+      // Adopted, not degraded, except inside a link label where
       // nested interactive tokens are deliberately disabled.
       const display = flattenText(el.children);
       if (state.insideLink) {
@@ -503,7 +503,7 @@ function convertEl(
 // --- <outline> walk -----------------------------------------------------------------
 
 /** The complete known attribute set: Workflowy's three + the dotflowy export
- *  dialect's four (ADR 0037 mirror persistence + `_task`, ADR 0045 `_kind`). */
+ *  dialect's four (mirror persistence + `_task`, `_kind`). */
 const KNOWN_ATTRS = new Set([
   "text",
   "_note",
@@ -589,21 +589,21 @@ function convertOutline(el: XmlElement, state: MapState): OpmlImportNode {
   }
 
   const completed = el.attributes["_complete"] === "true";
-  // Absent (foreign OPML, and every export that predates ADR 0045) = a bullet.
+  // Absent (foreign OPML, and every export that predates `_kind`) = a bullet.
   // An unrecognized value reads as a bullet too, never as a decode failure.
   const rawKind = el.attributes["_kind"];
   const kind: NodeKind =
     rawKind === "paragraph" || rawKind === "embed" || rawKind === "numbered"
       ? rawKind
       : null;
-  // Kind exclusivity (ADR 0045), enforced here because OPML is a trust boundary
+  // Kind exclusivity, enforced here because OPML is a trust boundary
   // like the MCP one: a hand-written or hostile document can carry BOTH
   // `_task="true"` and `_kind="paragraph"`, and `planOpmlImport` would persist
   // the illegal pair. `kind` wins, the same tie-break the renderer applies.
   const isTask = kind === null && el.attributes["_task"] === "true";
   const opmlId = el.attributes["id"] || null;
 
-  // Mirror re-link (ADR 0037): a `_mirror` referencing an in-document `id`
+  // Mirror re-link: a `_mirror` referencing an in-document `id`
   // becomes a REAL mirror — its exported duplicate subtree belongs to the
   // source and is dropped. An unresolvable `_mirror` (the source is outside
   // this document, or the OPML passed through Workflowy, which strips the
@@ -761,7 +761,7 @@ export function parseOpml(
  * Plan the whole forest as ONE atomic batch under `parentId`, anchored after
  * `firstPrev` (the parent's existing anchor sibling, or null for the head).
  *
- * CORRECT BY CONSTRUCTION (the ADR 0028 lesson): sibling wiring comes from the
+ * CORRECT BY CONSTRUCTION: sibling wiring comes from the
  * emission order — the forest IS the shape, so nothing reads a tree index and
  * nothing loops `planAddNode` (which would re-read a stale last-sibling and
  * tear the chain). Ids are minted in a first pass so a `_mirror` may reference
@@ -805,7 +805,7 @@ export function planOpmlImport(
   mint(forest);
 
   // Pass 2: emit inserts depth-first pre-order — every chunked-frame prefix is
-  // chain-valid for live remote viewers (ADR 0037), and each node's
+  // chain-valid for live remote viewers, and each node's
   // prevSiblingId is the previously-emitted sibling AT ITS LEVEL.
   const ops: ChangeOp[] = [];
   const emit = (

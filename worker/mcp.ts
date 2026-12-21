@@ -8,12 +8,11 @@
  * server is STATELESS by design (the spec's no-session mode): every POST is
  * self-contained, `initialize` returns no `Mcp-Session-Id`, GET streams are
  * declined with 405. Outline state stays in the per-user DO; feedback stays in D1.
- * See docs/adr/0026-agent-native-mcp-server.md.
  *
  * The protocol surface is small on purpose: initialize / ping / tools / resources. Tool
  * input schemas are DERIVED from the registry's Effect Schemas
  * (`Schema.toJsonSchemaDocument`), so the contract `tools/list` publishes and
- * the validator `tools/call` enforces are the same value (ADR 0014's rule).
+ * the validator `tools/call` enforces are the same value.
  * JSON-RPC-level failures (parse, bad request, unknown method/tool, bad args)
  * map to typed error responses; tool-level refusals and store faults surface
  * as `isError` tool results carrying their real reason (the caller is the
@@ -51,7 +50,7 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 
 /** `version` is informational: MCP clients negotiate `protocolVersion` (the spec
  *  date, above) and never pin a server version. It still has to be TRUE — read
- *  from package.json, not typed here (ADR 0046). */
+ *  from package.json, not typed here. */
 const SERVER_INFO = {
   name: "dotflowy",
   title: "Dotflowy",
@@ -551,10 +550,10 @@ function dispatch(
  * Total: every failure mode becomes a well-formed HTTP/JSON-RPC response, so
  * the caller (worker/index.ts) can treat this as infallible routing.
  *
- * Outline provenance comes from each node-creating tool's required `sourceApp` argument
- * (ADR 0081), not from the bearer token.
+ * Outline provenance comes from each node-creating tool's required `sourceApp` argument,
+ * not from the bearer token.
  *
- * `can` is the caller's permission checker (ADR 0100). Without `agent.use`
+ * `can` is the caller's permission checker. Without `agent.use`
  * (a free plan) outline tool calls get an upgrade error while the handshake,
  * discovery, trial information and separately authorized feedback stay open.
  * worker/index.ts builds it from the caller's plan, admin role, and scope.

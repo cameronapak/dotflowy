@@ -16,7 +16,7 @@ export function typingSuggestionsHeight(height: number) {
 }
 
 // WebKit doesn't expose the accessory frame. Only extend to a measured
-// keyboard edge for a matching portrait viewport (iOS 27.3, ADR 0030).
+// keyboard edge for a matching portrait viewport (iOS 27.3).
 function accessoryUnderlap(height: number) {
   const vv = window.visualViewport;
   if (

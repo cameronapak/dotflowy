@@ -1,4 +1,4 @@
-// Editor-side glue for view streams (ADR 0070): subscribe to the plugin's
+// Editor-side glue for view streams: subscribe to the plugin's
 // stream for this zoom root, build its sections + rows, and interleave the
 // section chrome (titles, placeholders, folds, page ends) with the presented
 // rows into the one list the virtualizer windows.

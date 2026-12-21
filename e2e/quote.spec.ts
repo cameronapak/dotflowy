@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Quotes (ADR 0079): a node whose text starts with `> ` is a quote. The marker
+// Quotes: a node whose text starts with `> ` is a quote. The marker
 // folds away, a bar replaces the dot as the zoom target, Enter carries the
 // marker forward, and Backspace at or inside it unquotes the row. The parser
 // side (a pasted blockquote keeps `> `) is unit-tested in
@@ -91,7 +91,7 @@ test("typing `> ` quotes a row, Enter carries it, Backspace removes it", async (
   await page.keyboard.type("plain");
 
   // Backspace at the very start of a quote unquotes it rather than joining it
-  // into the row above (ADR 0059's join).
+  // into the row above.
   const second = page.locator(
     'li[data-node-id][data-depth="0"] > .outline-row .node-text',
     { hasText: "second" },

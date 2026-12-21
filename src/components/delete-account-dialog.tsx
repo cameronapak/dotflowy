@@ -19,7 +19,7 @@ const deletionUnconfirmed =
   "Couldn’t confirm account deletion. Try signing in again to check your account.";
 
 /**
- * "Delete account" confirmation (ticket #224 / docs/adr/0051), opened from the
+ * "Delete account" confirmation (ticket #224), opened from the
  * header More menu. Deletion is PERMANENT and IMMEDIATE: it cancels any active
  * subscription, erases the outline (the per-user Durable Object), removes the
  * account, and signs out. We confirm by re-entering the password — the same

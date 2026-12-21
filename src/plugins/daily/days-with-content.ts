@@ -1,5 +1,5 @@
-// Shared content-dot subscription for the week strip + month picker
-// (ADR 0054 / 0055): a day key lights when it maps to a node WITH children.
+// Shared content-dot subscription for the week strip + month picker:
+// a day key lights when it maps to a node WITH children.
 
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
@@ -19,8 +19,7 @@ function subscribeContentSources(cb: () => void): () => void {
 
 /**
  * The subset of `dayKeys` that have a dot: the day key maps to a node AND that
- * node has at least one child ("you wrote something here" -- ADR 0054, decision
- * 6; existence alone would light every seed-free peek). Caches on a stable string
+ * node has at least one child ("you wrote something here"; existence alone would light every seed-free peek). Caches on a stable string
  * signature so the returned Set keeps its identity until the dotted set actually
  * changes, as `useSyncExternalStore` requires. `dayKeys` must be referentially
  * stable across renders (the caller memoizes it on the visible week/grid).

@@ -18,7 +18,7 @@ import { toast } from "sonner";
  * toast *why*. The message is the plugin's per-action override, else its general
  * `reason`, else a generic core default -- so even `protects: () => true` is a
  * real, legible block rather than a silent no-op. The plugin overrides the copy
- * only when it cares; the core never depends on it doing so. See ADR 0015.
+ * only when it cares; the core never depends on it doing so.
  */
 import { ShieldIcon } from "@/lib/icons";
 
@@ -129,8 +129,7 @@ export function guardLockedDelete(
  * Guard a delete of `ids` (and their subtrees): if any is a mirror SOURCE whose
  * instances would be orphaned, shake `rowEl`, toast why, and return `true` (the
  * caller bails). Returns `false` when nothing is orphaned (proceed). Deleting a
- * source would strand its live mirrors -- promote-on-delete is Stage 3 (ADR
- * 0022), so v1 blocks rather than orphans. FLAG-GATED at the call site: off the
+ * source would strand its live mirrors -- promote-on-delete is Stage 3, so v1 blocks rather than orphans. FLAG-GATED at the call site: off the
  * mirrors flag a `mirrorOf` node is just a normal node, so this is never called.
  */
 export function guardMirrorSourceDelete(

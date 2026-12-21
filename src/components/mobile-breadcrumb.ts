@@ -16,7 +16,7 @@ export type MobileBreadcrumbProps = {
 /**
  * The narrow-screen toolbar provides its breadcrumb component here, so the
  * editor's trail can render it without importing the toolbar chunk or adding
- * a second lazy Suspense boundary (ADR 0076).
+ * a second lazy Suspense boundary.
  */
 export const MobileBreadcrumb = createContext<
   ((props: MobileBreadcrumbProps) => ReactNode) | null

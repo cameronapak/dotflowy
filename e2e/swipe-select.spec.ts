@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// A sideways touch swipe on a row toggles it in the node selection (ADR 0099).
+// A sideways touch swipe on a row toggles it in the node selection.
 // Real touch input through CDP, so the browser's touch-action and pointer
 // event pipeline decide what reaches the swipe, as on a phone.
 test.use({

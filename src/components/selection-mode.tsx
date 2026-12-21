@@ -94,7 +94,7 @@ import { typingSuggestionsHeight } from "./typing-suggestions";
 import { Menu } from "./ui/menu";
 
 /**
- * Node multi-selection's runtime half (ADR 0018): the while-selected keyboard
+ * Node multi-selection's runtime half: the while-selected keyboard
  * (no caret is focused, so it's a window-level handler) and the actions menu.
  * The selection MODEL lives in `data/selection-state.ts`; this is the editor
  * side that needs DOM access -- the refs registry to land the caret on exit, and
@@ -148,11 +148,11 @@ function makeSelectionOps({
   };
 
   // Copy the selected roots' subtrees as a markdown bullet list (reuses the
-  // ADR 0017 serializer verbatim). Read-only, so the selection persists.
+  // serializer verbatim). Read-only, so the selection persists.
   const copy = () => void copyAsMarkdown(getTreeIndex(), getSelectionRootIds());
 
   // Delete every selected root (and its subtree) in ONE atomic batch
-  // (removeManyNodes inside runStructural -- ADR 0009), then focus the surviving
+  // (removeManyNodes inside runStructural), then focus the surviving
   // row above the block (else the row below, else the view root). Protected
   // nodes (the daily container) are skipped + shaken, mirroring the single-node
   // delete guard; if every selected node is protected, nothing is removed and
@@ -264,7 +264,7 @@ function makeSelectionOps({
   };
 
   // Mirror the whole run: the same picker in mirror mode creates a live mirror
-  // of each selected root under the destination (ADR 0022), as one batch. The
+  // of each selected root under the destination, as one batch. The
   // dialog owns the ids now, so leave selection mode (mirrors the Move action).
   const mirror = () => {
     const ids = getSelectionRootIds();
@@ -279,7 +279,7 @@ function makeSelectionOps({
   };
 
   // Tab: indent the whole run under the first root's previous sibling, as ONE
-  // atomic batch (ADR 0009). The selection PERSISTS (the moved run stays
+  // atomic batch. The selection PERSISTS (the moved run stays
   // selected) -- refreshSelection re-derives its new parent so the next Tab /
   // Shift+arrow reads accurate state. A no-op (run is already a first child)
   // discards the redundant undo point.
@@ -519,7 +519,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
         ops.caretAbove();
         return;
       }
-      // Tab indents the whole run, Shift+Tab outdents it (ADR 0018) -- one atomic
+      // Tab indents the whole run, Shift+Tab outdents it -- one atomic
       // batch each; the selection persists so you can keep nudging. preventDefault
       // either way so focus can't tab out of the selection.
       if (e.key === "Tab") {
@@ -688,7 +688,7 @@ function rootIndexOf(roots: readonly string[], key: string): number {
   return id ? roots.indexOf(id) : -1;
 }
 
-/** A slide from a filled circle (ADR 0099): unselect the stretch of `from`'s
+/** A slide from a filled circle: unselect the stretch of `from`'s
  *  run between the pressed row and the row under the finger, against the
  *  selection at press time. A finger past the run's end clears to that end.
  *  The selection stays one sibling run, so when the stretch is in the middle,
@@ -728,8 +728,8 @@ function unselectStretch(
   return true;
 }
 
-/** A swipe or circle tap on a selected row (ADR 0099): take the row out of
- *  the selection. The selection stays one sibling run (ADR 0018), so the run is cut
+/** A swipe or circle tap on a selected row: take the row out of
+ *  the selection. The selection stays one sibling run, so the run is cut
  *  at the row, keeping the part on the anchor's side; the last row clears it.
  *  A swipe on a row inside a selected subtree unselects its selected root.
  */
@@ -771,7 +771,7 @@ type SelItem = MenuListItem & { run: () => void; keep?: boolean };
  * The selection actions menu: auto-appears anchored to the **active (focus) edge**
  * of the selection -- the newest node a `Shift+arrow` just added -- and re-anchors
  * to it on every extension, so it tracks the node you're selecting instead of
- * sitting over the run's text (ADR 0018). Base UI positions it using floating-ui:
+ * sitting over the run's text. Base UI positions it using floating-ui:
  * its preferred side is the OUTER edge of the run
  * (below when the run grows down, above when it grows up, below for a lone single
  * node), with collision handling at viewport edges and updates on scroll/resize.
@@ -1031,7 +1031,7 @@ function buildItems(
       run: ops.move,
     },
   ];
-  // Mirror sits next to Move, but only when the feature flag is on (ADR 0022) --
+  // Mirror sits next to Move, but only when the feature flag is on --
   // a mirror-free build never offers it (matches the core `/mirror` slash gate).
   if (isMirrorsEnabled()) {
     core.push({
@@ -1085,7 +1085,7 @@ function buildItems(
     }),
   );
   // Commands that opted in via `runMany` -- the plugins' (To-do, Send to Today)
-  // plus core's `/paragraph` (ADR 0045) -- kept only when they apply to at least
+  // plus core's `/paragraph` -- kept only when they apply to at least
   // one selected node (To-do hides when all are already tasks).
   const pluginItems: SelItem[] = [
     ...selectionCommandSpecs,

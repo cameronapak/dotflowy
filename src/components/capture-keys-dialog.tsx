@@ -367,7 +367,7 @@ function CaptureDialog({
           expiry,
           permission: setup ? "capture" : permission,
           // Server-owned source metadata: captures through this key say
-          // "Sent from Apple Shortcut" (ADR 0097). Keys made under API keys
+          // "Sent from Apple Shortcut". Keys made under API keys
           // stay unattributed because any client can send the same request.
           ...(setup && { captureConnection: { source: "apple-shortcut" } }),
         }),

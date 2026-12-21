@@ -94,8 +94,7 @@ export function runStructural<T>(body: () => T): T {
  * `runStructural`, plus a `persisted` promise that settles when the batch's
  * echo has landed (resolves) or the send failed and the optimistic overlay
  * rolled back (rejects). For flows that must REPORT the outcome — the OPML
- * import dialog awaits it to flip from "importing" to success/failure (ADR
- * 0037: any fault means "nothing was imported"). Same single-batch guarantees
+ * import dialog awaits it to flip from "importing" to success/failure (any fault means "nothing was imported"). Same single-batch guarantees
  * as `runStructural`; this only exposes the transaction's own completion.
  */
 /** A structural run's outcome: the body's value plus its persistence promise. */
@@ -129,7 +128,7 @@ export function runStructuralTracked<T>(
       if (ops.length === 0) return;
       // P1 (atomic, ordered send) → P2 (hold optimistic until the
       // echo) as ONE Effect program, bridged once here at the async mutationFn
-      // seam (ADR 0021). waitForSeqE never fails, so the only rejection — which
+      // seam. waitForSeqE never fails, so the only rejection — which
       // rolls the transaction back — comes from the batch send (incl. the free
       // node-ceiling 403, which also toasts). A chunked >500-op batch replies
       // with its FINAL seq (worker/outline-do.ts), so the wait spans every frame.
@@ -147,7 +146,7 @@ export function runStructuralTracked<T>(
  * `runStructuralTracked` for a batch too large to apply in one synchronous
  * burst — the OPML import, where ~18k optimistic inserts lock the main thread
  * for seconds and the modal progress dialog freezes mid-paint (a "hang" to the
- * user, ADR 0037). Applies `slices` as multiple `mutate` calls on ONE
+ * user). Applies `slices` as multiple `mutate` calls on ONE
  * manually-committed transaction, yielding to the event loop between slices so
  * the browser paints the progress the caller's `onProgress` just rendered,
  * then commits once. The wire guarantees are UNCHANGED from `runStructural`:

@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Highlight plugin (ADR 0035). `==text==` renders as a FOLDING token (the
+// Highlight plugin. `==text==` renders as a FOLDING token (the
 // emphasis model): fences hidden while folded, revealed as real walk-through
 // text when the caret is on the run. Color rides IN the source as an optional
 // leading circle emoji (`==🔴urgent==`), hidden when folded; a bare run is

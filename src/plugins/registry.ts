@@ -1,6 +1,6 @@
-// Seam aggregation (ADR 0001). Derives the combined token machinery from the
+// Seam aggregation. Derives the combined token machinery from the
 // compiled-in plugins array. Optional editor seams refresh only when account
-// preferences change (ADR 0064); protection remains unconditional. The core consumes the
+// preferences change; protection remains unconditional. The core consumes the
 // combined regex + dispatch from here, staying generic over which plugins
 // exist; this file is the only place that knows the plugin set for tokens.
 
@@ -61,15 +61,14 @@ import {
 } from "../data/tree-store";
 import { editorFeaturePlugins, plugins } from "./index";
 
-// No plugin styles seam: ADR 0031 retired raw plugin CSS (it could restyle the
-// whole app). Plugins style with Tailwind utilities on their own El/JSX; dynamic
+// No plugin styles seam: raw plugin CSS could restyle the
+// whole app. Plugins style with Tailwind utilities on their own El/JSX; dynamic
 // sheets (tag colors) stay bespoke `<style>` components.
 
 // --- Seam A: composed tokens -----------------------------------------------
 
 // Every plugin's tokens, flattened in array order then sorted by precedence.
-// Array.prototype.sort is stable, so equal precedences keep plugin/array order
-// (D7's tiebreak).
+// Array.prototype.sort is stable, so equal precedences keep plugin/array order.
 const withOrder: { spec: TokenSpec; order: number }[] = [];
 for (const p of plugins) {
   for (const spec of p.tokens ?? []) {
@@ -81,7 +80,7 @@ const allTokenSpecs: TokenSpec[] = withOrder
   .map(({ spec }) => spec);
 let tokenSpecs: TokenSpec[] = [];
 
-// Seam A (React mode -- ADR 0006): register each widget token's component with
+// Seam A (React mode): register each widget token's component with
 // the custom-element host, keyed by the token id (the `data-widget` value the
 // serializer stamps). Importing plugin-widget here also runs its client-only
 // `customElements.define` side effect (no-op in the prerender). Done once at
@@ -93,7 +92,7 @@ for (const spec of allTokenSpecs) {
 // Each fragment goes in its own named group (`_t0`, `_t1`, ...) so a match can
 // be dispatched back to the spec that produced it -- robust even if a fragment
 // has internal capture groups. One combined `gu` regex => one matchAll pass,
-// preserving the per-node hot path (D6). Empty set => a regex that never
+// preserving the per-node hot path. Empty set => a regex that never
 // matches, so a plugin-less core simply renders escaped plain text.
 /** The one combined token regex (links | code | tags | ...). Global + unicode. */
 let tokenRegex = new RegExp("(?!)", "gu");
@@ -127,7 +126,7 @@ export function* inlineTokenMatches(text: string, formattingOnly = false) {
 
 /** Render one matched token to its descriptor, dispatching to its plugin. A
  *  widget result is stamped with the token id (its component key) so the
- *  serializer can address the right `<dotflowy-widget>` component (ADR 0006). */
+ *  serializer can address the right `<dotflowy-widget>` component. */
 const isWidgetRender = (r: El | WidgetEl): r is WidgetEl =>
   // SAFETY: El is a string or element; the typeof-object branch rules out string
   typeof r === "object" && (r as WidgetEl).kind === "widget";
@@ -274,7 +273,7 @@ const hidePredicates = viewTransforms
  * Compose every plugin's `hidesNode` into ONE per-node predicate (a node is
  * hidden iff any transform hides it). The caller memoizes the returned function
  * on `ctx`'s fields so it stays referentially stable across keystrokes -- that
- * stability is what keeps `useVisibleChildIds`'s cache warm (ADR 0014). With no
+ * stability is what keeps `useVisibleChildIds`'s cache warm. With no
  * hide transforms, returns a constant "nothing hidden".
  */
 export function composeHidden(ctx: ViewContext): (node: Node) => boolean {
@@ -282,7 +281,7 @@ export function composeHidden(ctx: ViewContext): (node: Node) => boolean {
   return (node) => hidePredicates.some((p) => p(node, ctx));
 }
 
-// --- Query-filter operators (ADR 0047) -------------------------------------
+// --- Query-filter operators -------------------------------------
 
 /** Every filter operator: core kind operators (`is:todo|bullet|paragraph|
  *  mirror`) plus each plugin's `filterOperators` (`is:complete`, `has:link`,
@@ -297,8 +296,7 @@ const allFilterOperators = [
 ];
 export const filterOperatorMap = buildFilterOperatorMap(allFilterOperators);
 
-/** The registry-driven operator metadata for Find's query suggestions (ADR
- *  0047 §7): one row per distinct operator key, folding shared-key operators
+/** The registry-driven operator metadata for Find's query suggestions: one row per distinct operator key, folding shared-key operators
  *  (`is:todo|bullet|paragraph|mirror` + `is:complete` + `is:agent`) into one
  *  entry with the union of their values. Built once at load beside the operator
  *  map, from the SAME list -- so a new plugin operator shows up in suggestions
@@ -331,7 +329,7 @@ export function buildViewFilter(
  * unchanged membership or update changed leaves and their ancestor context.
  * Other edits recompute against the live tree. The cache (keyed on the shared index's
  * identity, which is stable between edits) keeps getSnapshot referentially
- * stable, as `useSyncExternalStore` requires. See ADR 0047.
+ * stable, as `useSyncExternalStore` requires.
  */
 export function useViewFilter(
   ctx: ViewContext,
@@ -434,7 +432,7 @@ export function autoformat(input: AutoformatInput): AutoformatResult | null {
 }
 
 /** Fire every plugin's post-paste side effect (array order) after the core's
- *  sync insert (ADR 0016). Not a "first wins" -- each plugin self-gates on
+ *  sync insert. Not a "first wins" -- each plugin self-gates on
  *  whether the inserted string is its own (the links plugin's title unfurl). */
 export function afterPaste(input: AfterPasteInput, ctx: PluginContext): void {
   for (const spec of inputSpecs) {
@@ -448,7 +446,7 @@ export function afterPaste(input: AfterPasteInput, ctx: PluginContext): void {
  *  (useSlashMenu) concatenates these after its own generic commands (Move). */
 export let commandSpecs: CommandSpec[] = [];
 
-/** The plugin commands that opted into node multi-selection (ADR 0018) by
+/** The plugin commands that opted into node multi-selection by
  *  defining `runMany`. The selection actions menu lists the core's own Copy +
  *  Delete + Move, then these (todos' To-do, daily's Send to Today). Array order
  *  preserved. */
@@ -461,7 +459,7 @@ let selectionCommandSpecs: CommandSpec[] = [];
  *  node is focused. */
 export const keymapSpecs: KeymapSpec[] = plugins.flatMap((p) => p.keymap ?? []);
 
-// D7 reserved-key denylist: keys the core owns on a focused bullet. A plugin
+// Reserved-key denylist: keys the core owns on a focused bullet. A plugin
 // keymap must not bind these or the core handler would never fire. A load-time
 // guard catches the collision (console.error, not throw -- a throw would break
 // the prerender build). Cheap and always-on; in a correct build it's silent.
@@ -494,7 +492,7 @@ for (const k of keymapSpecs) {
 
 // Group slots by position on preference changes, so lookup returns a STABLE array
 // (a fresh filter() each render would be a changing prop on the memoized
-// OutlineRow -- ADR 0014). An empty position shares one frozen array.
+// OutlineRow). An empty position shares one frozen array.
 const EMPTY_SLOTS: readonly SlotSpec[] = Object.freeze([]);
 let slotsByPosition = new Map<SlotPosition, SlotSpec[]>();
 
@@ -535,7 +533,7 @@ const protectPredicates = plugins
  *  enforcement lives in `components/protection.tsx` (`guardProtected` on the
  *  delete / to-do / complete command paths, `signalRejection` on the blur heal)
  *  and the indicator render reads {@link isProtected}; this just resolves the
- *  descriptor. The plugin authors only the overrides it cares about. ADR 0015. */
+ *  descriptor. The plugin authors only the overrides it cares about. */
 export function getProtection(nodeId: string): NodeProtection | null {
   for (const p of protectPredicates) {
     const r = p(nodeId);
@@ -620,7 +618,7 @@ export function searchAnnotation(node: Node): string | null {
   return null;
 }
 
-// --- Seam: default capture destination (ADR 0049) --------------------------
+// --- Seam: default capture destination --------------------------
 
 let captureDestinationProviders: NonNullable<
   PluginDef["captureDestination"]
@@ -632,7 +630,7 @@ let captureDestinationProviders: NonNullable<
  *  across plugins wins, in array order; with no provider the core falls back to
  *  the top level (`resolve` yields null). SYNCHRONOUS -- nothing is created until
  *  the caller invokes `resolve`, so an abandoned open leaves no trace. Core never
- *  imports the daily plugin (ADR 0001 / ADR 0049). */
+ *  imports the daily plugin. */
 export function getCaptureDestination(): CaptureDestination {
   for (const fn of captureDestinationProviders) {
     const d = fn();
@@ -641,7 +639,7 @@ export function getCaptureDestination(): CaptureDestination {
   return { label: "Top level", resolve: async () => null };
 }
 
-// --- Seam N: view streams (ADR 0070) ----------------------------------------
+// --- Seam N: view streams ----------------------------------------
 
 let viewStreamProviders: NonNullable<PluginDef["viewStream"]>[] = [];
 const viewStreamSignals = plugins.flatMap((p) =>

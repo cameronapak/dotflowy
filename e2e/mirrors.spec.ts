@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Node mirrors (ADR 0022), slice 1b: render + field split. A node carrying
+// Node mirrors, slice 1b: render + field split. A node carrying
 // `mirrorOf` windows its source's text + children; all instances are editable
 // and text-synced. These specs SEED a mirror (creation is slice 1c) and prove
 // the rendered behavior.

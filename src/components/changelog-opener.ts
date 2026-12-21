@@ -6,7 +6,7 @@ export function setChangelogOpener(fn: typeof opener) {
 
 /**
  * Open the "What's new" dialog from anywhere — the header badge, the More menu,
- * and the Cmd+K command center all call this (ADR 0034: one action, several
+ * and the Cmd+K command center all call this (one action, several
  * surfaces). The dialog itself is mounted once in `__root.tsx`
  * (`ChangelogDialog`), which registers the opener.
  */

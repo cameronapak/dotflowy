@@ -133,7 +133,7 @@ const LEGACY_LEAF_USER_ID = "N67xxLwtsZ7FA1YTv7u90gqF8y9k3i1f";
 export const hasLegacyLeaf = (userId: string) => userId === LEGACY_LEAF_USER_ID;
 
 /**
- * The server-owned facts every permission check reads (ADR 0100). `userId` is
+ * The server-owned facts every permission check reads. `userId` is
  * the billing id, never the resolved DO id. Admin comes only from a session,
  * so a caller without one (a capture key) is never an admin here.
  */

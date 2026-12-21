@@ -1,11 +1,10 @@
 # PRD: `move_nodes` MCP tool
 
 Status: Implemented (2026-07-03)
-ADR: [docs/adr/0027-mcp-move-nodes.md](../../docs/adr/0027-mcp-move-nodes.md)
 
 ## Problem
 
-The MCP surface ([ADR 0026](../../docs/adr/0026-agent-native-mcp-server.md)) exposes single-node writes
+The MCP surface exposes single-node writes
 (`add_node`, `update_node`, `delete_node`, `mirror_node`, daily variants) but **no move/reparent**. The
 only way to reorganize an outline over MCP was `add_node` (clone) + `delete_node` (destroy the original)
 — which mints new ids, breaks anything referencing the old ones, and takes N calls instead of one atomic
@@ -49,14 +48,14 @@ this tool only.
 **Mirrors** — mirror `newParentId` redirects to true source (`trueSourceOf`); moving mirrors/sources
 just works; **no** mirror-cycle guard (render cap covers it; structural cycles stay guarded).
 
-**Protection** — none added; a move can't violate ADR 0015's four rules. Daily container/days are movable
+**Protection** — none added; a move can't violate the four protection rules. Daily container/days are movable
 (kv identity survives), matching the in-app editor.
 
 ## Implementation
 
 - `planReparent` (pure) + `WouldCycle`/`RedundantDescendant` typed failures in `worker/outline-ops.ts` —
   replays `moveNode`'s chain surgery on a working copy, rebuilds the index between moves, diffs to emit
-  updates. Pure twin of the client's `moveManyNodes` (ADR 0021 pattern), anchored on `src/data/tree.ts`.
+  updates. Pure twin of the client's `moveManyNodes`, anchored on `src/data/tree.ts`.
 - `move_nodes` tool registered in `worker/mcp-tools.ts` (placed after `delete_node`).
 - Client `moveManyNodes` untouched. No migration, no `Node` field.
 

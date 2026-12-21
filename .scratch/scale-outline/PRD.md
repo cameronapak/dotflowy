@@ -2,15 +2,13 @@
 
 Status: Phase A + B built + green (serial e2e 86/86 incl. windowing proof, unit 117/117,
 typecheck/lint clean). Phase B ships default-on behind the `isVirtualized()` flag (`flags.ts`); the
-recursive path is retained as the rollback fallback, to be deleted after dogfooding. ADR 0019
-(virtualization) accepted. Decision record:
-[ADR 0019](../../docs/adr/0019-virtualized-outline-rendering.md).
+recursive path is retained as the rollback fallback, to be deleted after dogfooding.
 
 ## Why
 
 Dotflowy slows as nodes accrue. The felt symptom is **render/DOM weight** (scroll jank, heavy paint,
 slow zoom-out), not typing latency — confirmed with Cam.
-[ADR 0014](../../docs/adr/0004-localized-rendering-via-the-tree-store.md) already killed the
+The tree store already killed the
 re-render *fan-out* (per-node subscriptions), but every visible node is still a mounted
 contentEditable subtree, and the tree index still fully rebuilds on every change. Two O(n) costs
 remain in the hot path:
@@ -34,7 +32,7 @@ Target ceiling: **100k nodes**, smooth scroll + typing.
 - **TreeIndex shape: id-arrays.** `childrenByParent: Map<string, string[]>`; node lookups always
   through `byId` (one source of truth). Text edits never touch sibling arrays → O(1). It's also the
   shape B's flatten wants. `childrenOf` keeps its `Node[]` signature (maps ids→byId on read).
-- **B inverts to a flat windowed list** (`@tanstack/react-virtual`); ADR 0019 owns the edge-case
+- **B inverts to a flat windowed list** (`@tanstack/react-virtual`); verify edge-case
   handling (focus, zoom morph, drag, flash, measurement). Behind a flag until e2e parity.
 - **Phase C (lazy subtree sync) parked** until cold-load is the complaint.
 
@@ -49,11 +47,11 @@ Target ceiling: **100k nodes**, smooth scroll + typing.
 - Load-bearing code comment (the dirty-set + why an agent shouldn't "simplify" it to a full rebuild).
 - No behavior change → existing e2e covers it; add a large-outline typing-latency check.
 
-**Phase B — virtualized rendering** (ADR 0019) — BUILT:
+**Phase B — virtualized rendering** — BUILT:
 - [x] `flattenVisible` → exported `buildVisibleRows` `{id, depth, ancestorCompleted}[]`; identity-
       stable `useVisibleRows` slice gated by `structureRev` (O(1) on the typing hot path).
 - [x] `OutlineEditor`: `useWindowVirtualizer` over the flat list + `measureElement` + `scrollMargin`
-      + `initialRect`; `"use no memo"` (React Compiler froze the window — see ADR 0019).
+      + `initialRect`; `"use no memo"` (React Compiler froze the window).
 - [x] `OutlineRow.tsx`: flat row (indent by depth, claims focus/flash on mount, IS the measured
       `<li>`); recursive `OutlineNode` kept behind the flag.
 - [x] Focus-into-window (`virtual-nav.ts` `scrollRowIntoView` + `pendingFocus`); drag hit-tests the
@@ -64,7 +62,7 @@ Target ceiling: **100k nodes**, smooth scroll + typing.
 - [ ] **Remaining:** flip e2e default + DELETE the recursive path (`OutlineNode` recursion, the
       grid-collapse CSS) once dogfooded — the one explicit follow-up.
 
-**Phase C — lazy subtree sync** (deferred, own ADR):
+**Phase C — lazy subtree sync** (deferred):
 - TanStack DB on-demand `syncMode`/`loadSubset`; DO serves subtree snapshots + per-subtree change
   subscriptions. Only when load-time (not interaction) is the complaint.
 

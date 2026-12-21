@@ -32,7 +32,9 @@ If a task spans several branches, read all matching files before editing.
 
 ## Dotflowy conventions
 
-Apply [ADR 0021](../../../docs/adr/0021-effect-first-one-schema-language.md) and the installed Effect version before the generic recipes below. Follow [focused Effect feedback](../../../CONTRIBUTING.md#focused-effect-feedback) before and after editing Effect code. Advisory findings need investigation; `bun run check:effect` remains the errors-only gate.
+Use the installed Effect version and Effect Schema on both sides of the wire. Follow [focused Effect feedback](../../../CONTRIBUTING.md#focused-effect-feedback) before and after editing Effect code. Advisory findings need investigation; `bun run check:effect` remains the errors-only gate.
+
+Bridge Effect where another runtime owns the contract. TanStack mutation handlers must throw on failure to trigger optimistic rollback. React handlers run or fork the program at the event boundary. Keep Durable Object writes in native synchronous SQLite transactions: an Effect transaction cannot roll back storage.
 
 - Keep pure planners pure. When one effect needs an earlier result, name each `yield*` result in `Effect.gen`. Keep short independent transformations in a pipe.
 - Tag failures by the recovery decision. In `src/data/nodes-client-effect.ts`, a transport failure, a received refusal and an expired deadline require different handling. Preserve existing `Data.TaggedError` families. Use schema-backed errors where encoding or decoding matters. Branch on tags and typed fields, never message wording.

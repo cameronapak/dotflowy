@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
- * Tickets and sessions for the outline framed inside ChatGPT (ADR 0101).
+ * Tickets and sessions for the outline framed inside ChatGPT.
  *
  * A show tool mints a 60-second single-use ticket bound to the caller's OAuth
  * grant (client and grant epoch). The frame redeems it for a cookie scoped to

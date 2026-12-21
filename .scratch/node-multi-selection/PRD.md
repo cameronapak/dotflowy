@@ -1,8 +1,7 @@
 # PRD: Node multi-selection
 
-Status: Ship 2 shipped + Ship 2.1 (menu follows the active edge); Ship 3 deferred. ADR 0018 accepted.
-Decision record: [ADR 0018](../../docs/adr/0018-node-multi-selection.md). Serializer shared with
-[ADR 0017](../../docs/adr/0017-markdown-export.md) (Ship 1).
+Status: Ship 2 shipped + Ship 2.1 (menu follows the active edge); Ship 3 deferred.
+Serializer shared with Markdown export (Ship 1).
 
 ## Why
 
@@ -52,7 +51,7 @@ node-clipboard format + insertion logic; drag needs `use-drag-reorder.ts` surger
       marks only roots — descendants come along visually, no per-descendant set needed.)
 - [x] `useSelectionEdge(id)` per-node subscription (shape of `useIsProtected`); wires the
       slab tint + rounded outer corners onto the `OutlineNode` `<li>` via `data-selected`. Not
-      threaded as props (ADR 0014).
+      threaded as props.
 - [x] Keyboard: `Shift+↑/↓` enter (`use-bullet-keymap`), `Cmd+A` ladder rung 1→2 there + rung 3
       in the while-selected window handler (`selection-mode.tsx`), and the while-selected
       `↑/↓`/`Escape`/printable/`Cmd+C`/`Backspace`. Reserved keys respected (`Cmd+↑/↓` = expand,

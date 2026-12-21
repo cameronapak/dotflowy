@@ -1,7 +1,7 @@
 -- OAuth provider tables for the MCP endpoint (D1). The Better Auth `mcp`
 -- plugin turns the Worker into an OAuth 2.1 authorization server so MCP
 -- clients (Claude, inspector, etc.) can connect with a real token instead of
--- a session cookie. See docs/adr/0026-agent-native-mcp-server.md.
+-- a session cookie.
 --
 -- Written from better-auth@1.6.x's oidc-provider plugin schema (the mcp
 -- plugin reuses it verbatim), following 0003's generated conventions

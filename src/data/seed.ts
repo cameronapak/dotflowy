@@ -19,7 +19,7 @@ let bootstrapped = false;
  * DO on first read). The old localStorage import was removed: localStorage is
  * browser-scoped, but accounts are per-user, so importing it would leak one
  * browser's leftover outline into every new account that signs in there. Called
- * once on mount; see docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * once on mount.
  *
  * Bail BEFORE seeding if the initial sync failed. The custom-sync adapter calls
  * markReady() even when the socket can't reach the server, so `toArrayWhenReady()`
@@ -55,7 +55,7 @@ export async function bootstrapOutline(): Promise<BootstrapError | void> {
   // Fold the typed failure back to a VALUE at this mount-time boundary
   // (BootstrapError | void, which the caller checks) — not a throw, since this
   // isn't a TanStack handler. The Effect runs underneath; only the seam differs.
-  // See docs/adr/0021-effect-first-one-schema-language.md.
+  //
   return Effect.runPromise(
     Effect.match(program, {
       onFailure: (error) => error,
@@ -84,7 +84,7 @@ let seedStarted = false;
  * instantly.
  *
  * The component calls this once on mount; the inserts persist through the
- * collection's normal mutation path. See docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * collection's normal mutation path.
  */
 async function seedIfEmpty(): Promise<boolean> {
   if (seedStarted) return false;

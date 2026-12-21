@@ -13,7 +13,7 @@ import {
 import { parentKeyOf, rowKeyFor } from "./visible-order";
 
 /**
- * Per-row selection FILL for the windowed list (2e-2, ADR 0019/0022). The old
+ * Per-row selection FILL for the windowed list (2e-2). The old
  * recursive render only marked a selected ROOT, because its descendants were
  * DOM-nested inside the root's `<li>` and inherited the tint for free. The flat
  * list has no such nesting -- every row is its own absolutely positioned
@@ -143,7 +143,7 @@ export function getSelectionDragSet(
 
 /**
  * Per-row subscription to this row's fill: a row re-renders only when ITS OWN
- * value changes (ADR 0014, the `useIsProtected` shape), keyed by `row.key` (not
+ * value changes (the `useIsProtected` shape), keyed by `row.key` (not
  * the bare node id, so a windowed mirror descendant and its source's canonical
  * row -- different keys, same id -- are independent reads). Returns null when
  * this row isn't covered.

@@ -1,8 +1,8 @@
-// Pure spoiler layer (ADR 0043). A spoiler lives literally in `node.text` as
+// Pure spoiler layer. A spoiler lives literally in `node.text` as
 // `||interior||` -- Discord/Telegram's inline-spoiler markup and the de facto
 // standard -- so a spoiler pasted into Discord is a spoiler, and one pasted out
-// of dotflowy stays self-describing (the ADR 0035 "portable when pasted"
-// principle). No schema field, no migration: a spoiler is text.
+// of dotflowy stays self-describing.
+// No schema field, no migration: a spoiler is text.
 //
 // It is the first token whose meaning is AUDIENCE-DEPENDENT, so this module
 // exports TWO opposite operations on the same run:
@@ -21,11 +21,11 @@
 //
 // This is a CONTEXT-HYGIENE default, not access control: the MCP agent holds
 // the user's own keys and can drop the fences itself. Redaction keeps flagged
-// text out of an LLM's context window by default -- see ADR 0043.
+// text out of an LLM's context window by default.
 //
 // This module is DOM-free and side-effect-free (the `highlight.ts` /
 // `date-links.ts` shape, `bun test`-clean), imported by the Worker via the
-// cross-tsconfig pattern (ADR 0014) so client and Worker can't drift. The
+// cross-tsconfig pattern so client and Worker can't drift. The
 // decoration half lives in src/plugins/spoiler.
 
 /** Spoiler: `||x||` -- interior is non-empty and has no literal `|`, mirroring
@@ -42,7 +42,7 @@ const MARKER_LEN = 2;
  *  character count is itself a leak (don't hand the agent "a 7-letter spoiler").
  *  A visible marker (vs silent omission) lets the agent be useful about it
  *  ("there's a spoiler here I can't read") and stops it hallucinating across a
- *  gap. See ADR 0043. */
+ *  gap. */
 const SPOILER_SENTINEL = "[spoiler]";
 
 function spoilerRegex(): RegExp {

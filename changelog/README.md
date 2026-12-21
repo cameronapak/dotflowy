@@ -1,6 +1,6 @@
 # changelog/
 
-The **archived changeset fragments** — the app's changelog data (ADR 0046).
+The **archived changeset fragments** — the app's changelog data.
 
 `changeset version` _consumes_ the fragments in `.changeset/`, so `bun run release`
 copies them here first, one directory per released version, and appends the version

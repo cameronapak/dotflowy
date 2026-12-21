@@ -1,6 +1,6 @@
 /**
- * Pure-logic tests for the shared OPML export core (src/data/opml-export.ts,
- * ADR 0037): the Workflowy dialect (`_complete` present-iff-true, two-layer
+ * Pure-logic tests for the shared OPML export core (src/data/opml-export.ts):
+ * the Workflowy dialect (`_complete` present-iff-true, two-layer
  * escaping, `&#10;`), the invented extensions (`_task`, `_kind`, the mirror
  * dialect), the inline inverse projections, and the acceptance round-trip -- a
  * mirror-bearing export re-imports with the mirror RE-LINKED.

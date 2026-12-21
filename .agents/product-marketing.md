@@ -28,7 +28,7 @@ in a way that feels almost physical.
 ### The three stages (pitch structure — walk them in order)
 
 1. **Capture** — a thought arrives when you can't deal with it. Quick-add gets it out
-   of your head without even showing you the page (ADR 0049). Loss aversion is the
+   of your head without even showing you the page. Loss aversion is the
    emotional driver: a lost thought hurts.
 2. **Retrieve** — find it when it matters. Filters, saved queries, Cmd+K, backlinks.
 3. **Shape** — manipulate ideas almost physically. Drag, indent, zoom, mirror, split.

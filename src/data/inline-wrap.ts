@@ -1,4 +1,4 @@
-// Pure marker-toggle planner (ADR 0036). The shared math behind wrapping a
+// Pure marker-toggle planner. The shared math behind wrapping a
 // selection in a marker pair (`**`/`**`, `*`/`*`, `==`/`==`, ...) AND toggling
 // it back off -- the selection formatting toolbar's core, reused by the
 // emphasis/highlight keymap + slash commands so a visible toolbar button and a

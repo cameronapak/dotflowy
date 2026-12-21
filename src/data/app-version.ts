@@ -1,5 +1,5 @@
 /**
- * "This tab is running an old build" (ADR 0046).
+ * "This tab is running an old build".
  *
  * An outliner tab stays open for days, and its bundle — including the release
  * array the changelog renders — is frozen at load. Meanwhile it talks to today's

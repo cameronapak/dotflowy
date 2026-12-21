@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 
-// App OPML export (ADR 0037, issue #127): the "Export OPML" More-menu item /
+// App OPML export (issue #127): the "Export OPML" More-menu item /
 // Cmd+K global action downloads the current view (zoom root INCLUDED, or the
 // whole outline at home) serialized by the shared core (src/data/opml-export.ts).
 //
@@ -130,7 +130,7 @@ test("zoomed export: subtree only, root as top-level outline, dialect attrs, no 
   // Filename: dotflowy-<slug>-<local date>.opml.
   expect(filename).toMatch(/^dotflowy-project-alpha-\d{4}-\d{2}-\d{2}\.opml$/);
 
-  // OPML shell, title-only head -- never ownerEmail (privacy, ADR 0037).
+  // OPML shell, title-only head -- never ownerEmail (privacy).
   expect(text).toContain('<opml version="2.0">');
   expect(text).toContain("<title>Project alpha</title>");
   expect(text).not.toContain("ownerEmail");

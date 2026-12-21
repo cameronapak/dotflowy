@@ -21,8 +21,7 @@ import { keepDraft } from "./save-failure";
  * Durable Object). Same-origin, so the Better Auth session cookie rides along
  * automatically. The collection's mutation handlers (collection.ts) call
  * create/update/delete on the write path; the initial snapshot + live reads now
- * arrive over the sync socket (realtime.ts), not a GET here. See
- * docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * arrive over the sync socket (realtime.ts), not a GET here.
  *
  * These are thin SHELLS over the Effect transport core in nodes-client-effect.ts
  * (the outline twin of kv-api.ts over kv-client-effect.ts): each runs the
@@ -31,7 +30,6 @@ import { keepDraft } from "./save-failure";
  * They keep THROWING on failure on purpose — TanStack DB mutation handlers
  * signal failure by throwing (a throw triggers optimistic rollback), so the
  * throw is now Effect-backed, not a hand-rolled bare fetch.
- * See docs/adr/0021-effect-first-one-schema-language.md.
  *
  * STRUCTURAL writes (insert/delete a bullet — anything that relinks the sibling
  * chain) go through `persistBatchE` instead: one request carrying every op, so
@@ -195,14 +193,14 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   // pre-split field value from overwriting a later split, or a newly created
   // node's text PATCH from arriving before its insertion.
   //
-  // Shared-fate (the ADR 0010 invariant): every caller that merges into a
+  // Shared-fate: every caller that merges into a
   // generation returns that generation's SINGLE `runPromise(flush)` promise, so if
   // the flush fails they ALL reject together -> all roll back. The naive
   // one-fiber-per-call port breaks this (only the draining fiber would learn of the
   // failure); the shared promise is what preserves it.
   //
-  // This deliberately does NOT await the echo (the text path must stay snappy,
-  // per docs/adr/0010-field-edits-serialize-coalesce-ignore-echoes.md); the overlay still drops on the PATCH ack. The
+  // This deliberately does NOT await the echo (the text path must stay snappy);
+  // the overlay still drops on the PATCH ack. The
   // companion client guard (the focused bullet ignores echo-driven repaints, see
   // collection.ts `echoedText` + OutlineRow) keeps that ack/echo gap from ever
   // touching the DOM you're typing into.
@@ -227,7 +225,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   let onFieldAck: FieldAckListener | null = null;
 
   /** The collection folds each acknowledged field PATCH into its synced rows
-   *  until that PATCH echoes (collection.ts `ackedFields`, ADR 0010). */
+   *  until that PATCH echoes (collection.ts `ackedFields`). */
   function setFieldAckListener(listener: FieldAckListener | null): void {
     onFieldAck = listener;
   }

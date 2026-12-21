@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// The `#` autocomplete is now a plugin menu (ADR 0018 Seam H): the tags plugin
+// The `#` autocomplete is now a plugin menu (Seam H): the tags plugin
 // registers a MenuSpec, and the generic core engine (menu-engine.tsx) detects
 // the trigger, portals the list, and splices the pick. This spec locks in that
 // plugin-routed behavior end to end -- nothing else covers the menu engine.

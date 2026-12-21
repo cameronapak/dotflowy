@@ -8,8 +8,7 @@
  * an op with no `value`) used to sail through an unchecked `as` cast and
  * dereference `undefined` deep inside the SQLite write loop — a 500 from inside
  * storage. Decoding each body against these schemas at the boundary turns that
- * into a clean typed `BadRequest` (→ 400) before it ever reaches the DO. See
- * docs/adr/0014-validate-the-worker-do-trust-boundary.md.
+ * into a clean typed `BadRequest` (→ 400) before it ever reaches the DO.
  *
  * `Node` / `ChangeOp` (and their schemas) come from the shared wire module
  * `../src/data/wire-schema.ts` — the one leaf both the client and the Worker

@@ -8,7 +8,7 @@ import {
 
 // Pure logic only (the repo's unit-test rule). The owner guard is the load-
 // bearing safety check — refusing self-serve deletion of the OWNER_USER_ID
-// account, which maps to the shared 'default' DO (docs/adr/0051). The Stripe
+// account, which maps to the shared 'default' DO. The Stripe
 // skip-in-dev branch is the other worker-reachable decision; the live Stripe
 // path is exercised by hand (no D1/Stripe in bun test).
 test("isOwnerAccount matches only the exact, configured OWNER_USER_ID", () => {
@@ -47,7 +47,7 @@ describe("cancelActiveSubscriptions", () => {
   test("no STRIPE_SECRET_KEY = skip Stripe but STILL clear the D1 subscription row", async () => {
     // The row delete is unconditional (a comped user is an operator-inserted
     // active row with NO Stripe ids; dev has no key at all) — only the Stripe
-    // API half is gated on the key. ADR 0051: the row is cleared in
+    // API half is gated on the key. the row is cleared in
     // beforeDelete, not the best-effort afterDelete sweep.
     const calls: Array<{ sql: string; args: unknown[] }> = [];
     await cancelActiveSubscriptions({ DB: recordingDb(calls) }, "user-abc");
@@ -91,8 +91,7 @@ describe("cancelActiveSubscriptions", () => {
 describe("deleteResidualUserRows", () => {
   test("scrubs OAuth by userId and waitlist + invites by NORMALIZED email; subscription is NOT here", async () => {
     // The subscription row is the entitlement record — too load-bearing for a
-    // best-effort sweep, so it's cleared in beforeDelete's Stripe step (ADR
-    // 0051) and must NOT reappear here. The email-keyed waitlist (0005) and
+    // best-effort sweep, so it's cleared in beforeDelete's Stripe step and must NOT reappear here. The email-keyed waitlist (0005) and
     // invites (0007) rows must be deleted under the same trim+lowercase their
     // inserts used (normalizeEmail, worker/invites.ts).
     const calls: Array<{ sql: string; args: unknown[] }> = [];

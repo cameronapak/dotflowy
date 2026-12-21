@@ -71,7 +71,7 @@ export function useSlashMenu({
   ctx: () => PluginContext;
   getEl: () => HTMLElement | null;
   onTextChange: (text: string) => void;
-  /** Restrict the palette to a subset of commands (ADR 0049): the quick-add
+  /** Restrict the palette to a subset of commands: the quick-add
    *  mini-editor curates out the structural verbs (Move/Mirror/Delete/Send to
    *  Today) so its text-authoring surface never relocates the capture. Omit for
    *  the full outline palette. */

@@ -2,7 +2,7 @@ import type { NodeCommands } from "../components/node-commands";
 import type { PluginContext } from "../plugins/types";
 
 /**
- * Bridge for the Cmd+K command center (the "node-action" half of ADR 0034).
+ * Bridge for the Cmd+K command center.
  *
  * The command center ({@link "../components/node-switcher"}) is mounted in
  * `__root.tsx`, OUTSIDE `OutlineEditor` -- so it can't reach the per-bullet
@@ -19,13 +19,13 @@ import type { PluginContext } from "../plugins/types";
  */
 export interface NodeActionBridge {
   /** The per-bullet command facade -- inherits runStructural atomicity + the
-   *  protected-node guards for free (ADR 0009 / 0015). */
+   *  protected-node guards for free. */
   commands: NodeCommands;
   /** The PluginContext factory, so a plugin `CommandSpec.run(id, ctx)` works. */
   getCtx: () => PluginContext;
   /** Reverse-lookup of the currently-focused row key (null outside the outline).
    *  Read in the switcher's capture-phase keydown, BEFORE the dialog steals
-   *  focus, to snapshot the ambient target (ADR 0034). */
+   *  focus, to snapshot the ambient target. */
   findFocusedId: () => string | null;
   /** Return focus to a node after an action runs -- sets pending focus and, for
    *  a still-mounted row, focuses its contentEditable on the next frame. */

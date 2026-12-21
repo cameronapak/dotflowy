@@ -263,7 +263,7 @@ export const Route = createFileRoute("/admin/feedback")({
   component: FeedbackInbox,
 });
 
-// Behind the /admin gate (ADR 0090). The API still owns authorization and
+// Behind the /admin gate. The API still owns authorization and
 // never exposes submissions to other users.
 function FeedbackInbox() {
   const [kind, setKind] = useState("");

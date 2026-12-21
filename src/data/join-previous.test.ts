@@ -75,7 +75,7 @@ describe("planJoinPrevious — the happy path", () => {
 
   test("seamOffset is SOURCE-space length, folded tokens counted in full", () => {
     // The target renders as "docs" (a folded link) but its source is the whole
-    // markdown -- the caret must land past all 24 characters (ADR 0005).
+    // markdown -- the caret must land past all 24 characters.
     const src = "see [docs](https://x.com)";
     const withLink = buildTreeIndex([
       createNode({ id: "L", prevSiblingId: null, text: src }),

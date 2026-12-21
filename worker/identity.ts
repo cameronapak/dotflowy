@@ -7,7 +7,7 @@
  * `bun test` (worker/identity.test.ts). e2e can't reach them (the mock
  * intercepts `/api/auth`), so unit tests are the only coverage this
  * security-critical logic gets. Keep them pure; the request wiring stays in
- * worker/index.ts / worker/auth.ts. See docs/adr/0011-the-auth-gate.md.
+ * worker/index.ts / worker/auth.ts.
  */
 
 /** The env slice these gates read — all plain config strings, no bindings. */

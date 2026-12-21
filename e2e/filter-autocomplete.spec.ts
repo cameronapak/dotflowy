@@ -7,8 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Registry-driven query autocomplete in Find, the one search box (ADR 0047 §7,
-// ADR 0089): a `key:` token shows that key's registered values and `#` shows
+// Registry-driven query autocomplete in Find, the one search box: a `key:` token shows that key's registered values and `#` shows
 // the tag corpus. Selection only inserts text into Find's input; Shift+Enter
 // applies the query to the outline. A bare word suggests nothing, so nodes and
 // commands stay on top.

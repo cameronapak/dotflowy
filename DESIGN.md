@@ -86,15 +86,15 @@ Keep Mountain Lake visible behind the outline without letting the image determin
 
 ## Typography
 
-Use the app font so the [Allo experiment](./docs/adr/0104-allo-font-experiment.md) works alongside the Geist default. The landing site uses Geist only. Let the reading size change the outline independently of toolbar labels. Align bullets, checkboxes and plugin marks to the first line via `--reading-line-box`, including on wrapped rows. See [reading size and touch targets](./docs/adr/0029-reading-size-and-touch-targets.md).
+Use the app font so the Allo experiment works alongside the Geist default. The landing site uses Geist only. Let the reading size change the outline independently of toolbar labels. Align bullets, checkboxes and plugin marks to the first line via `--reading-line-box`, including on wrapped rows.
 
 ## Layout
 
 **Desktop:** Keep the path on the left and group Today, Search, View options and account controls on the right. Home needs no button back to itself. Give Search the same visual weight as its neighbors. Keep view actions separate from account actions. Settings comes first in the account menu, with occasional links under About Dotflowy.
 
-**Below 768px:** Keep Today, Search and More together, without a header rule or persistent bottom bar. Omit Today when Daily is off or the editor is in a narrow inline embed. Back returns to Home one level down. Deeper in the tree, put Home first in the ancestor menu. More → Quick add captures a thought; the inline + adds a row in place. Keep the keyboard toolbar independent of [navigation](./docs/adr/0076-mobile-navigation-dock.md).
+**Below 768px:** Keep Today, Search and More together, without a header rule or persistent bottom bar. Omit Today when Daily is off or the editor is in a narrow inline embed. Back returns to Home one level down. Deeper in the tree, put Home first in the ancestor menu. More → Quick add captures a thought; the inline + adds a row in place. Keep the keyboard toolbar independent of navigation.
 
-Give temporary context, such as Back to search with its query, a [subheader](./docs/adr/0002-subheader-vs-header-slot.md) outside the editable tree. On short screens, collapse the week strip for the keyboard and keep the Focus timer compact. Leave room for the caret, safe areas and installed window controls. In presentation mode, keep links usable and hide edit pencils.
+Give temporary context, such as Back to search with its query, a subheader outside the editable tree. On short screens, collapse the week strip for the keyboard and keep the Focus timer compact. Leave room for the caret, safe areas and installed window controls. In presentation mode, keep links usable and hide edit pencils.
 
 ## Elevation & Depth
 
@@ -104,17 +104,17 @@ Use **Soft** for raised controls. One container paints the surface and casts `--
 - Dark: mix 10% foreground into the background in sRGB, then 12% foreground into that raised surface for selection. This keeps three visible levels even on black.
 - Phone menus use the theme popover in light mode and the raised surface in dark mode. Dim the page behind the sheet without blurring it. Preserve a visible edge in increased contrast and forced colors, where shadows may disappear.
 
-[Soft is the only navigation style](./docs/adr/0076-mobile-navigation-dock.md), even where older class names still say `glass`.
+Soft is the only navigation style, even where older class names still say `glass`. Opening More with glass missed 25 frames versus 6 with solid controls in Chromium at 3× CPU slowdown. A separate Glisse trial still dropped frames. These were simulated conditions, not a phone benchmark.
 
 ## Shapes
 
 Use [pill buttons](./src/components/ui/button-variants.ts) for text and circles for icon actions, including the row ⋯. Use free Hugeicons at their default stroke and give icon buttons accessible names. Keep [inputs](./src/components/ui/input.tsx) rounded with visible focus and error states.
 
-Nest curves: an 18px desktop menu with 6px padding leaves a 12px row radius. Rows are at least 36px high. Apply the same geometry to `/`, suggestions and action menus. [Phone sheets](./docs/adr/0066-narrow-screen-menu-drawers.md) float with an 8px inset and four 28px corners. Aim for 44px touch targets. Expand the hit area of small marks without inflating the bullet or stealing taps from the text.
+Nest curves: an 18px desktop menu with 6px padding leaves a 12px row radius. Rows are at least 36px high. Apply the same geometry to `/`, suggestions and action menus. Phone sheets float with an 8px inset and four 28px corners. Aim for 44px touch targets. Expand the hit area of small marks without inflating the bullet or stealing taps from the text.
 
 ## Motion & Micro-interaction
 
-Keep scrolling and text entry responsive while controls change. The touch selection token describes the row background transition, not a duration for every animation. [Swipe selection](./docs/adr/0099-swipe-to-select.md) should leave the reader at the same place and preserve vertical scrolling and pinch zoom. Respect reduced motion and make the final state clear without movement. Check menu opening and dismissal under CPU slowdown as well as idle scrolling.
+Keep scrolling and text entry responsive while controls change. The touch selection token describes the row background transition, not a duration for every animation. Swipe selection should leave the reader at the same place and preserve vertical scrolling and pinch zoom. Respect reduced motion and make the final state clear without movement. Check menu opening and dismissal under CPU slowdown as well as idle scrolling.
 
 ## Voice & Content Strategy
 
@@ -142,13 +142,15 @@ Teach one useful next move when the writer can use it. While selecting bullets, 
 
 ### Node actions
 
-Clicking the bullet zooms. Right-click, the row ⋯ and `Mod+Shift+.` open the [same actions](./docs/adr/0094-bullet-actions-menu.md). On desktop, View options → Node actions targets the zoomed node even with the caret in a child. Keep Copy as Markdown above Collapse all and Expand all. Leave Present in the toolbar rather than repeating it in View options.
+Clicking the bullet zooms. Right-click, the row ⋯ and `Mod+Shift+.` open the same actions. On desktop, View options → Node actions targets the zoomed node even with the caret in a child. Keep Copy as Markdown above Collapse all and Expand all. Leave Present in the toolbar rather than repeating it in View options.
 
 ### Find and filters
 
-Start with bookmarks and a short set of useful actions. Keep the full catalog behind Commands. For plain words, show up to three matching commands above the notes. Highlight the first [literal note match](./docs/adr/0102-exact-text-search.md) so typing “lake” and pressing Enter opens the note. Pressing ↑ reaches the Mountain Lake theme action.
+Start with bookmarks and a short set of useful actions. Keep the full catalog behind Commands. For plain words, show up to three matching commands above the notes. Highlight the first literal note match so typing “lake” and pressing Enter opens the note. Pressing ↑ reaches the Mountain Lake theme action.
 
-Expose Yes and No directly for binary filters. Tap the selected answer again to unset it. Use pickers for tags and highlights. Stack filters on phones and summarize active choices when collapsed. Keep Show in outline (`Shift+Enter`) beside the desktop query and reserve the footer for navigation hints. See [one search box](./docs/adr/0089-one-search-box.md).
+Without a literal note match, select the first enabled matching command if available. Only check command labels for typos after literal matching fails on queries of at least four characters. Require literal matches for Delete and Sign out so a typo cannot select either by default. Hide commands for structured queries.
+
+Expose Yes and No directly for binary filters. Tap the selected answer again to unset it. Use pickers for tags and highlights. Stack filters on phones and summarize active choices when collapsed. Keep Show in outline (`Shift+Enter`) beside the desktop query and reserve the footer for navigation hints.
 
 ### Settings, plans and feedback
 

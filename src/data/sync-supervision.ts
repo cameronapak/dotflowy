@@ -10,7 +10,7 @@ import { toast } from "sonner";
  * identical, but any future drift is one bad frame away) would otherwise DIE the
  * fiber permanently: the WebSocket still looks connected, no frame is ever
  * applied again, and every structural write hangs its echo-wait to the 8s
- * timeout with no signal to the user. See issue #234 / ADR 0053.
+ * timeout with no signal to the user. See issue #234.
  *
  * This module is the cheap supervision: a pure decision function (below) the
  * fiber consults on failure, plus the visible "reload" notice for the give-up

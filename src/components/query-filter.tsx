@@ -24,7 +24,7 @@ import {
 import { useShowCompleted } from "./show-completed-provider";
 import { Button } from "./ui/button";
 
-// The `?q=` filter is CORE chrome (the query grammar, ADR 0047 §6). Find is the
+// The `?q=` filter is CORE chrome (the query grammar). Find is the
 // only search box; this file owns the applied-filter pill, the route hook, and
 // the empty-filter recovery. Inline tags use toggleTagFilter in query-filter-nav.
 
@@ -160,7 +160,7 @@ function useQueryFilter() {
 
   const clear = useCallback(() => writeQuery(""), []);
 
-  // Window-level Escape (ADR 0047 §6): with an active filter and no input
+  // Window-level Escape: with an active filter and no input
   // focused, Escape clears the whole filter in one press -- but NOT while a
   // bullet caret is in the outline. The input's own Escape (its ladder) stops
   // propagation, so this only fires when the caret is elsewhere.
@@ -191,9 +191,9 @@ function useQueryFilter() {
  * There is no resident filter input: Find is the only box. Find's Show in
  * outline writes `?q=`, and this pill keeps that query visible while you work
  * in the live, editable outline. Clicking the pill reopens Find scoped to the
- * current node with the query prefilled; the pin saves it (ADR 0048); the X
+ * current node with the query prefilled; the pin saves it; the X
  * clears it. Cmd+F opens Find scoped here (virtualization already broke native
- * browser find, so taking it over is a repair, ADR 0047 §6).
+ * browser find, so taking it over is a repair).
  */
 export function QueryFilterBar() {
   const { rawQuery, active, clear } = useQueryFilter();

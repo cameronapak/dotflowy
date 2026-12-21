@@ -1,5 +1,5 @@
 /*
- * Dotflowy (ADR 0065): the credential-free Apple Shortcut template.
+ * Dotflowy: the credential-free Apple Shortcut template.
  *
  * Authoring and build:
  *   bun scripts/shortcut.ts --build    compile this source into the private unsigned input

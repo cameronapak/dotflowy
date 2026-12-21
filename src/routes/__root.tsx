@@ -88,13 +88,13 @@ const noFlashThemeScript = `
     if (dark) document.documentElement.classList.add('dark');
     var favicon = document.getElementById('dotflowy-favicon');
     if (favicon) favicon.href = dark ? '${FAVICON_DARK}' : '${FAVICON_LIGHT}';
-    // Color theme (ADR 0082): its classes, and the status bar color, which
+    // Color theme: its classes, and the status bar color, which
     // must match before the stylesheet can be read. Mirrors color-theme.ts.
     var colors = ${JSON.stringify(THEME_COLORS)};
     var id = localStorage.getItem('${COLOR_THEME_KEY}');
     var c = id && Object.prototype.hasOwnProperty.call(colors, id) ? colors[id] : null;
     if (c) document.documentElement.classList.add('themed', 'theme-' + id);
-    // A custom theme (ADR 0088) paints from this device's cache of its colors,
+    // A custom theme paints from this device's cache of its colors,
     // when the cache is for the saved value. Only #rrggbb values pass, the
     // same rule as customThemeCssFromTokens in custom-theme.ts.
     var custom = null;
@@ -268,7 +268,7 @@ function RootComponent() {
                   <TypefaceSync />
                   <SpotlightController />
                   <PluginEditorAppearance />
-                  {/* A distinct mechanism from the changelog (ADR 0046): the
+                  {/* A distinct mechanism from the changelog: the
                     changelog says WHAT changed; this says THIS TAB is stale. */}
                   <UpdateAvailableToast />
                   {/* Inside the gate: surfaces a failed "Connect Google" round
@@ -447,7 +447,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         ))}
         {/* PWA manifest + browser-UI theme color. One unscoped tag: the
             no-flash script sets it for the Mode and color theme, and
-            color-theme.ts keeps it current (ADR 0082). */}
+            color-theme.ts keeps it current. */}
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="theme-color" content="#ffffff" />
         <script dangerouslySetInnerHTML={{ __html: noFlashThemeScript }} />

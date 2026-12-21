@@ -34,7 +34,7 @@ export type { ChangeOp, ServerMessage } from "./wire-schema";
  * and forced resync. Applying frames to the collection lives in collection.ts,
  * which holds the TanStack DB sync primitives.
  *
- * It's modelled as an Effect scoped resource (docs/adr/0013-sync-socket-as-an-effect-resource.md):
+ * It's modelled as an Effect scoped resource:
  * the WebSocket is `Socket.makeWebSocket` (scoped acquire/release — guaranteed
  * close), reconnect is a self-recursive backoff loop, and the whole thing is
  * surfaced as a `Stream<SyncEvent>` the consumer folds over. There are no
@@ -42,7 +42,7 @@ export type { ChangeOp, ServerMessage } from "./wire-schema";
  * lifecycle. The producer is pure — it has zero knowledge of the collection.
  *
  * Budget: idle hibernated sockets cost nothing and outgoing broadcasts are free,
- * so this is ~$0 over the base plan (see docs/adr/0008-sync-via-a-per-user-durable-object.md). The cost trap is
+ * so this is ~$0 over the base plan. The cost trap is
  * the legacy `ws.accept()` on the server, which we never use.
  *
  * Browser-only: collection.ts guards the `/` prerender, so this never runs
@@ -53,7 +53,7 @@ export type { ChangeOp, ServerMessage } from "./wire-schema";
 // `ChangeOp` / `ServerMessage` (and the `ServerMessageSchema` decoder below) are
 // imported from the shared wire module ./wire-schema — one leaf the client and
 // the Worker both derive from, so the socket decoder and the DO broadcaster
-// can't drift. See docs/adr/0013.
+// can't drift.
 
 /**
  * What the sync stream emits. `Message` is a decoded server frame. `InitialError`
@@ -100,7 +100,7 @@ function syncUrl(): string {
 /** Decode inbound `ServerMessage`s (schema-derived exit, no throw). */
 const decodeServerMessage = Schema.decodeUnknownExit(ServerMessageSchema);
 
-/** Decode one inbound frame against the shared `ServerMessageSchema` (ADR 0013):
+/** Decode one inbound frame against the shared `ServerMessageSchema`:
  *  the last unchecked cast on inbound data is now a real validation. Two failure
  *  modes — malformed JSON or a shape the schema rejects — both drop the frame
  *  with a warn and return null.

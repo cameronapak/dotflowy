@@ -1,5 +1,5 @@
-// The date-link chip, as REAL TSX (ADR 0006 -- Seam A's React mode), mounted
-// inside a `<dotflowy-widget>` atom (ADR 0038). Chip voice (ADR 0057): Today /
+// The date-link chip, as REAL TSX (Seam A's React mode), mounted
+// inside a `<dotflowy-widget>` atom. Chip voice: Today /
 // Tomorrow / "one day ago"… / "in two days"… / "Jul 8" — day-note badges keep
 // Today/Yesterday/Tomorrow via `formatDayBadge`. The absolute date lives in
 // the hover `title`, and an optional `HH:MM` time trails the label (display +
@@ -7,7 +7,7 @@
 //
 // Purely presentational, computed from the token's key alone: it must NOT
 // touch the daily index (no lookup, no get-or-create) -- 2,683 imported chips
-// mint zero day notes until clicked (ADR 0038). Click-to-travel is Seam B
+// mint zero day notes until clicked. Click-to-travel is Seam B
 // (delegated on `data-date-link` in index.tsx). The atom is
 // `contenteditable="false"`: the caret jumps over it, backspace deletes the
 // whole token, copy reads back `data-src`.

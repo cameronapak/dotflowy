@@ -51,7 +51,7 @@ test("node URLs resolve only live, same-origin node routes", () => {
 test.each([
   [`[[${A}]]`, true],
   [`[[${FALLBACK}]]`, true],
-  // Hand-typed junk stays literal text (ADR 0032).
+  // Hand-typed junk stays literal text.
   ["[[not an id]]", false],
   ["[[]]", false],
   [`[${A}]`, false],

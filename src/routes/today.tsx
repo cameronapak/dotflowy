@@ -35,7 +35,7 @@ function TodayRedirect() {
           return;
         }
         await whenNodesSyncReady();
-        // /today is a write-intent surface (ADR 0041): seed an empty entry line
+        // /today is a write-intent surface: seed an empty entry line
         // so the caret has somewhere to land, and focus=last puts it there.
         const dayId = await getOrCreateDay(localDateKey(), {
           seedEntryLine: true,

@@ -88,13 +88,13 @@ function rowPosition(
 }
 
 /**
- * One flat, windowed outline row (ADR 0019) -- THE outline row (the recursive
+ * One flat, windowed outline row -- THE outline row (the recursive
  * fallback path was deleted once dogfooded). It is a LEAF (no children
  * recursion): its nesting is `depth`-driven padding rather than DOM structure,
  * and it claims pending focus/flash on its own mount (a scroll that mounts a
  * row is not a tree change, so the editor's central FocusPass can't see it).
  *
- * Mirrors (ADR 0022) split a row's identity in two: {@link nodeId} is the
+ * Mirrors split a row's identity in two: {@link nodeId} is the
  * INSTANCE (where the row physically sits -- its `parentId`, `collapsed`, drag
  * target, selection edge), {@link contentId} is the CONTENT (`text`, `isTask`,
  * `completed`, children). For a normal row they're equal and the row takes the
@@ -109,7 +109,7 @@ export interface OutlineRowProps {
   nodeId: string;
   // The render ADDRESS (row.key): the refs/focus/flash key. A bare id until the
   // walk crosses a mirror, then a path key, so a source descendant rendered under
-  // two instances registers two distinct spans (ADR 0022). Equals nodeId for
+  // two instances registers two distinct spans. Equals nodeId for
   // every mirror-free row, so the 99% outline keeps today's identity.
   rowKey: string;
   // The CONTENT node id (row.contentId): `mirrorOf ?? id`. Equal to nodeId for
@@ -120,15 +120,14 @@ export interface OutlineRowProps {
   // contentId and the row takes the single-subscription path.
   isMirror: boolean;
   // A mirror whose source is an expanded ancestor on this path (a cycle): render
-  // the row but non-expandable, so the walk can't loop (ADR 0022).
+  // the row but non-expandable, so the walk can't loop.
   capped: boolean;
   // A mirror whose source resolves to no node: render a "source missing" leaf.
   broken: boolean;
   // Depth relative to the zoom root (direct child of the root = 0). Drives the
   // left indent. Comes from the flat list, stable per id until structure shifts.
   depth: number;
-  // True when an ancestor within the view is completed (fade inheritance, ADR
-  // 0002). Carried by the flat list, not threaded through a parent row.
+  // True when an ancestor within the view is completed (fade inheritance). Carried by the flat list, not threaded through a parent row.
   ancestorCompleted: boolean;
   // Retained only for the brief hide-completed exit; never persisted.
   exiting: boolean;
@@ -205,7 +204,7 @@ type RowChromeProps = Omit<
  * POSITION from `instance` (the node id). For a normal row the two are the same
  * object, so nothing about the mirror-free path changes; for a mirror the text/
  * children/completed come from the source while collapse/drag/zoom/selection
- * stay on the instance (ADR 0022). Editing the mirror's text writes the SOURCE
+ * stay on the instance. Editing the mirror's text writes the SOURCE
  * (`commands.onTextChange(content.id, ...)`), which is how an edit in one place
  * shows up everywhere. Full caret/focus/drag parity inside a mirror is Stage 2.
  */
@@ -285,7 +284,7 @@ function RowChrome({
   // that crashes the next zoom). rowKey is per-instance, so only the source's own
   // canonical row (key === id) morphs; mirror rows carry path/instance keys and
   // never collide. For a mirror-free row key === id === content.id, so the 99%
-  // path is byte-identical (ADR 0022).
+  // path is byte-identical.
   const isPivot = rowKey === pivotId;
   const faded = content.completed || ancestorCompleted;
 
@@ -305,7 +304,7 @@ function RowChrome({
   // Keyed by rowKey (the render address), not instance.id, so a windowed mirror
   // descendant and its source's canonical row are independent reads.
   const selectionFill = useSelectionFill(rowKey);
-  // Mirror chrome (ADR 0022, slice 1d). The count is the same for the source row
+  // Mirror chrome. The count is the same for the source row
   // and every instance (they share the content id), so the "appears in N places"
   // badge shows on all of them. `mirrorsOn` is session-fixed, so the hook adds no
   // reactive work when the flag is off (useMirrorCount short-circuits).
@@ -370,7 +369,7 @@ function RowChrome({
   // FocusPass never sees (a scroll isn't a tree change). Runs after the seed
   // effect above, so the caret lands on populated text. Keyed by the row KEY
   // (the render address) so the right instance claims it when a source descendant
-  // is windowed under two mirrors; key === id for a mirror-free row (ADR 0022).
+  // is windowed under two mirrors; key === id for a mirror-free row.
   useLayoutEffect(() => {
     const el = textRef.current;
     if (!el) return;
@@ -396,7 +395,7 @@ function RowChrome({
 
   useBulletKeymap({
     node: content,
-    // Collapse is local to the instance (mirrors the chevron, ADR 0022); the
+    // Collapse is local to the instance (mirrors the chevron); the
     // rest of the keymap re-resolves the instance from the focused key.
     instanceId: instance.id,
     instanceCollapsed: instance.collapsed,
@@ -463,7 +462,7 @@ function RowChrome({
             ordinal === undefined ? "Zoom in" : `Zoom into item ${ordinal}`
           }
           // Drag arms with the row KEY so a windowed copy inside a mirror is the
-          // exact instance grabbed, never its source copy (ADR 0022). key === id
+          // exact instance grabbed, never its source copy. key === id
           // off the flag / outside a mirror.
           onPointerDown={(e) => commands.onBulletPointerDown(rowKey, e)}
           // A mirror's bullet zooms to the SOURCE (content.id) -- you land on the
@@ -484,7 +483,7 @@ function RowChrome({
           title="Zoom in · Right-click for node actions"
         >
           {/* Dot, paragraph glyph, or quote bar, per the CONTENT's kind and
-              text (ADR 0045, ADR 0079). */}
+              text. */}
           <BulletGlyph
             kind={content.kind}
             quote={isQuoteText(content.text)}
@@ -498,7 +497,7 @@ function RowChrome({
             float left inside it (a flex item can't float, hence the wrapper),
             shortening only the first line box. Menus stay outside -- they
             position against .outline-row. */}
-        {/* Tap-to-edit (ADR 0029): a tap on the cell's DEAD SPACE (target ===
+        {/* Tap-to-edit: a tap on the cell's DEAD SPACE (target ===
             currentTarget, so never the text/links/chips/slots -- those are
             children) focuses the text and drops a caret at the tapped point. */}
         <div
@@ -607,9 +606,9 @@ function RowChrome({
                 content.id,
                 pluginCtx,
                 (t) => commands.onTextChange(content.id, t),
-                // A multi-line paste builds a tree here (ADR 0044). `content.id`
+                // A multi-line paste builds a tree here. `content.id`
                 // is already mirror-resolved, so a paste into a mirror creates
-                // children on the SOURCE, never on the instance (ADR 0022).
+                // children on the SOURCE, never on the instance.
                 {
                   placement: "sibling",
                   activeKey: rowKey,
@@ -627,7 +626,7 @@ function RowChrome({
               if (next !== null) syncedRef.current = next;
             }}
             // Copy/cut hand back the markdown SOURCE (a folded link's rendered
-            // text drops the url half). See copySourceSelection (ADR 0005).
+            // text drops the url half). See copySourceSelection.
             onCopy={(e) => copySourceSelection(e, e.currentTarget)}
             onCut={(e) => {
               const el = e.currentTarget;
@@ -674,7 +673,7 @@ function RowChrome({
           />
           <NodeBody node={content} position="row:body" getCtx={pluginCtx} />
         </div>
-        {/* Trailing decoration zone (Seam F `row:after-text`, ADR 0031). Flex
+        {/* Trailing decoration zone (Seam F `row:after-text`). Flex
             sibling of `.row-body`, hugs the trailing edge; dormant until a
             plugin registers a trailing slot. */}
         <NodeDecorations
@@ -696,7 +695,7 @@ function RowChrome({
 }
 
 /**
- * A mirror whose source resolves to no node (ADR 0022): render a non-editable
+ * A mirror whose source resolves to no node: render a non-editable
  * "source missing" leaf in the instance's position, never recurse, never throw.
  * Kept deliberately bare for slice 1b -- the richer broken-mirror chrome (a jump
  * affordance, distinct styling) lands with the rest of the mirror chrome.

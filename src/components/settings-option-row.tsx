@@ -39,7 +39,7 @@ export function SettingsOptionRow({
   );
 }
 
-/** A switch's 44px touch target (ADR 0029) inside a settings row. */
+/** A switch's 44px touch target inside a settings row. */
 export function SettingsSwitchTarget({ children }: { children: ReactNode }) {
   return (
     <div className="-my-1 flex size-11 items-center justify-center">

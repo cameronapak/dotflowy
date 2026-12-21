@@ -9,7 +9,7 @@
 const FRAME_ANCESTORS = "frame-ancestors 'self' https://dotflowy.com";
 
 /** `/embed` and `/embed/<node>` alone open to ChatGPT and the widget sandbox
- *  it nests the frame in (ADR 0101). That page signs in only with a ticket
+ *  it nests the frame in. That page signs in only with a ticket
  *  from its parent; login and OAuth consent keep the policy above. */
 const EMBED_FRAME_ANCESTORS =
   "frame-ancestors https://chatgpt.com https://*.web-sandbox.oaiusercontent.com";

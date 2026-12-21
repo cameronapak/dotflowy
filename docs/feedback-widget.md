@@ -7,8 +7,7 @@ committed here. Enabling Amp and deploying are separate operational steps.
 
 ## Existing trust boundary
 
-[ADR 0031](./adr/0031-two-lane-plugin-trust.md) records the approved owner-only
-exception to its third-party-script restriction. Cameron chose live review on
+The feedback widget is an owner-only exception to the [plugin trust boundary](../SECURITY_MODEL.md#trust-boundaries-and-entry-points). Cameron chose live review on
 his own account rather than requiring a synthetic-data preview. This is not
 permission to load third-party scripts for other users or to add runtime plugins.
 

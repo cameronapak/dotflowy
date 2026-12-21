@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Rich links (ADR 0005): markdown `[label](url)` in node.text that folds to a
+// Rich links: markdown `[label](url)` in node.text that folds to a
 // clean <a> while the bullet is blurred and BRACKET-reveals while the caret is
 // on it -- `[label]` editable, the url folded behind a `(✎)` chip; the raw url
 // never expands into the line. These specs cover the fold/reveal swap,
@@ -409,7 +409,7 @@ test("a blurred bullet folds the link to a clean <a>; focusing bracket-reveals i
 
   // Focus reveals the BRACKETS around the editable label, but the url stays
   // folded behind the `(✎)` chip (its data-src is the bare url) -- it never
-  // expands into the line (ADR 0005, bracket reveal). The parens around the
+  // expands into the line (bracket reveal). The parens around the
   // chip are REAL text (the caret walks through them). The <a> is gone.
   await focusBullet(page, "n");
   await expect(text(page, "n").locator(".link-reveal .link-label")).toHaveText(
@@ -805,7 +805,7 @@ test("URLs with parens are percent-encoded so the link still parses", async ({
     );
 });
 
-// Title unfurl (ADR 0016): after a bare-url paste, /api/unfurl is asked for the
+// Title unfurl: after a bare-url paste, /api/unfurl is asked for the
 // page title and it's swapped into the label. The verbatim-match-or-drop logic
 // is unit-tested (swapLinkLabel, links.test.ts); these two cover the live
 // fetch -> swap / fallback integration through the real plugin path.

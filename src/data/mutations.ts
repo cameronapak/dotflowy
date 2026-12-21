@@ -38,7 +38,7 @@ function update(nodeId: string, patch: Partial<Node>) {
  *
  * `isTask` lets the caller carry the node type forward so pressing Enter at
  * the end of a task creates another task (not a plain bullet). `kind` carries
- * paragraph-ness forward the same way (ADR 0045), so Enter in a paragraph makes
+ * paragraph-ness forward the same way, so Enter in a paragraph makes
  * another paragraph and a mid-text split leaves two of them.
  *
  * `text` seeds the new node's text -- used by the Enter-mid-bullet split, where
@@ -163,13 +163,12 @@ export function splitNode(
  * (`planJoinPrevious`, data/join-previous.ts) already decided which row
  * receives the text and where the seam falls.
  *
- * `targetContentId` is where the text actually LIVES (`mirrorOf ?? id`, ADR
- * 0022) -- appending to a mirror's row edits the shared source, which is how
+ * `targetContentId` is where the text actually LIVES (`mirrorOf ?? id`) -- appending to a mirror's row edits the shared source, which is how
  * editing a mirror already works. `sourceInstanceId` is the disappearing row's
  * INSTANCE (position is local), so joining away a row never touches a source
  * elsewhere. The planner refuses a mirror as the source outright.
  *
- * Both writes belong to ONE `runStructural` batch at the call site (ADR 0009),
+ * Both writes belong to ONE `runStructural` batch at the call site,
  * so a concurrent tab never observes the text landed but the node still there.
  */
 export function joinIntoPrevious(
@@ -224,7 +223,7 @@ export function appendChild(
 /**
  * Create a MIRROR of `sourceId` as the last child of `targetId` (or the last
  * top-level node when targetId is null/Home) -- a node carrying `mirrorOf` ->
- * the TRUE source (ADR 0022). Two invariants:
+ * the TRUE source. Two invariants:
  *
  *  - **Flatten:** if `sourceId` is itself a mirror, the new node points at its
  *    source (`trueSourceOf`), never at another mirror, so every instance shares
@@ -236,7 +235,7 @@ export function appendChild(
  * The stored `text` snapshots the source so a mirror still reads sensibly with
  * the feature flag OFF; with mirrors ON the field split reads the live source,
  * so the snapshot is never shown. Returns the new node's id, or null when
- * blocked / the source is gone. Wrap in `runStructural` (ADR 0009).
+ * blocked / the source is gone. Wrap in `runStructural`.
  */
 export function mirrorNode(
   index: TreeIndex,
@@ -335,10 +334,10 @@ export function replaceWithMirror(
 
 /**
  * Mirror several sources under `targetId`, appended in order (node multi-
- * selection's Mirror action + daily "Mirror to Today" -- ADR 0018). Rebuilds the
+ * selection's Mirror action + daily "Mirror to Today"). Rebuilds the
  * index between inserts so each append reads the freshly grown sibling list;
  * sources that would cycle (or are gone) are skipped. Returns the count actually
- * mirrored. Wrap in `runStructural` (ADR 0009).
+ * mirrored. Wrap in `runStructural`.
  */
 export function mirrorManyNodes(
   targetId: string | null,
@@ -363,7 +362,7 @@ export function mirrorManyNodes(
  *  - node's old next sibling's prevSiblingId becomes node's old prevSiblingId
  *  - node's prevSiblingId becomes the previous sibling's id (now its parent)
  *
- * `resolveMirror` (ADR 0022): when the previous sibling is a MIRROR, parent into
+ * `resolveMirror`: when the previous sibling is a MIRROR, parent into
  * its SOURCE instead of the instance id, so the node windows into every instance
  * -- matching the drag path. The caller passes `isMirrorsEnabled()`; it's a param
  * (not a `flags.ts` read) so this module stays pure, and OFF it runs today's exact
@@ -396,7 +395,7 @@ export function indent(
   )
     return false;
 
-  // Cycle guard (ADR 0022 + ADR 0010): mirror resolution can point
+  // Cycle guard: mirror resolution can point
   // `newParentContentId` at `nodeId` itself (a mirror of `nodeId` sitting as its
   // prev sibling) or at a descendant of `nodeId`, which would self-parent the
   // node and corrupt the tree. `indent` splices raw (not via `moveNode`), so it
@@ -508,11 +507,11 @@ interface MoveOpts {
   isVisible?: (n: Node) => boolean;
   /**
    * Boundary parent (the zoom root). A node directly under it must not escape
-   * the visible subtree, so an edge move there is a no-op. See ADR 0009.
+   * the visible subtree, so an edge move there is a no-op.
    */
   rootId?: string | null;
   /**
-   * Resolve a mirror uncle/aunt to its SOURCE at an edge reparent (ADR 0022), so
+   * Resolve a mirror uncle/aunt to its SOURCE at an edge reparent, so
    * the moved node windows into every instance instead of vanishing under the
    * instance id. The caller passes `isMirrorsEnabled()`; OFF (default) it's
    * today's exact behavior. Kept a param, not a `flags.ts` read, to keep this
@@ -536,7 +535,7 @@ function reparentIntoParentPrevSibling(
   if (!parent?.prevSiblingId) return false;
 
   const uncleId = parent.prevSiblingId;
-  // ADR 0022: a mirror uncle windows its SOURCE's children, so land there (both
+  // a mirror uncle windows its SOURCE's children, so land there (both
   // the last-child read and the move target). Off-flag it's the id itself;
   // collapse-expand stays on the visible instance.
   const uncleContentId = resolveMirror ? trueSourceOf(index, uncleId) : uncleId;
@@ -574,7 +573,7 @@ function reparentIntoParentNextSibling(
       : null;
   if (!aunt) return false;
 
-  // ADR 0022: a mirror aunt windows its SOURCE's children; parent into the
+  // a mirror aunt windows its SOURCE's children; parent into the
   // source (off-flag it's the id itself). Collapse stays on the instance.
   const auntContentId = resolveMirror ? trueSourceOf(index, aunt.id) : aunt.id;
   const expandIds = aunt.collapsed ? [aunt.id] : [];
@@ -587,7 +586,7 @@ function reparentIntoParentNextSibling(
  * first visible child) reparent into the parent's previous sibling as its last
  * child.
  *
- * Returns true if a move happened. See ADR 0009.
+ * Returns true if a move happened.
  */
 export function moveUp(
   index: TreeIndex,
@@ -629,7 +628,7 @@ export function moveUp(
  * swap with that sibling. Otherwise (it is the last visible child) reparent
  * into the parent's next sibling as its first child.
  *
- * Returns true if a move happened. See ADR 0009.
+ * Returns true if a move happened.
  */
 export function moveDown(
   index: TreeIndex,
@@ -726,7 +725,7 @@ export function reorderManyNodes(
  * run's order. Edges are the stored sibling list, including filtered or hidden
  * siblings, and the run never leaves its parent. Returns whether anything moved,
  * so a move already at its edge adds no undo step. Rebuilds the index between
- * moves; wrap in `runStructural` so the run lands as one batch (ADR 0009).
+ * moves; wrap in `runStructural` so the run lands as one batch.
  */
 export function moveNodesToEdge(
   rootIds: readonly string[],
@@ -756,8 +755,7 @@ export function moveNodesToEdge(
  * Move `nodeId` to be a child of `newParentId`, positioned immediately after
  * `afterSiblingId` (or as the first child when `afterSiblingId` is null). This
  * is the fused move that drag-and-drop performs: it changes parent AND sibling
- * order in one shot, unlike the keyboard moves which only ever do one. See
- * ADR 0010.
+ * order in one shot, unlike the keyboard moves which only ever do one.
  *
  * Returns true if a real move happened. No-ops (and returns false) when the
  * target is the node's current position, or when the move would create a cycle
@@ -786,7 +784,7 @@ export function moveNode(
   if (afterSiblingId === nodeId || newParentId === nodeId) return false;
 
   // Cycle guard: walk up from the target parent; bail if we reach the node.
-  // Dropping a branch inside itself would orphan it. See ADR 0010.
+  // Dropping a branch inside itself would orphan it.
   if (newParentId !== null) {
     let cursor: Node | undefined = index.byId.get(newParentId);
     let guard = index.byId.size + 1;
@@ -861,7 +859,7 @@ export function moveNode(
 
 /**
  * Move several nodes to be the last children of `targetId`, in the given order
- * (node multi-selection's Move + daily's Send to Today -- ADR 0018). Returns how
+ * (node multi-selection's Move + daily's Send to Today). Returns how
  * many actually moved.
  *
  * Each node is appended after the previously-moved one, so the run keeps its
@@ -870,7 +868,7 @@ export function moveNode(
  * `nodesCollection`), so sibling-chain relinks read accurate state -- looping
  * `moveNode` over a stale snapshot would tear the chain when the moved nodes
  * were siblings of each other. Wrap the whole call in `runStructural` so the N
- * moves land as ONE atomic batch (ADR 0009).
+ * moves land as ONE atomic batch.
  */
 export function moveManyNodes(targetId: string | null, ids: string[]): number {
   if (ids.length === 0) return 0;
@@ -893,13 +891,13 @@ export function moveManyNodes(targetId: string | null, ids: string[]): number {
 }
 
 /**
- * Indent a contiguous sibling run (node multi-selection's Tab -- ADR 0018): move
+ * Indent a contiguous sibling run (node multi-selection's Tab): move
  * every selected root to become the last children of the run's PREVIOUS sibling,
  * preserving order. No-op (returns 0) when the run is already the first child of
  * its parent (no previous sibling to indent under). The new parent is expanded if
  * collapsed so the indented run stays visible (mirrors single-node `indent`).
  * Reuses `moveManyNodes`, so it's the same rebuild-between-moves batch; wrap the
- * whole call in `runStructural` so it lands as ONE atomic frame (ADR 0009).
+ * whole call in `runStructural` so it lands as ONE atomic frame.
  */
 export function indentManyNodes(
   rootIds: string[],
@@ -914,7 +912,7 @@ export function indentManyNodes(
   if (!targetId) return 0;
   if (index.byId.get(targetId)?.collapsed)
     update(targetId, { collapsed: false });
-  // ADR 0022: a mirror target parents the run into its SOURCE (matches single
+  // a mirror target parents the run into its SOURCE (matches single
   // `indent`). Off-flag it's the id itself; the collapse-expand above still
   // targets the visible instance.
   const target = resolveMirror ? trueSourceOf(index, targetId) : targetId;
@@ -935,14 +933,14 @@ export function indentManyNodes(
 }
 
 /**
- * Outdent a contiguous sibling run (node multi-selection's Shift+Tab -- ADR 0018):
+ * Outdent a contiguous sibling run (node multi-selection's Shift+Tab):
  * move every selected root up one level, landing them immediately after their
  * former shared parent, in order. No-op (returns 0) when the run is already
  * top-level. The zoom-root boundary is the CALLER's guard (it owns view state),
  * mirroring single-node `onOutdent`. Like `moveManyNodes` it rebuilds the index
  * between moves so the sibling chain stays intact -- looping over a stale snapshot
  * would land later roots before earlier ones (each lands "right after the parent",
- * displacing the prior). Wrap in `runStructural` (ADR 0009).
+ * displacing the prior). Wrap in `runStructural`.
  */
 export function outdentManyNodes(rootIds: string[]): number {
   if (rootIds.length === 0) return 0;
@@ -1012,8 +1010,8 @@ export function removeNode(index: TreeIndex, nodeId: string): string | null {
 }
 
 /**
- * Delete several nodes and their subtrees (node multi-selection's Delete --
- * ADR 0018). The index is REBUILT from the live collection before each
+ * Delete several nodes and their subtrees (node multi-selection's Delete).
+ * The index is REBUILT from the live collection before each
  * `removeNode`, so the sibling-chain relink reads accurate state: deleting a run
  * of contiguous siblings off ONE stale snapshot would dangle the chain (each
  * delete repoints the follower to the just-deleted node's prev). Order-agnostic
@@ -1039,10 +1037,10 @@ export function toggleCompleted(nodeId: string, completed: boolean) {
 /**
  * Make a bullet a task (gains a checkbox) or a plain bullet. `isTask` is
  * purely a display choice and is independent of `completed`: a plain bullet
- * keeps whatever done-status it had. See ADR 0001.
+ * keeps whatever done-status it had.
  *
  * Clearing `kind` is the ONE half of the kind exclusivity invariant this funnel
- * owns (ADR 0045): bullet | task | paragraph | Embed are mutually exclusive, and the
+ * owns: bullet | task | paragraph | Embed are mutually exclusive, and the
  * two-field encoding cannot say so, so every make-it-a-task gesture (`/todo`,
  * the `[]` autoformat) and every back-to-a-plain-bullet gesture (`/bullet`,
  * Backspace on the checkbox) writes both fields in one PATCH. Redundant on a
@@ -1055,7 +1053,7 @@ export function setIsTask(nodeId: string, isTask: boolean) {
 
 /**
  * Make a node a paragraph, an Embed, or, with `null`, a plain bullet.
- * These kinds are never tasks, so this clears `isTask`. See ADR 0045.
+ * These kinds are never tasks, so this clears `isTask`.
  *
  * A FIELD edit, like `setIsTask` — one PATCH, already atomic. Never
  * wrap it in `runStructural`.
@@ -1071,7 +1069,7 @@ export function toggleCollapsed(nodeId: string, collapsed: boolean) {
 
 /**
  * Pin or unpin a node as a bookmark. Stores the moment it was pinned (the
- * bookmarks list sorts by it) or `null` to unpin. See ADR 0011.
+ * bookmarks list sorts by it) or `null` to unpin.
  */
 export function toggleBookmark(nodeId: string, bookmarked: boolean) {
   update(nodeId, { bookmarkedAt: bookmarked ? now() : null });

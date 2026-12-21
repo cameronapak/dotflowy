@@ -1,7 +1,7 @@
 {
   // Cloudflare Workers deploy config. One Worker serves the static SPA AND the
   // sync API. The outline lives in a per-user Durable Object; D1 holds Better
-  // Auth's identity tables + the legacy import source. See docs/adr/0011-the-auth-gate.md.
+  // Auth's identity tables + the legacy import source.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dotflowy",
   "main": "worker/index.ts",
@@ -71,7 +71,7 @@
     // SENTRY_DSN (#227) is a Worker secret, not a var: `wrangler secret put
     // SENTRY_DSN`. Committing it here made every fork deployed from this config
     // report into the official project. Unset => Sentry stays dormant.
-    // Welcome email from Cam (ADR 0096). Only accounts created at or after this
+    // Welcome email from Cam. Only accounts created at or after this
     // ISO time get one welcome; existing accounts are never enrolled. Remove the
     // line (unset = off) to stop new welcomes.
     "WELCOME_EMAIL_SINCE": "2026-11-28T22:00:00Z",
@@ -90,7 +90,7 @@
       "allowed_sender_addresses": [
         "no-reply@dotflowy.com",
         "support@dotflowy.com",
-        // Cam's welcome (ADR 0096). Email Routing forwards replies to Cam.
+        // Cam's welcome. Email Routing forwards replies to Cam.
         "cam@dotflowy.com",
       ],
     },
@@ -104,7 +104,7 @@
   ],
   // One Durable Object per user: USER_OUTLINE holds the user's whole outline +
   // side-collections in colocated SQLite. The Worker routes each /api request to
-  // the caller's DO. See docs/adr/0008-sync-via-a-per-user-durable-object.md.
+  // the caller's DO.
   //
   // SHARD retains frozen historical storage and supports account erasure only.
   // Removing its class/binding or deleting its data requires separate approval.
@@ -135,7 +135,7 @@
   "triggers": {
     "crons": ["0 9 * * *"],
   },
-  // Per-user rate limit for the link-title unfurl endpoint (ADR 0016). The
+  // Per-user rate limit for the link-title unfurl endpoint. The
   // endpoint fetches user-supplied URLs server-side; keyed on user.id, it caps
   // the scanner-abuse vector the auth gate alone leaves open. period must be
   // 10 or 60. Kept off the outline DO so the DO stays single-purpose.

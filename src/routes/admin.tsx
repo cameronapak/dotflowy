@@ -5,7 +5,7 @@ import { useAdminAccess } from "../data/admin-access";
 
 /**
  * Every /admin page renders only after the server says this session is an
- * admin (ADR 0090). Others get the same "Not found." as a missing page. This
+ * admin. Others get the same "Not found." as a missing page. This
  * hides admin UI; each admin API still authorizes every request itself.
  */
 export const Route = createFileRoute("/admin")({

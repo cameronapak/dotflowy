@@ -4,7 +4,7 @@ import { ArrowLeftIcon } from "@/lib/icons";
 
 import { buttonVariants } from "./ui/button-variants";
 
-/** The admin pages' shared way out: Admin home, then the outline (ADR 0090). */
+/** The admin pages' shared way out: Admin home, then the outline. */
 export function AdminNav({ home = false }: { home?: boolean }) {
   const link = buttonVariants({
     variant: "ghost",

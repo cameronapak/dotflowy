@@ -42,7 +42,7 @@ import { getWriteClientId } from "./write-origin";
  * streams a `snapshot` (the full outline), then every edit on any of the user's
  * devices arrives as a `change` delta and is applied live -- no window-focus
  * refetch. A reconnect resumes from the last applied seq (or falls back to a
- * fresh snapshot). Why a DO + WebSocket: docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * fresh snapshot).
  *
  * The WRITE path has two lanes. FIELD edits (text, completed, ...) take the
  * optimistic handlers below: insert -> onInsert -> POST, update -> onUpdate ->
@@ -50,8 +50,8 @@ import { getWriteClientId } from "./write-origin";
  * change back, reconciling idempotently). STRUCTURAL edits bypass the handlers
  * via `runStructural` (structural.ts), which batches all their writes into one
  * `POST /api/nodes {ops}` and holds the overlay until the echo (`waitForSeq`
- * here) -- so an insert-and-repoint can't tear across two requests. See
- * docs/adr/0009-atomic-structural-writes.md. Either way a handler maps over
+ * here) -- so an insert-and-repoint can't tear across two requests.
+ * Either way a handler maps over
  * `transaction.mutations` (a field op can still carry several), never `[0]`.
  *
  * The collection interface (insert / update / delete / subscribeChanges /
@@ -167,7 +167,7 @@ export function echoedTextFor(id: string): string | undefined {
  * drops a completed direct update's overlay at the next sync commit, so the
  * synced row must already hold these values. Otherwise the echo of an older
  * keystroke shows the row from before them until the newer echo lands: `[]`
- * makes a task, then the checkbox blinks out a moment later (ADR 0010).
+ * makes a task, then the checkbox blinks out a moment later.
  */
 const ackedFields = new Map<
   string,
@@ -336,7 +336,7 @@ function healSiblingChains(nodes: Node[]): void {
 }
 
 /**
- * Rescue nodes stranded UNDER a mirror instance (ADR 0022). A mirror windows its
+ * Rescue nodes stranded UNDER a mirror instance. A mirror windows its
  * SOURCE's children, so a node whose `parentId` points at a mirror instance
  * (`parent.mirrorOf != null`) is orphaned -- the render walk reads the source's
  * children, never the instance's, so the node is invisible (the "disappears on
@@ -356,7 +356,7 @@ function healMirrorOrphans(nodes: Node[]): void {
   for (const n of nodes) byId.set(n.id, n);
 
   // Group orphans by their true source. `parent.mirrorOf` is already the true
-  // source (mirror-of-mirror is flattened at creation -- ADR 0022), so there's
+  // source (mirror-of-mirror is flattened at creation), so there's
   // no chain to resolve here.
   const orphansBySource = new Map<string, string[]>();
   for (const n of nodes) {
@@ -410,13 +410,12 @@ function healMirrorOrphans(nodes: Node[]): void {
 }
 
 /**
- * Backfill nullable-required fields added after some rows were persisted (ADR
- * 0022's `mirrorOf`, node `origin`, and ADR 0045's `kind`). The per-user DO adds
+ * Backfill nullable-required fields added after some rows were persisted (`mirrorOf`, node `origin`, and `kind`). The per-user DO adds
  * each column with a NULL default in its migrator, so a healthy DO always sends
  * them; this guards the brief pre-migration window and any mock/snapshot that
  * predates the field (e.g. the e2e Worker mock). Done inline rather than via the
  * post-commit sibling-chain heal because the value must be present BEFORE the
- * schema-typed collection write (every one is required, no default — ADR 0003),
+ * schema-typed collection write (every one is required, no default),
  * and it allocates a new object only when something is actually absent (the
  * never-taken branch once every DO has migrated). */
 function withNodeDefaults(n: Node): Node {
@@ -555,7 +554,7 @@ export const nodesCollection = createCollection({
           return;
         }
         // Both handshake frames carry the Worker's version; a mismatch means this
-        // tab's bundle is stale and offers a reload (ADR 0046). Live `change`
+        // tab's bundle is stale and offers a reload. Live `change`
         // frames don't carry it -- a reconnect is when the deploy gap appears.
         if (msg.type !== "change") noteServerVersion(msg.serverVersion);
         // Calendar preference/index state is committed with the node frame.
@@ -592,7 +591,7 @@ export const nodesCollection = createCollection({
           truncate();
           syncedNodes.clear();
           // A peer can restore the text of a much older local echo. It must
-          // repaint the focused editor before the next keystroke (ADR 0010).
+          // repaint the focused editor before the next keystroke.
           echoedText.clear();
           for (const node of msg.nodes) {
             const value = withNodeDefaults(node);
@@ -613,7 +612,7 @@ export const nodesCollection = createCollection({
           // outline is in hand (deferred so it writes outside this commit).
           // Copy: msg.nodes is a readonly wire array; the heal path wants Node[].
           healSiblingChains(msg.nodes.slice());
-          // Rescue any node stranded under a mirror instance (ADR 0022 boundary
+          // Rescue any node stranded under a mirror instance (boundary
           // gap). Queued AFTER the chain heal so its parentId+prevSiblingId write
           // wins on the rescued node if both touch it.
           healMirrorOrphans(msg.nodes.slice());
@@ -664,7 +663,7 @@ export const nodesCollection = createCollection({
       // transient one-frame glitch) up to a bounded budget; when it exhausts we
       // flip a visible "reload" notice instead of dying silently. The policy —
       // and crucially the interrupt-vs-fault split, so an intentional teardown is
-      // NOT treated as a failure — lives in `decideSyncRecovery`. See ADR 0053.
+      // NOT treated as a failure — lives in `decideSyncRecovery`.
       //
       // The budget is a STREAK, not a lifetime count: `lastFailureAt` lives here
       // (the impure wiring layer; the policy stays clock-free) and `nextStreak`

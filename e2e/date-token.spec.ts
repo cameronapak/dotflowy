@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Date token (ADR 0038): a `[[YYYY-MM-DD]]` in node.text renders as a
+// Date token: a `[[YYYY-MM-DD]]` in node.text renders as a
 // badge-language chip (Seam A widget, daily plugin); click travels to that
 // day's note, or to its date while it has none (Seam B) -- browsing never mints.
 // Date suggestions fold into the node-links `[[` picker (no second menu).
@@ -85,7 +85,7 @@ test("date chips render without minting, preserve near-misses, and open a missin
   await expect(text(page, "nearmiss")).toContainText("[[2026-7-8]]");
 
   // Rendering three chips minted NOTHING: no Daily container exists until a
-  // chip is clicked (ADR 0038's no-import-time-minting rule).
+  // chip is clicked (no-import-time-minting rule).
   await expect(
     page.locator("li[data-node-id] > .outline-row", { hasText: "Daily" }),
   ).toHaveCount(0);
@@ -267,7 +267,7 @@ test("NL picker inserts [[YYYY-MM-DD]]; bare month offers no date row; mapped da
   await expect(bare.locator("[data-date-key]")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // Weekday phrase: date row appears (ADR 0057); bare month stayed blocked above.
+  // Weekday phrase: date row appears; bare month stayed blocked above.
   await text(page, "blank").click();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.press("Backspace");

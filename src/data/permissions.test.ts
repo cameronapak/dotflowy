@@ -14,7 +14,6 @@ const caller = (overrides: Partial<Principal>): Principal => ({
   ...overrides,
 });
 
-// Expected values come from ADRs 0043, 0067, 0086, 0087, 0090, 0097, and 0098.
 test.each([
   // Agent access is paid on every plan name that is paid, and only those.
   ["free agent", caller({}), "agent.use", undefined, false],

@@ -178,7 +178,6 @@ on Cloudflare.
 | [Keyboard shortcuts](./docs/keyboard.md) | The full key reference                                                                          |
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md)   | Setup, the dev loops, the pre-PR check matrix, repo conventions                                 |
 | [`AGENTS.md`](./AGENTS.md)               | Always-on identity, guardrails, and pointers for coding agents                                  |
-| [`docs/adr/`](./docs/adr/)               | One decision record per load-bearing choice                                                     |
 | [`CHANGELOG.md`](./CHANGELOG.md)         | What's new, release by release                                                                  |
 
 ## License

@@ -4,12 +4,12 @@ import type { NodeKind } from "../data/schema";
 
 /**
  * The glyph inside a row's `.bullet` button: a dot for a bullet or task, a
- * paragraph glyph (an align-left mark) for a paragraph (ADR 0045), and a bar
- * for a quote (ADR 0079).
+ * paragraph glyph (an align-left mark) for a paragraph, and a bar
+ * for a quote.
  *
  * Every glyph IS the dot -- same button, same handlers, same coarse-pointer
  * hitbox, same hover ring. Only the glyph changes, so a paragraph's mark and a
- * quote's bar still zoom on click and reorder on press-and-drag (ADR 0029: the
+ * quote's bar still zoom on click and reorder on press-and-drag (the
  * dot is the sole touch zoom target). The quote bar stretches the button to the
  * quote's own lines, which makes a taller target, not a second one. A quote is
  * derived from the text, not a Kind, so it outranks paragraph Kind here;
@@ -83,7 +83,7 @@ export function BulletGlyph({
  * The zoomed page title's glyph (`title:before-text`) for a paragraph or quote
  * that is the current view root. Muted and non-interactive -- there is nothing
  * to zoom into from here, and without it a zoomed paragraph or quote would be
- * indistinguishable from a zoomed bullet (ADR 0045, ADR 0079).
+ * indistinguishable from a zoomed bullet.
  */
 export function TitleGlyph({
   kind,

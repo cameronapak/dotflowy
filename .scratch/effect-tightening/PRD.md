@@ -4,10 +4,7 @@ Status: DONE — issues 01–03 BUILT + green; 04 parts 1–2 BUILT + green, par
 DEFERRED (accepted 2026-06-30, see issue 04). The primary `/api/nodes` path now has transport parity
 with kv (retry + 8s timeout + typed errors + response-shape validation), and the hand-rolled Promise
 coordination (batchTail, field coalescer, echo waiters) is Effect; the structural P1→P2 write composes
-as one program bridged once at the TanStack `mutationFn`. Posture recorded in
-[ADR 0021](../../docs/adr/0021-effect-first-one-schema-language.md) (sharpened: "any effect is Effect;
-pure stays pure; the three runtime seams bridge, not exempt"). This PRD is the conversion backlog ADR
-0021's consequences point at.
+as one program bridged once at the TanStack `mutationFn`. Keep effectful work in Effect.
 
 ## Why
 
@@ -41,7 +38,7 @@ already speaks.
 
 ## Locked design
 
-- **The three seams hold** (ADR 0021). TanStack mutation handlers stay throw-shaped (`runPromise`
+- **The three seams hold.** TanStack mutation handlers stay throw-shaped (`runPromise`
   bridge); React handlers bridge with `runPromise`/`runFork`; the DO's `transactionSync` is untouched.
   Effect goes all the way down to each seam, not past it.
 - **`api.ts` mirrors `kv-api.ts`.** A new `nodes-client-effect.ts` is the Effect core; `api.ts` becomes
@@ -50,7 +47,7 @@ already speaks.
 - **Pure stays pure.** `tree.ts`, `tags.ts`, `links.ts`, `sibling-chain.ts` are not wrapped. The
   dev-only `assertTouchedChainsClean` try/catch (`structural.ts:79`) stays a plain guard — it manages no
   effect, it's an invariant tripwire.
-- **The hot path keeps its tuning.** ADRs 0009/0010 tuned the write-ordering machinery deliberately
+- **The hot path keeps its tuning.** We tuned the write-ordering machinery deliberately
   (atomic batches, serialize+coalesce, no debounce latency, ignore-own-echo). The Effect rewrite must
   preserve every one of those behaviors; each piece earns a `realtime.test.ts`-style fake-seam test as
   it converts (the injectable-transport seam, mirroring the injectable `WebSocketConstructor`).
@@ -65,7 +62,7 @@ already speaks.
    re-shelled over it. Closes the robustness gap and the unchecked-`seq` latent bug on its own.
 2. **[02 — write-path coordination](./issues/02-write-path-coordination.md)** — HIGH risk, depends on
    01. `batchTail` → `Semaphore(1)` (DONE); field coalescer → `Semaphore(1)` + shared per-generation
-   promise (no `Ref`/`Deferred`). The typing hot path; ADRs 0009/0010 behaviors are the acceptance bar.
+   promise (no `Ref`/`Deferred`). The typing hot path; preserve write order and rollback.
    Fake-transport unit tests first.
 3. **[03 — echo waiters](./issues/03-echo-waiters.md)** — MED risk, depends on 01 (composes the write
    program end-to-end). `waitForSeq`/`waitForNode` → `Deferred` + `Effect.timeout`. Preserve the
@@ -82,8 +79,8 @@ already speaks.
 - `/api/nodes` writes inherit retry + timeout + typed errors + shape validation, proven by
   fake-transport unit tests (the `kv`/`realtime` test idiom).
 - No raw `fetch`/`new Promise`/`setTimeout` left in `src/data/` or the plugin async paths for an effect
-  Effect models (the ADR 0021 invariant). Verified by grep + the audit list in the issues.
-- Every ADR 0009/0010 behavior intact: atomic structural batches, serialize+coalesce field edits with
+  Effect models. Verified by grep + the audit list in the issues.
+- Every behavior intact: atomic structural batches, serialize+coalesce field edits with
   no added latency, ignore-own-echo on the focused bullet, optimistic-hold-until-echo. Existing e2e
   (`atomic-structural-writes.spec.ts`, the field-edit specs) green, serial.
 - typecheck + typecheck:test + typecheck:worker + lint + unit + e2e green.

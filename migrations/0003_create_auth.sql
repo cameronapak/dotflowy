@@ -1,6 +1,6 @@
 -- Better Auth identity tables (D1). Better Auth owns identity; each user's
 -- outline + side-collections live in their per-user Durable Object, keyed by
--- the stable `user.id` minted here. See docs/DECISIONS.md (the auth gate).
+-- the stable `user.id` minted here.
 --
 -- Generated verbatim from better-auth@1.6.x getMigrations() for the
 -- emailAndPassword config (booleans -> INTEGER, ids -> TEXT). If auth

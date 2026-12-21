@@ -3,7 +3,7 @@ import type { useNavigate } from "@tanstack/react-router";
 import { setFilterTerm, tokenizeQuery } from "../data/filter-query";
 import { openNodeSwitcher } from "./node-switcher-opener";
 
-// The `?q=` filter is CORE chrome now (the query grammar, ADR 0047 §6). This
+// The `?q=` filter is CORE chrome now (the query grammar). This
 // module holds the route writers so surfaces OUTSIDE the React tree (a
 // tags-plugin chip click, the Cmd+F hotkey, Find's Show in outline) can drive
 // the filter without a hook. The React half (the hook + the applied-filter

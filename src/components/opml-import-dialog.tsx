@@ -30,7 +30,7 @@ import {
 } from "./ui/dialog";
 
 /**
- * OPML import (ADR 0037, app surface): "Import OPML…" opens the hidden file
+ * OPML import (app surface): "Import OPML…" opens the hidden file
  * input below; the chosen file is parsed CLIENT-side and ONE dialog carries the
  * whole flow — summary/confirm with explicit degradation disclosure, modal
  * progress, then success ("Go to imported") or an error that states plainly
@@ -188,7 +188,7 @@ export function OpmlImportDialog() {
       });
       return;
     }
-    // The friendly ceiling (ADR 0037): counted post note-splitting, rejected
+    // The friendly ceiling: counted post note-splitting, rejected
     // here in the dialog before any plan or write exists.
     if (report.nodesPost > OPML_APP_MAX_NODES) {
       setStage({

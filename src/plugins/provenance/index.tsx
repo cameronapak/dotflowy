@@ -11,7 +11,7 @@
 // for the source mark and Find. `origin` never changes after
 // birth. Private conversation links sync separately from editable fields.
 //
-// Visual (ADR 0081): the source app's own logo just before the text, so a reader
+// Visual: the source app's own logo just before the text, so a reader
 // sees WHICH app wrote a node, not only that an agent did. Muted and the same
 // 20px slot for every app, so marked text aligns; OpenAI's and xAI's marks take
 // the text color their brand rules require. An unlisted app gets a bot, not the
@@ -104,7 +104,7 @@ function ProvenanceMark({
             "inline-flex shrink-0 items-center justify-center",
             mark.fullTone ? "text-foreground" : "text-muted-foreground",
             // Row vertical alignment is the shared `.outline-row [data-origin]`
-            // rule (scales with reading size, ADR 0029); only fix the box size.
+            // rule (scales with reading size); only fix the box size.
             // A fixed-width slot keeps marked rows' text on one vertical line.
             // The title mark is sized in styles.css (`.zoomed-title [data-origin]`).
             placement === "row" && "h-4.5 w-5",

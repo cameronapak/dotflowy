@@ -172,7 +172,7 @@ test("View bookmarks the current page on desktop and removes it in the narrow sh
     .locator("h2.zoomed-title .node-text")
     .waitFor({ state: "visible" });
   await page.setViewportSize({ width: 390, height: 844 });
-  // Narrow screens put View options in the More menu (ADR 0076).
+  // Narrow screens put View options in the More menu.
   const more = page.getByRole("button", { name: "More", exact: true });
   await more.click();
   await expect(page.getByRole("dialog", { name: "More" })).toBeVisible();

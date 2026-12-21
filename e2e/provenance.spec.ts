@@ -37,7 +37,7 @@ const TREE: SeedNode[] = [
     text: "a node from another AI app",
     origin: "Unknown app",
   },
-  // External captures (ADR 0097): sent from another app, not AI-created.
+  // External captures: sent from another app, not AI-created.
   {
     id: "stream",
     parentId: null,
@@ -62,7 +62,7 @@ const TREE: SeedNode[] = [
   },
 ];
 
-// The mark is the source app's logo (ADR 0081) in a box carrying `data-origin`
+// The mark is the source app's logo in a box carrying `data-origin`
 // (the app name) and an aria-label attribution -- the same hook styles.css keys
 // its alignment rule on.
 const mark = (page: Page, id: string) =>
@@ -330,7 +330,7 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
       await mark(page, id).evaluate((el) => el.getBoundingClientRect().right),
     );
   expect(slotEdges.size).toBe(1);
-  // A logo reads centered on the text's cap height (ADR 0081); centered on the
+  // A logo reads centered on the text's cap height; centered on the
   // x-height like the bullet dot, it looks low. Hold it at every reading size.
   const row = await capFit(mark(page, "ai"));
   for (const size of ["small", "default", "large"]) {

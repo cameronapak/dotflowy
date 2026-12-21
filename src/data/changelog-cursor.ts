@@ -1,11 +1,11 @@
 /**
- * Reading and choosing a cadence update independent rows (ADR 0046).
+ * Reading and choosing a cadence update independent rows.
  *
- * It lives in a `/api/kv` side-collection (ADR 0008) rather than localStorage,
+ * It lives in a `/api/kv` side-collection rather than localStorage,
  * because "I've read the changelog" is ACCOUNT state, not device state — reading
  * it on your laptop should clear the badge on your phone. Modelled on
  * `tag-colors.ts` down to the reactive-read shape, and passing its CONCRETE
- * Effect Schema inline (ADR 0008 forbids a generic kv-collection factory).
+ * Effect Schema inline.
  *
  * `null` means BOTH "not loaded" and "no row", which is why readiness is tracked
  * separately (`toArrayWhenReady`, not a row-change subscription -- a collection

@@ -1,6 +1,6 @@
 /**
- * Whether the store-sync effect must leave a focused editor's DOM alone
- * (ADR 0010). While an editor is focused its `contentEditable` owns the text
+ * Whether the store-sync effect must leave a focused editor's DOM alone.
+ * While an editor is focused its `contentEditable` owns the text
  * and the caret; a repaint from stored text is right only when that text is
  * news to the DOM, such as an undo or a slash insert.
  */

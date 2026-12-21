@@ -3,8 +3,7 @@
  * The PITR bookmark calls themselves aren't locally testable (wrangler dev has no
  * change log), but WHERE-in-time to restore is a pure decision — exactly one of
  * time/bookmark, and a time inside the 30-day window — so it lives in the
- * `bun test` pure tier. See docs/adr/0014 for the same "validate at the boundary"
- * rationale and docs/runbooks/restore-user-pitr.md.
+ * `bun test` pure tier. See docs/runbooks/restore-user-pitr.md.
  */
 
 import { expect, test } from "bun:test";

@@ -1,7 +1,7 @@
 /**
  * Compile `changelog/**` into the bundle, and refuse to build without it.
  *
- * Three jobs, all at build time (ADR 0046):
+ * Three jobs, all at build time:
  *
  * 1. **The invariant.** `changelog/<package.json version>/` must exist and must be
  *    the newest entry in the manifest. Skipping the archive is thereby impossible,
@@ -19,6 +19,7 @@
 
 import type { Plugin } from "vite";
 
+import { Schema } from "effect";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,14 +33,17 @@ const RESOLVED_ID = `\0${VIRTUAL_ID}`;
 /** `bun run release` is the only supported path to a version bump. Every failure
  *  below says so, because every failure below means someone took another one. */
 const RELEASE_HINT =
-  "Releases are cut with `bun run release` (never `changeset version` directly), which archives the fragments before changesets deletes them. See docs/adr/0046-changelog-and-release-versioning.md.";
+  "Releases are cut with `bun run release` (never `changeset version` directly), which archives the fragments before changesets deletes them. See CONTRIBUTING.md#before-you-ship-or-open-a-pr.";
 
-interface ManifestEntry {
-  version: string;
-  date: string;
-}
+const isManifest = Schema.is(
+  Schema.Struct({
+    releases: Schema.Array(
+      Schema.Struct({ version: Schema.String, date: Schema.String }),
+    ),
+  }),
+);
 
-function readManifest(dir: string): ManifestEntry[] | Error {
+function readManifest(dir: string) {
   const path = join(dir, "manifest.json");
   if (!existsSync(path)) return new Error(`${path} is missing`);
   let raw: unknown;
@@ -48,18 +52,10 @@ function readManifest(dir: string): ManifestEntry[] | Error {
   } catch (e) {
     return new Error(`${path} is not valid JSON: ${String(e)}`);
   }
-  const releases = (raw as { releases?: unknown } | null)?.releases;
-  if (!Array.isArray(releases)) {
+  if (!isManifest(raw)) {
     return new Error(`${path} must be {"releases": [{version, date}, ...]}`);
   }
-  // Shape is checked properly by `buildReleases`; this only gets us to strings.
-  for (const entry of releases) {
-    const e = entry as Partial<ManifestEntry>;
-    if (typeof e?.version !== "string" || typeof e?.date !== "string") {
-      return new Error(`${path} has an entry without a string version + date`);
-    }
-  }
-  return releases as ManifestEntry[];
+  return raw.releases;
 }
 
 /** Read one release's archived fragments, in stable (filename) order. */

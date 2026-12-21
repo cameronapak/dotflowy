@@ -1,4 +1,4 @@
-// Shared helpers for token plugins (ADR 0001). One blessed home for the small
+// Shared helpers for token plugins. One blessed home for the small
 // pieces the folding + editable tokens all need, so the rule lives in one place
 // instead of N copies. Pure/DOM helpers only — no UI barrel imports.
 

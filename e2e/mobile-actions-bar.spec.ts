@@ -9,7 +9,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// The mobile actions bar (ADR 0030) is a coarse-pointer, focus-gated toolbar. As
+// The mobile actions bar is a coarse-pointer, focus-gated toolbar. As
 // in mobile-touch-rows.spec.ts, drive it in a Chromium mobile-emulation context
 // so `(pointer: coarse)` actually matches -- the real signal the bar gates on,
 // not a synthetic class. Geometry is tested with synthetic visualViewport
@@ -712,7 +712,7 @@ test.describe("mobile actions bar (coarse pointer)", () => {
   test("a text selection swaps in the format buttons; collapsing swaps back", async ({
     page,
   }) => {
-    // ADR 0069: one bar, two modes, never both.
+    // one bar, two modes, never both.
     await loadOne(page);
     await text(page, "n").click();
     await expect(btn(page, "Indent")).toBeVisible();
@@ -913,7 +913,7 @@ test("a fine pointer never shows mobile actions, even in a narrow keyboard-sized
   await expect(bar(page)).toHaveCount(0);
 });
 
-// Native formatting input (ADR 0069): the iOS selection menu's Format items
+// Native formatting input: the iOS selection menu's Format items
 // arrive as `beforeinput`. They become marker toggles; every other `format*`
 // input is cancelled so the browser never injects HTML into the source.
 test("native format input toggles markers and never injects HTML", async ({

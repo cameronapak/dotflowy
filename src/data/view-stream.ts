@@ -1,8 +1,8 @@
-// The view stream (ADR 0070): a zoom root that continues into neighboring
+// The view stream: a zoom root that continues into neighboring
 // roots, rendered as one flat, windowed list. Core owns the list shape, the
 // "which section is in view" store, and the event-time scroll bridge; a plugin
 // owns what a section means (the Daily plugin's calendar days). Core never
-// learns what a day is (ADR 0001).
+// learns what a day is.
 
 import { useSyncExternalStore } from "react";
 

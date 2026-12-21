@@ -1,5 +1,5 @@
 /**
- * Throw-based client for the generic /api/kv side-collection store (ADR 0008).
+ * Throw-based client for the generic /api/kv side-collection store.
  * Each plugin side-collection (tag colors, the daily index) is one `collection`
  * namespace; `value` is the full item object, `key` is the collection's getKey.
  *
@@ -14,7 +14,7 @@
  * promise, not an Effect value. The throw is now Effect-backed, not hand-rolled.
  *
  * Same-origin, so the Better Auth session cookie rides along automatically. See
- * CONTRIBUTING.md "typed-error channel in Effect" and ADR 0012.
+ * CONTRIBUTING.md "typed-error channel in Effect".
  */
 
 import type { Schema } from "effect";

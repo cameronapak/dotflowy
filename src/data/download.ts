@@ -1,4 +1,4 @@
-// Client-only browser download helper (ADR 0037): Blob -> object URL -> a
+// Client-only browser download helper: Blob -> object URL -> a
 // programmatic `<a download>` click. The OPML export action rides this; any
 // future "save as file" surface (JSON backup, markdown file) should too.
 // Never import this from the Worker -- it touches DOM globals.

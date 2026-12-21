@@ -1,6 +1,6 @@
 /**
  * The app's view of the changelog: the build-time release array, plus the one
- * derived value everything else hangs off (ADR 0046).
+ * derived value everything else hangs off.
  *
  * This module exists to keep the virtual-module import in ONE place. The logic
  * lives in `changelog.ts` (pure, unit-tested); the data is compiled in by
@@ -20,5 +20,5 @@ export { releases };
  *  empty, which the build-time invariant makes impossible. */
 export const latestVersion: string | null = releases[0]?.version ?? null;
 
-/** Where the public, crawlable, feed-carrying changelog lives (ADR 0046). */
+/** Where the public, crawlable, feed-carrying changelog lives. */
 export const RELEASES_URL = "https://github.com/cameronapak/dotflowy/releases";

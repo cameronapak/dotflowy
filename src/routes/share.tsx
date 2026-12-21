@@ -15,7 +15,7 @@ import { hasWindow } from "../env";
 import { hardReset } from "../lib/auth-client";
 
 /**
- * The share target's landing page (ADR 0085). The installed app's share_target
+ * The share target's landing page. The installed app's share_target
  * posts to `/share`; the Worker hands the shared fields over in this URL's
  * fragment. Nothing saves until you tap Add to Today: any site can link here
  * or post a form to `/share`, so loading this page must never write.
@@ -40,7 +40,7 @@ function SharePage() {
   const [payload] = useState(readSharedPayload);
   const [status, setStatus] = useState<Status>({ state: "idle" });
   // The phone's date when you first tap, kept for every retry of this share
-  // so a retry replays the same capture (ADR 0065: device-local Today).
+  // so a retry replays the same capture (device-local Today).
   const dateRef = useRef<string | null>(null);
   const capture =
     payload && !("error" in payload) ? shareToCapture(payload) : null;

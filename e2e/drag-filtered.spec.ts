@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 
-// Drag-reorder while a ?q= filter is active (issue #244 / the ADR 0047
-// amendment). Before the fix, buildRows passed `filter: null`, so the drag's
+// Drag-reorder while a ?q= filter is active (issue #244).
+// Before the fix, buildRows passed `filter: null`, so the drag's
 // row model diverged from the rendered rows: filtered-out rows polluted the
 // model with missing geometry and rows revealed inside collapsed subtrees were
 // missing entirely. Now the drag threads the active filter, so its rows ARE the
@@ -16,7 +16,7 @@ import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 //
 // The pointer simulation mirrors drag-reorder.spec.ts. Nesting/order is asserted
 // via data-parent-id / the virtualizer's data-index order, never DOM
-// containment (rows are windowed, ADR 0019).
+// containment (rows are windowed).
 
 const rowBox = async (page: Page, id: string) => {
   const box = await page.locator(`li[data-node-id="${id}"]`).boundingBox();
@@ -27,7 +27,7 @@ const rowBox = async (page: Page, id: string) => {
 // Let the window virtualizer flush its row measurements. The drag projects drop
 // gaps from the virtualizer's measurements (virtualRowRect), not the DOM, and a
 // still-estimated (unmeasured) row rect shifts the projection by a row -- so
-// settle a couple frames before reading boxes and dragging (ADR 0019).
+// settle a couple frames before reading boxes and dragging.
 const settle = (page: Page) =>
   page.evaluate(
     () =>

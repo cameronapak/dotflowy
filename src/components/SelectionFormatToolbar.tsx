@@ -21,7 +21,7 @@ import {
 export type { SelectionFormatActions };
 
 /** A coarse pointer never gets this toolbar — touch formats from the mobile
- *  actions bar's format mode (ADR 0030, ADR 0069). We gate on `(pointer: fine)`,
+ *  actions bar's format mode. We gate on `(pointer: fine)`,
  *  the inverse seam. One shared MediaQueryList (the value only flips on
  *  hardware/OS change), so the selection-tick re-renders don't each allocate a
  *  fresh matchMedia. */
@@ -44,8 +44,8 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /** One toolbar button. `preventDefault` on `pointerdown` keeps the outline
  *  selection alive across the press (a plain click would blur the span and
- *  collapse the range, dropping the action's target) — the mobile bar's trick
- *  (ADR 0030), here to preserve a text selection rather than a caret. Runs on
+ *  collapse the range, dropping the action's target) — the mobile bar's trick,
+ *  here to preserve a text selection rather than a caret. Runs on
  *  press; there's no scroll to distinguish from a tap on a fine pointer. */
 function ToolbarButton({
   label,
@@ -83,7 +83,7 @@ function Divider() {
 }
 
 /**
- * Desktop selection formatting toolbar (ADR 0036). A floating capsule that
+ * Desktop selection formatting toolbar. A floating capsule that
  * appears above a text selection inside one outline bullet/title and toggles
  * bold / italic / strike / underline / highlight, plus create-link.
  *

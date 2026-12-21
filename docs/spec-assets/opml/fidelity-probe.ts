@@ -72,14 +72,16 @@ type HNode =
       children: HNode[];
     };
 
-const NAMED_ENTITIES: Record<string, string> = {
-  lt: "<",
-  gt: ">",
-  amp: "&",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
+const NAMED_ENTITIES = new Map(
+  Object.entries({
+    lt: "<",
+    gt: ">",
+    amp: "&",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+  }),
+);
 
 function decodeHtmlEntities(s: string): string {
   return s.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, body: string) => {
@@ -90,7 +92,7 @@ function decodeHtmlEntities(s: string): string {
           : parseInt(body.slice(1), 10);
       return Number.isFinite(code) ? String.fromCodePoint(code) : m;
     }
-    return NAMED_ENTITIES[body] ?? m;
+    return NAMED_ENTITIES.get(body) ?? m;
   });
 }
 
@@ -100,7 +102,7 @@ const ATTR_RE = /([a-zA-Z_:][a-zA-Z0-9_:.-]*)\s*=\s*("([^"]*)"|'([^']*)')/g;
 
 function parseInlineHtml(src: string, anomalies: Tally): HNode[] {
   const root: HNode[] = [];
-  const stack: { tag: string; children: HNode[] }[] = [];
+  const stack: Extract<HNode, { kind: "el" }>[] = [];
   const top = () => (stack.length ? stack[stack.length - 1].children : root);
   let last = 0;
   TAG_RE.lastIndex = 0;
@@ -121,37 +123,29 @@ function parseInlineHtml(src: string, anomalies: Tally): HNode[] {
       }
       while (stack.length > i + 1) {
         anomalies.bump(`auto-closed <${stack[stack.length - 1].tag}>`);
-        popFrame(stack, top);
+        popFrame();
       }
-      popFrame(stack, top);
+      popFrame();
     } else {
       const attrs: Record<string, string> = {};
       ATTR_RE.lastIndex = 0;
       for (let a = ATTR_RE.exec(rawAttrs); a; a = ATTR_RE.exec(rawAttrs))
         attrs[a[1]] = decodeHtmlEntities(a[3] ?? a[4] ?? "");
       if (selfClose) top().push({ kind: "el", tag, attrs, children: [] });
-      else stack.push({ tag, children: [], attrs } as any);
+      else stack.push({ kind: "el", tag, children: [], attrs });
     }
   }
   if (last < src.length)
     top().push({ kind: "text", value: decodeHtmlEntities(src.slice(last)) });
   while (stack.length) {
     anomalies.bump(`unclosed <${stack[stack.length - 1].tag}>`);
-    popFrame(stack, top);
+    popFrame();
   }
   return root;
 
-  function popFrame(
-    st: { tag: string; children: HNode[]; attrs?: Record<string, string> }[],
-    parentChildren: () => HNode[],
-  ) {
-    const frame = st.pop()!;
-    parentChildren().push({
-      kind: "el",
-      tag: frame.tag,
-      attrs: (frame as any).attrs ?? {},
-      children: frame.children,
-    });
+  function popFrame() {
+    const frame = stack.pop()!;
+    top().push(frame);
   }
 }
 
@@ -181,10 +175,7 @@ function containsTag(nodes: HNode[], tag: string): boolean {
 // ---------------------------------------------------------------------------
 
 // marker char forbidden in the interior, per the shipped token patterns
-const FORMAT_MARKERS: Record<
-  string,
-  { open: string; close: string; forbid: RegExp }
-> = {
+const FORMAT_MARKERS = {
   b: { open: "**", close: "**", forbid: /[*\n]/ },
   i: { open: "*", close: "*", forbid: /[*\n]/ },
   u: { open: "~", close: "~", forbid: /[~\n]/ },
@@ -192,20 +183,22 @@ const FORMAT_MARKERS: Record<
   code: { open: "`", close: "`", forbid: /[`\n]/ },
 };
 
-// #114 color table -> shipped ADR 0035 emoji palette (red/orange/yellow/green/blue/purple).
+// #114 color table -> shipped emoji palette (red/orange/yellow/green/blue/purple).
 // NOTE: #114 lists gray/brown -> WHITE (⚪), but the shipped palette has no white —
 // the probe maps those to bare `==` (default blue) and counts the divergence.
-const MARK_COLOR: Record<string, string> = {
-  red: "🔴",
-  orange: "🟠",
-  yellow: "🟡",
-  green: "🟢",
-  teal: "🟢",
-  sky: "🔵",
-  blue: "🔵",
-  purple: "🟣",
-  pink: "🟣",
-};
+const MARK_COLOR = new Map(
+  Object.entries({
+    red: "🔴",
+    orange: "🟠",
+    yellow: "🟡",
+    green: "🟢",
+    teal: "🟢",
+    sky: "🔵",
+    blue: "🔵",
+    purple: "🟣",
+    pink: "🟣",
+  }),
+);
 
 function sanitizeLinkLabel(title: string): string {
   return title.replace(/]/g, "").replace(/\s+/g, " ").trim();
@@ -325,7 +318,7 @@ function convertEl(
       }
       const cls = el.attrs["class"] ?? "";
       const colorName = /(?:^|\s)(?:c|bc)-([a-z]+)/.exec(cls)?.[1];
-      const emoji = colorName ? MARK_COLOR[colorName] : undefined;
+      const emoji = colorName ? MARK_COLOR.get(colorName) : undefined;
       if (colorName && !emoji) {
         if (colorName === "gray" || colorName === "brown")
           r.degraded.bump(
@@ -389,10 +382,7 @@ interface OutNode {
 
 const KNOWN_ATTRS = new Set(["text", "_note", "_complete"]);
 
-function convertValue(
-  raw: string,
-  r: Report,
-): { text: string; extraLines: string[] } {
+function convertValue(raw: string, r: Report) {
   // raw is the XML-decoded attribute value: an HTML string, possibly multi-line
   const tree = parseInlineHtml(raw, r.anomalies);
   censusTags(tree, r.htmlTags);
@@ -516,7 +506,7 @@ function countPost(nodes: OutNode[], depth: number, r: Report): number {
 // Runner
 // ---------------------------------------------------------------------------
 
-function probe(file: string): { r: Report; forest: OutNode[] } {
+function probe(file: string) {
   const bytesBuf = require("fs").readFileSync(file);
   const src = bytesBuf.toString("utf8");
   const r: Report = {
@@ -562,7 +552,7 @@ function probe(file: string): { r: Report; forest: OutNode[] } {
 
   // samples: original attr value -> converted line(s), for rich nodes
   const want = 18;
-  (function sample(el: XmlElement) {
+  function sample(el: XmlElement) {
     if (r.samples.length >= want) return;
     const t = el.attributes["text"] ?? "";
     if (/[<&]/.test(t) || el.attributes["_note"] !== undefined) {
@@ -576,7 +566,7 @@ function probe(file: string): { r: Report; forest: OutNode[] } {
         timeAttrs: new Tally(),
         accidental: new Tally(),
         contentLoss: [],
-      } as Report;
+      };
       const conv = convertValue(t, dummy);
       const note = el.attributes["_note"];
       const noteConv = note !== undefined ? convertValue(note, dummy) : null;
@@ -591,7 +581,8 @@ function probe(file: string): { r: Report; forest: OutNode[] } {
     }
     for (const c of el.children)
       if (c instanceof XmlElement && c.name === "outline") sample(c);
-  })(tops[0] ?? ({ children: [], attributes: {} } as any));
+  }
+  if (tops[0]) sample(tops[0]);
   // walk remaining tops if the first didn't fill the quota
   for (const t of tops.slice(1)) {
     if (r.samples.length >= want) break;
@@ -608,7 +599,7 @@ function probe(file: string): { r: Report; forest: OutNode[] } {
           timeAttrs: new Tally(),
           accidental: new Tally(),
           contentLoss: [],
-        } as Report;
+        };
         const conv = convertValue(t2, dummy);
         r.samples.push({
           from: t2,

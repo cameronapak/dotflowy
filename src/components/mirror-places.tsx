@@ -30,7 +30,7 @@ import {
 } from "./ui/dialog";
 
 /**
- * The "appears in N places" jump list (ADR 0022, slice 1d). Opened from a
+ * The "appears in N places" jump list. Opened from a
  * mirror-count badge ({@link MirrorBadge}), it lists every occurrence of a
  * mirrored node -- the SOURCE plus each mirror INSTANCE -- and jumps to the one
  * you pick.
@@ -44,7 +44,7 @@ import {
  * Self-contained and mounted once in `__root.tsx`, like the quick-switcher and
  * the move dialog; the badge reaches it via {@link openMirrorPlaces}. The data
  * view ({@link MirrorPlacesInner}, which calls `useTree`) is client-only so its
- * `useLiveQuery` can't hard-fail the `/` prerender (SPA mode, ADR 0004).
+ * `useLiveQuery` can't hard-fail the `/` prerender (SPA mode).
  */
 
 interface Place {
@@ -155,7 +155,7 @@ function MirrorPlacesInner({
 
 /** Ancestor texts top-down, excluding the node itself -- the disambiguating
  *  breadcrumb. Empty = the occurrence sits at the top level. Shared with the
- *  backlinks list (ADR 0032) -- same jump-list grammar. */
+ *  backlinks list -- same jump-list grammar. */
 export function crumbsFor(index: TreeIndex, id: string): string[] {
   return buildTrail(index, id)
     .slice(0, -1)
@@ -197,7 +197,7 @@ function PlaceRow({
  * The parent crumb is rigid (shrink-0, capped at 60% so a giant name can't
  * evict the trail entirely); ancestors shrink first, down to a min-w-6 sliver.
  * End-truncating the joined string would hide exactly the crumb that tells
- * the places apart. Shared with the backlinks list (ADR 0032).
+ * the places apart. Shared with the backlinks list.
  */
 export function Crumbs({ crumbs }: { crumbs: string[] }) {
   if (crumbs.length === 0) {

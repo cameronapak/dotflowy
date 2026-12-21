@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Paragraph nodes (ADR 0045): a third kind alongside bullet and task, signified
+// Paragraph nodes: a third kind alongside bullet and task, signified
 // by a paragraph glyph standing exactly where the bullet dot would -- same button, same
 // zoom click, same drag. Kinds are mutually exclusive; `completed` is not a kind.
 //

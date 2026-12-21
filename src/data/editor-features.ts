@@ -66,10 +66,10 @@ export type EditorFeature =
 export type AppearanceToggle = "aiAppIcons" | "indentGuides";
 /** An opt-in Settings experiment; a missing row means off. */
 export type ExperimentToggle = "sandbarStream" | "alloFont";
-/** A Daily notes option that is a plain on/off switch (ADR 0070). */
+/** A Daily notes option that is a plain on/off switch. */
 export type DailyToggle = "dayStream" | "weekStrip" | "startOnToday";
 export const EMPTY_DAYS_MODES = ["show", "fold", "skip"] as const;
-/** How the Day stream presents Empty days (ADR 0070). */
+/** How the Day stream presents Empty days. */
 export type EmptyDaysMode = (typeof EMPTY_DAYS_MODES)[number];
 
 const presentationSchema = Schema.Struct({
@@ -119,13 +119,13 @@ const rowSchema = Schema.Union([
     display: presentationSchema,
   }),
   // Any string: an id from a newer client must not fail the whole decode.
-  // color-theme.ts maps an unknown id to the default theme (ADR 0082).
+  // color-theme.ts maps an unknown id to the default theme.
   Schema.Struct({
     key: Schema.Literal(KEYS.colorTheme),
     theme: Schema.String,
   }),
   // Undecoded here, like the theme id: allo-font.ts decodes it, so a value
-  // from a newer client falls back to the default knobs (ADR 0104).
+  // from a newer client falls back to the default knobs.
   Schema.Struct({
     key: Schema.Literal(KEYS.alloSettings),
     settings: Schema.Unknown,
@@ -218,7 +218,7 @@ interface FeatureSnapshot {
   emptyDays: EmptyDaysMode;
   focus: FocusSettings;
   presentation: PresentationDisplay;
-  /** The synced color theme id, or null when the account has none (ADR 0082). */
+  /** The synced color theme id, or null when the account has none. */
   colorTheme: string | null;
   aiAppIcons: boolean;
   indentGuides: boolean;
@@ -325,7 +325,7 @@ function rebuild(ready = snapshot.ready, error = snapshot.error) {
   const startOnToday = rows.some(
     (row) => row.key === KEYS.startOnToday && row.enabled,
   );
-  // Missing rows mean the defaults (ADR 0070).
+  // Missing rows mean the defaults.
   const weekStrip =
     weekStripRow && "enabled" in weekStripRow ? weekStripRow.enabled : true;
   const emptyDays =
@@ -557,7 +557,7 @@ export async function setEditorFeature(
   }
 }
 
-/** Persist one Daily notes on/off option (ADR 0070). Optimistic, like
+/** Persist one Daily notes on/off option. Optimistic, like
  *  {@link setEditorFeature}: the collection rolls back on a failed save. */
 export async function setDailyToggle(
   option: DailyToggle,
@@ -573,7 +573,7 @@ export async function setDailyToggle(
   await transaction.isPersisted.promise;
 }
 
-/** Persist how the Day stream presents Empty days (ADR 0070). */
+/** Persist how the Day stream presents Empty days. */
 export async function setEmptyDaysMode(mode: EmptyDaysMode): Promise<void> {
   await loadEditorFeatures();
   const key = KEYS.emptyDays;
@@ -619,7 +619,7 @@ export function setPresentationOption(
   return save;
 }
 
-/** Persist the account's color theme (ADR 0082). Optimistic: a failed save
+/** Persist the account's color theme. Optimistic: a failed save
  *  rolls back, and the synced snapshot carries the old theme again. */
 export async function setColorThemePreference(theme: string): Promise<void> {
   await loadEditorFeatures();
@@ -632,9 +632,9 @@ export async function setColorThemePreference(theme: string): Promise<void> {
   await transaction.isPersisted.promise;
 }
 
-/** Persist an Appearance switch, such as source logos (ADR 0081) or indent
- *  guides (ADR 0093), or an opt-in experiment such as Sandbar Stream
- *  (ADR 0097) or the Allo font (ADR 0104). Optimistic: a failed save rolls back. */
+/** Persist an Appearance switch, such as source logos or indent
+ *  guides, or an opt-in experiment such as Sandbar Stream
+ *  or the Allo font. Optimistic: a failed save rolls back. */
 export async function setAppearanceToggle(
   toggle: AppearanceToggle | ExperimentToggle,
   enabled: boolean,
@@ -649,7 +649,7 @@ export async function setAppearanceToggle(
   await transaction.isPersisted.promise;
 }
 
-/** Persist the Allo font knobs (ADR 0104). Optimistic: a failed save rolls
+/** Persist the Allo font knobs. Optimistic: a failed save rolls
  *  back. */
 export async function setAlloSettingsPreference(
   settings: AlloSettings,
@@ -741,7 +741,7 @@ async function requestWeekStartMigration(
       new WeekStartMigrationError({ cause: "Week start request timed out" }),
   );
   // A lost reply need not mean the transaction failed. Recover via sync,
-  // never by resending the change. The echo has its own deadline (ADR 0068).
+  // never by resending the change. The echo has its own deadline.
   const result = await Effect.runPromise(
     receipt.pipe(
       Effect.tap(({ seq }) => waitForSeqStrictE(seq)),

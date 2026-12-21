@@ -1,4 +1,4 @@
-// A pending caret OFFSET, keyed by the row it belongs to (ADR 0044).
+// A pending caret OFFSET, keyed by the row it belongs to.
 //
 // `pendingFocus` + `pendingFocusAtStart` cover the only two places a structural
 // edit ever wanted the caret: the start or the end of the text. A markdown paste

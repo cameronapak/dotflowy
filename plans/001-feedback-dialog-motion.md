@@ -46,7 +46,7 @@ For ready Unlimited/Founding members, prepend **“Thank you for supporting Dotf
 - React SPA, Tailwind v4, shadcn wrappers over Base UI. Existing `src/components/ui/accordion.tsx` uses a measured Base UI height variable. Reuse that convention without its keyframe approach, which restarts under reversal.
 - Base UI installed sources: `node_modules/@base-ui/react/collapsible/panel/CollapsiblePanel.d.ts` and `useCollapsiblePanel.js` describe panel lifecycle/measurement. The trigger is a button with `aria-expanded`.
 - `src/components/ui/dialog.tsx` owns modal centering and entry/exit motion. Leave it unchanged.
-- The project uses semantic colors. Respect theme and Mode. `docs/adr/0078-writing-chrome.md` documents deliberate 600ms editor chrome fades; this task does not audit or alter them.
+- The project uses semantic colors. Respect theme and Mode. Keep deliberate 600ms editor chrome fades; this task does not audit or alter them.
 - Extend `e2e/feedback.spec.ts` instead of adding a new suite. Read CONTRIBUTING.md's testing section: don't pin exact copy, styling classes, or timing in kept tests.
 
 ## Steps

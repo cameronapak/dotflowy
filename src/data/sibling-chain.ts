@@ -11,8 +11,8 @@ import type { Node } from "./schema";
  * disagreement), and the structural dev tripwire (validate = report the first).
  *
  * Pure over `Node[]` — no collection, no DOM. The WRITE side (relinking the
- * chain on insert/move/remove) still lives in `mutations.ts`. Why the invariant
- * matters and how it can break (a fan, a dangle): ADR 0009.
+ * chain on insert/move/remove) still lives in `mutations.ts`.
+ * Two siblings sharing a predecessor or pointing outside the parent can strand rows.
  */
 
 /**

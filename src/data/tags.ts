@@ -15,7 +15,7 @@ const HEX_COLOR = String.raw`(?=[a-fA-F]{0,7}\d)[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})
  * `#important` lives literally in the text, the same way an inline `code` run
  * does (see inline-code.ts). Parsing here keeps the data layer the source of
  * truth; the renderer (inline-code.ts) reuses {@link TAG_PATTERN} to decorate
- * the same runs as clickable chips. See ADR 0015.
+ * the same runs as clickable chips.
  *
  * A tag is `#` preceded by start-of-text or whitespace, then one or more
  * letters / numbers / underscore / hyphen. Require a letter so `#123`,
@@ -138,7 +138,7 @@ export function collectTagCorpus(corpus: Map<string, TagEntry>): string[] {
 export interface OutlineSearch {
   q?: string;
   focus?: "last";
-  /** The day stream's in-view day (ADR 0070), so a reload or shared link
+  /** The day stream's in-view day, so a reload or shared link
    *  returns to it. Written with a replace while scrolling; never navigates. */
   day?: string;
 }

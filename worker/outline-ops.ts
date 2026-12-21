@@ -5,10 +5,9 @@
  * tools). Each planner mirrors its client counterpart's sibling-chain wiring
  * exactly (insert repoints the follower, delete cascades and relinks, mirrors
  * flatten to the true source and refuse cycles), and every write the Worker
- * derives from a plan lands through the DO's `applyBatch` as ONE frame (ADR
- * 0009) — same rules, different entry point.
+ * derives from a plan lands through the DO's `applyBatch` as ONE frame — same rules, different entry point.
  *
- * Pure on purpose (ADR 0021): ids and timestamps come in as arguments, the
+ * Pure on purpose: ids and timestamps come in as arguments, the
  * snapshot comes in as a `TreeIndex`, and failures are value-shaped
  * `Data.TaggedError`s (the `bootstrapOutline` pattern) so `bun test` can cover
  * the chain surgery without a DO or a clock. Tree semantics are IMPORTED from
@@ -63,7 +62,7 @@ export class NodeNotFound extends Data.TaggedError("NodeNotFound")<{
   }
 }
 
-/** Mirroring here would window a subtree that contains the mirror (ADR 0022). */
+/** Mirroring here would window a subtree that contains the mirror. */
 export class MirrorCycle extends Data.TaggedError("MirrorCycle")<{
   sourceId: string;
 }> {
@@ -73,7 +72,7 @@ export class MirrorCycle extends Data.TaggedError("MirrorCycle")<{
 }
 
 /** Deleting this subtree would strand mirrors whose source dies with it —
- *  blocked until promote-on-delete ships (ADR 0022 v1 protects). */
+ *  blocked until promote-on-delete ships. */
 export class WouldOrphanMirrors extends Data.TaggedError("WouldOrphanMirrors")<{
   mirrorIds: ReadonlyArray<string>;
 }> {
@@ -83,8 +82,7 @@ export class WouldOrphanMirrors extends Data.TaggedError("WouldOrphanMirrors")<{
 }
 
 /** A move whose destination sits inside one of the moved subtrees (or is a
- *  moved node itself) — it would detach the branch into its own descendants
- *  (ADR 0027 / ADR 0010). */
+ *  moved node itself) — it would detach the branch into its own descendants. */
 export class WouldCycle extends Data.TaggedError("WouldCycle")<{
   nodeId: string;
   parentId: string;
@@ -95,7 +93,7 @@ export class WouldCycle extends Data.TaggedError("WouldCycle")<{
 }
 
 /** Two nodes in one move where one is already inside the other: the descendant
- *  travels with its ancestor, so listing both is ambiguous (ADR 0027). */
+ *  travels with its ancestor, so listing both is ambiguous. */
 export class RedundantDescendant extends Data.TaggedError(
   "RedundantDescendant",
 )<{
@@ -107,8 +105,8 @@ export class RedundantDescendant extends Data.TaggedError(
   }
 }
 
-/** A batch-insert forest with more nodes than one atomic frame may carry
- *  (ADR 0028). One `applyBatch` is one DO `transactionSync`; the cap keeps an
+/** A batch-insert forest with more nodes than one atomic frame may carry.
+ *  One `applyBatch` is one DO `transactionSync`; the cap keeps an
  *  agent from dropping thousands of rows in a single frame. */
 export class BatchTooLarge extends Data.TaggedError("BatchTooLarge")<{
   count: number;
@@ -119,7 +117,7 @@ export class BatchTooLarge extends Data.TaggedError("BatchTooLarge")<{
   }
 }
 
-/** `add_subtree` was handed no nodes — nothing to create (ADR 0028). */
+/** `add_subtree` was handed no nodes — nothing to create. */
 export class EmptyForest extends Data.TaggedError("EmptyForest")<
   Record<never, never>
 > {
@@ -139,7 +137,7 @@ function newNode(args: {
   text: string;
   isTask?: boolean;
   completed?: boolean;
-  /** ADR 0045. `"paragraph"` wins over `isTask`, so an agent that passes both
+  /** `"paragraph"` wins over `isTask`, so an agent that passes both
    *  gets a paragraph — the same tie-break the renderer applies. */
   kind?: NodeKind;
   mirrorOf?: string | null;
@@ -236,8 +234,8 @@ export function rebaseSplit(
 
 /**
  * Insert a fresh node under `parentId` (null = top level). A mirror parent
- * redirects to its true source — children always hang off the content node
- * (ADR 0022). `position: 'last'` appends (no repoint); `'first'` pushes the
+ * redirects to its true source — children always hang off the content node.
+ * `position: 'last'` appends (no repoint); `'first'` pushes the
  * current head down (one repoint), mirroring `insertChildAtStart`.
  */
 export function planAddNode(
@@ -297,7 +295,7 @@ export interface NodeFieldChanges {
 /**
  * Patch a node's fields. Content fields (`text`, `isTask`, `completed`) follow
  * the mirror's TRUE SOURCE — editing an instance edits the content everywhere
- * (ADR 0022's field split); collapse and bookmark stay on the instance.
+ * (field split); collapse and bookmark stay on the instance.
  * Emits one op per touched node (usually one; two when a mirror's content and
  * local fields change in the same call).
  */
@@ -337,7 +335,7 @@ export function planUpdateNode(
       : null;
   // Kind LAST, so it wins when an agent passes both -- the renderer's tie-break,
   // normalized here at the trust boundary rather than left for the client to
-  // discover (ADR 0045).
+  // discover.
   if (changes.kind !== undefined) {
     patchFor(contentId).kind = changes.kind;
     if (changes.kind !== null) patchFor(contentId).isTask = false;
@@ -357,8 +355,8 @@ export function planUpdateNode(
 /**
  * Delete a node and its whole subtree (the client's `removeNode` cascade),
  * relinking the follower sibling to the deleted node's predecessor. Refuses a
- * delete that would orphan mirrors of anything inside the subtree (ADR 0022
- * v1: protect, not promote). Deleting a mirror itself is always safe — its
+ * delete that would orphan mirrors of anything inside the subtree.
+ * Deleting a mirror itself is always safe — its
  * "children" belong to the source and don't cascade.
  */
 export function planDeleteNode(
@@ -399,7 +397,7 @@ export function planDeleteNode(
  * top level) — the client's `mirrorNode` semantics: flatten to the TRUE source
  * (never mirror a mirror) and refuse a cycle (mirroring a node into its own
  * subtree). The mirror's text is a display snapshot; live reads resolve the
- * source (ADR 0022).
+ * source.
  */
 export function planMirrorNode(
   index: TreeIndex,
@@ -527,11 +525,11 @@ function applyMoveInPlace(
  * mutual siblings can't tear the chain, then diffs the copy to emit the touched
  * `parentId`/`prevSiblingId` updates.
  *
- * STRUCTURAL ONLY (ADR 0027): the plan is exclusively `update` ops — never an
+ * STRUCTURAL ONLY: the plan is exclusively `update` ops — never an
  * insert or delete — so ids, subtrees, `origin` provenance, mirrors, and every
  * other field ride through untouched. A move reorganizes; it never recreates.
  * A mirror `newParentId` redirects to its true source (children hang off the
- * content node, ADR 0022), matching planAddNode/planMirrorNode.
+ * content node), matching planAddNode/planMirrorNode.
  *
  * Validation is atomic all-or-nothing: a missing node, a missing parent, a
  * destination inside a moved subtree (WouldCycle), or a node listed alongside
@@ -559,7 +557,7 @@ export function planReparent(
   }
 
   // 2. The destination must exist; a mirror parent redirects to its true source
-  //    so children hang off the content node (ADR 0022).
+  //    so children hang off the content node.
   let parentId: string | null = null;
   if (args.newParentId !== null) {
     if (!index.byId.has(args.newParentId))
@@ -630,7 +628,7 @@ export function planReparent(
 /** A node to create in a batch, with its own nested children — the recursive
  *  shape the `add_subtree` tool accepts. Fresh content only: no id (the caller
  *  mints them), no mirror or collapsed state. Markdown intake also carries
- *  completed state; MCP's public schema still excludes it (ADR 0028). */
+ *  completed state; MCP's public schema still excludes it. */
 export interface SubtreeInput {
   readonly sourceService?: SourceService | null;
   readonly sourceUrl?: string | null;
@@ -657,7 +655,7 @@ function countForest(nodes: readonly SubtreeInput[]): number {
 }
 
 /** The size verdict for a batch forest, or `null` when it's within bounds.
- *  Shared by both subtree planners AND the handler's pre-claim check (ADR 0028),
+ *  Shared by both subtree planners AND the handler's pre-claim check,
  *  so the cap has one owner and the daily path can't claim ids for a forest that
  *  will be rejected. */
 export function guardForestSize(
@@ -675,7 +673,7 @@ export function guardForestSize(
  * `prevSiblingId` to the previously-emitted sibling AT ITS LEVEL. The first root
  * chains from `firstPrev` (the parent's existing anchor sibling, or null).
  *
- * CORRECT BY CONSTRUCTION (ADR 0028): the wiring reads NOTHING from the tree
+ * CORRECT BY CONSTRUCTION: the wiring reads NOTHING from the tree
  * index — the caller handed us the whole shape, so sibling order comes from the
  * emission order, not from `childrenOf`. This is why the batch tool does NOT
  * loop `planAddNode` (which re-reads the stale last-sibling each call and would
@@ -753,9 +751,8 @@ function emitForest(
  * (`emitForest`); only the top-level run reads the parent's existing children to
  * anchor, reusing `planAddNode`'s first/last rule: `last` chains the run after
  * the current last child; `first` puts it at the head and repoints the old head
- * to the run's LAST root. A mirror parent redirects to its true source (ADR
- * 0022). Fails the whole call on an empty forest, an over-cap payload, or a
- * missing parent — all-or-nothing, matching the one-frame model (ADR 0009).
+ * to the run's LAST root. A mirror parent redirects to its true source. Fails the whole call on an empty forest, an over-cap payload, or a
+ * missing parent — all-or-nothing, matching the one-frame model.
  */
 export function planAddSubtree(
   index: TreeIndex,
@@ -922,8 +919,8 @@ export interface DailyScaffold {
  * diverge on the same siblings (finding 9) — greatest same-kind predecessor,
  * comparing ONLY same-kind siblings (resolved through the reverse map), so a
  * container that still holds pre-migration flat day nodes, or any sibling with no
- * mapping, can't tear the year chain (the client migrates those stragglers later,
- * decision 8). Reads `index` only.
+ * mapping, can't tear the year chain (the client migrates those stragglers later).
+ * Reads `index` only.
  */
 function planSortedInsert(
   index: TreeIndex,
@@ -987,7 +984,7 @@ function emitSortedInsert(
  *
  * An EXISTING day is reused verbatim (only a blank title is healed) and NEVER
  * re-scaffolded — a pre-migration flat day stays where it is until the client
- * migrates it (decision 8). Only a brand-new day builds the chain down to its
+ * migrates it. Only a brand-new day builds the chain down to its
  * week. The Y/M/W levels are created only when missing, so a second day in the
  * same week reuses the existing year/month/week. Idempotent + self-healing: the
  * kv claims are permanent, so a chain whose node creation was lost (a crash
@@ -1145,7 +1142,7 @@ export function planAddToDaily(
 /** Ensure the day exists, then append a whole nested forest as its LAST children
  *  — one combined batch for `add_subtree`'s `date` path. Always appends
  *  (position is a `parentId`-path concept); the size cap is enforced here too so
- *  the daily path can't smuggle an over-cap payload past it (ADR 0028). */
+ *  the daily path can't smuggle an over-cap payload past it. */
 export function planAddSubtreeToDaily(
   index: TreeIndex,
   args: {
@@ -1248,12 +1245,12 @@ export interface OutlineLine {
   completed: boolean;
   locked: boolean;
   bookmarked: boolean;
-  /** `"paragraph"` when this node is prose rather than a list item (ADR 0045). */
+  /** `"paragraph"` when this node is prose rather than a list item. */
   kind: NodeKind;
   /** Set when this row is a mirror instance (points at its true source). */
   mirrorOf: string | null;
   /** True when a mirror was not expanded because its source is already an
-   *  ancestor on this path (the render walk's cycle cap, ADR 0022). */
+   *  ancestor on this path (the render walk's cycle cap). */
   capped: boolean;
 }
 
@@ -1293,10 +1290,10 @@ export function flattenSubtree(
       id,
       depth,
       // MCP egress: redact spoiler runs to `[spoiler]` so the interior never
-      // enters the agent's context window (ADR 0043). In-app copy/export read
+      // enters the agent's context window. In-app copy/export read
       // the raw node text, not this path.
       text: redactSpoilers(content.text),
-      // `kind` outranks `isTask` (ADR 0045). The renderer applies this tie-break,
+      // `kind` outranks `isTask`. The renderer applies this tie-break,
       // so the agent must see the same node the user does: an illegal pair from a
       // raw PATCH or a stale client reads as a paragraph with no checkbox, never
       // as a `- [ ]` to-do the app never draws.
@@ -1326,9 +1323,9 @@ export function flattenSubtree(
  * A clone of `index` with every node's `text` spoiler-redacted, rebuilt so all
  * derived structure (children, links, mirrors) is consistent with the redacted
  * text. For the `export_opml` MCP tool, which serializes node text INSIDE the
- * shared `exportOpml` walk (ADR 0037) -- that walk must stay verbatim for the
+ * shared `exportOpml` walk -- that walk must stay verbatim for the
  * in-app export (the user's own backup), so the redaction happens by feeding it
- * a redacted index rather than by touching the serializer. See ADR 0043.
+ * a redacted index rather than by touching the serializer.
  */
 export function redactSpoilerIndex(index: TreeIndex): TreeIndex {
   const safe = buildTreeIndex(
@@ -1362,7 +1359,7 @@ export function formatOutlineLines(lines: ReadonlyArray<OutlineLine>): string {
 export interface SearchHit {
   id: string;
   text: string;
-  /** `"paragraph"` when the hit is prose rather than a list item (ADR 0045). */
+  /** `"paragraph"` when the hit is prose rather than a list item. */
   kind: NodeKind;
   isTask: boolean;
   completed: boolean;
@@ -1373,7 +1370,7 @@ export interface SearchHit {
 }
 
 /** DQL over spoiler-redacted content, in outline preorder. Each node ID appears
- * once, mirrors follow source content, and scope includes its root (ADR 0063).
+ * once, mirrors follow source content, and scope includes its root.
  * The offset counts matches, not nodes. Payload allocation stays page-bounded. */
 export function searchNodes(
   index: TreeIndex,
@@ -1387,7 +1384,7 @@ export function searchNodes(
   const hits: SearchHit[] = [];
   if (parsed.groups.length === 0 || limit <= 0) return hits;
   // Redact the entire index BEFORE evaluating any condition, including tags,
-  // links, highlights, and content resolved through a mirror (ADR 0043).
+  // links, highlights, and content resolved through a mirror.
   const safeIndex = redactSpoilerIndex(index);
   let skipped = 0;
   for (const { node, path } of walkQueryNodes(safeIndex, rootId, {

@@ -1,12 +1,12 @@
-// The node-link chip, as REAL TSX (ADR 0006 -- Seam A's React mode), mounted
+// The node-link chip, as REAL TSX (Seam A's React mode), mounted
 // inside a `<dotflowy-widget>` atom. This is WHY the token is a widget and not
-// an `El` (ADR 0032): the source string `[[id]]` never changes when the TARGET
+// an `El`: the source string `[[id]]` never changes when the TARGET
 // is renamed, so the decorate cache would freeze a plain-El label -- but a
 // mounted component subscribes via useNode(targetId) and re-renders the live
 // text on its own. The atom is `contenteditable="false"`; the caret jumps over
 // it and copy reads back `data-src` (the raw token).
 //
-// A missing target (the node was deleted -- ADR 0032 degrades, never blocks)
+// A missing target (the node was deleted)
 // renders a ghosted "missing link" chip; undoing the delete restores the target
 // and this heals automatically (the id-pointer model paying off).
 
@@ -19,7 +19,7 @@ import { linkTargetId, linkedNodeLabel } from "../../data/node-links";
 import { buildTrail } from "../../data/tree";
 import { getTreeIndex, useNode } from "../../data/tree-store";
 
-/** The label clamp (ADR 0032): node text can be a paragraph; the chip shows a
+/** The label clamp: node text can be a paragraph; the chip shows a
  *  readable head, the hover breadcrumb carries the rest. */
 const MAX_LABEL = 40;
 

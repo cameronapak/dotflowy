@@ -17,7 +17,7 @@ type AfterTextPosition = Extract<
 >;
 
 /**
- * The default target of the overflow affordance (ADR 0031, step 03): the node's
+ * The default target of the overflow affordance: the node's
  * decorations rendered UNCLIPPED in the Tier-3 side panel. Where the budget hid
  * things, this shows the full set. Deliberately minimal -- a header with the
  * node's (flattened) text plus every trailing slot -- and grows as real
@@ -50,7 +50,7 @@ function NodeOverflowPanel({
 }
 
 /**
- * The trailing node-decoration zone (Seam F `*:after-text` -- ADR 0031, the
+ * The trailing node-decoration zone (Seam F `*:after-text`, the
  * anti-ugly node budget). A plugin's rich decorations render at the row's
  * trailing edge, but the CORE caps how much of the bullet they may occupy: the
  * zone is clipped to `--node-deco-budget` (styles.css) and, when the content
@@ -65,12 +65,12 @@ function NodeOverflowPanel({
  * decoration loads in) AND the zone (its width changes when a narrow viewport
  * squeezes the row) -- but NOT scroll: the windowed row's `translateY`
  * reposition resizes neither element, so the observer stays silent on the hot
- * path (ADR 0019 / ADR 0014).
+ * path.
  *
  * Rendered as spans (not divs) so the same component is valid inside both render
  * paths -- the list row's `<li>` and the zoomed title's phrasing-only `<h2>`.
  *
- * Focus's remaining-time pie is the first `*:after-text` consumer (ADR 0074).
+ * Focus's remaining-time pie is the first `*:after-text` consumer.
  * With no registered slots, the component returns null with no observer cost.
  */
 export function NodeDecorations({

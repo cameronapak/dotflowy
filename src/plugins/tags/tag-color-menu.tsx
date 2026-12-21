@@ -21,7 +21,7 @@ import {
  * Per-tag color overrides, mounted once in __root__. The generated `[data-tag]`
  * rules live here so the tags plugin owns which tag gets which color. The
  * `--tag-*` palette itself is in styles.css, blended toward the active color
- * theme (ADR 0082); surfaces use Tailwind for the neutral default.
+ * theme; surfaces use Tailwind for the neutral default.
  */
 export function TagColorStyles() {
   const rows = useTagColorRows();
@@ -47,7 +47,7 @@ export function TagColorStyles() {
  * by right-clicking an inline tag chip (the tags plugin's Seam-B
  * interaction routes it through ctx.openOverlay); picking applies to every
  * instance of the tag. Anchored at the pointer, dismissed on outside click or
- * Escape. See docs/adr/0007-custom-tag-colors.md.
+ * Escape.
  */
 export function TagColorMenu({
   tag,

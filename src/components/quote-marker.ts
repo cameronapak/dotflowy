@@ -1,8 +1,8 @@
-// Backspace at or inside a quote's `> ` marker removes the whole marker
-// (ADR 0079). Without this, Backspace after the revealed marker deletes only the
+// Backspace at or inside a quote's `> ` marker removes the whole marker.
+// Without this, Backspace after the revealed marker deletes only the
 // space, leaving a literal `>` on a plain bullet. Offset 0 is included for the
 // task-demotion reason: the first Backspace at the start of a quote unquotes it
-// rather than joining it into the row above (ADR 0059).
+// rather than joining it into the row above.
 //
 // One decision for all three render paths: rows call it from their Backspace
 // listener in `useBulletKeymap`; the zoomed title and Quick-add bind it with

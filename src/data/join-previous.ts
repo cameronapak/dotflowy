@@ -13,7 +13,7 @@ import {
  * planner half: it decides whether a merge is legal and, when it is, names the
  * target row, the seam the caret must land on, and the text to carry over. The
  * impure shell (`onJoinPrevious` in OutlineEditor) runs the protection/mirror
- * guards and applies the plan in ONE `runStructural` batch (ADR 0009).
+ * guards and applies the plan in ONE `runStructural` batch.
  *
  * It lives in its own leaf rather than in `tree.ts` because the hidden-between
  * rule needs `findVisibleNeighbor`, and `visible-order.ts` already imports
@@ -37,11 +37,11 @@ export type JoinPlan =
       targetKey: string;
       /** The target's instance (position) id. */
       targetId: string;
-      /** Where the target's text actually lives: `mirrorOf ?? id` (ADR 0022). */
+      /** Where the target's text actually lives: `mirrorOf ?? id`. */
       targetContentId: string;
       /** The target's SOURCE-space text length BEFORE the append -- the exact
        *  offset the caret must land on, correct even when either side ends or
-       *  begins with a folded token (ADR 0005). */
+       *  begins with a folded token. */
       seamOffset: number;
       /** The disappearing row's text, appended to the target's verbatim. */
       sourceText: string;
@@ -118,7 +118,7 @@ export function planJoinPrevious(
   const instance = index.byId.get(instanceId);
   if (!instance) return { kind: "refuse", reason: "no-target" };
 
-  // Off the mirrors flag a `mirrorOf` node is just a normal node (ADR 0022), so
+  // Off the mirrors flag a `mirrorOf` node is just a normal node, so
   // content === instance and neither the mirror refusal nor the resolution runs.
   const contentId = mirrorsEnabled
     ? (instance.mirrorOf ?? instanceId)

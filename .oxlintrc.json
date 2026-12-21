@@ -53,7 +53,7 @@
             "patterns": [
               {
                 "group": ["@/components/ui/*", "**/components/ui/*"],
-                "message": "Import blessed UI from '@/plugins/kit' (the curated Lane-A shadcn surface, ADR 0031), not directly from components/ui."
+                "message": "Import blessed UI from '@/plugins/kit' (the curated Lane-A shadcn surface), not directly from components/ui."
               },
               {
                 "group": ["**/data/collection", "@/data/collection"],

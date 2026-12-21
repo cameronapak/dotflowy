@@ -13,8 +13,7 @@ import { getWriteClientId } from "./write-origin";
  * user's Durable Object) — a typed-error, retrying, time-bounded REST client,
  * the outline twin of kv-client-effect.ts. `api.ts` is the throwing shell over
  * it (so the TanStack DB mutation path keeps its throw-on-failure rollback
- * contract); see docs/adr/0021-effect-first-one-schema-language.md and the
- * conversion plan in .scratch/effect-tightening/.
+ * contract).
  *
  * Why this exists: the primary data path (the outline itself) used to be raw
  * `fetch` with none of the resilience the kv side-collections already had. This

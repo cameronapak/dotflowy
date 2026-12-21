@@ -1,4 +1,4 @@
-// The source apps an agent can name when it creates nodes over MCP (ADR 0081).
+// The source apps an agent can name when it creates nodes over MCP.
 // One list for both sides of the wire: the Worker publishes it as the
 // `sourceApp` enum and stamps the canonical spelling into `Node.origin`; the
 // provenance plugin keys each app's logo off the same names, and its typed
@@ -64,7 +64,7 @@ const byLowerName = new Map<string, SourceApp>(
 );
 
 /** The listed app an origin names, matched case-insensitively after trimming,
- *  or null for an unlisted name. Also resolves origins stamped before ADR 0081,
+ *  or null for an unlisted name. Also resolves legacy origins,
  *  which hold the OAuth client's registered name (often "Claude"). */
 export function knownSourceApp(origin: string): SourceApp | null {
   return byLowerName.get(origin.trim().toLowerCase()) ?? null;

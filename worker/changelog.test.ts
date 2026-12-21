@@ -11,7 +11,7 @@
  *
  * The rollback half of the acceptance — a mid-batch throw bumps nothing — is
  * `transactionSync`'s guarantee: `recordChange` writes every changelog row and
- * the seq bump INSIDE the caller's one transaction (unchanged from ADR 0014),
+ * the seq bump INSIDE the caller's one transaction,
  * so it isn't separately unit-testable without mocking the storage runtime.
  * `planChangeFrames` being side-effect-free (asserted below) is the piece that
  * keeps that guarantee intact: no seq is ever allocated outside the frames the

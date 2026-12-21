@@ -25,7 +25,7 @@ async function load(page: Page) {
   ).toBeVisible();
 }
 
-/** Press the global bare-"q" hotkey (Todoist parity, ADR 0049 refinement). It's
+/** Press the global bare-"q" hotkey (Todoist parity). It's
  *  guarded on "not typing", so blur any focused bullet first -- otherwise the "q"
  *  just types into the outline. */
 async function pressQuickAddKey(page: Page) {
@@ -51,7 +51,7 @@ async function type(page: Page, text: string) {
   await page.keyboard.type(text);
 }
 
-// Cmd+Enter = commit & next (the rapid-fire burst key, ADR 0049 amendment):
+// Cmd+Enter = commit & next (the rapid-fire burst key):
 // commits the current node, clears the editor, keeps the overlay open, appends
 // to the session list. Plain Enter now commits & CLOSES.
 async function commitNext(page: Page) {
@@ -611,7 +611,7 @@ test("rapid-fire Cmd+Enter preserves order under a slow resolve (bug 6)", async 
     .toEqual(["alpha-cap", "beta-cap"]);
 });
 
-// Touch capture is a coarse-pointer surface (ADR 0030's presence seam), so drive it in
+// Touch capture is a coarse-pointer surface, so drive it in
 // Chromium mobile emulation where `(pointer: coarse)` actually matches. The
 // overlay's geometry is checked with synthetic visualViewport events; real
 // keyboard animation remains on the manual iPhone checklist.

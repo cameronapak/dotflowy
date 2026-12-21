@@ -7,8 +7,6 @@ import { Effect } from "effect";
  * can adopt an Effect pipeline without a wider rewrite. Used by both transport
  * cores (`nodes-client-effect.ts`, `kv-client-effect.ts`) and the daily
  * loser-path; one definition so the error-coercion can't drift between them.
- * See docs/adr/0021-effect-first-one-schema-language.md (the throw-at-the-seam
- * bridge) and docs/adr/0012-effect-replaces-errore.md.
  */
 export function runPromise<T, E>(effect: Effect.Effect<T, E>): Promise<T> {
   return Effect.runPromise(

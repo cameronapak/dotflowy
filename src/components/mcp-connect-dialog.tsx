@@ -46,7 +46,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 // Real users always view this on the prod origin, so `origin + /mcp` yields the
 // correct copyable URL and self-heals if the domain ever moves; the fallback
-// only matters during the `/` prerender (no `window`, SPA mode / ADR 0008).
+// only matters during the `/` prerender (no `window`, SPA mode).
 const MCP_URL = hasWindow()
   ? `${window.location.origin}/mcp`
   : "https://app.dotflowy.com/mcp";
@@ -335,7 +335,7 @@ export function McpConnectDialog({
             Server URL
           </span>
           <CopyField value={MCP_URL} />
-          {/* ADR 0043: redaction is context hygiene, not access control. */}
+          {/* redaction is context hygiene, not access control. */}
           <p className="text-xs text-muted-foreground">
             Spoilers (<span className="font-mono">||hidden||</span>) are
             redacted by default. This is not access control.
@@ -398,7 +398,7 @@ export function McpConnectDialog({
         </Tabs>
 
         {/* Nominative-use notice for the app names and logos shown here and on
-            agent-created nodes (ADR 0081); mirrors the landing footer. */}
+            agent-created nodes; mirrors the landing footer. */}
         <p className="border-t px-5 py-3 text-xs text-muted-foreground">
           Claude, ChatGPT, Cursor, Gemini, Grok, and other app names and logos
           are trademarks of their respective owners. Dotflowy is not affiliated

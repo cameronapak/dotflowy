@@ -8,8 +8,7 @@ import { QueryClient } from "@tanstack/query-core";
  * adapter over a per-user Durable Object socket (collection.ts + realtime.ts).
  * The kv side-collections stay query collections, so `refetchOnWindowFocus` is
  * still their cross-device cadence: switch back to a tab and they re-pull,
- * picking up tag colors / daily mappings created on another device. See
- * docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * picking up tag colors / daily mappings created on another device.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {

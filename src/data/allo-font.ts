@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-// The Allo font experiment's knobs (ADR 0104), synced in account-prefs so every
+// The Allo font experiment's knobs, synced in account-prefs so every
 // device shows the same Allo. Pure: the account row stores the value
 // undecoded, and readers decode it here, so a value from a newer client falls
 // back to the default instead of failing the whole preferences read.

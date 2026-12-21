@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Node links + backlinks (ADR 0032): a `[[nodeId]]` token renders as a chip
+// Node links + backlinks: a `[[nodeId]]` token renders as a chip
 // showing the TARGET's live text (Seam A widget), click zooms to the target
 // (Seam B), `[[` opens the picker (Seam H), and the zoomed view shows a quiet
 // "{n} backlinks" line opening the jump list (core chrome).
@@ -72,7 +72,7 @@ test("a copied node URL pastes as a live link, follows a rename, and returns thr
   await expect(page.getByRole("menu", { name: "Paste as" })).toHaveCount(0);
 
   // Rename the target: every chip updates -- the label is the target's text
-  // read live, not a snapshot (the id-in-source model, ADR 0032).
+  // read live, not a snapshot (the id-in-source model).
   await caretAtEnd(page, TARGET);
   await page.keyboard.type(" v2");
   await expect(chip).toContainText("Project Phoenix v2");

@@ -6,7 +6,7 @@ Evidence base (all 2026-07-07, Cam's real Workflowy account):
 2. **Full-account export** (private, `~/Downloads/WF - Export - 260707-050434.opml`): 16,882 nodes / 1.95 MB / max depth 10. Census numbers below come from a script over this file.
 3. **Live import round-trip test**: the crafted sample was pasted back into Workflowy (paste is the import path), visually verified, re-exported, and diffed — **the re-export was byte-identical to the original file**. So everything documented below is honored on import exactly as emitted on export, and Workflowy's serializer is deterministic.
 
-This doc is the reference for the mapping tickets (#113 notes, #114 inline rich text, #116 export semantics) and the ADR.
+This doc is the reference for the mapping tickets (#113 notes, #114 inline rich text, #116 export semantics).
 
 ## Document shape
 
@@ -59,7 +59,7 @@ Formatting lives as **HTML markup XML-escaped inside the attribute value** (`&lt
 | `<s>`       | 3     | Strikethrough.                                                                                   |
 | `<mention>` | 2     | Person mention (below).                                                                          |
 
-**Nesting is real**: observed shapes include `<b><i>`, `<b><a>`, `<i><mark>`, `<i><a>`, and `<a><mark>…</mark></a>` inside notes. Relevant for #114: dotflowy emphasis is flat (ADR 0025), so nested imports need a defined degradation.
+**Nesting is real**: observed shapes include `<b><i>`, `<b><a>`, `<i><mark>`, `<i><a>`, and `<a><mark>…</mark></a>` inside notes. Relevant for #114: dotflowy emphasis is flat, so nested imports need a defined degradation.
 
 ### `<mark>` — text color and highlight
 

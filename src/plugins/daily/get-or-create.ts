@@ -1,12 +1,12 @@
-// The daily-note get-or-create engine (ADR 0001 / 0041 / 0052), extracted from
+// The daily-note get-or-create engine, extracted from
 // `index.tsx` so BOTH the plugin definition and the week-calendar subheader
-// strip (ADR 0054) can import date navigation without an import cycle (index.tsx
+// strip can import date navigation without an import cycle (index.tsx
 // imports the strip for its slot; the strip imports nav from here).
 //
 // The cascade is CLAIM-FIRST: when the local replica shows a scaffold/day node
 // absent, mint a candidate id and run it through the atomic `claimMapping`. The
 // claim winner id is authoritative; missing node rows are materialized locally
-// under that id in ONE structural batch (ADR 0009) -- claims resolve up front and
+// under that id in ONE structural batch -- claims resolve up front and
 // concurrently, then a single synchronous body materializes every missing level
 // + the day + the optional seed. The fast path (today already in the local
 // replica) stays synchronous-quick with no scaffold round-trip. See daily-index.ts.
@@ -101,10 +101,10 @@ async function claimScaffoldNode(key: string): Promise<ScaffoldClaim> {
 
 /**
  * Splice a scaffold / day node (id `id`, text `text`) under `parentNodeId` at
- * its chronological slot (decision 4), relinking the sibling chain. Rebuilds the
+ * its chronological slot, relinking the sibling chain. Rebuilds the
  * index from the LIVE collection so successive splices in one batch read each
  * other's optimistic writes (the in-place-index caveat) -- the same discipline
- * `moveManyNodes` follows. Must run inside `runStructural` (ADR 0009).
+ * `moveManyNodes` follows. Must run inside `runStructural`.
  */
 function insertScaffoldNode(
   parentNodeId: string,
@@ -137,7 +137,7 @@ function healExistingDay(
 ): void {
   const node = getLiveNodes().find((n) => n.id === dayId);
   if (node && !node.text.trim()) setText(dayId, formatDayText(key));
-  // Seeding is opt-in at the OPEN boundary (ADR 0041): only a write-intent
+  // Seeding is opt-in at the OPEN boundary: only a write-intent
   // surface (/today, Today button, Cmd+K "Go to Today") asks for an empty line.
   // A reopened-but-emptied day re-seeds in its own isolated batch. No capture()
   // -- stays out of undo like day creation.
@@ -158,7 +158,7 @@ type GetOrCreateResult = { id: string } | { id: null; cause: unknown };
 
 /**
  * Materialize a genuinely NEW day and whichever calendar levels above it are
- * missing, in ONE structural batch (ADR 0009). Called only when the day node is
+ * missing, in ONE structural batch. Called only when the day node is
  * absent, so an existing day never leaves dangling Y/M/W mappings (finding 3).
  *
  * Claims container/year/month/week/day concurrently up front (finding 2/8a --
@@ -271,8 +271,7 @@ async function materializeNewDay(
   // Phantom-success guard (#233): the optimistic overlay makes `hasNode(day.id)`
   // true the instant the batch applies, so returning the id off it would let a
   // caller `setMapping` + navigate to a day that VANISHES on a failed send. Gate
-  // the ok-return on the batch's durable echo (the OPML-import discipline, ADR
-  // 0037). Two null paths, both reported honestly:
+  // the ok-return on the batch's durable echo (the OPML-import discipline). Two null paths, both reported honestly:
   //   1. PERSIST REJECTED -> the send failed and the overlay rolled back, so
   //      nothing landed. `cause` carries the rejection so each caller can make
   //      its OWN cap-vs-generic toast call (F3) and quick-add's Seam-L rejection
@@ -297,7 +296,7 @@ function hasChildInLiveCollection(parentId: string): boolean {
   return getLiveNodes().some((n) => n.parentId === parentId);
 }
 
-// --- one-time flat -> nested migration (issue #271, decision 8) --------------
+// --- one-time flat -> nested migration (issue #271) --------------
 
 // Legacy accounts have every day sitting DIRECTLY under the "Daily" container.
 // The first daily-note touch after ship nests them into Daily > Y > M > W and
@@ -576,7 +575,7 @@ export async function getOrCreateDayResult(
     });
     return creating;
   };
-  // `trackNavigation: false` skips the shared nav-pending signal (ADR 0049): a
+  // `trackNavigation: false` skips the shared nav-pending signal: a
   // background quick-add born resolves today's note WITHOUT spinning the
   // unrelated header "Today" button, which is reserved for an actual navigation.
   return (
@@ -587,7 +586,7 @@ export async function getOrCreateDayResult(
 /** Ensure the container + the day exist and return the day's node id (no nav).
  *  Reads the LIVE collection throughout (not a passed index) so the Today button,
  *  the `/` command, AND the Cmd+K virtual action (Seam J -- which has no
- *  `PluginContext`) all reuse the exact same get-or-create (ADR 0001).
+ *  `PluginContext`) all reuse the exact same get-or-create.
  *  Async: it may round-trip the atomic claims before the node ids are settled.
  *  On a failed create THIS caller decides its own toast (F3): the cap skips the
  *  generic notice (the upgrade toast already fired), everything else shows the
@@ -633,7 +632,7 @@ export function goToDate(
   else ctx.nav.zoom(target);
 }
 
-// --- scaffold-only mint (ADR 0057): Cmd+K → week/month/year without a day ----
+// --- scaffold-only mint: Cmd+K → week/month/year without a day ----
 
 const inFlightScaffolds = new Map<string, Promise<GetOrCreateResult>>();
 

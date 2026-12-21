@@ -1,7 +1,7 @@
-// Node links (ADR 0032): the pure `[[nodeId]]` layer. A LINK is a pointer you
+// Node links: the pure `[[nodeId]]` layer. A LINK is a pointer you
 // travel through -- stored in the referring node's text as `[[<id>]]`, rendered
 // as the target's live text, click zooms. Never a window into content (that's a
-// MIRROR, ADR 0022). This module owns the token grammar + parsing + flattening;
+// MIRROR). This module owns the token grammar + parsing + flattening;
 // the experience lives in src/plugins/node-links/ (the src/data/tags.ts split:
 // core-known format, plugin-owned UX -- core chrome like the backlinks line may
 // depend on this file, never on the plugin).
@@ -91,7 +91,7 @@ export function linkedNodeLabel(text: string): string {
  * Flatten `text` to its plain reading form INCLUDING node links -- each
  * `[[id]]` becomes the target's label (or "missing link" when the target is
  * gone), then the usual {@link flattenInline}. The index-aware step of the
- * flatten chain (ADR 0032): search corpora, picker titles, and breadcrumbs use
+ * flatten chain: search corpora, picker titles, and breadcrumbs use
  * this so a linked node reads as its text, never as a raw `[[uuid]]`.
  */
 export function flattenNodeText(index: TreeIndex, text: string): string {

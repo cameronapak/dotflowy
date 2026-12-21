@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 
-// Tags are a plugin (ADR 0018): the chip render is a token, and clicking it
+// Tags are a plugin: the chip render is a token, and clicking it
 // filters through the core's delegated interaction dispatch (Seam B).
 
 const TAGGED_TREE: SeedNode[] = [
@@ -37,7 +37,7 @@ test("a tag chip toggles only its own filter, regardless of case", async ({
 
   // The click AND-s the tag into the URL-driven filter (tags plugin).
   await expect(page).toHaveURL(/q=%23work/);
-  // The filter bar is generalized core chrome now (ADR 0047 §6): aria-label
+  // The filter bar is generalized core chrome now: aria-label
   // "Filter", not "Tag filter".
   await expect(page.getByRole("search", { name: "Filter" })).toBeVisible();
 

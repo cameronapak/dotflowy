@@ -5,7 +5,7 @@ import { hasWindow } from "../../env";
 import { remaining, type FocusSession } from "./session";
 import { getSession, subscribeSession } from "./store";
 
-/** Focus sounds (ADR 0074). Every sound is synthesized in the browser with
+/** Focus sounds. Every sound is synthesized in the browser with
  * Web Audio into a short seamless loop, so nothing ships as an audio file and
  * nothing needs a license. Playback is owned by the tab that pressed play:
  * browsers only start audio from a user gesture, and two tabs playing the

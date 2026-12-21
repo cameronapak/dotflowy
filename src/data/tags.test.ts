@@ -8,7 +8,7 @@ import {
 } from "./tags";
 import { buildTreeIndex, createNode, type Node } from "./tree";
 
-// The `?q=` query grammar (parse + build) moved to filter-query.ts (ADR 0047);
+// The `?q=` query grammar (parse + build) moved to filter-query.ts;
 // its tests live in filter-query.test.ts. This file keeps the pure tag layer.
 
 const index = (nodes: Node[]) => buildTreeIndex(nodes);

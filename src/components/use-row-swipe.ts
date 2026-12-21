@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 /**
  * Touch swipe on an outline row to select it, or unselect it when it is
- * already selected (ADR 0099). A swipe never moves the node.
+ * already selected. A swipe never moves the node.
  *
  * Ownership rules, so the swipe never fights the row's other touch gestures:
  * - `.outline-row` sets `touch-action: pan-y pinch-zoom` on coarse pointers, so

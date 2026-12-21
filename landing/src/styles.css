@@ -45,6 +45,17 @@
   --font-mono: var(--font-sans);
   --text-release-note: 15px;
   --text-2xs: 11px;
+  --text-example: 1.0625rem;
+  --text-example-badge: 10px;
+  --radius-example-check: 4px;
+  --spacing-example-padding: var(--example-padding);
+  --spacing-example-glyph: calc(var(--example-center) - 0.5rem);
+  --spacing-example-badge: calc(var(--example-center) - 0.625rem);
+  --spacing-example-touch: calc(var(--example-center) - 0.75rem);
+  --spacing-example-ring: calc(var(--example-center) - 9px);
+  --spacing-example-selection: 18px;
+  --spacing-example-dot: 7px;
+  --spacing-example-touch-dot: 9px;
 }
 
 :root {
@@ -67,7 +78,7 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
   --radius: 0.625rem;
-  /* The one accent: the app's mirror-source blue (ADR 0022). Solid, sparing,
+  /* The one accent: the app's mirror-source blue. Solid, sparing,
    * never a gradient. Tuned for light. */
   --brand-blue: oklch(0.58 0.13 250);
 }
@@ -123,9 +134,13 @@
   }
 }
 
-/* Match the editor's row metrics and focus-only mirror rings (ADRs 0029, 0022). */
+/* Match the editor's row metrics and focus-only mirror rings. */
 .example-row {
-  @apply flex items-start gap-1.5 py-0.5 pr-2 pl-2 text-[17px] leading-[1.5] pointer-coarse:py-1.5 pointer-coarse:pl-1;
+  /* Center marks on the first padded line, even when the label wraps. */
+  --example-padding: 3px;
+  --example-center: calc(var(--example-padding) + 0.5lh);
+  --example-ring: 1.5px;
+  @apply text-example flex items-start gap-1.5 py-0.5 pr-2 pl-2 leading-[1.5] pointer-coarse:py-1.5 pointer-coarse:pl-1;
 }
 .example-row[data-mirror] {
   outline: 2px solid transparent;

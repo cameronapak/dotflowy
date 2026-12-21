@@ -1,5 +1,5 @@
-// Cmd+K "go to date" NL parse (ADR 0055 / 0057) + the stricter `[[` picker gate
-// (ADR 0038 amend). Client-only — chrono must not land in the Worker (MCP
+// Cmd+K "go to date" NL parse + the stricter `[[` picker gate.
+// Client-only — chrono must not land in the Worker (MCP
 // already takes ISO; "tomorrow" is the user's local calendar).
 // `date-links.ts` stays dependency-free for Worker share.
 
@@ -37,7 +37,7 @@ export type GoToDateHit = {
   key: string;
   /** Switcher row label, e.g. "Go to Wednesday, August 12, 2026". */
   label: string;
-  /** `day` (default) or scaffold period for dual-resolve (ADR 0057). */
+  /** `day` (default) or scaffold period for dual-resolve. */
   kind: "day" | PeriodUnit;
 };
 
@@ -87,7 +87,7 @@ function periodCatalogLabel(
 }
 
 /**
- * Catalog trio (ADR 0057): when the query is exactly `next`/`last` (optional
+ * Catalog trio: when the query is exactly `next`/`last` (optional
  * trailing space) or a suffix that still prefixes week/month/year — never bare
  * `ne`. Returns matching units in week → month → year order.
  */
@@ -194,8 +194,7 @@ export function parseGoToDateTargets(
 }
 
 /**
- * Stricter than {@link parseGoToDateTargets} for the `[[` picker (ADR 0038 /
- * 0057): ISO, relatives, owned weekdays (incl. next/last), period →
+ * Stricter than {@link parseGoToDateTargets} for the `[[` picker: ISO, relatives, owned weekdays (incl. next/last), period →
  * period-start **day**, or chrono that is calendar-complete (day-of-month,
  * explicit year, **or weekday**). Bare `April` → null. Always returns day keys
  * (never scaffold).

@@ -17,8 +17,8 @@ import {
 } from "./visible-order";
 
 /**
- * Node multi-selection state (ADR 0018), modelled as an XState v6 machine whose
- * context + events are typed by Effect Schema (ADR 0020). A second editing mode
+ * Node multi-selection state, modelled as an XState v6 machine whose
+ * context + events are typed by Effect Schema. A second editing mode
  * where whole *nodes* are selected (distinct from selecting text inside one
  * bullet), so an action can act on several subtrees at once.
  *
@@ -28,7 +28,7 @@ import {
  * the legibility win; the gnarly tree derivation (mirroring the render's visible
  * prune, walking by depth at a sibling boundary) stays in the pure helpers
  * below, which the transitions call at EVENT time via the live getters
- * (`getTreeIndex`/`getViewRootId`/...), exactly the ADR 0004 idiom.
+ * (`getTreeIndex`/`getViewRootId`/...).
  *
  * Shape: the actor is a MODULE SINGLETON (`createActor(...).start()`), NOT a
  * `useMachine` -- it's mirrored like {@link view-state} and the tree store. The
@@ -36,14 +36,14 @@ import {
  * and each row subscribes to its OWN slice via {@link "./selection-fill"}'s
  * `useSelectionFill` (a `useSyncExternalStore` keyed by row, fed by
  * {@link subscribeSelection}), so a selection change re-renders only the rows
- * entering or leaving it -- preserving ADR 0014's per-node-render budget.
+ * entering or leaving it -- preserving per-node-render budget.
  * Selection is NEVER threaded as a prop.
  *
  * Model: a selection is a **contiguous run of visible siblings under one parent**
  * (`rootIds`), and selecting a node implies its whole subtree (you select roots;
  * descendants come along). The fixed end is the `anchorId`; Shift+arrow moves the
  * `focusId` end. Because the run is always sibling-scoped, every operation on it
- * (copy, delete, move) has an unambiguous meaning. See ADR 0018.
+ * (copy, delete, move) has an unambiguous meaning.
  *
  * Caret and selection are mutually exclusive: while nodes are selected there is
  * no text caret. The editor enforces that (focusing any bullet clears the
@@ -73,7 +73,7 @@ const SelectionDataSchema = Schema.Struct({
   rootIds: Schema.Array(Schema.String),
 });
 /** Exported for {@link "./selection-fill"}'s coverage walk -- a type-only need,
- *  not a widening of the frozen function API (ADR 0020). */
+ *  not a widening of the frozen function API. */
 export type SelectionData = Schema.Schema.Type<typeof SelectionDataSchema>;
 
 /** Machine context: the current selection, or null while idle. One field, so a
@@ -146,7 +146,7 @@ function computeRange(
  *
  * At the first/last visible sibling the run can't extend further among siblings.
  * For a MULTI-root run that edge is a no-op (returns the same data) -- the run
- * never spans parents (ADR 0018). For a SINGLE-root selection it instead MOVES by
+ * never spans parents. For a SINGLE-root selection it instead MOVES by
  * depth: Up selects the parent, Down dives into the first visible child. Climbing
  * stops at the zoom root; diving needs an expanded node with a visible child.
  * Never returns null -- extension never clears.
@@ -213,7 +213,7 @@ function renderAncestors(index: TreeIndex, key: string): string[] {
  * The sibling run a pointer range from `anchorId` to `focusId` covers (drag-
  * select and Shift-click). Ends under different parents SNAP: each end lifts to
  * its ancestor among the children of the two rows' lowest common render parent,
- * so the run stays one sibling run (ADR 0018). When one end contains the other,
+ * so the run stays one sibling run. When one end contains the other,
  * the containing row alone is selected; its subtree already covers both.
  */
 function computeSpan(anchorId: string, focusId: string): SelectionData | null {
@@ -370,7 +370,7 @@ const snapshot = () => selectionActor.getSnapshot();
 
 // Whether a row's text held the caret when the current selection began. On a
 // phone that means the keyboard was open; a swipe or circle tap starts with
-// none, and an action that ends the selection must not raise it (ADR 0099).
+// none, and an action that ends the selection must not raise it.
 // Every keyboard entry (Shift+arrow, Cmd+A) starts from a caret. Read at the
 // idle -> selecting flip, synchronously inside the entry's send.
 let startedFromCaret = false;
@@ -501,7 +501,7 @@ export function useIsSelectionActive(): boolean {
 }
 
 /** Raw subscribe to any selection change, outside React. The one consumer is
- *  {@link "./selection-fill"}'s module-singleton mirror (ADR 0019's windowed
+ *  {@link "./selection-fill"}'s module-singleton mirror (windowed
  *  list has no DOM nesting for a root's tint to paint behind its descendants,
  *  so the fill map needs its own walk -- this is how it learns a selection
  *  changed without itself being a React subscriber). Not part of the

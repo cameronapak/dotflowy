@@ -127,7 +127,7 @@ export function foldedLinkEl(
   };
 }
 
-// A revealed link (bracket reveal, ADR 0005): `[label]` as editable text -- the
+// A revealed link (bracket reveal): `[label]` as editable text -- the
 // brackets appear so the label edits as raw markdown -- but the URL itself
 // NEVER expands into the line. Only the bare `url` folds to one atomic chip
 // (`data-src` carries it, so readSource still reconstructs the full token and

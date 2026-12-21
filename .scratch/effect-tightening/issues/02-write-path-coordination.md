@@ -1,7 +1,7 @@
 # 02 — write-path coordination (Semaphore + shared promise)
 
 Status: `batchTail` → `Semaphore` BUILT + green. Field coalescer DESIGNED (below), ready to build TDD.
-Risk: HIGH (typing hot path; ADRs 0009/0010 behaviors are the bar). Depends on: 01.
+Risk: HIGH (typing hot path; preserve write order and rollback). Depends on: 01.
 
 Shipped: `batchTail` (structural serialization) is now `Semaphore.makeUnsafe(1)` + `withPermits(1)` in
 `api.ts`; FIFO == client-call order, `withPermits` releases on success/failure/interrupt (no manual
@@ -27,7 +27,7 @@ the evidence from the vendored `Semaphore.ts` / `Deferred.ts` source corrects it
 ### Shared-fate is the one non-negotiable
 
 The naive Effect port — one fiber per `updateNodes`, each draining all-pending on semaphore-acquire —
-**breaks** the property ADR 0010 depends on: only the fiber that happened to drain rejects on a failed
+**breaks** shared failure handling: only the fiber that happened to drain rejects on a failed
 send; peers whose edits rode that same batch get their own later no-op fibers and resolve **success**, so
 they DON'T roll back though their edit never persisted. Silent data loss on the typing path.
 
@@ -144,7 +144,7 @@ reserve only if a future need (e.g. completing the wait from outside the send) a
    survive the merge.
 6. **No debounce.** The first edit's PATCH is in flight after a tick, not after a timer.
 
-## Acceptance (the ADR 0009/0010 behaviors — non-negotiable)
+## Acceptance (the behaviors — non-negotiable)
 
 - All six unit tests above green (shared-fate is the gate).
 - Existing field-edit e2e + `atomic-structural-writes.spec.ts` green, serial.
@@ -155,9 +155,9 @@ reserve only if a future need (e.g. completing the wait from outside the send) a
 
 ## Watch-outs
 
-- This is the file ADR 0010 wrote to cure the "characters jumble while typing" bug. A regression here is
+- This is the file written to cure the "characters jumble while typing" bug. A regression here is
   user-visible scramble + data loss. Lean on the parked-fetch tests before touching e2e.
 - `Semaphore.withPermits` releases on interruption too — an interrupted/failed flush must not block the
   next (the FIFO resume covers this; assert via test 4).
 - Keep the focused-bullet ignore-own-echo guard (`collection.ts` `echoedText`) untouched — it's the
-  other half of ADR 0010 and is not part of this issue.
+  other half of the echo guard and is not part of this issue.

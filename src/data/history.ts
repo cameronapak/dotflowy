@@ -275,7 +275,7 @@ export function capture(
  * At or above this many collection writes a restore should stream through
  * `runStructuralSliced` (yielding slices + progress UI) instead of one
  * synchronous burst; it doubles as the per-slice write count. Matches the OPML
- * import / big-delete slice size (ADR 0037).
+ * import / big-delete slice size.
  */
 export const RESTORE_SLICE_OPS = 500;
 
@@ -369,7 +369,7 @@ function planRestore(
     slices,
     applied: () => applied,
     // Only focus if the focused node still exists in the restored state. The focus
-    // identity may be a row KEY (a path address inside a mirror, ADR 0022); gate on
+    // identity may be a row KEY (a path address inside a mirror); gate on
     // the node it points at (the key's last segment) but return the full key, so
     // focus lands back in the same instance the user was editing. For a mirror-free
     // row key === id, so this is identical to a bare-id check.

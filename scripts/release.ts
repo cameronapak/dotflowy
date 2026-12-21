@@ -1,5 +1,5 @@
 /**
- * Cut a release (ADR 0046).
+ * Cut a release.
  *
  * `bun run release` — the ONLY supported way to bump the version:
  *

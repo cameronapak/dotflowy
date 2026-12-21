@@ -9,7 +9,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Saved filter queries (ADR 0048, moved into Find by ADR 0089): the applied
+// Saved filter queries in Find: the applied
 // filter's pill pins the current `?q=` string to a synced side-collection.
 // Find lists saved filters (the desktop rail's Saved section, the phone list),
 // where a row fills Find, the pencil renames inline, and the X deletes.

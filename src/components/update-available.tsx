@@ -5,7 +5,7 @@ import { useUpdateAvailable } from "../data/app-version";
 
 /**
  * "Dotflowy has been updated" — the reload affordance for a tab whose bundle is
- * older than the Worker it just handshook with (ADR 0046, `app-version.ts`).
+ * older than the Worker it just handshook with (`app-version.ts`).
  *
  * Non-blocking and never automatic: an outliner tab can hold a keystroke that
  * hasn't reached the collection yet, and no version is worth eating it. The

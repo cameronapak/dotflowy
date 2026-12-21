@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Inline code (`` `code` ``) is a FOLDING token (ADR 0025's reveal-on-proximity,
+// Inline code (`` `code` ``) is a FOLDING token (reveal-on-proximity,
 // shared with emphasis + links): the backticks hide (the run folds to a clean
 // <code> atom) and reveal as real, dimmed, walk-through text only when the caret
 // is within/adjacent.

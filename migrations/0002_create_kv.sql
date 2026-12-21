@@ -1,8 +1,8 @@
 -- Generic per-owner key/value store backing the plugin side-collections
--- (tag colors, the daily index -- ADR 0018 Seam E). Both are pure key->value
+-- (tag colors, the daily index -- Seam E). Both are pure key->value
 -- maps, so rather than a bespoke table each they share one `kv` table keyed by
 -- (owner, collection, key); `value` is the JSON-stringified item. `owner`
--- scopes every row to the authenticated user, same as `nodes`. See ADR 0024.
+-- scopes every row to the authenticated user, same as `nodes`.
 CREATE TABLE IF NOT EXISTS kv (
   owner      TEXT NOT NULL,
   collection TEXT NOT NULL,   -- 'tag-colors' | 'daily-index'

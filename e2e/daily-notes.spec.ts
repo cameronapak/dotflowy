@@ -36,7 +36,7 @@ const rowWithText = (page: Page, t: string) =>
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // The `<li>` whose OWN `.node-text` equals `t` exactly. The rows are a flat
-// windowed list (ADR 0019) -- one `.node-text` per `<li>`, no DOM nesting -- so a
+// windowed list -- one `.node-text` per `<li>`, no DOM nesting -- so a
 // full-string regex match distinguishes a scaffold node (text "2026" / "July" /
 // "Week 29") from a day note whose full-date text merely CONTAINS "2026"/"July".
 const rowLi = (page: Page, t: string): Locator =>
@@ -46,7 +46,7 @@ const rowLi = (page: Page, t: string): Locator =>
 
 const nodeIdOf = (li: Locator) => li.getAttribute("data-node-id");
 
-// Today's scaffold chain keys, derived the same way the app does (ADR 0052): the
+// Today's scaffold chain keys, derived the same way the app does: the
 // day's ISO week (Thursday rule) owns the month + year. Computed, never hardcoded,
 // so the chain is correct whichever calendar day the suite runs on.
 function todayChain() {
@@ -67,7 +67,7 @@ async function load(page: Page, tree: SeedNode[] = STANDARD_TREE) {
 // created at runtime (a full reload would).
 //
 // The nav rides a view transition (navigateZoom). When a write-intent Today nav
-// left the page on `/<day>?focus=last` (ADR 0041), that transition can race the
+// left the page on `/<day>?focus=last`, that transition can race the
 // focus-last mount effect and swallow the first click before it commits -- so
 // under parallel load the URL stayed on the day note (a deterministic race, not
 // slowness). Retry the click until it lands: the Home button always renders and
@@ -247,7 +247,7 @@ test("Today sorts a new week before a peer week synced during claims", async ({
   expect(saved.find((n) => n.id === "peer")?.prevSiblingId).toBe(week?.id);
 });
 
-test("/today seeds an entry line and lands the caret on it (write-intent, ADR 0041)", async ({
+test("/today seeds an entry line and lands the caret on it (write-intent)", async ({
   page,
 }) => {
   await load(page);
@@ -291,7 +291,7 @@ test("Today on today's empty date page creates the note and lands the caret on i
     page.locator(`[data-stream-item="placeholder"][data-section="${today}"]`),
   ).toBeVisible();
 
-  // Today is still write-intent (ADR 0041): it creates and seeds the note.
+  // Today is still write-intent: it creates and seeds the note.
   await todayButton(page).click();
   await expect(page).toHaveURL(/\?focus=last$/);
   await page.keyboard.type("Plan the day");
@@ -595,7 +595,7 @@ test("the `/` command moves a node under today's note", async ({ page }) => {
   // under the Daily container's today note (creating both on first use).
   await expect(page.getByText("Moved to Today")).toBeVisible();
   // charlie now nests under TODAY's note (itself a child of the Daily
-  // container). The flat render has no nested <li> (ADR 0019), so assert
+  // container). The flat render has no nested <li>, so assert
   // charlie's real parent is the today note -- located by its "today" badge.
   const todayId = await page
     .locator("li[data-node-id] [data-daily-today]")
@@ -835,7 +835,7 @@ test("a lost claim adopts the winner's note (no duplicate on a race)", async ({
   await todayButton(page).click();
 
   // Adopted the winner -> navigated to race-today, never a freshly minted id.
-  // The Today button is a write-intent surface (ADR 0041), so it lands with
+  // The Today button is a write-intent surface, so it lands with
   // ?focus=last -- match race-today whether or not the query trails.
   await expect(page).toHaveURL(/race-today(\?|$)/);
 
@@ -884,7 +884,7 @@ test("orphaned kv mapping materializes the node instead of zooming to a ghost", 
 
   await todayButton(page).click();
 
-  // Write-intent nav (ADR 0041) lands with ?focus=last; match either way.
+  // Write-intent nav lands with ?focus=last; match either way.
   await expect(page).toHaveURL(/ghost-today(\?|$)/);
   await expect(page.getByText("That bullet doesn’t exist")).toHaveCount(0);
   const year = String(d.getFullYear());
@@ -959,7 +959,7 @@ test("/today creates today's note once and returns to it on a second visit", asy
   await expect(page.locator("[data-daily-date]")).toHaveCount(1);
 });
 
-// --- calendar hierarchy: Daily > Year > Month > Week > Day (ADR 0052) -------
+// --- calendar hierarchy: Daily > Year > Month > Week > Day -------
 
 test("visiting today materializes the full Daily > Year > Month > Week > Day chain", async ({
   page,
@@ -1074,7 +1074,7 @@ test("days sort chronologically ascending under their week (sorted insertion, no
   expect(lateIdx).toBeGreaterThan(earlyIdx);
 });
 
-test("the first daily touch migrates flat pre-hierarchy days under their weeks (one-time, ADR 0052)", async ({
+test("the first daily touch migrates flat pre-hierarchy days under their weeks (one-time)", async ({
   page,
 }) => {
   // A legacy account: every day sits FLAT, directly under the container, with
@@ -1181,8 +1181,8 @@ test("the first daily touch migrates flat pre-hierarchy days under their weeks (
     page.getByText("Organized your daily notes by week"),
   ).toBeHidden();
 
-  // The migration is ONE undo point (one capture(), one runStructural batch --
-  // ADR 0009/0052): a single Cmd+Z restores every flat day as a direct child of
+  // The migration is ONE undo point (one capture(), one runStructural batch):
+  // a single Cmd+Z restores every flat day as a direct child of
   // the container. today is pre-seeded, so the migration is the ONLY structural
   // batch on the stack and the re-entry above added none.
   const keepText = page.locator(

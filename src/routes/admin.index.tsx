@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { AdminNav } from "../components/admin-nav";
 import { ChevronRightIcon } from "../lib/icons";
 
-/** Admin home (ADR 0090): links only. Opening a page never changes data. */
+/** Admin home: links only. Opening a page never changes data. */
 export const Route = createFileRoute("/admin/")({
   component: AdminHome,
 });

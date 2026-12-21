@@ -8,7 +8,7 @@ composes `persistBatchE(ops).pipe(Effect.flatMap(({seq}) => waitForSeqE(seq)))` 
 `runPromise` (`structural.ts`); `persistBatchE` exposed from `api.ts` (writeSem + sendBatchE, permit held
 across the SEND only). Tests: `src/data/echo-waiters.test.ts` (the opposite-timeout-semantics watch-out).
 Gates: unit 134/134, typecheck + typecheck:test + lint clean, e2e atomic-structural 3/3 + daily-notes
-19/19 serial (incl. the claim loser-path + orphaned-mapping materialize). Docs: ADR 0013 scope-boundary
+19/19 serial (incl. the claim loser-path + orphaned-mapping materialize). Docs: scope-boundary
 note + AGENTS.md updated (the waiters are no longer "deliberately not Effect-ified").
 
 Design note: used **`Effect.callback`**, not `Deferred` (the issue's original wording). The completion
@@ -36,7 +36,7 @@ See [PRD](../PRD.md). Replaces the manual `Promise`-resolver sets in `collection
   `await persistBatch(ops); await waitForSeq(seq)`. With 01 + this, it can be one
   `sendBatchE(ops).pipe(Effect.flatMap(({seq}) => waitForSeqE(seq)))` run through the throw-shell — the
   P1→P2 hold expressed as one Effect, bridged once at the TanStack `mutationFn` seam (which is already
-  `async`). Do not change the P2 hold-until-echo behavior (ADR 0009).
+  `async`). Do not change the P2 hold-until-echo behavior.
 
 ## Acceptance
 
@@ -50,7 +50,7 @@ See [PRD](../PRD.md). Replaces the manual `Promise`-resolver sets in `collection
 ## Watch-outs
 
 - The two waiters have **opposite** timeout semantics — don't unify them into one helper that picks one.
-- `waitForSeq`'s timeout resolving is load-bearing (ADR 0009 P2 fallback): a reject would hang or
+- `waitForSeq`'s timeout resolving is load-bearing (P2 fallback): a reject would hang or
   roll back a structural tx whose echo was legitimately superseded.
 - Callers are React event handlers; the bridge stays at the `mutationFn`/handler boundary. No
   `Effect.runPromise` added mid-render.

@@ -4,7 +4,7 @@
  * A Backspace at the start of a bullet that can't merge used to do nothing at
  * all -- which is the bug the ticket actually reported ("nothing happened"). The
  * app already has one vocabulary for a blocked action (`rejectRow`'s shake plus
- * a fixed-id `toast.error`, see protection.tsx / ADR 0015); a join refusal
+ * a fixed-id `toast.error`, see protection.tsx); a join refusal
  * borrows it rather than inventing a second.
  *
  * The split is on whether the reason is VISIBLE ON SCREEN, not on severity:

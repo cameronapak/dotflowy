@@ -24,7 +24,7 @@ const CODE_SENTINEL = "\uE000";
 
 /** Apply `stripRest` to `text` with every inline-code run's interior SHIELDED:
  *  the code plugin's precedence (code 10 beats emphasis 30 / highlight 35 /
- *  spoiler 40, ADR 0025) means a code span's interior is literal, so an emphasis
+ *  spoiler 40) means a code span's interior is literal, so an emphasis
  *  marker inside a run must NOT be stripped -- `` `**x**` `` flattens to `**x**`,
  *  not `x`. An emphasis run that WRAPS a code run is still stripped, because only
  *  the interior is masked, not the markers around it (`` **`code`** `` -> `code`).

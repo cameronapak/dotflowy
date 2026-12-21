@@ -2,7 +2,7 @@
  * The MCP endpoint (worker/mcp.ts + worker/mcp-tools.ts) against an in-memory
  * `OutlineStore` fake — the same seam the DO stub satisfies in production.
  * Unit-tested here because the whole surface is request/response-pure below
- * auth: JSON-RPC dispatch, the Effect-Schema tool-input gate (ADR 0014 — the
+ * auth: JSON-RPC dispatch, the Effect-Schema tool-input gate (the
  * published schema and the enforcing decoder are one value), and the tool
  * handlers' plan->applyBatch flow. e2e can't reach any of it (`seedOutline`
  * mocks the Worker, and MCP has no browser caller).
@@ -247,7 +247,7 @@ interface RpcRequestBody {
   params?: RpcParams;
 }
 
-/** Every node-creating tool requires `sourceApp` (ADR 0081). Tool calls in
+/** Every node-creating tool requires `sourceApp`. Tool calls in
  *  these tests name a fixed test app, so the stamping assertions have something
  *  to check; read tools ignore the extra key. The requirement itself is tested
  *  through `raw`, which sends arguments untouched. */
@@ -548,7 +548,7 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
   expect(updateKind).toContain("bullet");
 
   // The recursive SubtreeNode shape is emitted as a referenced $def, and it
-  // carries `kind` so a whole forest can land as prose (ADR 0028).
+  // carries `kind` so a whole forest can land as prose.
   const addSubtree = tool("add_subtree").inputSchema;
   expect(addSubtree.required).toEqual(["sourceApp", "nodes"]);
   expect(JSON.stringify(addSubtree.$defs.SubtreeNode)).toContain("paragraph");
@@ -947,7 +947,7 @@ test("source overrides replace the whole inherited item, before any daily claim"
   expect(await search("source:gmail separate")).toEqual([]);
 });
 
-test("every node-creating tool requires sourceApp and stamps its canonical name (ADR 0081)", async () => {
+test("every node-creating tool requires sourceApp and stamps its canonical name", async () => {
   const { store } = makeStore();
   // SAFETY: parsed from the tools/list response our own handler serializes; fields checked by the expects below.
   const list = (await (await rpc(store, "tools/list")).json()) as any;
@@ -993,7 +993,7 @@ test("every node-creating tool requires sourceApp and stamps its canonical name 
   // Missing or blank is refused before anything is written.
   expect((await send({ text: "x" })).error.code).toBe(-32602);
   expect((await send({ text: "x", sourceApp: "  " })).error.code).toBe(-32602);
-  // External capture names mark non-AI captures (ADR 0097); an agent cannot
+  // External capture names mark non-AI captures; an agent cannot
   // claim them in any casing.
   expect(
     (await send({ text: "x", sourceApp: "Sandbar Stream" })).error.code,
@@ -1169,7 +1169,7 @@ test("add_subtree and import_opml refuse bad targets without writing or claiming
     }),
     callTool(fake.store, "import_opml", { opml, parentId: "ghost" }),
     // An empty forest onto a day: the size guard runs before the kv claims,
-    // so no orphan container/day mapping is left behind (ADR 0028).
+    // so no orphan container/day mapping is left behind.
     callTool(fake.store, "add_subtree", { date: "2026-07-03", nodes: [] }),
     // A truncated document.
     callTool(fake.store, "import_opml", {
@@ -1210,7 +1210,7 @@ test("update_node and delete_node edit, cascade, and refuse as tool errors", asy
   expect(ghost.error).toBeUndefined();
   expect(ghost.result?.isError).toBe(true);
 
-  // Deleting an ancestor of a surviving mirror is refused (ADR 0022 v1).
+  // Deleting an ancestor of a surviving mirror is refused.
   const orphan = await callTool(fake.store, "delete_node", { nodeId: "a" });
   expect(orphan.result?.isError).toBe(true);
   expect(fake.nodes.has("a")).toBe(true);
@@ -1319,7 +1319,7 @@ test("add_to_today claims every calendar level, files entries under the day, and
     date: "2026-07-03",
   });
   expect(json.result?.isError).toBeUndefined();
-  // The whole chain + entry lands as ONE batch (ADR 0009).
+  // The whole chain + entry lands as ONE batch.
   expect(fake.batches).toHaveLength(1);
   // Every calendar level is claimed in the kv index (issue #271), and the
   // claimed ids are the ones the batch wired together.

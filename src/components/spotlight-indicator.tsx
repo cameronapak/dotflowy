@@ -4,7 +4,7 @@ import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { Button } from "./ui/button";
 
 /**
- * Header indicator for spotlight focus mode (ADR 0033). Appears in the header's
+ * Header indicator for spotlight focus mode. Appears in the header's
  * right cluster ONLY while spotlight is on, and doubles as the off-switch.
  *
  * Why a header control and not the subheader band: spotlight exists to REDUCE
@@ -23,7 +23,7 @@ import { Button } from "./ui/button";
  * ordinary ghost-button hover — invisible. A solid `--primary` pill (dark fill,
  * light glyph) is the grayscale system's "active" idiom (same emphasis the daily
  * "Today" badge uses) and is unmissable even at icon-only size. Under the
- * header-toggle rule (ADR 0050), solid is correct here for a second reason:
+ * header-toggle rule, solid is correct here for a second reason:
  * spotlight ALTERS the view (everything dims), so it earns the loud treatment —
  * where the filter magnifier's open-but-empty state stays muted. The chip is
  * icon-only on every breakpoint: the "Spotlight" label stays an SR-only span

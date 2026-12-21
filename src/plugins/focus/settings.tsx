@@ -20,7 +20,7 @@ const LENGTHS = [
   ["rounds", "Rounds before a long break", 12, null],
 ] as const;
 
-/** Focus sessions options in Settings (ADR 0074). Each value saves on its own
+/** Focus sessions options in Settings. Each value saves on its own
  *  when the field is left, like every other plugin option; an invalid entry
  *  restores the saved value instead of writing. */
 export function FocusSettings() {

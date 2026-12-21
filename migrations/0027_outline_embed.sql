@@ -1,4 +1,4 @@
--- ChatGPT's framed outline (ADR 0101). A show tool mints a single-use
+-- ChatGPT's framed outline. A show tool mints a single-use
 -- ticket; the frame trades it for an outline-only session on its own cookie
 -- path. Rows store a SHA-256 digest, never the secret. `clientId` and `epoch`
 -- bind the OAuth grant, so disconnecting the app ends the session while a

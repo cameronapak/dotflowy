@@ -1,4 +1,4 @@
-// The Day stream (ADR 0070): a zoomed day note continues into the days before
+// The Day stream: a zoomed day note continues into the days before
 // and after it. This file is the Daily plugin's side of Seam N -- what a section
 // is (a calendar day), when it is empty, and how one is created on its first
 // keystroke. Core owns the list, scroll, and caret (src/data/view-stream.ts).

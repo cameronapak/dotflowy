@@ -1,5 +1,5 @@
 /**
- * The one place the Worker learns what version it is (ADR 0046).
+ * The one place the Worker learns what version it is.
  *
  * `package.json` is the source, imported directly rather than duplicated: a
  * hardcoded copy is stale by construction, and `SERVER_INFO.version` in mcp.ts

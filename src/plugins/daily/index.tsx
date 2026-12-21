@@ -1,13 +1,13 @@
-// Daily Notes plugin (ADR 0001). Each calendar day gets a node; a header button
+// Daily Notes plugin. Each calendar day gets a node; a header button
 // jumps to today, creating it on first use. Built entirely on public seams plus
 // two new ones this feature introduced:
 //
-//   - Seam F (header): the "Today" button (ADR 0002) -- node-less chrome.
-//   - Seam F (subheader): the week calendar strip (ADR 0054) -- day-to-day
+//   - Seam F (header): the "Today" button -- node-less chrome.
+//   - Seam F (subheader): the week calendar strip -- day-to-day
 //     navigation, shown only when zoomed on a day note.
-//   - Protected nodes: the "Daily" container can't be deleted (ADR 0015).
+//   - Protected nodes: the "Daily" container can't be deleted.
 //   - Seam F (row): the date badge on each day note.
-//   - Seam A + B (ADR 0038): the `[[YYYY-MM-DD]]` date token -- a chip whose
+//   - Seam A + B: the `[[YYYY-MM-DD]]` date token -- a chip whose
 //     click travels to that day's note (lazy get-or-create; a chip render
 //     never touches the index). Grammar/parse live in src/data/date-links.ts.
 //
@@ -99,12 +99,12 @@ export { getOrCreateDay };
 
 // --- scaffold protection (issue #271) ---------------------------------------
 //
-// The get-or-create engine (get-or-create.ts, ADR 0054 extraction) mints the
+// The get-or-create engine (get-or-create.ts) mints the
 // Daily > Y > M > W > D scaffold; this file keeps only the protection descriptor
 // its `protects` seam reads.
 
 /** The protection descriptor for a year / month / week scaffold node (issue
- *  #271, decision 6): the same four rules as the container, with the canonical
+ *  #271): the same four rules as the container, with the canonical
  *  name restored on blank. `noun` reads into the toast copy ("This week ..."). */
 function scaffoldProtection(
   noun: "year" | "month" | "week",
@@ -138,7 +138,7 @@ function captureLive(focusId: string): () => void {
 
 /** Move an external drag's ordered structural roots to the end of one Daily
  * note. The day is resolved before capture, so undo restores only the move and
- * deliberately leaves a newly-created empty day in place (ADR 0054). */
+ * deliberately leaves a newly-created empty day in place. */
 async function moveNodesToDay(
   key: string,
   nodeIds: readonly string[],
@@ -181,7 +181,7 @@ async function moveNodesToDay(
   });
 }
 
-// --- Seam A + B: the `[[YYYY-MM-DD]]` date token (ADR 0038) ------------------
+// --- Seam A + B: the `[[YYYY-MM-DD]]` date token ------------------
 
 // The atom: `source` is the verbatim token (what the caret math counts and
 // copy reads back); `data-date-link` carries the day KEY (interior's first 10
@@ -216,7 +216,7 @@ function openToday(
         (node) => !isHidden(node),
       );
       const last = kids[kids.length - 1];
-      // A section already in the Day stream scrolls in place (ADR 0070). A
+      // A section already in the Day stream scrolls in place. A
       // date page (issue #608) opens the note it just gained instead, so the
       // seeded line mounts as an ordinary zoom and ?focus=last lands on it.
       if (!fromDatePage && scrollStreamTo(localDateKey(), last?.id)) return;
@@ -295,7 +295,7 @@ function DailyBadge({
       className={cn([
         "shrink-0 border",
         // Row vertical alignment is the shared `.outline-row [data-daily-date]`
-        // rule (scales with reading size, ADR 0029); title keeps its own nudge.
+        // rule (scales with reading size); title keeps its own nudge.
         placement === "title" && "mt-2",
         isToday ? "border-transparent" : "border-border",
       ])}
@@ -345,8 +345,8 @@ export default definePlugin({
   id: "daily",
   globalActions: dailyGlobalActions,
 
-  // Seam A: the `[[YYYY-MM-DD]]` date token (ADR 0038), rendered as a
-  // badge-language chip (a BibleChip-class TSX atom -- ADR 0006).
+  // Seam A: the `[[YYYY-MM-DD]]` date token, rendered as a
+  // badge-language chip (a BibleChip-class TSX atom).
   tokens: [
     {
       id: "date-link",
@@ -368,7 +368,7 @@ export default definePlugin({
   ],
 
   // Seam B: a date chip travels to that day's note, or to its date while it
-  // has none. Neither rendering nor clicking mints (ADR 0038, issue #608): the
+  // has none. Neither rendering nor clicking mints (issue #608): the
   // date's page creates the note on its first keystroke. Mousedown blocks the
   // editing caret (the chip lives inside the contentEditable).
   interactions: [
@@ -394,7 +394,7 @@ export default definePlugin({
     },
   ],
 
-  // Seam F (subheader): the week calendar strip (ADR 0054). Renders ONLY when
+  // Seam F (subheader): the week calendar strip. Renders ONLY when
   // the zoom root is a day: a node that reverse-maps to a `YYYY-MM-DD` key, or
   // the date itself before the day has a note (issue #608); null everywhere
   // else, so the subheader band collapses on non-day pages. The strip resolves
@@ -476,7 +476,7 @@ export default definePlugin({
           action: { label: "Go", onClick: () => ctx.nav.zoom(todayId) },
         });
       },
-      // Node multi-selection (ADR 0018): move every selected root under today's
+      // Node multi-selection: move every selected root under today's
       // note in ONE batch + ONE navigation. Resolve today once (get-or-create),
       // drop today itself if it's in the selection, then append the run as
       // today's last children (moveManyNodes rebuilds the index per move so the
@@ -503,7 +503,7 @@ export default definePlugin({
     },
 
     // Seam C: the mirror sibling of "Send to Today" -- create a LIVE copy of the
-    // node under today's note (ADR 0022) instead of moving it, so the same node
+    // node under today's note instead of moving it, so the same node
     // stays where it is AND appears in Today, editable from both. Hidden until
     // the mirrors flag is on. No picker: the destination is always today.
     {
@@ -535,7 +535,7 @@ export default definePlugin({
           action: { label: "Go", onClick: () => ctx.nav.zoom(todayId) },
         });
       },
-      // Node multi-selection (ADR 0018): mirror every selected root under today
+      // Node multi-selection: mirror every selected root under today
       // in ONE batch. Captured against the LIVE tree AFTER the day exists, so
       // undo removes the mirrors without deleting the freshly created day note.
       runMany: async (ids, ctx) => {
@@ -559,8 +559,8 @@ export default definePlugin({
 
   // Protected nodes: the container AND every scaffold node (year / month / week)
   // can't be deleted -- removeNode cascades, so an unprotected week delete would
-  // take its days (and everything written under them) with it (issue #271,
-  // decision 6). Day notes stay deletable (they hold the user's own content).
+  // take its days (and everything written under them) with it (issue #271).
+  // Day notes stay deletable (they hold the user's own content).
   // Each descriptor carries the rejected-action toast copy and the canonical
   // name to restore if the row is blanked (a scaffold node can't be nameless).
   protects: (nodeId) => {
@@ -602,7 +602,7 @@ export default definePlugin({
   // (e.g. zoom), so the lock appears late.
   protectsChanged: subscribeDailyIndex,
 
-  // Seam N (ADR 0070): a zoomed day note reads as the Day stream. A day gaining
+  // Seam N: a zoomed day note reads as the Day stream. A day gaining
   // its node is a daily-index change, not only a tree change.
   viewStream: dayStreamFor,
   viewStreamChanged: subscribeDailyIndex,
@@ -617,7 +617,7 @@ export default definePlugin({
   // switcher and the /move picker, even though the node's text is the full date
   // ("Today"/"Yesterday"/"Tomorrow"/"Jun 23" from the id->date mapping) -- and
   // WEEK nodes by "This week"/"Last week" (+ their date-range label), so Cmd+K
-  // jumps to the current week (issue #271, decision 7). Matched (a second Fuse
+  // jumps to the current week (issue #271). Matched (a second Fuse
   // key) but never highlighted -- the row still shows the node text.
   searchAliases: (node) => {
     const key = getKeyForNode(node.id);
@@ -625,9 +625,9 @@ export default definePlugin({
     switch (scaffoldKeyKind(key)) {
       case "day":
         // ISO key so Cmd+K "2031-08-12" finds an existing day after go-to-date
-        // suppress (ADR 0055) — Fuse alone won't match the full weekday title.
+        // suppress — Fuse alone won't match the full weekday title.
         // Weekday stems (`thu`…`thursday`) so virtual go-to stays suppressed
-        // when the mapped day exists (ADR 0057).
+        // when the mapped day exists.
         return [formatDayBadge(key), key, ...weekdaySearchStems(key)];
       case "week": {
         const relative = formatWeekRelative(
@@ -663,17 +663,17 @@ export default definePlugin({
     }
   },
 
-  // Seam (ADR 0049): quick-add captures default to today's note. LAZY -- the
+  // Seam: quick-add captures default to today's note. LAZY -- the
   // label is known up front (the chip reads "Today" the instant the overlay
   // opens), but `resolve` -- which get-or-creates the day SEED-FREE (like Send
-  // to Today, ADR 0041) -- runs only at born-on-first-keystroke, so an abandoned
+  // to Today) -- runs only at born-on-first-keystroke, so an abandoned
   // open never mints today's note. Core resolves this without importing daily.
   captureDestination: () => ({
     label: "Today",
     // REJECT on a failed create rather than returning null (F2): null is the
     // Seam-L value for "top level", so a swallowed failure would silently misfile
     // the capture at the outline root. Consumes the RAW result (no daily toast --
-    // quick-add's startBorn owns the failure toast + keeps the draft, ADR 0049)
+    // quick-add's startBorn owns the failure toast + keeps the draft)
     // and rethrows the REAL NodesLimitError on a cap hit, so quick-add can skip
     // its generic toast (the upgrade one already fired) via the shared
     // data-layer `isNodesLimitError` -- no core-imports-daily leak.
@@ -689,8 +689,8 @@ export default definePlugin({
 
   // Seam J: VIRTUAL go-to-date row(s) when the queried day/scaffold does NOT
   // exist yet (when it does, Fuse + searchAliases surface the real node -- no
-  // dup). NL via chrono + owned weekdays + period catalog (ADR 0055 / 0057);
-  // today stays write-intent seed (ADR 0041). Period phrases navigate the ISO
+  // dup). NL via chrono + owned weekdays + period catalog;
+  // today stays write-intent seed. Period phrases navigate the ISO
   // scaffold (scaffold-only mint — no forced day child).
   searchActions: (query, ctx) => {
     const hits = parseGoToDateTargets(

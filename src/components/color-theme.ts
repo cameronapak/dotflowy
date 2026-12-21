@@ -1,5 +1,5 @@
 import { useLocation } from "@tanstack/react-router";
-// The color theme (ADR 0082): one class on <html> (`theme-<id>` plus
+// The color theme: one class on <html> (`theme-<id>` plus
 // `themed`), separate from the light/dark Mode. The account's
 // `appearance:color-theme` row is the source of truth, so the choice follows
 // the user across devices; localStorage mirrors it so the no-flash script in
@@ -30,7 +30,7 @@ import { COLOR_THEME_KEY, CUSTOM_THEME_KEY } from "../lib/storage-keys";
 import { THEME_COLORS } from "../themes.generated";
 
 type ThemedId = keyof typeof THEME_COLORS;
-/** A preset, or a custom theme's value `custom:1:…` (ADR 0088). */
+/** A preset, or a custom theme's value `custom:1:…`. */
 export type ColorThemeId = "default" | ThemedId | `custom:${string}`;
 
 /** Settings and Cmd+K order. `swatch` is the light background and primary. */

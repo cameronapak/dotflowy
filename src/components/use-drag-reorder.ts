@@ -25,7 +25,7 @@ import { INDENT_PX } from "./OutlineRow";
  * Drives the gesture imperatively (no React state on the hot path): on each
  * pointermove it measures the rendered rows, resolves the drop to a parent +
  * predecessor, and positions a floating pill and a drop indicator directly in
- * the DOM. The single `moveNode` call happens on release. See ADR 0010.
+ * the DOM. The single `moveNode` call happens on release.
  *
  * The whole feature hangs off the bullet dot, which already zooms on click:
  * `startDrag` arms a movement threshold on pointerdown, and `consumeClick`
@@ -46,7 +46,7 @@ const INDENT_FALLBACK = INDENT_PX;
 // one level deeper. 0 = snap to the nearest level (flips at the halfway point);
 // higher = stickier toward the shallower level, so a near-vertical drag stays
 // at sibling depth instead of slipping under the row above. 0.4 means you cross
-// ~90% of an indent to nest. Tunable feel knob. See ADR 0010.
+// ~90% of an indent to nest. Tunable feel knob.
 const NEST_RESISTANCE = 0.4;
 // Distance from a viewport edge (px) that triggers auto-scroll while dragging.
 const EDGE = 72;
@@ -55,8 +55,8 @@ const SCROLL_MAX = 18;
 
 interface Row {
   // The render ADDRESS (row.key) -- the drag's identity, so a windowed source
-  // descendant inside a mirror is the exact on-screen row, not its source copy
-  // (ADR 0022). Equals `id` for every mirror-free row, so the 99% path is
+  // descendant inside a mirror is the exact on-screen row, not its source copy.
+  // Equals `id` for every mirror-free row, so the 99% path is
   // unchanged. Geometry (virtualRowRect) and the refs lookup both key off this.
   key: string;
   // The INSTANCE (position) node id -- what `moveNode` repositions. Inside a
@@ -65,7 +65,7 @@ interface Row {
   id: string;
   // The CONTENT node id (`mirrorOf ?? id`). Used when this row is the drop
   // PARENT: dropping under a mirror targets its SOURCE, so the new child windows
-  // into every instance (the ADR 0022 field split, applied in onMove).
+  // into every instance (the field split, applied in onMove).
   contentId: string;
   // The RENDER parent's instance id (`instanceIdForKey(parentKeyOf(key))`), not
   // the tree parent: inside a mirror a windowed child's render parent is the
@@ -90,20 +90,20 @@ interface DragDeps {
   getIndex: () => TreeIndex;
   getRootId: () => string | null;
   /** The composed Seam-G visibility prune (hide-completed today). Drag mirrors
-   *  the render: a hidden node is not a droppable row. See ADR 0001. */
+   *  the render: a hidden node is not a droppable row. */
   getIsHidden: () => (node: Node) => boolean;
-  /** The active `?q=` query filter (ADR 0047), or null. Read at event time (the
+  /** The active `?q=` query filter, or null. Read at event time (the
    *  editor supplies `getViewFilter`) so the drag's row model is exactly the
    *  filtered rows the editor renders: a row the filter pruned out of the DOM is
    *  not a drop target, and a match revealed inside a collapsed subtree IS one.
-   *  See the ADR 0047 amendment and issue #244. */
+   *  See issue #244. */
   getFilter: () => QueryFilter | null;
   /** The `.outline-row` element for a row KEY (via the editor's refs registry,
-   *  keyed by row.key since ADR 0022; key === id off the flag). */
+   *  keyed by row.key; key === id off the flag). */
   getRowEl: (key: string) => HTMLElement | null;
   /** The `ul.outline-list` element, for the indicator's right edge. */
   getListEl: () => HTMLElement | null;
-  /** Horizontal owner for deeply nested rows (ADR 0069). */
+  /** Horizontal owner for deeply nested rows. */
   getHorizontalScrollEl: () => HTMLElement | null;
   /** Plugin-owned controls that can receive this structural drag (Seam M). */
   getExternalDropTargets: () => readonly ExternalDropTargetSpec[];
@@ -193,8 +193,8 @@ export function useDragReorder(deps: DragDeps) {
   // the drop line projected off only the non-mirror rows). The grabbed subtree
   // is the CONTIGUOUS run of deeper rows right after the grabbed one -- the flat
   // list's standard subtree property, uniform across mirror-free and crossed
-  // paths. The active `?q=` filter is threaded through (issue #244 / the ADR 0047
-  // amendment): the drag's rows are exactly the filtered rows the render shows,
+  // paths. The active `?q=` filter is threaded through (issue #244):
+  // the drag's rows are exactly the filtered rows the render shows,
   // so a filtered-out row is never a drop target and a match revealed inside a
   // collapsed subtree is. A drop in a gap whose real siblings are hidden lands
   // after the visible predecessor (the projection already computes that once the
@@ -302,7 +302,7 @@ export function useDragReorder(deps: DragDeps) {
 
     // External plugin target wins over ordinary outline-gap projection. The
     // floating drag pill is pointer-events:none, so elementFromPoint sees the
-    // actual rendered control beneath the pointer/finger center (ADR 0054).
+    // actual rendered control beneath the pointer/finger center.
     const hit = document.elementFromPoint(px, py);
     let external: DragState["external"] = null;
     if (hit instanceof Element) {
@@ -606,7 +606,7 @@ export function useDragReorder(deps: DragDeps) {
       document.addEventListener("pointercancel", onCancel);
     },
     // startDrag must stay referentially stable (it rides in the memoized
-    // commands, ADR 0014). onMove/onUp are recreated each render but read only
+    // commands). onMove/onUp are recreated each render but read only
     // refs (state.current, depsRef.current), so the mount-render closures behave
     // identically; cleanup removes the exact stored references. Adding them
     // would churn startDrag for zero correctness gain.

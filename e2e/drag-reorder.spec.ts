@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openSeededOutline, seedOutline, type SeedNode } from "./fixtures";
 
-// Pointer drag-to-reorder on the windowed path (ADR 0019 + ADR 0010). The drop
+// Pointer drag-to-reorder on the windowed path. The drop
 // hit-test synthesizes row rects from the virtualizer's measurements
 // (virtualRowRect), whose `start` values are already DOCUMENT-space -- adding
 // scrollMargin on top shifted every rect (and the indicator) down by the

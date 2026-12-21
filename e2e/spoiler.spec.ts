@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Spoiler plugin (ADR 0043). `||text||` renders as the sixth FOLDING token:
+// Spoiler plugin. `||text||` renders as the sixth FOLDING token:
 // folded, the run is one atomic span skinned as an opaque bar (fences hidden);
 // revealed (caret on the run), the `||` fences show as real walk-through text
 // INSIDE the container (the inline-code fence-in-container model). Creation via
@@ -117,7 +117,7 @@ test("Cmd+K finds a node by text hidden inside its spoiler", async ({
   ]);
   await page.keyboard.press("ControlOrMeta+k");
   // flattenInline strips the fences but KEEPS the interior, so your own fuzzy
-  // search matches "Bob" even though it's hidden behind the bar (ADR 0043).
+  // search matches "Bob" even though it's hidden behind the bar.
   await page.keyboard.type("Bob did");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

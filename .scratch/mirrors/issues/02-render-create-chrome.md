@@ -29,7 +29,7 @@ Sliced for safe landing (each slice its own verified commit):
   mirror-of-mirror to one canonical source) and `wouldMirrorCycle` (refuse a
   source that's the destination or its ancestor). `mutations.ts` builds
   `mirrorNode` / `mirrorManyNodes` on them — append as the destination's last
-  child(ren), one `runStructural` batch (ADR 0009). The `/move` picker gained a
+  child(ren), one `runStructural` batch. The `/move` picker gained a
   `"mirror"` mode (`move-dialog-opener.ts` + `move-dialog.tsx`): same UI, the
   pick creates mirrors instead of moving, and the candidate list excludes the
   SOURCE's subtree (cycle guard at the UI). Surfaces, all flag-gated:
@@ -48,13 +48,13 @@ Sliced for safe landing (each slice its own verified commit):
     `mirrorsBySource` reverse index. Shows on the source AND every instance/capped
     row (shared content id → same count); shows `count + 1` (total places). The
     hook short-circuits to a no-op subscription when the flag is off, so a
-    mirror-free outline adds zero reactive work (the ADR 0014 budget). Rendered in
+    mirror-free outline adds zero reactive work. Rendered in
     `OutlineRow`'s `RowChrome` and `OutlineEditor`'s `ZoomedTitle`.
   - **Source/instance edge** via `data-mirror`: `RowChrome` now also sets
     `data-mirror="source"` on a non-mirror row whose content has mirrors. Pure-CSS
     colored left edge revealed on `:hover`/`:focus-within` (`styles.css`), source
     hue vs instance hue (two new theme vars, the only chroma in a grayscale
-    theme); capped reuses the instance hue. Zero JS (tag-color ethos, ADR 0007).
+    theme); capped reuses the instance hue. Zero JS (tag-color ethos).
   - **"Appears in N places" jump list** (`mirror-places.tsx`, opener
     `mirror-places-opener.ts`, mounted once in `__root.tsx`). A plain `Dialog`
     listing the source + each instance with breadcrumbs; the source zooms to
@@ -69,7 +69,7 @@ Sliced for safe landing (each slice its own verified commit):
   serial; full suite green (one pre-existing rich-links caret flake, passes in
   isolation). Closes Stage 1 (issue 02).
 
-Stage 1 of [PRD](../PRD.md) / [ADR 0022](../../../docs/adr/0022-node-mirrors.md). The meat of the feature
+Stage 1 of [PRD](../PRD.md). The meat of the feature
 that isn't the caret surgery. After this, a task mirrored into Today is **visible, expandable, text-synced,
 and checkable in both places** — the motivating use case. Behind a flag.
 
@@ -85,18 +85,17 @@ and checkable in both places** — the motivating use case. Behind a flag.
   when a mirror's source is already an ancestor on the path. Broken-mirror render when `contentId` is missing.
 
 **Create (reuse the Move destination picker):**
-- `/mirror` "Mirror to…" command (Seam C); selection-menu `runMany` for multi-subtree mirror
-  ([ADR 0018](../../../docs/adr/0018-node-multi-selection.md)).
+- `/mirror` "Mirror to…" command (Seam C); selection-menu `runMany` for multi-subtree mirror.
 - daily plugin: "Mirror to Today" (no picker, target = today's note) **alongside** the existing
   "Move to Today".
 - Create-time cycle block (refuse mirroring into own subtree/self — shake + toast).
 - Flatten mirror-of-mirror to the true source on create.
-- Each create is one `runStructural` batch ([ADR 0009](../../../docs/adr/0009-atomic-structural-writes.md)).
+- Each create is one `runStructural` batch.
 
 **Chrome (core, both row + zoomed-title paths):**
 - Always-on mirror icon + tint on instances; "mirrored ×N" badge on the source (from the reverse index).
 - Hover / `:focus-within` colored border, source hue vs instance hue — **pure CSS keyed off `data-mirror`**,
-  zero JS (tag-color ethos, [ADR 0007](../../../docs/adr/0007-custom-tag-colors.md)).
+  zero JS (tag-color ethos).
 - Badge → "appears in N places" jump list (reuse node-switcher/move-dialog list).
 - Cmd+K dedups instances to the source.
 

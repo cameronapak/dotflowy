@@ -10,7 +10,7 @@ import { OverlayTriggerStateContext } from "react-aria-components/Dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useKeyboardViewport } from "@/hooks/use-keyboard-viewport";
 
-/** A narrow-screen bottom sheet (ADR 0066): the shadcn Drawer in the Soft
+/** A narrow-screen bottom sheet: the shadcn Drawer in the Soft
  *  style, sized to its content up to nearly the full screen. */
 export default function MenuSheetContent({
   title,

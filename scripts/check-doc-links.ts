@@ -1,21 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Guards the pointer-based agent docs.
- *
- * AGENTS.md is deliberately thin: it states gotchas inline and points at
- * `docs/` + `docs/adr/` for everything else. A pointer at a file that does not
- * exist is worse than no pointer, because an agent reads the miss, shrugs, and
- * proceeds without the constraint it was meant to load.
- *
- * Four pointer shapes, all of which have broken in practice:
- *   1. relative markdown links          [x](./docs/y.md) and [x](docs/y.md)
- *   2. prose ADR citations              "ADR 0014", "ADRs 0009, 0010"
- *   3. bare ADR numbers in table cells  | Surface | 0009, 0010 |
- *   4. section citations from CODE      AGENTS.md "a node renders in ..."
- *
- * Shape 4 points the other way, out of the source tree and into the docs. It is
- * the one that broke when AGENTS.md was restructured, because a heading can be
- * renamed without ever opening the file that cites it.
+ * Check relative Markdown links, skill metadata and aliases, and references
+ * from source comments to sections of AGENTS.md.
  */
 import { Schema } from "effect";
 import {
@@ -41,12 +28,6 @@ function files(pattern: string): string[] {
 const skillDocs = files(".agents/skills/**/*.md");
 const docTargets = [...REQUIRED, ...files("docs/**/*.md"), ...skillDocs];
 const codeTargets = files("{src,worker,e2e,scripts}/**/*.{ts,tsx,js,jsx}");
-
-const adrNumbers = new Set(
-  readdirSync(join(ROOT, "docs/adr"))
-    .map((f) => f.match(/^(\d{4})-/)?.[1])
-    .filter((n): n is string => Boolean(n)),
-);
 
 /** Headings and bold lead-ins of AGENTS.md, lowercased, for citation lookup. */
 const agentsText = existsSync(join(ROOT, "AGENTS.md"))
@@ -121,7 +102,7 @@ for (const file of docTargets) {
       if (inExample) return;
       const at = `${file}:${i + 1}`;
 
-      // 1. Relative markdown links, both `./x` and bare `x/y.md`.
+      // Relative markdown links, both `./x` and bare `x/y.md`.
       //    Skips absolute URLs, anchors, and prose placeholders like `[label](url)`
       //    that document link *syntax* rather than pointing anywhere.
       for (const m of line.matchAll(/\]\(([^)#\s]+)/g)) {
@@ -132,29 +113,10 @@ for (const file of docTargets) {
           failures.push(`${at}  dead link -> ${href}`);
         }
       }
-
-      // 2. Prose citations: "ADR 0014", "ADRs 0009, 0010".
-      for (const m of line.matchAll(
-        /\bADRs?\s+((?:\d{4})(?:\s*,\s*\d{4})*)/g,
-      )) {
-        for (const n of (m[1] ?? "").split(/\s*,\s*/)) {
-          if (!adrNumbers.has(n)) failures.push(`${at}  no such ADR -> ${n}`);
-        }
-      }
-
-      // 3. Bare numbers in a table cell: `| Surface | 0009, 0010 |`.
-      //    The densest pointer construct in AGENTS.md, and invisible to rule 2.
-      const cells = line.match(/^\|(.+)\|\s*$/)?.[1]?.split("|") ?? [];
-      for (const cell of cells) {
-        if (!/^[\s\d,]*\d{4}[\s\d,]*$/.test(cell)) continue;
-        for (const n of cell.match(/\d{4}/g) ?? []) {
-          if (!adrNumbers.has(n)) failures.push(`${at}  no such ADR -> ${n}`);
-        }
-      }
     });
 }
 
-// 4. Section citations pointing from code INTO AGENTS.md: AGENTS.md "some heading".
+// Section citations pointing from code INTO AGENTS.md: AGENTS.md "some heading".
 //    A citation often wraps across comment lines, so each line is joined with the
 //    two that follow before matching, and reported against the line it starts on.
 const SELF = "scripts/check-doc-links.ts";
@@ -196,5 +158,5 @@ if (unique.length) {
 }
 
 console.log(
-  `Doc pointers OK (${docTargets.length} docs, ${skills.size} skills, ${codeTargets.length} source files, ${adrNumbers.size} ADRs).`,
+  `Doc pointers OK (${docTargets.length} docs, ${skills.size} skills, ${codeTargets.length} source files).`,
 );

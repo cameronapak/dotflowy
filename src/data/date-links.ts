@@ -1,4 +1,4 @@
-// Date links (ADR 0038): the pure `[[YYYY-MM-DD]]` layer. A date token is a
+// Date links: the pure `[[YYYY-MM-DD]]` layer. A date token is a
 // clickable pointer at that day's daily note -- the interior IS the daily-index
 // key (localDateKey format, local calendar day; never toISOString), with an
 // optional 24h time (`[[2026-07-08 14:00]]`) that is display + round-trip only,
@@ -92,7 +92,7 @@ export function addDays(key: string, days: number): string {
 /**
  * Day-note **badge** language: Today / Yesterday / Tomorrow, else a short date
  * ("Jul 8"). Kept for Seam-F badges (`formatDayBadge`). Date chips and search
- * flatten use {@link formatDateChipLabel} instead (ADR 0057) — "Yesterday" is
+ * flatten use {@link formatDateChipLabel} instead — "Yesterday" is
  * badge-only; chips say "one day ago".
  */
 export function formatDateLabel(key: string, today = localDateKey()): string {
@@ -119,7 +119,7 @@ const CHIP_DAY_WORDS = [
 ] as const;
 
 /**
- * Date-chip + search-flatten voice (ADR 0057): Today / Tomorrow; past
+ * Date-chip + search-flatten voice: Today / Tomorrow; past
  * `one day ago`…`six days ago` (never "Yesterday"); future `in two days`…`in
  * six days`; beyond ±6 a short absolute (`Jul 30`, year when other-year).
  * Hover titles stay {@link formatDateFull}. Badges keep {@link formatDateLabel}.
@@ -165,7 +165,7 @@ export function formatDateFull(key: string): string {
 }
 
 /**
- * Flatten every date token in `text` to its chip-voice label (ADR 0057) -- the
+ * Flatten every date token in `text` to its chip-voice label -- the
  * search/display projection (wired into `flattenInline`), so a Cmd+K row or
  * breadcrumb never reads a raw `[[2026-07-08]]`. A shape-matched but
  * non-calendar token stays literal (it renders literal too).
@@ -192,8 +192,8 @@ const WEEKDAY_NAMES = [
 ] as const;
 
 /** Fuse stems for a day key's weekday (`thu`…`thursday`) — ≥3-char prefixes of
- *  the English name so Cmd+K finds an existing day without the virtual row
- *  (ADR 0057). Empty on a malformed key. */
+ *  the English name so Cmd+K finds an existing day without the virtual row.
+ *  Empty on a malformed key. */
 export function weekdaySearchStems(key: string): string[] {
   const d = parseDateKey(key);
   if (!d) return [];
@@ -206,7 +206,7 @@ export function weekdaySearchStems(key: string): string[] {
 export type PeriodUnit = "week" | "month" | "year";
 export type PeriodQualifier = "next" | "last";
 
-/** Dual-resolve target for `next|last` × `week|month|year` (ADR 0057): Cmd+K
+/** Dual-resolve target for `next|last` × `week|month|year`: Cmd+K
  *  navigates the Calendar scaffold key; `[[` inserts its first day. */
 export type PeriodResolve = {
   scaffoldKey: string;
@@ -260,7 +260,7 @@ export function resolvePeriod(
 }
 
 /**
- * Upcoming / next / last weekday from a ≥3-char English stem (ADR 0057). Bare
+ * Upcoming / next / last weekday from a ≥3-char English stem. Bare
  * → upcoming (today if it matches); `next` → strictly next week when today is
  * that weekday; `last` → previous. Null when the stem isn't a weekday prefix.
  */
@@ -295,7 +295,7 @@ const EMPTY_KEYS: string[] = [];
 
 /**
  * The unique daily-index keys `text` mentions via date tokens, in
- * first-occurrence order (ADR 0056). Bails before any regex when `[[` is
+ * first-occurrence order. Bails before any regex when `[[` is
  * absent — same hot-path discipline as `parseNodeLinks`. Mentions never mint.
  */
 export function parseDateLinkKeys(text: string): string[] {
@@ -322,8 +322,8 @@ export interface DateSuggestion {
  * word-prefix match (>= 2 chars, the daily search-action threshold -- one char
  * would shove date rows above node matches on any "t"/"y" query), plus a fully
  * typed ISO date. Natural-language chrono for the `[[` picker lives in
- * client-only `parseDatePickerQuery` / `pickerDateSuggestions` (ADR 0038
- * amend) so this module stays Worker-safe. Empty on a non-date-ish query.
+ * client-only `parseDatePickerQuery` / `pickerDateSuggestions`
+ * so this module stays Worker-safe. Empty on a non-date-ish query.
  */
 export function dateSuggestions(
   query: string,
@@ -485,7 +485,7 @@ export function monthKeyToYearKey(monthKey: string): string | null {
 }
 
 /** Month key shifted by whole calendar months: `shiftMonthKey("2026-07", 1)` ->
- *  `"2026-08"`. Used by the week-strip month picker (ADR 0055). Null when the
+ *  `"2026-08"`. Used by the week-strip month picker. Null when the
  *  key isn't a valid month. */
 export function shiftMonthKey(
   monthKey: string,
@@ -501,7 +501,7 @@ export function shiftMonthKey(
   return `${yy}-${mm}`;
 }
 
-/** One cell in a month calendar grid (ADR 0055). `inMonth` is false
+/** One cell in a month calendar grid. `inMonth` is false
  *  for leading/trailing days that pad complete Calendar-week rows. */
 export type MonthGridCell = { key: string; inMonth: boolean };
 
@@ -681,7 +681,7 @@ export function dayKeyToScaffoldChain(
 
 /**
  * The scaffold kinds that are PROTECTED and, equivalently, the kinds a daily day
- * may legitimately nest under (issue #271, decision 6): the container plus every
+ * may legitimately nest under (issue #271): the container plus every
  * intermediate calendar level. A `day` is CONTENT — never in this set. Both the
  * client `protects` predicate and the Worker's guard derive "is this protected"
  * from this one set, and the migration derives "is this day still inside the
@@ -709,7 +709,7 @@ export function scaffoldLabel(key: string): string {
 
 /** A sibling as the placement logic sees it: its node id plus the daily-index
  *  key it maps to (null for a non-scaffold node -- e.g. a bullet outdented under
- *  a week, decision 9). */
+ *  a week). */
 export interface ScaffoldSibling {
   id: string;
   key: string | null;
@@ -718,7 +718,7 @@ export interface ScaffoldSibling {
 /**
  * The id of the sibling AFTER which a fresh scaffold/day node keyed `newKey`
  * should be spliced to keep its SAME-KIND siblings in chronological ascending
- * order (issue #271, decision 4), or `null` to make it the first child. Only
+ * order (issue #271), or `null` to make it the first child. Only
  * same-kind siblings are compared, so non-scaffold children (an outdented
  * bullet) are skipped and never reordered.
  *

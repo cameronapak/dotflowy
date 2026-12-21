@@ -116,7 +116,7 @@ test("desktop breadcrumbs truncate without scrolling and keep ancestor navigatio
   await expect(page).toHaveURL(/\/$/);
 });
 
-// Mobile breadcrumb (ADR 0076): Back to the direct parent, plus a chevron whose
+// Mobile breadcrumb: Back to the direct parent, plus a chevron whose
 // sheet lists Home and every other ancestor. The parent's name survives the
 // narrowest supported width.
 test("mobile Back names the parent, and the breadcrumb sheet holds Home and the rest", async ({

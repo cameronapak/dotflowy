@@ -37,7 +37,7 @@ import { buildVisibleRows, type VisibleRow } from "./visible-order";
  * object on every edit. Threading that object as a prop into every `OutlineRow`
  * defeats `React.memo` (a changed reference fails the shallow compare), so a
  * single keystroke re-rendered the entire visible tree -- O(visible nodes) per
- * keystroke, measured at 300 commits on a 300-node outline. See ADR 0014.
+ * keystroke, measured at 300 commits on a 300-node outline.
  *
  * The fix is a pull model: each `OutlineRow` reads *its own* node and child-id
  * list from this store. Because TanStack DB preserves object identity for
@@ -83,7 +83,7 @@ let fieldChanges: {
 // plain text/isTask edit never bumps it, so {@link useVisibleRows}' getSnapshot
 // is an O(1) rev compare on the typing hot path and rebuilds the flat list only
 // on a real structural change -- the Phase B counterpart to the field-edit Map
-// identity discipline below (ADR 0019).
+// identity discipline below.
 let structureRev = 0;
 
 function notify() {
@@ -92,7 +92,7 @@ function notify() {
 
 /**
  * Apply a batch of collection changes to the shared index IN PLACE, rather than
- * rebuilding it from scratch. This is the Phase A scaling win (ADR 0019 / PRD
+ * rebuilding it from scratch. This is the Phase A scaling win (PRD
  * scale-outline): a text/field keystroke (the hot path) touches neither
  * `parentId` nor `prevSiblingId`, so it dirties NO parent -- the work is a single
  * `byId.set`, O(1), versus the old `buildTreeIndex(toArray)` that ran O(total
@@ -131,19 +131,19 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
   // (hide-completed Seam-G + collapse). If a future Seam-G transform hides a node
   // by another field, add it here or useVisibleRows will show stale rows.
   let visibilityChanged = false;
-  // mirrorOf transitions (create/promote — ADR 0022) are rare and ride structural
+  // mirrorOf transitions (create/promote) are rare and ride structural
   // batches today, but tracked independently so the reverse index stays correct
   // (and its Map identity is refreshed) even on a bare field edit that flips it.
   let mirrorsChanged = false;
   // A direct lock flip changes effective state for its full rendered subtree.
   // Recompute once after the batch, never once per mounted row.
   let locksChanged = false;
-  // Outbound-link transitions (ADR 0032): a text edit that completes or deletes
+  // Outbound-link transitions: a text edit that completes or deletes
   // a `[[id]]` token. Tracked like mirrorsChanged so the backlink reverse index
   // refreshes on a bare field edit; parseNodeLinks bails on link-free text, so
   // the keystroke hot path pays two `includes` scans of the edited node's text.
   let linksChanged = false;
-  // Date-mention transitions (ADR 0056): same discipline as linksChanged for
+  // Date-mention transitions: same discipline as linksChanged for
   // `[[YYYY-MM-DD]]` tokens → dateMentionsByKey. parseDateLinkKeys bails on
   // `[[`-free text (shared early-out with parseNodeLinks).
   let dateMentionsChanged = false;
@@ -318,14 +318,14 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
         ? new Map(index.mirrorsBySource)
         : index.mirrorsBySource,
     lockedContentIds,
-    // Same discipline for the backlink reverse index (ADR 0032): fresh on a
+    // Same discipline for the backlink reverse index: fresh on a
     // structural change or when a text edit flipped an outbound link. A plain
     // (link-free) keystroke keeps the reference.
     linksByTarget:
       structural || linksChanged
         ? new Map(index.linksByTarget)
         : index.linksByTarget,
-    // Same discipline for date mentions (ADR 0056).
+    // Same discipline for date mentions.
     dateMentionsByKey:
       structural || dateMentionsChanged
         ? new Map(index.dateMentionsByKey)
@@ -369,7 +369,7 @@ function removeChildId(key: string, id: string) {
   if (ids.length === 0) index.childrenByParent.delete(key);
 }
 
-/** Register a mirror id under its source in the reverse index (ADR 0022).
+/** Register a mirror id under its source in the reverse index.
  *  Guards against a duplicate from a redelivered change. */
 function addMirror(sourceId: string, id: string) {
   const ids = index.mirrorsBySource.get(sourceId);
@@ -389,8 +389,8 @@ function removeMirror(sourceId: string, id: string) {
   if (ids.length === 0) index.mirrorsBySource.delete(sourceId);
 }
 
-/** Register a referring node under a link target in the backlink reverse index
- *  (ADR 0032). Guards against a duplicate from a redelivered change. */
+/** Register a referring node under a link target in the backlink reverse index.
+ *  Guards against a duplicate from a redelivered change. */
 function addLink(targetId: string, referrerId: string) {
   const ids = index.linksByTarget.get(targetId);
   if (ids) {
@@ -410,7 +410,7 @@ function removeLink(targetId: string, referrerId: string) {
 }
 
 /** Register a referring node under a date key in the date-mention reverse
- *  index (ADR 0056). Guards against a duplicate from a redelivered change. */
+ *  index. Guards against a duplicate from a redelivered change. */
 function addDateMention(dateKey: string, referrerId: string) {
   const ids = index.dateMentionsByKey.get(dateKey);
   if (ids) {
@@ -454,7 +454,7 @@ function removeTagOccurrence(tag: string) {
  * callback fire immediately with the current rows (delivered as inserts), so the
  * first read is already populated; every later change is folded into the shared
  * index incrementally and notifies. Skipped on the server (SPA + prerender, no
- * socket) -- see ADR 0004.
+ * socket).
  */
 function ensureStarted() {
   if (started || !hasWindow()) return;
@@ -469,7 +469,7 @@ function ensureStarted() {
  * shell's own narrow slice hooks ({@link useTrail}, {@link useHasNodes}, and the
  * registry's `useViewFilter`) fold the same single collection subscription --
  * each re-renders only when its cached snapshot's identity changes, never on an
- * unrelated keystroke. See ADR 0014.
+ * unrelated keystroke.
  */
 export function subscribeTree(cb: () => void): () => void {
   ensureStarted();
@@ -545,15 +545,14 @@ export function useIsLocked(id: string): boolean {
 const NOOP_SUBSCRIBE = () => () => {};
 
 /**
- * Subscribe to how many mirror INSTANCES point at `id` as their source (ADR
- * 0022) -- the number behind the "appears in N places" chrome. A primitive
+ * Subscribe to how many mirror INSTANCES point at `id` as their source -- the number behind the "appears in N places" chrome. A primitive
  * snapshot, so a row re-renders only when its source's mirror count actually
  * changes (create / promote / delete), never on a keystroke -- the same per-node
  * budget as {@link useNode} / `useIsProtected`.
  *
  * `enabled` is the session-fixed mirrors flag, read once by the caller. When off
  * the hook subscribes to nothing and reports 0, so a mirror-free outline adds
- * zero reactive work to the hot path -- the "don't regress" rule (ADR 0019/0022).
+ * zero reactive work to the hot path -- the "don't regress" rule.
  * Always called (rules of hooks); only the subscribe target varies by the stable
  * flag.
  */
@@ -570,7 +569,7 @@ export function useMirrorCount(id: string, enabled = true): number {
 }
 
 /**
- * Subscribe to how many nodes link/mention `id` (ADR 0032 + ADR 0056) -- the
+ * Subscribe to how many nodes link/mention `id` -- the
  * number behind the zoomed view's "{n} backlinks" line. When `dayKey` is a
  * local `YYYY-MM-DD`, date-token mentions of that day join node-link referrers
  * (deduped; self + mirror instances excluded). A primitive snapshot, so the
@@ -589,7 +588,7 @@ export function useBacklinkCount(
 
 /**
  * Subscribe to a node's ordered, visibility-filtered child ids. `isHidden` is
- * the composed Seam-G prune predicate (ADR 0001): the store no longer hardcodes
+ * the composed Seam-G prune predicate: the store no longer hardcodes
  * `completed` -- it hides whatever the predicate hides (hide-completed today).
  * It must be referentially stable across keystrokes (the caller memoizes it on
  * its inputs), or this cache resets every render and parents re-render on typing.
@@ -696,7 +695,7 @@ const EMPTY_ROWS: VisibleRow[] = [];
 
 /**
  * The flat, depth-tagged list of visible rows under `rootId` -- the windowed
- * render driver (ADR 0019). One subscription feeds the whole windowed list;
+ * render driver. One subscription feeds the whole windowed list;
  * {@link useVisibleChildIds} stays per-row (a row's own children slice).
  *
  * Identity discipline: getSnapshot rebuilds when {@link structureRev}, the
@@ -706,7 +705,7 @@ const EMPTY_ROWS: VisibleRow[] = [];
  * rows. Callers preserve `isHidden` and published visible sets across edits
  * that cannot change visibility.
  *
- * Mirror resolution (ADR 0022) is gated on {@link isMirrorsEnabled}, read here
+ * Mirror resolution is gated on {@link isMirrorsEnabled}, read here
  * rather than threaded as a dep: the flag is fixed for a session (set before the
  * first render), so a flip is picked up on the next structural rebuild -- it
  * never needs to invalidate the keystroke-hot cache.

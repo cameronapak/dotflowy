@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Builds and serves the bundle the app browser suite runs against (ADR 0091).
+ * Builds and serves the bundle the app browser suite runs against.
  *
  * The suite used to drive the Vite development server, which serves each
  * source module as its own request. Every test loads the app again, so most of

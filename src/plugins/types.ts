@@ -1,9 +1,9 @@
-// The plugin surface (ADR 0001). A plugin is a bundle of registrations against
+// The plugin surface. A plugin is a bundle of registrations against
 // the core's finite set of *seams*, compiled into the app (an internal
-// registry, D1 -- not runtime-loaded). This file is the typed contract; the
+// registry -- not runtime-loaded). This file is the typed contract; the
 // core composes every plugin's registrations in `registry.ts`.
 //
-// Seams grow here as features migrate (D4: links -> tags -> todos): A (inline
+// Seams grow here as features migrate (links -> tags -> todos): A (inline
 // token + decorator), B (delegated interaction), I (input/paste); later slices
 // add commands, keymap, slots, transforms, menus, and side-collections.
 
@@ -11,24 +11,24 @@ import type { Effect } from "effect";
 import type { ComponentType, ReactNode } from "react";
 
 // Type-only (erased at runtime) -- PluginContext.mutations IS the promoted
-// NodeCommands (D8), so we reference its type without a runtime import cycle.
+// NodeCommands, so we reference its type without a runtime import cycle.
 import type { NodeCommands } from "../components/node-commands";
 import type { CommandCenterAction } from "../data/command-center-types";
 import type { FilterOperator } from "../data/filter-query";
 import type { Node, TreeIndex } from "../data/tree";
 import type { ViewStream } from "../data/view-stream";
 
-// --- Seam A: inline token + decorator (D6) ---------------------------------
+// --- Seam A: inline token + decorator ---------------------------------
 //
 // A token plugin contributes a regex SOURCE FRAGMENT (not a standalone RegExp)
 // and a `render` that returns a declarative element descriptor, never an HTML
 // string. The core composes all fragments into ONE combined regex (one
 // `matchAll` pass per source slice, including opted-in interiors) and owns escaping +
-// serialization -- so a plugin can never hand the core raw HTML (D3/D6/D10).
+// serialization -- so a plugin can never hand the core raw HTML.
 
 /**
  * A declarative element descriptor -- the tiny hyperscript a token `render`
- * returns (D6/D10). The core escapes text children and serializes attributes
+ * returns. The core escapes text children and serializes attributes
  * into the contentEditable's innerHTML string. NEVER raw HTML.
  *
  * - a `string` child is plain text (the core HTML-escapes it)
@@ -61,7 +61,7 @@ export type Json =
   | { [key: string]: Json };
 
 /**
- * Seam A (React mode -- ADR 0006): an ATOMIC widget. Unlike an `El` (serialized
+ * Seam A (React mode): an ATOMIC widget. Unlike an `El` (serialized
  * to an innerHTML string), a widget renders REAL TSX -- a component, Hugeicons,
  * Tailwind classes, no plugin CSS. The core serializes it to one custom
  * element that is an opaque atom (`contenteditable="false"` + `data-src`, so the
@@ -131,7 +131,7 @@ export interface TokenSpec {
    * Orders the alternation branch (lower = matched first on an overlapping
    * span). Today: links 0, code 10, tags 20 -- so a link's interior stays
    * opaque and a `#tag` inside a `code` run stays code. Ties break by plugin
-   * array order (D7).
+   * array order.
    */
   precedence: number;
   /**
@@ -143,12 +143,12 @@ export interface TokenSpec {
   /**
    * Build the descriptor for one matched token. `tok` is the matched source.
    * Return an `El` (the string fast path) or a `WidgetEl` (a real-TSX atomic
-   * widget -- ADR 0006); a token that ever returns a `WidgetEl` must set
+   * widget); a token that ever returns a `WidgetEl` must set
    * `component`.
    */
   render(tok: string, view: TokenView): El | WidgetEl;
   /**
-   * Seam A (React mode -- ADR 0006): the component the core mounts for a
+   * Seam A (React mode): the component the core mounts for a
    * `WidgetEl` this token returns, keyed by the token's `id`. Receives
    * `WidgetProps` (the atom's `source` + the widget's `props`). Required iff
    * `render` can return a `WidgetEl`.
@@ -156,7 +156,7 @@ export interface TokenSpec {
   component?: ComponentType<WidgetProps>;
 }
 
-// --- PluginContext (D8) -----------------------------------------------------
+// --- PluginContext -----------------------------------------------------
 //
 // The promoted, frozen NodeCommands plus read access to the tree and a small
 // navigation surface. A plugin's interaction / command handlers receive this;
@@ -168,7 +168,7 @@ export interface PluginContext {
   onCommandApplied?: () => void;
   /** The live tree index (read-only use; mutate via `mutations`). */
   tree: TreeIndex;
-  /** The promoted command set (D8) -- mutations + focus, already stable. */
+  /** The promoted command set -- mutations + focus, already stable. */
   mutations: NodeCommands;
   /** A small navigation surface over the URL-driven view. */
   nav: {
@@ -180,7 +180,7 @@ export interface PluginContext {
      *  focus theft; the content below just swaps. Use when the destination
      *  isn't rendered in the outgoing view (so there's no element to morph
      *  FROM), or when a separate element already carries the motion (the week
-     *  strip's layoutId pill IS the transition -- ADR 0054). */
+     *  strip's layoutId pill IS the transition). */
     open: (id: string) => void;
   };
   /** Show (or dismiss, with null) a self-managing overlay -- a portaled popover
@@ -188,7 +188,7 @@ export interface PluginContext {
    *  just mounts the node; the overlay handles its own positioning + dismiss. */
   openOverlay: (node: ReactNode | null) => void;
   /** Open (or dismiss, with null) a Tier-3 side PANEL -- the contained host for
-   *  rich UI that shouldn't crowd the outline surface (ADR 0031). Unlike
+   *  rich UI that shouldn't crowd the outline surface. Unlike
    *  `openOverlay` (a self-positioning popover), the core wraps the node in a
    *  `Sheet`: a slide-in panel with its own backdrop + dismiss. This is where a
    *  node's overflowed decorations expand to, and the only surface a future
@@ -203,7 +203,7 @@ export interface PluginContext {
    *  failure sink, not error semantics (compose timeout/retry inside the effect,
    *  see kv-client-effect.ts). Editor-lifetime scoped, not node-scoped: deleting
    *  one node does not interrupt an in-flight run (continuation guards cover
-   *  that). See ADR 0039. */
+   *  that). */
   run(effect: Effect.Effect<unknown, unknown>): void;
 }
 
@@ -265,7 +265,7 @@ export interface InteractionSpec {
 // --- Seam G: render-time view transforms ------------------------------------
 //
 // The render-time tree prune (hide-completed, the tag `?q=` filter). Two shapes,
-// matching the two that genuinely exist (D9): a *cheap per-node predicate*
+// matching the two that genuinely exist: a *cheap per-node predicate*
 // applied during the children walk (hide-completed), and an *optional global
 // precompute* that needs whole-tree context to prune to a subtree + mark dimmed
 // ancestor context (the tag filter). The core composes both and stops
@@ -288,11 +288,11 @@ export interface ViewContext {
 
 /** The string-valued search params the shell carries into the view pipe. */
 export interface RouteSearch {
-  /** The `?q=` filter query (ADR 0047). */
+  /** The `?q=` filter query. */
   q?: string;
   /** Focus landing hint, e.g. `focus=last` from /today. */
   focus?: string;
-  /** The day stream's in-view day (ADR 0070). */
+  /** The day stream's in-view day. */
   day?: string;
 }
 
@@ -334,7 +334,7 @@ export interface PasteInput {
  *  exact string that was inserted, the node it landed in (a bullet id, or the
  *  zoomed title's rootId), and the contentEditable element (so a plugin can
  *  decorate the just-inserted DOM -- e.g. a loading affordance on a folded
- *  link). Async follow-up work writes back through `ctx.mutations`. ADR 0016. */
+ *  link). Async follow-up work writes back through `ctx.mutations`. */
 export interface AfterPasteInput {
   inserted: string;
   /** Clipboard text of an inline paste (absent for structural writes). */
@@ -378,8 +378,8 @@ interface InputSpec {
    */
   autoformat?: (input: AutoformatInput) => AutoformatResult | null;
   /**
-   * A side effect fired AFTER a paste's sync insert has landed and re-decorated
-   * (ADR 0016). Unlike `onPaste` (pure, returns the string to insert), this may
+   * A side effect fired AFTER a paste's sync insert has landed and re-decorated.
+   * Unlike `onPaste` (pure, returns the string to insert), this may
    * do async work and write back through `ctx.mutations` -- the links plugin
    * uses it to fetch a pasted URL's title and swap it into the label. Every
    * plugin's `afterPaste` runs (array order); each self-gates on whether the
@@ -411,22 +411,22 @@ export interface CommandSpec {
    * Marks a command whose `run` needs a live caret/text-selection inside the
    * bullet (e.g. emphasis wrap). The `/` palette and Seam D still run it (a caret
    * is present there), but the Cmd+K command center EXCLUDES it: opening the
-   * overlay steals the caret, so there's nothing to wrap (ADR 0034). Omit for
+   * overlay steals the caret, so there's nothing to wrap. Omit for
    * whole-node commands (To-do, Send to Today).
    */
   caretScoped?: boolean;
   /** The optional render key identifies the exact occurrence inside a mirror. */
   run(nodeId: string, ctx: PluginContext, rowKey?: string): void;
   /**
-   * Set-aware variant for node multi-selection (ADR 0018): run against the
+   * Set-aware variant for node multi-selection: run against the
    * SELECTED ROOT ids (subtrees implied) in ONE shot. A single-node `run` can't
    * simply be looped over a set -- `Move` would open N destination pickers,
    * daily's "Send to Today" would navigate N times -- so a command must OPT IN
    * by declaring how it batches (`Move` -> one dialog, N moves; todos' To-do ->
    * one batch `setIsTask`; daily's Send to Today -> one batch + one nav). The
    * selection actions menu shows ONLY commands that define this. Multi-node
-   * mutations must land as one `runStructural` batch, not a loop of writes
-   * (ADR 0009). Omit when the command has no meaningful set semantics.
+   * mutations must land as one `runStructural` batch, not a loop of writes.
+   * Omit when the command has no meaningful set semantics.
    */
   runMany?(rootIds: string[], ctx: PluginContext): void;
 }
@@ -436,7 +436,7 @@ export interface CommandSpec {
 // A plugin binds a hotkey active while a bullet (or the zoomed title) is
 // focused. The core's reserved keys -- Enter, Shift+Enter, Tab, Shift+Tab,
 // Backspace, the arrows, the structural moves (Mod+Shift+Arrow, Mod+Arrow) and
-// Mod+. and Mod+Shift+. (bullet actions) -- are off-limits (D7); the registry guards against a collision at load.
+// Mod+. and Mod+Shift+. (bullet actions) -- are off-limits; the registry guards against a collision at load.
 // todos owns Mod+Enter and Mod+D (toggle completion).
 
 export interface KeymapSpec {
@@ -450,7 +450,7 @@ export interface KeymapSpec {
 
 // --- Seam F: node render slots ----------------------------------------------
 //
-// A plugin renders a REAL React node (D10) into a named position decorating a
+// A plugin renders a REAL React node into a named position decorating a
 // node -- the todos checkbox / the daily date badge, before the text. The same
 // node renders in TWO paths: a list bullet (`row:`, OutlineRow) and the zoomed
 // page title (`title:`, OutlineEditor's ZoomedTitle). A slot opts into either or
@@ -461,7 +461,7 @@ export interface KeymapSpec {
 
 // `before-text` slots lead the node (a small leading decoration: the todos
 // checkbox, the daily badge). `after-text` slots trail it -- the budgeted
-// trailing decoration zone (ADR 0031): the core caps how much of the bullet
+// trailing decoration zone: the core caps how much of the bullet
 // they may occupy (see NodeDecorations + `--node-deco-budget`), so an author
 // gets any component but the outline surface can't be crowded out. Both the
 // row bullet and the zoomed title expose both positions.
@@ -489,14 +489,14 @@ export interface SlotSpec {
 // app header -- which has NO focused node -- so it is its own spec whose render
 // takes only the PluginContext factory. The core renders every header slot into
 // the header's action cluster (plugin/array order). First consumer: the Daily
-// Notes plugin's "go to today" button (ADR 0001/0002).
+// Notes plugin's "go to today" button.
 
 export interface HeaderSlotSpec {
   id: string;
   /** Render the header control. `getCtx` is the same stable PluginContext
    *  factory used everywhere; call it inside handlers (onClick), not at render. */
   render(getCtx: () => PluginContext): ReactNode;
-  /** Omit navigation destinations from narrow inline cards (ADR 0076). */
+  /** Omit navigation destinations from narrow inline cards. */
   hideInInlineEmbed?: boolean;
 }
 
@@ -504,7 +504,7 @@ export interface HeaderSlotSpec {
 //
 // A plugin marks a node protected (`protects`); the CORE owns what that means
 // and enforces every rule uniformly (no delete / blank / to-do / complete) --
-// see components/protection.tsx and ADR 0015. So returning a bare `true` is
+// see components/protection.tsx. So returning a bare `true` is
 // enough: the core supplies generic rejection copy. This descriptor only lets a
 // plugin OVERRIDE the human-facing details when it cares -- per-action toast copy
 // and the canonical name to restore if the node is blanked. Every field is
@@ -549,7 +549,7 @@ export interface NodeProtection {
 
 export interface SubheaderSlotSpec {
   id: string;
-  /** Full-width rows precede the shared view-specific row (ADR 0002/0074). */
+  /** Full-width rows precede the shared view-specific row. */
   placement?: "full-width";
   /** Return null to contribute nothing. `getCtx` is optional for plugins that
    *  read route state directly (the tag filter); call it inside handlers only. */
@@ -563,7 +563,7 @@ export interface SubheaderSlotSpec {
 // destination without teaching core what that control means. Core stamps the
 // active element with `data-external-drop-active`; the plugin owns that state's
 // styling and the structural commit. First consumer: Daily's week-calendar day
-// pills (ADR 0054).
+// pills.
 
 export interface ExternalDropTargetSpec {
   id: string;
@@ -588,7 +588,7 @@ export interface ExternalDropTargetSpec {
 // "this id is protected", never why. Protection blocks the STRUCTURE-changing
 // actions: delete, blank-out (heals on blur), to-do conversion, and completion.
 // A protected node is still freely editable, renamable, and can take children.
-// First consumer: the Daily Notes plugin's container (ADR 0015).
+// First consumer: the Daily Notes plugin's container.
 
 // --- Seam H: caret autocomplete menus ---------------------------------------
 //
@@ -607,8 +607,8 @@ export interface MenuTrigger {
 }
 
 /**
- * One option in a menu. Fully self-describing: how it renders (a REAL React node
- * -- D10) and what it does when picked. The engine owns the splice: it replaces
+ * One option in a menu. Fully self-describing: how it renders (a REAL React node)
+ * and what it does when picked. The engine owns the splice: it replaces
  * the `[triggerIndex, triggerIndex + 1 + query.length)` span with `replacement`,
  * places the caret at `triggerIndex + (caret ?? replacement.length)`, then runs
  * `after` (a slash command's mutation). So an entry never touches the DOM.
@@ -655,8 +655,7 @@ export interface MenuSpec {
 // VIRTUAL rows that run an action on pick (create today's note when it doesn't
 // exist yet). Aliases are a pure projection (no ctx); virtual actions get a
 // MINIMAL surface (the index + a plain navigate) so the `__root.tsx`-mounted
-// switcher needs no PluginContext and plugins import no router types. See ADR
-// 0022 (this extends the navigation-only switcher of ADR 0012).
+// switcher needs no PluginContext and plugins import no router types.
 
 /** The minimal surface a virtual search action gets when picked. */
 export interface SearchActionContext {
@@ -664,7 +663,7 @@ export interface SearchActionContext {
   index: TreeIndex;
   /** Plain navigation to a node's zoom view (no morph -- a result isn't a pivot).
    *  `focus: 'last'` lands the caret on the day's last child on load -- the
-   *  write-intent affordance the daily "Go to Today" action needs (ADR 0041). */
+   *  write-intent affordance the daily "Go to Today" action needs. */
   goTo(nodeId: string, opts?: { focus?: "last" }): void;
 }
 
@@ -682,17 +681,17 @@ export interface SearchAction {
   run(): void;
 }
 
-// --- Seam: default capture destination (ADR 0049) ---------------------------
+// --- Seam: default capture destination ---------------------------
 //
 // Quick-add is CORE chrome (its own overlay + hotkey + header button + Cmd+K action), but
 // "capture defaults to Today" is a daily-plugin concept, and the clean-core rule
-// (ADR 0001) forbids core importing a plugin. So the default destination is
+// forbids core importing a plugin. So the default destination is
 // resolved through this seam. Core never imports `daily`; with no provider
 // quick-add falls back to the top level. First non-null across plugins wins.
 //
 // The provider is a LAZY resolver, not a pre-resolved id: `label` is known
 // synchronously (shown in the chip the instant the overlay opens), but `resolve`
-// -- which get-or-creates the node SEED-FREE (like Send to Today, ADR 0041) --
+// -- which get-or-creates the node SEED-FREE (like Send to Today) --
 // is invoked only at born-on-first-keystroke. So opening quick-add and typing
 // nothing leaves ZERO trace: today's note is never minted for an abandoned open.
 
@@ -709,7 +708,7 @@ export interface CaptureDestination {
   resolve(): Promise<string | null>;
 }
 
-// --- Seam N: view streams (ADR 0070) ----------------------------------------
+// --- Seam N: view streams ----------------------------------------
 //
 // A zoom root may continue into neighboring roots, read as one scrolling list
 // (the Daily plugin's day stream). The plugin names the sections and what an
@@ -738,7 +737,7 @@ export interface GlobalActionSpec extends Omit<
 
 /**
  * One plugin: a default-exported object registering into whatever seams it
- * needs (D5). Seam keys are added to this interface as features migrate.
+ * needs. Seam keys are added to this interface as features migrate.
  */
 export interface PluginDef {
   id: string;
@@ -751,8 +750,8 @@ export interface PluginDef {
   /** Notify when global actions or editorFont change. Account preferences are
    * already observed by the registry; browser-local modes supply this signal. */
   chromeChanged?(notify: () => void): () => void;
-  // NOTE: there is deliberately NO `styles` seam (ADR 0031 retired raw plugin
-  // CSS -- a plugin could restyle the whole app through it). A plugin styles its
+  // NOTE: there is deliberately NO `styles` seam (raw plugin
+  // CSS could restyle the whole app through it). A plugin styles its
   // own tokens/slots with Tailwind utility classes on the `El`/JSX it returns
   // (see emphasis's `util`), and dynamic, data-driven sheets (the tag-color
   // generator) stay bespoke `<style>` components keyed on their own data.
@@ -794,10 +793,10 @@ export interface PluginDef {
    *  the reactive read path may also start the same fetch. */
   preload?(): void;
   /** Seam G: render-time view transforms (hide-completed). The `?q=` query
-   *  filter itself is CORE now (ADR 0047); this seam stays for per-node prunes
+   *  filter itself is CORE now; this seam stays for per-node prunes
    *  (`hidesNode`) and any future whole-tree `buildFilter`. */
   viewTransforms?: ViewTransform[];
-  /** Query-filter operators (ADR 0047 §4): the `key:value` terms this plugin
+  /** Query-filter operators: the `key:value` terms this plugin
    *  owns semantically -- `is:complete` (todos), `has:link` (links),
    *  `highlight:` (highlight), `is:agent` (provenance). The core parses the
    *  grammar; each operator supplies a `(node, index, value) => boolean`
@@ -819,14 +818,14 @@ export interface PluginDef {
    *  so a day note reads "Tuesday, June 23, 2026 (Today)". Never highlighted,
    *  never searched -- pure clarity. First non-null across plugins wins. */
   searchAnnotation?(node: Node): string | null;
-  /** Seam: the default capture destination for quick-add (ADR 0049). Returns a
+  /** Seam: the default capture destination for quick-add. Returns a
    *  LAZY provider (synchronous) -- a `label` shown up front plus a `resolve()`
    *  that get-or-creates the node SEED-FREE only at born-on-first-keystroke (the
    *  daily plugin returns today's note). First non-null across plugins wins; with
    *  no provider quick-add falls back to the top level. */
   captureDestination?(): CaptureDestination | null;
   /** Seam N: the stream to show around this zoom root, or null for an ordinary
-   *  zoom view (ADR 0070). Return the SAME object until something it reports
+   *  zoom view. Return the SAME object until something it reports
    *  changes, so the editor's cached list stays warm. First non-null wins. */
   viewStream?(rootId: string): ViewStream | null;
   /** Seam N: notify when any stream's sections may have changed without a tree
@@ -834,7 +833,7 @@ export interface PluginDef {
   viewStreamChanged?(cb: () => void): () => void;
 }
 
-/** Identity helper -- gives a plugin object its type without a cast (D5). */
+/** Identity helper -- gives a plugin object its type without a cast. */
 export function definePlugin(def: PluginDef): PluginDef {
   return def;
 }

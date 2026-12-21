@@ -6,8 +6,8 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 
 /**
- * Admin-only "restore one user" view (ticket #220), behind the /admin gate
- * (ADR 0090), so a non-admin never sees the form. The REAL gate is
+ * Admin-only "restore one user" view (ticket #220), behind the /admin gate,
+ * so a non-admin never sees the form. The REAL gate is
  * server-side: POST /api/admin/restore requires an admin session
  * (isAdminSession) and 404s otherwise, which still flips this page to
  * "Not found." if access is removed mid-session. No dialog framework. The heavy lifting (the DO's

@@ -1050,7 +1050,7 @@ test("undo and redo in Find's input stay separate from outline authoring", async
   const filter = page.getByRole("combobox", { name: "Find nodes and actions" });
   await expect(filter).toBeFocused();
   // Native typing groups vary by browser; one edit tests history isolation
-  // without prescribing that grouping (ADR 0064).
+  // without prescribing that grouping.
   await page.keyboard.insertText("Alpha");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(filter).toHaveValue("");

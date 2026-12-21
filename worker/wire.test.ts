@@ -7,7 +7,7 @@
  *
  * `decodeUnknownSync` throws a `SchemaError` on a shape the schema rejects and
  * returns the decoded value otherwise — exactly the accept/reject the live
- * `decodeBody` helper makes at the boundary. See docs/adr/0014.
+ * `decodeBody` helper makes at the boundary.
  */
 
 import { expect, test } from "bun:test";

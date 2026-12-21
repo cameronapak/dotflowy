@@ -1,4 +1,4 @@
-// "Pick a date…" in the `[[` / `@` picker (ADR 0038): a month calendar at the
+// "Pick a date…" in the `[[` / `@` picker: a month calendar at the
 // caret. Picking a day types `[[YYYY-MM-DD]] ` through a native insertText, so
 // the editor's own onInput path saves it, as the `/` entries do. The popover
 // prevents mousedown so the editor keeps focus and its caret the whole time.

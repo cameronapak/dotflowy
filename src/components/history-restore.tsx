@@ -350,7 +350,7 @@ export function HistoryRestoreDialog() {
       }
       const type = event instanceof InputEvent ? event.inputType : event.type;
       // Native format input becomes a marker toggle, recorded like a toolbar
-      // press, not typing; it never produces an input event (ADR 0069).
+      // press, not typing; it never produces an input event.
       if (type.startsWith("format")) return;
       const range = getSelectionRange(el);
       const now = Date.now();

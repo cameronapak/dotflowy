@@ -1,5 +1,5 @@
-// Selection-wrap helpers for marker-fenced inline tokens (ADR 0025 / 0035 /
-// 0036). The emphasis, spoiler, and highlight slash commands + keymaps
+// Selection-wrap helpers for marker-fenced inline tokens.
+// The emphasis, spoiler, and highlight slash commands + keymaps
 // (`/bold`, Cmd+B, ...) and the selection formatting toolbars all TOGGLE a
 // marker pair over the current SELECTION (or, with no selection, insert an
 // empty pair). Everything operates in SOURCE space (readSource +
@@ -100,7 +100,7 @@ const HIGHLIGHT_MARKER: MarkerPair = { pre: "==", post: "==" };
  *  MUST match the button's lit state (which also uses `detectMarkerWrap`) or a
  *  lit button re-press would double-wrap into
  *  `====run====` instead of toggling off. Emphasis's clean marker toggle can't
- *  own the strip because the color emoji rides inside the source (ADR 0035).
+ *  own the strip because the color emoji rides inside the source.
  *  Returns false when nothing is focused. */
 export function toggleHighlightSelection(
   nodeId: string,
@@ -149,7 +149,7 @@ export interface SelectionSnapshot {
   backward: boolean;
 }
 
-/** Save the focused span's selection, for a touch toolbar press (ADR 0069).
+/** Save the focused span's selection, for a touch toolbar press.
  *  Null when nothing is focused or the selection is collapsed. */
 export function snapshotSelection(): SelectionSnapshot | null {
   const el = activeEditable();

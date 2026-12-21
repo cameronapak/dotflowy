@@ -1,4 +1,4 @@
-// Quotes (ADR 0079): a node whose text source starts with `> ` reads as a
+// Quotes: a node whose text source starts with `> ` reads as a
 // quotation. Quote-ness is DERIVED from the text, like emphasis -- not a Kind
 // and not a field -- so the marker is what is stored, copied, exported, and read
 // by agents. Pure and DOM-free: worker-reachable modules (flattenInline, the

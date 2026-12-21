@@ -1,5 +1,5 @@
-// Core-registered filter operators (ADR 0047 §4). Node KIND is a core field
-// (ADR 0045), the same way `/paragraph` is a core command and fade-inheritance
+// Core-registered filter operators. Node KIND is a core field,
+// the same way `/paragraph` is a core command and fade-inheritance
 // reads `completed` -- so `is:todo|bullet|paragraph` and `is:mirror` are core's
 // own operators, registered beside the plugin ones in the registry. Feature
 // axes (`is:complete`, `has:link`, `highlight:`, `is:agent`) live with their
@@ -14,7 +14,7 @@ import type { FilterOperator } from "./filter-query";
 import { trueSourceOf } from "./tree";
 
 /**
- * `is:paragraph|todo|bullet` obey ADR 0045's render tie-break: `kind` outranks
+ * `is:paragraph|todo|bullet` obey render tie-break: `kind` outranks
  * `isTask`, so a node with `kind === "paragraph"` is a paragraph even if a stale
  * client also left `isTask` true. A todo is therefore a task that is NOT a
  * paragraph; a bullet is neither.

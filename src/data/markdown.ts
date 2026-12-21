@@ -14,7 +14,7 @@ const INDENT = "  ";
  * nothing for paragraphs, otherwise a plain bullet.
  *
  * A paragraph emits markdown's own paragraph syntax -- a bare line -- but ONLY
- * when that line reads back as the same paragraph (ADR 0044's amendment).
+ * when that line reads back as the same paragraph.
  * `- foo`, `# foo`, an empty paragraph, and anything the block grammar would
  * consume fall back to the `- ` prefix: every character kept, kind degrades to
  * bullet, idempotent. `text` is the line as it will actually be emitted (post
@@ -62,10 +62,10 @@ function emit(
 ): void {
   const node = index.byId.get(id);
   if (!node) return;
-  // A mirror windows its SOURCE (ADR 0022), so the content -- text, task state,
+  // A mirror windows its SOURCE, so the content -- text, task state,
   // and the whole subtree -- is read from `mirrorOf`. Markdown cannot carry
   // mirror-ness, and dropping the content is not an option: a mirror flattens to
-  // an independent copy (ADR 0044, round-trip exception 3). Without this resolve
+  // an independent copy (round-trip exception 3). Without this resolve
   // the exporter emits an empty childless bullet for every mirror, silently
   // losing the windowed content from every copy. A broken mirror (source gone)
   // falls back to its own stored snapshot text.
@@ -73,7 +73,7 @@ function emit(
   // `content.text` is mostly already the markdown source (links `[label](url)`,
   // `#tags`, inline `code`). Node links become their current target text, and
   // Bible references become portable markdown links. Empty text yields a bare
-  // `- ` bullet, preserving structure. See ADR 0017.
+  // `- ` bullet, preserving structure.
   const text = bibleRefsToMarkdownLinks(
     resolveNodeLinks(index, content.text, new Set([content.id])),
   );
@@ -101,11 +101,11 @@ function emit(
  * becomes a top-level line; its full subtree is emitted beneath it, indented two
  * spaces per level. Never headings, so depth never changes a node's syntax: a
  * bullet is `- `, a task `- [ ] `, a numbered item `N. `, a paragraph a bare line.
- * See ADR 0045. Pure and
- * view-agnostic -- its only inputs are the index and the roots. See ADR 0017.
+ * Pure and
+ * view-agnostic -- its only inputs are the index and the roots.
  *
  * The inverse is `markdown-import.ts`; the pair is held to
- * `parse(outlineToMarkdown(t)) === t` (ADR 0044) with documented portability
+ * `parse(outlineToMarkdown(t)) === t` with documented portability
  * exceptions, including mirror expansion and node links becoming target text.
  */
 export function outlineToMarkdown(index: TreeIndex, rootIds: string[]): string {

@@ -1,4 +1,4 @@
-// The route-bible plugin's pure Scripture-reference layer (ADR 0001). A Bible
+// The route-bible plugin's pure Scripture-reference layer. A Bible
 // reference lives literally in `node.text` -- never a stored field, exactly like
 // a `#tag` or a link. `index.tsx` reuses BIBLE_REF_PATTERN to decorate the same
 // runs as a clickable chip.
@@ -38,8 +38,8 @@ import { LINK_PATTERN, encodeUrlForMarkdown } from "../../data/links";
 //   (?!\w|:\d)           no word character next, and no `:digit` -- so backtracking
 //                        can't drop a glued verse ("John 3:16a") to chip "John 3"
 //
-// Deliberately liberal (case-insensitive, space-or-colon verse separator) per
-// ADR 0001 -- it over-matches, and `resolveBibleRef` rejects anything grab-bcv
+// Deliberately liberal (case-insensitive, space-or-colon verse separator).
+// It over-matches, and `resolveBibleRef` rejects anything grab-bcv
 // won't parse ("Hello 3", "Revelation 99:99") or whose book word isn't an exact
 // book name or abbreviation (`isExactBookAlias`).
 // "Matthew 5 minutes" still chips; tighten further if that is felt in real use.
@@ -80,7 +80,7 @@ function isExactBookAlias(token: string): boolean {
  * Validate a detected candidate and build its route.bible URL, or null if it
  * isn't a real reference (the caller then renders the raw text -- no chip).
  * `src=dotflowy` is sent for attribution; the translation is left to
- * route.bible's default (a per-user choice is deferred, ADR 0001).
+ * route.bible's default (a per-user choice is deferred).
  */
 export function resolveBibleRef(token: string): { url: string } | null {
   const parsed = tryParsePassage(token);

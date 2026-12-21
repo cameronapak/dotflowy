@@ -28,7 +28,7 @@ import {
 interface BulletKeymapArgs {
   node: Node;
   // The INSTANCE id + its collapse state. Collapse is LOCAL to where the row
-  // sits (ADR 0022 field split), so Cmd+Up/Down toggle the INSTANCE, not the
+  // sits (field split), so Cmd+Up/Down toggle the INSTANCE, not the
   // source. `node` is the CONTENT (slice 1b feeds a mirror row its source), so
   // keying collapse off `node.id`/`node.collapsed` would expand/collapse the
   // source instead -- exactly what the chevron (which uses `instance`) avoids.
@@ -126,7 +126,7 @@ export function useBulletKeymap({
     if (!el || !enabled) return;
     const handleBackspace = (e: Event) => {
       // A quote's marker goes first, ahead of task demotion and the join, so
-      // the first Backspace at or inside `> ` unquotes the row (ADR 0079).
+      // the first Backspace at or inside `> ` unquotes the row.
       if (
         removeQuoteMarkerOnBackspace(el, e, (text) =>
           commands.onTextChange(node.id, text),
@@ -159,7 +159,7 @@ export function useBulletKeymap({
         setCaretOffset(el, prefix.length);
       } else if (readSource(el) === "") {
         // Source, not textContent: a folded token can render as an empty atom.
-        // INSTANCE, not content: mirrors pass the source as `node` (ADR 0022).
+        // INSTANCE, not content: mirrors pass the source as `node`.
         commands.onDeleteNode(instanceId);
       } else {
         commands.onJoinPrevious(instanceId);
@@ -236,7 +236,7 @@ export function useBulletKeymap({
     commands,
   ]);
 
-  // Enter on an empty quote unquotes the row in place (ADR 0079).
+  // Enter on an empty quote unquotes the row in place.
   const enterExitsEmptyQuote = (el: HTMLElement | null) =>
     !!el &&
     exitEmptyQuoteOnEnter(el, (text) => commands.onTextChange(node.id, text));
@@ -360,7 +360,7 @@ export function useBulletKeymap({
             // Cmd/Ctrl+Shift+Up: move this bullet up among its siblings; at the
             // top edge it reparents into the parent's previous sibling. Default
             // options always preventDefault, so macOS "extend selection to doc start"
-            // never fires inside the outline. See ADR 0009.
+            // never fires inside the outline.
             hotkey: "Mod+Shift+ArrowUp",
             callback: () => commands.onMoveUp(node.id),
           },
@@ -383,7 +383,7 @@ export function useBulletKeymap({
           },
           {
             // Shift+ArrowUp from the top visual line: ENTER node multi-selection
-            // (ADR 0018) on THIS node only -- the first press selects the focused
+            // on THIS node only -- the first press selects the focused
             // node; a subsequent Shift+arrow extends the run (handled while-selected
             // in selection-mode.tsx). From a wrapped bullet's interior it falls
             // through to native shift text-selection (preventDefault opted out),
@@ -395,7 +395,7 @@ export function useBulletKeymap({
               if (!el || !atLineStart(el)) return;
               e.preventDefault();
               e.stopPropagation();
-              // Select the INSTANCE, not the content (ADR 0022): selecting a
+              // Select the INSTANCE, not the content: selecting a
               // mirror by its source id would make select+delete remove the
               // source and orphan every instance. instanceId === node.id for a
               // mirror-free row.
@@ -422,7 +422,7 @@ export function useBulletKeymap({
             options: { preventDefault: false, stopPropagation: false },
           },
           {
-            // Cmd/Ctrl+A -- the bounded selection ladder (ADR 0018), rung 1 -> 2.
+            // Cmd/Ctrl+A -- the bounded selection ladder, rung 1 -> 2.
             // Rung 1 (native): a non-empty bullet whose text isn't already fully
             // selected selects all its TEXT. Rung 2: once the text is fully selected
             // (or the bullet is empty -- rung 1 is skipped), select this NODE and its
@@ -509,10 +509,10 @@ export function useBulletKeymap({
             // has children. Direction encodes intent -- Down only ever opens.
             // Default options preventDefault, so the caret never jumps to the end
             // of the line; the toggle itself is conditional, making this a silent
-            // no-op on an already-open or childless bullet. See ADR 0007.
+            // no-op on an already-open or childless bullet.
             hotkey: "Mod+ArrowDown",
             callback: () => {
-              // Toggle the INSTANCE (collapse is local, ADR 0022): on a mirror's
+              // Toggle the INSTANCE (collapse is local): on a mirror's
               // own row this opens that mirror, leaving the source untouched.
               if (hasChildren && instanceCollapsed)
                 commands.onToggleCollapsed(instanceId, false);

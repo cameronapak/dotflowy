@@ -32,7 +32,7 @@ import { Input } from "./ui/input";
  * gate to the editor. The app shell is public (worker/index.ts), so this loads
  * without a session.
  *
- * This screen doubles as the OAuth LOGIN PAGE for MCP clients (ADR 0026): the
+ * This screen doubles as the OAuth LOGIN PAGE for MCP clients: the
  * authorize endpoint redirects a signed-out user here with the OAuth query
  * intact, so after a successful sign-in we hand the browser back to the
  * authorize endpoint (a top-level navigation — the code must reach the
@@ -607,7 +607,7 @@ function TextButton({
     <ActionButton
       className={cn(
         "touch-manipulation rounded-sm underline-offset-4 outline-none select-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-60",
-        // Touch: a 44px-tall hit box (ADR 0029) without shifting the text.
+        // Touch: a 44px-tall hit box without shifting the text.
         "pointer-coarse:-mx-1 pointer-coarse:-my-3 pointer-coarse:px-1 pointer-coarse:py-3",
         strong
           ? "font-medium text-foreground"

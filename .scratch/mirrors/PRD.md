@@ -1,8 +1,6 @@
 # PRD: Node mirrors (synced instances)
 
-Status: **Designed, not scheduled.** Full grill complete; design locked in
-[ADR 0022](../../docs/adr/0022-node-mirrors.md) (`proposed`) and glossary in
-[`CONTEXT.md`](../../CONTEXT.md). Build is gated on a priority decision (this is the biggest editor
+Historical proposal. See the [glossary](../../CONTEXT.md). Build is gated on a priority decision (this is the biggest editor
 change since virtualization — see *Cost* below). No code yet.
 
 ## Why
@@ -38,12 +36,10 @@ editing any instance edits the one underlying node.
   source; hover/`:focus-within` colored border (source hue vs instance hue), pure CSS; badge → "appears in
   N places" jump list.
 
-Full rationale + rejected alternatives: [ADR 0022](../../docs/adr/0022-node-mirrors.md).
 
 ## Cost (why this is gated)
 
-[ADR 0004](../../docs/adr/0004-localized-rendering-via-the-tree-store.md) and
-[ADR 0019](../../docs/adr/0019-virtualized-outline-rendering.md) are built on **one node = one row**.
+The original tree store and virtualizer are built on **one node = one row**.
 Mirrors break that invariant. Stages 0/1/3 are tractable; **Stage 2 (path-based focus/caret/drag inside
 mirrors) is the most regression-prone code in the app** and where the weeks go. The staging below is
 deliberate: **Stage 1 alone delivers the motivating use case** (task visible + checkable in both places,

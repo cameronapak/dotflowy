@@ -1,9 +1,9 @@
-// Custom themes (ADR 0088). A custom theme is the account's color-theme value
+// Custom themes. A custom theme is the account's color-theme value
 // `custom:1:<hue>,<vividness>,<tint>[,<second hue>,<second vividness>]`. The
 // value carries what the person picked, not derived colors, so later contrast
 // fixes reach saved themes. From it, this module derives the base tokens a
 // preset in themes.css sets; the `:root.themed.themed` layer in styles.css
-// derives and clamps the rest, exactly as for presets (ADR 0082).
+// derives and clamps the rest, exactly as for presets.
 import { Option, Schema } from "effect";
 
 /** OKLCH: lightness 0..1, chroma, hue in degrees. */

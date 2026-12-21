@@ -1,5 +1,5 @@
 /**
- * The inline markdown a changelog entry is allowed to speak (ADR 0046).
+ * The inline markdown a changelog entry is allowed to speak.
  *
  * Fragments are hand-authored markdown, and they always were — `CHANGELOG.md`
  * and the GitHub Release body render them as such. Only the in-app dialog was
@@ -11,15 +11,15 @@
  * pipeline. The vocabulary here is what the archive actually uses — `**bold**`
  * and `` `code` `` — which is two regex alternatives, while `remark` is a
  * parser for a document format this text is not, and the Seam-A tokens are
- * built for a caret-aware contentEditable that folds and reveals as you type
- * (ADR 0025). Both are the wrong size for a paragraph in a dialog.
+ * built for a caret-aware contentEditable that folds and reveals as you type.
+ * Both are the wrong size for a paragraph in a dialog.
  *
  * Adding a form later means one alternative in the pattern and one arm in the
  * component. Add it when a fragment uses it, not before.
  */
 
 /** Backtick before asterisk mirrors the editor's own precedence (code 10 <
- *  emphasis 30, ADR 0025): a code span shields its interior, so `` `**x**` ``
+ *  emphasis 30): a code span shields its interior, so `` `**x**` ``
  *  keeps its asterisks.
  *
  *  Built per-call, never a module singleton: a `g`-flagged RegExp carries

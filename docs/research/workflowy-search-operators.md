@@ -94,12 +94,12 @@ Almost every operator has an existing data-model analog — the grammar is missi
 | --------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `#tag` search                     | tags plugin: `?q=#a #b` URL filter, AND-only, click-driven, zoom-scoped (Seam G `buildTagFilter`)   |
 | `is:complete`                     | `completed` field; todos plugin hide-completed transform                                            |
-| todo/bullet/paragraph type        | `isTask` + `kind` fields (ADR 0045) — Workflowy has no type operator this granular                  |
+| todo/bullet/paragraph type        | `isTask` + `kind` fields — Workflowy has no type operator this granular                             |
 | `is:mirror`                       | `mirrorOf` field                                                                                    |
-| `is:backlinks`                    | `TreeIndex.linksByTarget` (ADR 0032)                                                                |
-| `highlight:color`                 | `==🔴text==` color-in-source (ADR 0035), same 6-color idea                                          |
+| `is:backlinks`                    | `TreeIndex.linksByTarget`                                                                           |
+| `highlight:color`                 | `==🔴text==` color-in-source, same 6-color idea                                                     |
 | `text:bold` etc.                  | emphasis tokens `**b**` `*i*` `~u~` `~~s~~` parsed from text                                        |
-| date search                       | `[[YYYY-MM-DD]]` date tokens (ADR 0038) + daily-index side-collection                               |
+| date search                       | `[[YYYY-MM-DD]]` date tokens + daily-index side-collection                                          |
 | `has:link` (requested, unshipped) | `[label](url)` links parsed from text — we can ship what they couldn't                              |
 | `created:`/`changed:`             | not stored today — no createdAt/updatedAt on `Node` (would be a wire-schema change)                 |
 | `is:shared`                       | no sharing yet                                                                                      |

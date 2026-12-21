@@ -1,6 +1,6 @@
 # Inline rich-text mapping: Workflowy OPML HTML <-> dotflowy tokens
 
-Resolution of [#114](https://github.com/cameronapak/dotflowy/issues/114); the table the OPML ADR embeds. Ground truth: `workflowy-opml-dialect.md` (#112). Decisions grilled + locked 2026-07-07.
+Resolution of [#114](https://github.com/cameronapak/dotflowy/issues/114). Ground truth: `workflowy-opml-dialect.md` (#112). Decisions grilled + locked 2026-07-07.
 
 ## Guiding rules
 
@@ -13,12 +13,12 @@ Resolution of [#114](https://github.com/cameronapak/dotflowy/issues/114); the ta
 | Workflowy                             | dotflowy                  | Notes                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `<b>x</b>`                            | `**x**`                   |                                                                                                                                                                                                                                                                                                                                                          |
-| `<i>x</i>`                            | `*x*`                     | Star spelling on creation (ADR 0025); `_x_` is a render-only alias.                                                                                                                                                                                                                                                                                      |
-| `<u>x</u>`                            | `~x~`                     | Bear-style (ADR 0025).                                                                                                                                                                                                                                                                                                                                   |
+| `<i>x</i>`                            | `*x*`                     | Star spelling on creation; `_x_` is a render-only alias.                                                                                                                                                                                                                                                                                                 |
+| `<u>x</u>`                            | `~x~`                     | Bear-style.                                                                                                                                                                                                                                                                                                                                              |
 | `<s>x</s>`                            | `~~x~~`                   |                                                                                                                                                                                                                                                                                                                                                          |
 | `<code>x</code>`                      | `` `x` ``                 |                                                                                                                                                                                                                                                                                                                                                          |
 | `<a href="u">l</a>`                   | `[l](u)`                  | Reuse `sanitizeLinkLabel` + `encodeUrlForMarkdown` (links plugin). Bare-URL autolinks (`<a href="u">u</a>`) become `[u](u)`, matching the paste path pre-unfurl.                                                                                                                                                                                         |
-| `<mark class="colored c-*">` / `bc-*` | `==<emoji> x==`           | Both text color AND background highlight map to a dotflowy highlight with the nearest palette color (table below). **Dependency:** requires the highlights token (ADR 0035, unmerged). Fallback if unshipped: plain text + summary disclosure.                                                                                                           |
+| `<mark class="colored c-*">` / `bc-*` | `==<emoji> x==`           | Both text color AND background highlight map to a dotflowy highlight with the nearest palette color (table below). **Dependency:** requires the highlights token. Fallback if unshipped: plain text + summary disclosure.                                                                                                                                |
 | `<time start…>display</time>`         | date token                | Keyed on the **canonical attributes** (`startYear/Month/Day[/Hour]`), never the display text; local-date key matches the daily index. Click = `goToDate`: the day's note, or its date page until something is written there (no minting on import or click). **Dependency:** the date-token design ticket. Fallback if unshipped: verbatim display text. |
 | `<mention id="n" …> </mention>`       | `@mention(n)`             | Display name is not in the export and unrecoverable; the id is the only breadcrumb. Counted in summary.                                                                                                                                                                                                                                                  |
 | unknown/future tag                    | inner text, tags stripped | The catch-all keeping "nothing silently lost" true as Workflowy evolves. Counted in summary.                                                                                                                                                                                                                                                             |
@@ -33,16 +33,16 @@ Resolution of [#114](https://github.com/cameronapak/dotflowy/issues/114); the ta
 
 Workflowy palette names (parse `c-`/`bc-` prefix liberally; observed set in _italics_):
 
-| Workflowy color   | dotflowy circle emoji                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| _red_             | 🔴                                                                                                                        |
-| orange            | 🟠                                                                                                                        |
-| _yellow_          | 🟡                                                                                                                        |
-| _green_, _teal_   | 🟢                                                                                                                        |
-| _sky_, blue       | 🔵                                                                                                                        |
-| _purple_, pink    | 🟣                                                                                                                        |
-| _gray_, brown     | bare `==x==` (default blue) — the shipped ADR 0035 palette has no white emoji (probe finding, #118; 13 real `gray` marks) |
-| unrecognized name | bare `==x==` (default blue)                                                                                               |
+| Workflowy color   | dotflowy circle emoji                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| _red_             | 🔴                                                                                                               |
+| orange            | 🟠                                                                                                               |
+| _yellow_          | 🟡                                                                                                               |
+| _green_, _teal_   | 🟢                                                                                                               |
+| _sky_, blue       | 🔵                                                                                                               |
+| _purple_, pink    | 🟣                                                                                                               |
+| _gray_, brown     | bare `==x==` (default blue) — the shipped palette has no white emoji (probe finding, #118; 13 real `gray` marks) |
+| unrecognized name | bare `==x==` (default blue)                                                                                      |
 
 ## Export: dotflowy token → HTML
 

@@ -19,7 +19,7 @@ import { TypingSuggestions } from "./typing-suggestions";
 import { useClampedMenuPosition } from "./use-menu-position";
 
 /**
- * The generic caret-menu engine (ADR 0001 Seam H). One per focused bullet --
+ * The generic caret-menu engine (Seam H). One per focused bullet --
  * only the focused bullet has a caret, so at most one menu is open across the
  * whole outline. It owns the machinery every menu shares: detect a live trigger
  * before the caret, portal the option list at the caret, drive arrow/enter/tab/

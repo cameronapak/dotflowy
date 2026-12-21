@@ -6,7 +6,7 @@ import {
   type PointerEvent,
 } from "react";
 
-// The custom theme picker in Settings → Appearance (ADR 0088): drag a color
+// The custom theme picker in Settings → Appearance: drag a color
 // across a field of dots (across is the color, up is how vivid), optionally
 // add a second color, and set how much color fills the page. Everything else
 // is derived in custom-theme.ts. Drags paint a draft; a release saves.

@@ -506,7 +506,7 @@ test("membership gates theme writes, keeps the launch exception narrow, and scop
   expect(
     (await request(freeCookie, kvPath, { rows: [theme("leaf")] })).status,
   ).toBe(403);
-  // A Custom theme (ADR 0088) is a paid theme too.
+  // A Custom theme is a paid theme too.
   expect(
     (
       await request(freeCookie, kvPath, {
@@ -3436,7 +3436,7 @@ test("Stream captures stay account-bound, replay safely across days and rotation
   expect(
     outline.nodes.find((node) => node.id === accepted.body.nodeId)?.text,
   ).toBe("Edited in Dotflowy");
-  // Stream captures are externally sent, not AI-created (ADR 0097).
+  // Stream captures are externally sent, not AI-created.
   expect(
     outline.nodes.find((node) => node.id === accepted.body.nodeId)?.origin,
   ).toBe("Sandbar Stream");

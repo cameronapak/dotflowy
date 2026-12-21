@@ -1,5 +1,5 @@
 import { expect, test, type FileChooser, type Page } from "@playwright/test";
-// App OPML import (ADR 0037, issue #126): "Import OPML…" (More menu + Cmd+K)
+// App OPML import (issue #126): "Import OPML…" (More menu + Cmd+K)
 // opens a hidden file input; parse is client-side; ONE dialog carries
 // summary/confirm (with the core's degradation disclosures), modal progress,
 // and success/error. The commit is one history capture + ONE runStructural

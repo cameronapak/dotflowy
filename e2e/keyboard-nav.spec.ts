@@ -256,7 +256,7 @@ test("backspacing an empty bullet away focuses the row ABOVE, not below", async 
   await expect(text(page, "below")).not.toBeFocused();
   // ...and it DELETED rather than joined: the row above is untouched, and the
   // caret sits at its end. Pins the emptiness gate now that it reads the
-  // reconstructed source instead of raw textContent (ADR 0005).
+  // reconstructed source instead of raw textContent.
   await expect(text(page, "above")).toHaveText("above");
   await page.keyboard.type("!");
   await expect(text(page, "above")).toHaveText("above!");

@@ -50,7 +50,7 @@ export function SlashMenuList({
                 <span className="truncate font-medium">{item.label}</span>
                 {(!inDock || item.id === "zoom" || item.id === "collapse") && (
                   // On the selected row the hint fades from the row's own
-                  // ink, so it reads on any theme's highlight (ADR 0082).
+                  // ink, so it reads on any theme's highlight.
                   <span
                     className={
                       active

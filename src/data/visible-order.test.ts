@@ -62,7 +62,7 @@ describe("buildVisibleRows — mirror-free parity (the default path)", () => {
   });
 });
 
-describe("buildVisibleRows — mirrors enabled (ADR 0022)", () => {
+describe("buildVisibleRows — mirrors enabled", () => {
   // A          (source)
   //   a1
   //   a2
@@ -247,7 +247,7 @@ describe("buildVisibleRows — cycle + broken guards", () => {
   });
 });
 
-describe("row-key helpers (the Stage 2 identity keystone, ADR 0022)", () => {
+describe("row-key helpers (the Stage 2 identity keystone)", () => {
   // A          (source)
   //   a1
   // P
@@ -305,7 +305,7 @@ test("parentKeyOf drops the last segment, so siblings recompose under the same p
   expect(rowKeyFor(parentKeyOf("a1"), "a2")).toBe("a2");
 });
 
-describe("focusKeyAfterEdit (land focus in the editing instance, ADR 0022 2c)", () => {
+describe("focusKeyAfterEdit (land focus in the editing instance)", () => {
   // A          (source)
   //   a1
   //   a2
@@ -359,7 +359,7 @@ describe("focusKeyAfterEdit (land focus in the editing instance, ADR 0022 2c)", 
   });
 });
 
-describe("caret nav under an active ?q= filter (render parity, ADR 0047)", () => {
+describe("caret nav under an active ?q= filter (render parity)", () => {
   // A #go
   // P            (no tag -- dimmed ancestor context of K)
   //   K #go

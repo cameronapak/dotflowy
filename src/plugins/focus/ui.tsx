@@ -113,7 +113,7 @@ async function popOut() {
     // Share loaded faces with the floating document rather than reloading them.
     for (const face of document.fonts) popup.document.fonts.add(face);
     // A floating window sits on the desktop, not the page, so the whole window
-    // is the primary fill in every state rather than the page surface (ADR 0074).
+    // is the primary fill in every state rather than the page surface.
     popup.document.body.className = "bg-primary text-primary-foreground";
     const root = createRoot(popup.document.body);
     root.render(<FocusSurface card />);
@@ -349,7 +349,7 @@ function FocusSurface({
   const task = node?.isTask && node.kind === null;
   // The running band and the whole PiP window are a solid primary fill, so they
   // stand out against the page and the desktop in both themes without adding a
-  // hue (ADR 0074). Only the in-page reflection field keeps the page surface.
+  // hue. Only the in-page reflection field keeps the page surface.
   const fill = card || session.phase !== "reflect";
   const ghost = fill ? fillGhost : undefined;
   const outline = fill ? fillOutline : undefined;
@@ -385,7 +385,7 @@ function FocusSurface({
             <BandSoundControl ghost={ghost} />
           ))}
         {/* Between rounds, starting the next one is the expected step; Done
-            ends the whole Pomodoro session, so it steps back (ADR 0074). */}
+            ends the whole Pomodoro session, so it steps back. */}
         {session.phase === "ready" && (
           <Button
             size="sm"
@@ -493,7 +493,7 @@ function FocusSurface({
 
   // The floating card leads with what you set out to do: the title is the
   // largest thing in the window, the time is a pill, and progress drains as a
-  // wash behind everything (ADR 0074). Reflection keeps the stacked layout below.
+  // wash behind everything. Reflection keeps the stacked layout below.
   if (card && session.phase !== "reflect") {
     const title = display(node?.text);
     return (
@@ -698,7 +698,7 @@ function FocusSurface({
           {controls}
         </div>
       </div>
-      {/* The band drains like the PiP card's wash (ADR 0074): a
+      {/* The band drains like the PiP card's wash: a
           full-height fill behind the row, not a thin bar. */}
       {fill && !card && (
         <div

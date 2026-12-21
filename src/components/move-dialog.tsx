@@ -52,7 +52,7 @@ import {
  * the move mutation -- rather than only navigating.
  *
  * Drives ONE node (`/move`) or several at once -- node multi-selection's Move
- * action passes the selected root run (ADR 0018), moved together as one atomic
+ * action passes the selected root run, moved together as one atomic
  * batch. The candidate list excludes the union of every moved node's subtree.
  *
  * The empty-query state lists **bookmarks** (same as the quick-switcher), since
@@ -84,7 +84,7 @@ const BOOKMARKS_HEADING = (
  * NO data. The data-driven dialog ({@link MoveDialogInner}, which calls
  * `useTree`) is mounted client-only -- this lives in `__root.tsx`, outside the
  * route error boundary, so its `useLiveQuery` would otherwise hard-fail the `/`
- * prerender (SPA mode, ADR 0004). Same guard as the quick-switcher.
+ * prerender (SPA mode). Same guard as the quick-switcher.
  */
 export function MoveDialog() {
   const [targets, setTargets] = useState<string[] | null>(null);
@@ -172,7 +172,7 @@ function MoveDialogInner({
       // Move can't drop a branch into itself, so exclude the node's own subtree.
       // Mirror can't window content that contains the mirror, so exclude the
       // SOURCE's subtree (a mirror's source, not the mirror) -- listing either
-      // would be a dead press the mutation guards anyway (ADR 0022). For a plain
+      // would be a dead press the mutation guards anyway. For a plain
       // node the two roots coincide.
       const rootId = mode === "mirror" ? trueSourceOf(index, id) : id;
       for (const sub of subtreeIds(index, rootId)) excluded.add(sub);

@@ -320,10 +320,10 @@ function onContentMouseDown(e: ReactMouseEvent) {
 
 // Estimated row height (px) before measureElement corrects it. A one-line bullet
 // is ~32px (node-text min-height 24 + row padding); 36 errs slightly tall so the
-// initial window over-renders rather than leaving a gap. See ADR 0019.
+// initial window over-renders rather than leaving a gap.
 const ROW_ESTIMATE = 36;
 
-// View stream (ADR 0070): sections loaded per step at either edge, and how much
+// View stream: sections loaded per step at either edge, and how much
 // of the next section's title peeks above the bottom of a section's page.
 const STREAM_CHUNK = 14;
 const STREAM_PEEK = 96;
@@ -361,7 +361,7 @@ function revealOutlineRow(target: HTMLElement, onlyIfHidden = false) {
  *  - the zoom view (breadcrumb + editable title) when rootId is set
  */
 export function OutlineEditor({ rootId }: OutlineEditorProps) {
-  // React Compiler is OFF for this component (ADR 0019). The windowed list reads
+  // React Compiler is OFF for this component. The windowed list reads
   // `virtualizer.getVirtualItems()` -- data derived from the virtualizer's
   // MUTABLE internal state behind a referentially STABLE instance. The compiler
   // memoizes that read on the stable instance and never recomputes it on scroll,
@@ -373,7 +373,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   "use no memo";
   const navigate = useNavigate();
   const { showCompleted } = useShowCompleted();
-  // Spotlight breathing room (ADR 0060): top padding mirrors the bottom
+  // Spotlight breathing room: top padding mirrors the bottom
   // `mb-[50vh]` so a short outline floats near the vertical center instead of
   // hugging the header. Steady state only -- the spotlight engine animates
   // the grow/collapse on toggle (one tween driving padding AND scroll, so
@@ -381,7 +381,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const spotlight = useSpotlightEnabled();
 
   // The shell reads the tree through NARROW slices, never the whole index, so a
-  // keystroke in a bullet doesn't re-render the editor itself (ADR 0014): the
+  // keystroke in a bullet doesn't re-render the editor itself: the
   // flat visible rows (useVisibleRows), the zoomed node (useNode), the
   // breadcrumb trail (useTrail), the loaded flag (useHasNodes), and the filter
   // (useViewFilter, live only while filtering). Each re-renders only when its
@@ -401,15 +401,15 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const routeSearch = useSearch({ strict: false }) as RouteSearch;
   const focusLast = routeSearch.focus === "last";
 
-  // Seam G (ADR 0001): the composed per-node visibility predicate. The core no
+  // Seam G: the composed per-node visibility predicate. The core no
   // longer hardcodes `completed` -- it hides whatever the plugin view transforms
   // hide (hide-completed today). Memoized so it stays referentially stable
   // across keystrokes, which keeps useVisibleChildIds' cache warm and every
-  // memoized OutlineRow from re-rendering on a sibling's keystroke (ADR 0014).
+  // memoized OutlineRow from re-rendering on a sibling's keystroke.
   // Depends on the whole view context for forward-correctness, though today's
   // only hide rule reads showCompleted.
   // The view reads `q` and `focus` only. The day stream's `?day=` follows the
-  // scroll position (ADR 0070) and must not rebuild the visibility prune.
+  // scroll position and must not rebuild the visibility prune.
   const viewSearch = useMemo<RouteSearch>(
     () => ({ q: routeSearch.q, focus: routeSearch.focus }),
     [routeSearch.q, routeSearch.focus],
@@ -432,11 +432,11 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // Mirror the live view state (zoom root + visibility prune) into view-state's
   // module singleton, so the stable command/drag/zoom closures read it at EVENT
   // time without depending on this render -- the same seam getTreeIndex() gives
-  // the tree (ADR 0014). The write runs in an effect, so nothing writes a ref
+  // the tree. The write runs in an effect, so nothing writes a ref
   // during render. Render reads below use `rootId`/`isHidden` directly.
   useSyncViewState(rootId, isHidden);
 
-  // Mod+Shift+V arms the literal paste (ADR 0044). A window listener, not three
+  // Mod+Shift+V arms the literal paste. A window listener, not three
   // element ones: bullets AND the zoomed title paste, and the chord has to be
   // seen on its keydown -- the `paste` event that follows carries no modifiers.
   useEffect(() => installLiteralPasteArm(), []);
@@ -479,12 +479,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // Delegated tag-chip interaction. Chips live inside contentEditable text, so a
   // plain mousedown would place an editing caret; we block that and route the
   // click to the filter instead. On touch a transient caret may flash before
-  // the navigation, which re-prunes the view -- accepted for v1 (ADR 0015).
+  // the navigation, which re-prunes the view -- accepted for v1.
   // Delegated interaction (Seam B). Chips/links live inside the contentEditable,
   // so the core runs ONE set of handlers on the content container and dispatches
   // to whichever plugin owns the surface under the pointer (registry.ts). The
   // core has zero feature knowledge -- a folded link opens, a tag chip filters,
-  // a right-click picks a color, all decided by the plugins. See ADR 0001.
+  // a right-click picks a color, all decided by the plugins.
   // (onContentMouseDown is pure and lives at module scope above.)
   const onContentClick = (e: ReactMouseEvent) => {
     if (e.metaKey || e.ctrlKey) {
@@ -531,9 +531,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     });
   };
   // A plugin-owned overlay (the tag color picker), mounted once below. The core
-  // is a thin host -- the overlay portals + dismisses itself (ADR 0001 Seam B).
+  // is a thin host -- the overlay portals + dismisses itself (Seam B).
   const [overlayNode, setOverlayNode] = useState<ReactNode>(null);
-  // Tier-3 side panel content (ADR 0031). Null = closed. Set via ctx.openPanel;
+  // Tier-3 side panel content. Null = closed. Set via ctx.openPanel;
   // mounted in a `Sheet` below (the overflow-to-panel host + future Lane-B home).
   const [panelNode, setPanelNode] = useState<ReactNode>(null);
   const onContentContextMenu = (e: ReactMouseEvent) => {
@@ -576,16 +576,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
 
   // Pointer/touch drag to reorder + reparent, hung off each bullet dot. Reads
   // live values through getters (the same ref pattern the commands use), and
-  // commits through the one fused `moveNode` mutation. See ADR 0010.
+  // commits through the one fused `moveNode` mutation.
   // Mouse entry into node selection: gutter drag, text-drag promotion, and
-  // Shift-click (ADR 0018, issue #476).
+  // Shift-click (issue #476).
   const onDragSelectPointerDown = useDragSelect();
   const drag = useDragReorder({
     getIndex: getTreeIndex,
     getRootId: getViewRootId,
     getIsHidden: getViewIsHidden,
     // The active `?q=` filter, so the drag's row model is exactly the filtered
-    // rows the render shows (issue #244 / the ADR 0047 amendment).
+    // rows the render shows (issue #244).
     getFilter: getViewFilter,
     getRowEl: (key) =>
       // SAFETY: closest returns the matched .outline-row element or null, rows are HTML elements
@@ -600,7 +600,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       runStructural(() => {
         const index = getTreeIndex();
         const instanceId = instanceIdForKey(grabbedKey);
-        // Field split (ADR 0022): dropping under a mirror reparents to its
+        // Field split: dropping under a mirror reparents to its
         // SOURCE, so the moved node windows into every instance. The position
         // (the node itself + its predecessor) stays the instance. Off the flag
         // newParentInstanceId is already a real node, so this is a no-op.
@@ -646,10 +646,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
 
   // The per-bullet command set. Recreating it each render would change a prop
   // on every memoized OutlineRow and re-render the whole tree on every
-  // keystroke -- the exact bug ADR 0014 fixes. It stays stable because every
+  // keystroke. It stays stable because every
   // live value it needs is read through a ref or is itself stable. See
   // useNodeCommands.
-  // The row an active filter keeps while you work in it (ADR 0047): the focused
+  // The row an active filter keeps while you work in it: the focused
   // row, or the row a structural edit is about to focus.
   const [focusedFilterKey, setFocusedFilterKey] = useState<string | null>(null);
   const commands = useNodeCommands({
@@ -664,10 +664,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     consumeClick,
   });
 
-  // Live plugin async fibers (ctx.run), interrupted on editor unmount (ADR 0039).
+  // Live plugin async fibers (ctx.run), interrupted on editor unmount.
   const runningFibers = useRef(new Set<Fiber.Fiber<void, never>>());
 
-  // PluginContext factory (ADR 0001 D8): the promoted command set + tree reads +
+  // PluginContext factory: the promoted command set + tree reads +
   // a small nav surface, handed to plugin interaction handlers (Seam B). Reads
   // the live tree via getTreeIndex() at call time; stable identity.
   const pluginCtx = useCallback(
@@ -679,7 +679,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         // Plain navigation: no `view-transition` opts and no `pivotId` state, so
         // the incoming title carries no stale morph name and the mount focus
         // effect (which keys off pivotId) leaves the caret alone. The content
-        // just swaps. See ADR 0054 (the week strip's pill IS the transition).
+        // just swaps. The week strip pill is the transition.
         open: (id) => navigate({ to: "/$nodeId", params: { nodeId: id } }),
       },
       openOverlay: (node) => setOverlayNode(node),
@@ -703,7 +703,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     [commands, navigateZoom, navigate],
   );
 
-  // Interrupt any still-running plugin fibers when the editor unmounts (ADR 0039).
+  // Interrupt any still-running plugin fibers when the editor unmounts.
   useEffect(() => {
     const fibers = runningFibers.current;
     return () => {
@@ -711,7 +711,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     };
   }, []);
 
-  // Publish the node-action surface for the Cmd+K command center (ADR 0034). The
+  // Publish the node-action surface for the Cmd+K command center. The
   // switcher is mounted in `__root`, OUTSIDE this editor, so it reads these live
   // through the module bridge. All four are stable identity, so this is a
   // one-shot publish, torn down on unmount (e.g. the login screen).
@@ -736,7 +736,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     return () => setNodeActionBridge(null);
   }, [commands, pluginCtx, findFocusedId, refs, pendingFocus]);
 
-  // Zero-arg command surface for the mobile actions bar (ADR 0030). A thin facade
+  // Zero-arg command surface for the mobile actions bar. A thin facade
   // over the same `commands`/`undo`/`redo` the keyboard uses; each method resolves
   // the focused bullet internally, so the bar inherits runStructural atomicity,
   // protection guards, and undo coalescing for free. Stable identity.
@@ -747,7 +747,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     commands,
   });
 
-  // Desktop (fine-pointer) selection formatting toolbar (ADR 0036). Same facade
+  // Desktop (fine-pointer) selection formatting toolbar. Same facade
   // shape as the mobile bar, routed into the emphasis/highlight/link paths.
   const selectionFormatActions = useSelectionFormatActions({
     findFocusedId,
@@ -763,12 +763,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   );
   useNativeFormatInput(ownsFormatEditable, selectionFormatActions.toggleMarker);
 
-  // Node multi-selection (ADR 0018): the while-selected keyboard handler + the
+  // Node multi-selection: the while-selected keyboard handler + the
   // actions menu's ops. Installs window key/mouse listeners only while a
   // selection is active, and clears any stale selection on this view's mount.
   const selection = useSelectionMode({ refs, pendingFocus });
 
-  // Touch swipe on a row selects it, or unselects it when selected (ADR 0099).
+  // Touch swipe on a row selects it, or unselects it when selected.
   // Addressed by the SWIPED row's key, never the focused row.
   const onRowSwipePointerDown = useRowSwipe({
     isSelected: (key) => !!getSelectionDragSet(key),
@@ -788,10 +788,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   });
 
   // Filter subscriptions stay inactive without a query, so ordinary keystrokes
-  // do not rebuild the editor shell. Filtering never mutates a node (ADR 0015).
+  // do not rebuild the editor shell. Filtering never mutates a node.
   const filter = useViewFilter(viewCtx, isHidden, focusedFilterKey);
   // Mirrored for event-time reads: a structural paste asks, after it lands,
-  // whether the bullets it created are actually on screen (ADR 0044).
+  // whether the bullets it created are actually on screen.
   useSyncViewFilter(filter);
   const noMatches = filter !== null && filter.matchIds.size === 0;
 
@@ -815,7 +815,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   if (loading) showedSkeletonRef.current = true;
   const revealOnLoad = !loading && showedSkeletonRef.current;
 
-  // Spotlight centering for a childless zoom (ADR 0060): zooming into a node
+  // Spotlight centering for a childless zoom: zooming into a node
   // with no children leaves a lone title at the top of an empty page, so slide
   // it to the vertical center instead. A zoom WITH children keeps the title at
   // the top -- the children are the content. Runs once per zoom/spotlight
@@ -827,11 +827,11 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     if (el) centerAfterNavigation(el);
   }, [spotlight, loading, zoomedNode, refs]);
 
-  // --- Windowed rendering (ADR 0019) ----------------------------------------
+  // --- Windowed rendering ----------------------------------------
   // The flat visible list, the window virtualizer over it, and the event-time
   // bridge that lets the stable focus/drag closures scroll an off-screen row in.
   // A zoomed root a plugin continues into neighboring roots reads as one
-  // stream (ADR 0070): the day stream around a daily note. A filter shows the
+  // stream: the day stream around a daily note. A filter shows the
   // single root, because a filter transforms one root.
   const stream = useViewStream(rootId, filter === null);
   // Whether a plugin claims this root as a stream at all, filter or not. A
@@ -995,7 +995,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // its children. See selection-fill.ts.
   useSyncSelectionFillRows(rows);
 
-  // Landing the caret when spotlight turns ON (ADR 0060): a node already
+  // Landing the caret when spotlight turns ON: a node already
   // holding focus keeps it (the engine centers it); otherwise the zoom root's
   // title, else the first VISIBLE row, gets the caret at line start. The
   // rows[0] here is the true first row -- a DOM query would find the first
@@ -1093,7 +1093,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // row key -> flat index, for virtual-nav's off-screen scroll. Keyed by the
   // render ADDRESS (row.key), not the bare id: a source descendant appears under
   // every instance, so scrollRowIntoView/virtualRowRect must resolve the exact
-  // row (ADR 0022). key === id for every mirror-free row, so the lookup is
+  // row. key === id for every mirror-free row, so the lookup is
   // unchanged for the 99% outline. Rebuilt only when the flat list changes
   // identity (structure), not on keystrokes.
   const rowIndex = useMemo(() => {
@@ -1190,7 +1190,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const observeScrollRef = useRef<
     ((offset: number, isScrolling: boolean) => void) | null
   >(null);
-  // This component already opts out of React Compiler for the virtualizer (ADR 0019).
+  // This component already opts out of React Compiler for the virtualizer.
   // eslint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLLIElement>({
     getScrollElement: () => scrollRef.current,
@@ -1205,7 +1205,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // Keep the row holding the caret mounted even outside the window. Loading
     // sections above it renders once at the old scroll offset before the
     // offset is corrected; unmounting the focused row there would drop the
-    // caret (ADR 0070).
+    // caret.
     rangeExtractor: (range) => {
       const indexes = defaultRangeExtractor(range);
       // Only a stream needs this; outside one a focused row scrolled out of
@@ -1420,7 +1420,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // eslint-disable-next-line react-doctor/exhaustive-deps
   }, []);
 
-  // --- View stream behavior (ADR 0070) ---------------------------------------
+  // --- View stream behavior ---------------------------------------
   // Event-time reads go through refs, like the commands: the scroll listener
   // and bridges stay mounted across renders.
   const itemsRef = useRef(items);
@@ -2026,7 +2026,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       setExpanded((prev) => new Set(prev).add(section));
   };
 
-  // First keystroke in an empty section starts it (ADR 0070 decision 3): a
+  // First keystroke in an empty section starts it: a
   // section with a node gains its first child; one without is created with
   // its seeded entry line. The typed text moves into the new row, and the
   // caret follows it.
@@ -2353,21 +2353,21 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         >
           {/* Mobile-only keyboard-anchored action strip. Mounts only on a coarse
             pointer and only while a bullet is focused (both gated inside the
-            component), so on desktop this renders nothing. ADR 0030. */}
+            component), so on desktop this renders nothing. */}
           <MobileActionsBar
             actions={mobileBarActions}
             formatActions={selectionFormatActions}
             findFocusedId={findFocusedId}
           />
 
-          {/* Desktop-only formatting toolbar over a text selection (ADR 0036).
+          {/* Desktop-only formatting toolbar over a text selection.
             Gates itself on a fine pointer + a single-span selection, so it
             renders nothing on touch or when nothing is selected. */}
           <SelectionFormatToolbar actions={selectionFormatActions} />
 
           {overlayNode}
 
-          {/* Tier-3 side panel host (ADR 0031). A plugin (or the node-decoration
+          {/* Tier-3 side panel host. A plugin (or the node-decoration
             overflow affordance) opens rich, contained UI here via ctx.openPanel;
             the Sheet owns the backdrop + dismiss so it can't crowd the outline. */}
           <Sheet
@@ -2415,7 +2415,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
                       commands.onMoveFocus(zoomedNode.id, "down")
                     }
                   />
-                  {/* "{n} backlinks" under the title (ADR 0032) -- core chrome in
+                  {/* "{n} backlinks" under the title -- core chrome in
                     the mirror-badge family; renders nothing at zero. */}
                   <Backlinks nodeId={zoomedNode.id} />
                 </>
@@ -2573,7 +2573,7 @@ function useBootstrapOutline() {
 interface OutlineFocus {
   /** row key -> contentEditable span. Keyed by the render ADDRESS (row.key), not
    *  the bare id, so a source descendant windowed under two mirrors keeps two
-   *  distinct spans (ADR 0022); key === id for every mirror-free row, so titles
+   *  distinct spans; key === id for every mirror-free row, so titles
    *  and list items still register uniformly (the zoomed title registers under
    *  rootId, which is its own key). */
   refs: Map<string, HTMLSpanElement | null>;
@@ -2594,7 +2594,7 @@ interface OutlineFocus {
  * Focus plumbing for the editor: the id->span registry, the after-render focus/
  * flash pass, and undo/redo (which restore focus to the node the undone action
  * left it on). Split out of OutlineEditor so the body stays readable; the refs
- * are returned so the command closures and drag can write them. See ADR 0014.
+ * are returned so the command closures and drag can write them.
  */
 function useOutlineFocus(): OutlineFocus {
   // The refs registry: a stable, mutable id->span Map. useState's lazy
@@ -2607,7 +2607,7 @@ function useOutlineFocus(): OutlineFocus {
   const [refs] = useState(() => new Map<string, HTMLSpanElement | null>());
   // `refs` is a stable useState Map (never replaced), so listing it keeps this
   // callback's identity stable -- registerRef is a prop on every memoized
-  // OutlineRow, so it MUST stay referentially stable (ADR 0014).
+  // OutlineRow, so it MUST stay referentially stable.
   const registerRef = useCallback(
     (id: string, el: HTMLSpanElement | null) => {
       if (el) refs.set(id, el);
@@ -2624,14 +2624,14 @@ function useOutlineFocus(): OutlineFocus {
   // editor), not here. It must run after EVERY tree change -- including a nested
   // reparent that leaves the shell's own slices unchanged, and a text undo (no
   // structural change, but pendingFocus is set) -- and the shell no longer
-  // re-renders on every change now that it reads narrow slices (ADR 0014). So
+  // re-renders on every change now that it reads narrow slices. So
   // the pass subscribes to the whole tree itself, in a null component that's
   // cheap to re-render per change.
 
   // The currently-focused bullet's row KEY, by reverse-looking-up the registry
   // (covers list items and the zoomed title). The registry is keyed by row.key,
   // so this returns the focused row's address -- equal to the node id for every
-  // mirror-free row, and the path address for a row inside a mirror (ADR 0022).
+  // mirror-free row, and the path address for a row inside a mirror.
   // Null when focus is outside the outline.
   const findFocusedId = useCallback((): string | null => {
     const active = document.activeElement;
@@ -2687,7 +2687,7 @@ function useOutlineFocus(): OutlineFocus {
  * no-op effect whenever nothing is pending (the common keystroke case).
  *
  * Why a dedicated component: the editor shell reads narrow slices and no longer
- * re-renders on every change (ADR 0014), so a focus pass hung on the shell's
+ * re-renders on every change, so a focus pass hung on the shell's
  * render would miss a nested reparent (top level unchanged) or a text undo
  * (no structural change, but pendingFocus is set). Owning its own whole-tree
  * subscription keeps the pass correct without re-rendering the expensive shell.
@@ -2947,7 +2947,7 @@ function useZoomNavigation({
 }
 
 /**
- * Facade for the mobile actions bar (ADR 0030): the existing per-bullet commands
+ * Facade for the mobile actions bar: the existing per-bullet commands
  * (+ undo/redo) re-exposed as zero-arg methods, each resolving the focused bullet
  * through `findFocusedId()`. The bar's buttons preventDefault on pointerdown so
  * the contentEditable stays focused, which guarantees `findFocusedId()` is
@@ -3022,8 +3022,7 @@ function useMobileBarActions({
 }
 
 /**
- * Zero-arg command surface for the desktop selection formatting toolbar (ADR
- * 0036), the fine-pointer twin of useMobileBarActions. Resolves the focused
+ * Zero-arg command surface for the desktop selection formatting toolbar, the fine-pointer twin of useMobileBarActions. Resolves the focused
  * (mirror-aware) content node internally and routes into the SAME
  * emphasis/highlight/link paths the keyboard uses — no new mutation path. The
  * link action reuses the links plugin's `/link` CommandSpec, so it's absent when
@@ -3077,7 +3076,7 @@ interface NodeCommandsArgs {
   pendingFocusAtStart: RefObject<boolean>;
   pendingFlash: RefObject<string | null>;
   /** Reverse-lookup of the focused row's key (stable). Caret nav walks from this
-   *  so it addresses the right instance inside a mirror (ADR 0022). */
+   *  so it addresses the right instance inside a mirror. */
   findFocusedId: () => string | null;
   /** Keep this row through an active filter before its queued focus lands,
    *  such as a row Enter creates or Tab moves to a new render key. */
@@ -3090,7 +3089,7 @@ interface NodeCommandsArgs {
 /**
  * The per-bullet command set, handed to every OutlineRow. Stable identity
  * (a prop on every memoized node) because every live value it needs is read
- * through a ref or is itself stable. See ADR 0014.
+ * through a ref or is itself stable.
  */
 function useNodeCommands({
   refs,
@@ -3137,8 +3136,8 @@ function useNodeCommands({
               } | null => {
                 // Address the row by its render KEY, not the bare id the keymap passes:
                 // inside a mirror the keymap hands over the CONTENT id, so only the
-                // focused span's key resolves the right instance (ADR 0022, 2b/2c). The
-                // field split (ADR 0022): position (sibling/parent) is LOCAL to the
+                // focused span's key resolves the right instance. The
+                // field split: position (sibling/parent) is LOCAL to the
                 // instance; text + children are the SOURCE's content.
                 const mirrorsOn = isMirrorsEnabled();
                 const activeKey = findFocusedId() ?? id;
@@ -3153,7 +3152,7 @@ function useNodeCommands({
                 if (!content) return null;
                 const isMirrorRow = contentId !== instanceId;
                 // A quote carries its `> ` marker to the row Enter creates, so
-                // one Backspace turns that row back into a bullet (ADR 0079).
+                // one Backspace turns that row back into a bullet.
                 const carry =
                   content.kind !== "embed" && isQuoteText(content.text)
                     ? QUOTE_MARKER
@@ -3183,7 +3182,7 @@ function useNodeCommands({
                 )
                   return null;
                 // Enter on an empty quote never reaches here: the row keymap
-                // unquotes it in place (ADR 0079).
+                // unquotes it in place.
                 capture(idx, activeKey, null, { label: "create" });
                 // Caret at the very START of a bullet that HAS text: this is not a
                 // split, it's "make room above". The edited node keeps its id, its
@@ -3193,7 +3192,7 @@ function useNodeCommands({
                 // identity out from under every bookmark / [[link]] / mirror / daily
                 // mapping pointing at it.) Checked BEFORE the mirror redirect: this
                 // arm writes nothing to the source and positions the new node beside
-                // the INSTANCE, which is the local-position side (ADR 0022).
+                // the INSTANCE, which is the local-position side.
                 // For a quote, "the start" is anywhere up to the end of its
                 // marker, and the new row above is an empty quote.
                 if (
@@ -3217,7 +3216,7 @@ function useNodeCommands({
                   // deliberate divergence from Workflowy, which parks the caret in
                   // the new line: every other arm only moves the caret when it moved
                   // the text.) Still routed through pendingFocus because the row
-                  // shifts position in the flat windowed list (ADR 0019).
+                  // shifts position in the flat windowed list.
                   return {
                     instanceId,
                     activeKey,
@@ -3228,7 +3227,7 @@ function useNodeCommands({
                 // On a mirror's OWN row, Enter never moves text off the source -- the
                 // text is the source's content, so a split would either desync every
                 // instance or strand the tail on a local node. Treat it as the empty-
-                // tail case: add a node, leave the source text whole (ADR 0022, 2c).
+                // tail case: add a node, leave the source text whole.
                 const caretAtEnd =
                   isMirrorRow || content.kind === "embed" || after.length === 0;
                 // Pressing Enter at the end of an open (expanded, has-children) bullet
@@ -3306,7 +3305,7 @@ function useNodeCommands({
         onIndent: (id) => {
           const plan = runStructural(
             (): { instanceId: string; activeKey: string } | null => {
-              // Indent reorders the INSTANCE (position is local, ADR 0022). Inside a
+              // Indent reorders the INSTANCE (position is local). Inside a
               // mirror the windowed children are real source nodes, so this restructures
               // the source and shows in every instance; on a mirror's own row it moves
               // that mirror, not the source. Address by the focused row's key (the
@@ -3362,7 +3361,7 @@ function useNodeCommands({
         onMoveUp: (id) => {
           const plan = runStructural(
             (): { instanceId: string; activeKey: string } | null => {
-              // Move reorders the INSTANCE (position is local, ADR 0022); address by
+              // Move reorders the INSTANCE (position is local); address by
               // the focused key so a mirror moves itself, not its source.
               const activeKey = findFocusedId() ?? id;
               const instanceId = instanceIdForKey(activeKey);
@@ -3385,7 +3384,7 @@ function useNodeCommands({
             pendingFocus.current = key;
             pendingFlash.current = key;
             retainFilterKey(key);
-            // Spotlight (ADR 0060): a move-up reuses the DOM span, so focus
+            // Spotlight: a move-up reuses the DOM span, so focus
             // never leaves and the focusin centering never fires. Center the
             // moved row explicitly, two frames out.
             centerAfterMutation(() => refs.get(key) ?? null);
@@ -3439,7 +3438,7 @@ function useNodeCommands({
         },
 
         onDeleteNode: (id, onApplied) => {
-          // Delete the INSTANCE (position is local, ADR 0022): backspacing a
+          // Delete the INSTANCE (position is local): backspacing a
           // mirror's own row removes that mirror, never its source (which would
           // strand the other instances -- promote-on-source-delete is Stage 3).
           // Prefer the explicit target when it names a live node (Cmd+K / slash
@@ -3584,7 +3583,7 @@ function useNodeCommands({
               capture(idx, activeKey, null, { label: "delete" });
               removeNode(idx, plan.targetId);
               // The row keeps its identity but SHIFTS in the flat windowed list,
-              // so focus is re-claimed rather than assumed (ADR 0019) -- with the
+              // so focus is re-claimed rather than assumed -- with the
               // caret put back where the user left it, at the start.
               setPendingCaretOffset(activeKey, 0);
               pendingFocus.current = activeKey;
@@ -3620,7 +3619,7 @@ function useNodeCommands({
             });
             // The seam is neither the start nor the end of the target, so it
             // rides the one-shot offset carrier markdown paste already built
-            // (ADR 0044) -- consumed by whichever claim site focuses the row.
+            // -- consumed by whichever claim site focuses the row.
             setPendingCaretOffset(plan.targetKey, plan.seamOffset);
             pendingFocus.current = plan.targetKey;
           });
@@ -3633,7 +3632,7 @@ function useNodeCommands({
           // through its whole subtree). This funnel catches every completion path
           // (Mod+Enter / Mod+D on a bullet OR the zoomed title, the todos
           // checkbox, the selection's Complete). Un-marking (completed=false) is
-          // always allowed. See ADR 0015. Many ids land as one undo step.
+          // always allowed. Many ids land as one undo step.
           const idx = getTreeIndex();
           const single = Predicate.isString(ids);
           // A mirror row's done state is its source's (single callers already
@@ -3736,7 +3735,7 @@ function useNodeCommands({
           }),
 
         // Same picker in mirror mode; a pick creates a live mirror under the
-        // chosen destination instead of reparenting (ADR 0022).
+        // chosen destination instead of reparenting.
         onRequestMirror: (id, onApplied) =>
           openMoveDialog(id, "mirror", (_picked, changed) => {
             if (changed) onApplied?.();
@@ -3779,8 +3778,8 @@ function useNodeCommands({
         onToggleCollapsed: (id, collapsed) => {
           toggleCollapsed(id, collapsed);
           if (collapsed) learn("fold");
-          // The windowed list toggles instantly (ADR 0019 dropped the reveal
-          // animation), so flash the toggled row to signal something happened --
+          // The windowed list toggles instantly without a reveal
+          // animation, so flash the toggled row to signal something happened --
           // the same "acted-upon" pulse a move gives. See flash-node.ts.
           flashRow(rowOf(id));
         },
@@ -3792,7 +3791,7 @@ function useNodeCommands({
           // a mirror-free row findFocusedId() === id, so this is unchanged. Fall
           // back to the passed id when focus is somehow outside the registry.
           const from = findFocusedId() ?? id;
-          // A view stream walks its rendered list, across sections (ADR 0070).
+          // A view stream walks its rendered list, across sections.
           const crossed = streamNeighbor(from, direction);
           const target =
             crossed !== undefined
@@ -3841,8 +3840,8 @@ function useNodeCommands({
         },
       };
     },
-    // commands MUST keep stable identity (a prop on every memoized OutlineRow,
-    // ADR 0014). The live tree is read via getTreeIndex() and the live view
+    // commands MUST keep stable identity (a prop on every memoized OutlineRow).
+    // The live tree is read via getTreeIndex() and the live view
     // state via getViewRootId()/getViewIsHidden() (view-state.ts) at call time,
     // and the remaining live values through refs (refs/pendingFocus/...), so the
     // only real deps are the four stable callbacks; the module getters and the
@@ -3871,7 +3870,7 @@ function planStreamOpening(
 }
 
 /**
- * A view stream section's title (ADR 0070): the zoomed title, rendered as a
+ * A view stream section's title: the zoomed title, rendered as a
  * list item, so every section reads like its own zoom view. ArrowUp on its
  * first line continues into the previous section.
  */
@@ -3946,9 +3945,9 @@ function ZoomedTitle({
   onAddChild: () => void;
   onArrowDown: () => void;
   /** ArrowUp on the title's first line. Only a view stream has something
-   *  above a title (the previous section, ADR 0070). */
+   *  above a title (the previous section). */
   onArrowUp?: () => void;
-  /** Hand the caret to the seam bullet a structural paste created (ADR 0044). */
+  /** Hand the caret to the seam bullet a structural paste created. */
   setPendingFocus: (key: string, offset: number) => void;
 }) {
   const mirrorsOn = isMirrorsEnabled();
@@ -3967,14 +3966,13 @@ function ZoomedTitle({
   const { slotsByPosition } = usePluginChrome();
   // The protection rules (no delete/blank/to-do/complete) apply to the zoomed
   // node just as on a list bullet, so it wears the same indicator when zoomed.
-  // Reactive: a plugin's protection can load async (mirrors OutlineRow). See
-  // ADR 0015.
+  // Reactive: a plugin's protection can load async (mirrors OutlineRow).
+  //
   const protectedNode = useIsProtected(node.id);
   const protection = protectedNode ? getProtection(node.id) : null;
   const locked = useIsLocked(node.id);
 
-  // Mirror "appears in N places" badge on the zoomed title too (ADR 0022, slice
-  // 1d), so a mirrored node shows the chrome whether it's a list bullet or the
+  // Mirror "appears in N places" badge on the zoomed title too, so a mirrored node shows the chrome whether it's a list bullet or the
   // page title. Session-fixed flag -> no reactive work when mirrors are off.
   const mirrorCount = useMirrorCount(node.id, mirrorsOn);
   const ordinal = useNodeOrdinal(instance.id);
@@ -3988,8 +3986,7 @@ function ZoomedTitle({
     ...(slotsByPosition.get("title:before-text") ?? []),
     {
       // A zoomed paragraph or quote keeps its signifier -- muted and
-      // non-interactive, since the title has nothing to zoom into (ADR 0045,
-      // ADR 0079).
+      // non-interactive, since the title has nothing to zoom into.
       id: "core:kind-mark",
       position: "title:before-text",
       render: () => (
@@ -4065,7 +4062,7 @@ function ZoomedTitle({
     onTextChange,
   });
 
-  // Backspace at or inside a quote's `> ` unquotes the title (ADR 0079).
+  // Backspace at or inside a quote's `> ` unquotes the title.
   useQuoteMarkerBackspace(ref, onTextChange);
 
   // Title shortcuts, scoped to the title's own contentEditable. Enter adds a
@@ -4162,7 +4159,7 @@ function ZoomedTitle({
                 getCtx,
                 onTextChange,
                 {
-                  // THE exception (ADR 0044): the title's siblings live outside the
+                  // THE exception: the title's siblings live outside the
                   // view, so inserting one would make it vanish. Remaining pasted
                   // roots become the title's prepended children instead.
                   placement: "child-prepend",
@@ -4181,7 +4178,7 @@ function ZoomedTitle({
               if (next !== null) syncedRef.current = next;
             }}
             // Copy/cut hand back the markdown SOURCE (a folded link's rendered
-            // text drops the url half). See copySourceSelection (ADR 0005).
+            // text drops the url half). See copySourceSelection.
             onCopy={(e) => copySourceSelection(e, e.currentTarget)}
             onCut={(e) => {
               const el = e.currentTarget;
@@ -4190,7 +4187,7 @@ function ZoomedTitle({
             }}
             onFocus={(e) => {
               if (e.target !== e.currentTarget) return;
-              // Caret and node selection are mutually exclusive (ADR 0018): focusing
+              // Caret and node selection are mutually exclusive: focusing
               // the title leaves selection mode.
               clearSelection();
               const el = e.currentTarget;
@@ -4232,7 +4229,7 @@ function ZoomedTitle({
           />
         </span>
         {/* Trailing decoration zone for the zoomed title (Seam F
-          `title:after-text`, ADR 0031) -- mirrors OutlineRow's `row:after-text`
+          `title:after-text`) -- mirrors OutlineRow's `row:after-text`
           so the two render paths can't drift. Dormant until a trailing slot
           registers. */}
         <NodeDecorations
@@ -4264,7 +4261,7 @@ function BreadcrumbTrail({
   const renderGlassBreadcrumb = useContext(MobileBreadcrumb);
   const earlier = trail.slice(0, -2);
 
-  // Narrow screens (ADR 0076): Back to the direct parent plus an ancestor menu.
+  // Narrow screens: Back to the direct parent plus an ancestor menu.
   // The focused node itself is the page title right below, so it is dropped.
   if (isMobile) {
     if (!renderGlassBreadcrumb) return null;
@@ -4403,7 +4400,7 @@ function CollapsedCrumbs({
   rootId: string;
   onNavigate: (toRootId: string | null, pivot: string) => void;
   /** Narrow screens: the phone toolbar's trigger. Without a Home crumb beside
-   *  it, the menu lists Home first (ADR 0076). */
+   *  it, the menu lists Home first. */
   trigger?: ReactElement<ComponentProps<"button">>;
 }) {
   const menu = (
@@ -4470,7 +4467,7 @@ function prefersReducedMotion(): boolean {
 // viewport x the user left at, on the line nearest the side they're entering
 // from (top line coming down, bottom line coming up). The browser already laid
 // the text out, so we ask it which character sits under that point via
-// caretPositionFromPoint -- no text-measurement library needed. See ADR 0008.
+// caretPositionFromPoint -- no text-measurement library needed.
 function placeCaretAtColumn(
   el: HTMLElement,
   direction: "up" | "down",

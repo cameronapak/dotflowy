@@ -1,7 +1,7 @@
-// Tags plugin (ADR 0001). `#tag` as a plugin. Seam A: the chip render. Seam B:
+// Tags plugin. `#tag` as a plugin. Seam A: the chip render. Seam B:
 // the delegated chip click -> filter and right-click -> color picker. Seam H:
 // `#` autocomplete. The `?q=` filter itself is CORE now (the query grammar +
-// Find and the applied-filter pill, ADR 0047 §6 and 0089) -- this plugin only contributes
+// Find and the applied-filter pill, in core) -- this plugin only contributes
 // `#tag` terms to it (chip click, `toggleTagFilter`) and the `#`-token
 // predicate; the pure tag layer (parse/normalize/collect) stays in
 // src/data/tags.ts and the color side-collection in src/data/tag-colors.ts
@@ -101,7 +101,7 @@ export default definePlugin({
   // Seam B: a chip click toggles the tag in the filter; a chip's mousedown
   // blocks the editing caret (it's inside contentEditable); right-click on a
   // chip opens the color picker. (The old filter-pill recolor died with the
-  // pills, amended ADR 0047 §6 -- inline chip recolor stays.)
+  // pills -- inline chip recolor stays.)
   interactions: [
     {
       selector: ".tag[data-tag]",
@@ -117,7 +117,7 @@ export default definePlugin({
     },
   ],
 
-  // The `?q=` filter is CORE (ADR 0047): the query grammar parses `#tag` terms,
+  // The `?q=` filter is CORE: the query grammar parses `#tag` terms,
   // the tag PREDICATE (exact `#tag` equality) is a native parser term, and the
   // applied-filter pill is core subheader chrome (`query-filter`).
   // This plugin no longer owns a Seam-G `buildFilter` or the subheader slot; it

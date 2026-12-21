@@ -10,7 +10,7 @@ import type { Node } from "./tree";
  * depending on this render -- exactly as {@link getTreeIndex} does for the tree
  * itself (tree-store.ts). Keeping these out of the closures' deps is what lets
  * `commands` keep its identity across renders, a prop on every memoized
- * OutlineRow (see docs/adr/0004-localized-rendering-via-the-tree-store.md).
+ * OutlineRow.
  *
  * Two read paths for the same value:
  *  - **Render reads** use the React value directly (the `rootId` prop, the
@@ -26,7 +26,7 @@ import type { Node } from "./tree";
  */
 
 let rootId: string | null = null;
-// In a view stream (ADR 0070) every section is its own root for commands: the
+// In a view stream every section is its own root for commands: the
 // section holding the caret or pointer. Null outside a stream.
 let sectionRootId: string | null = null;
 let isHidden: (node: Node) => boolean = () => false;
@@ -40,7 +40,7 @@ export function getViewRootId(): string | null {
 }
 
 /**
- * Point event-time commands at one section of a view stream (ADR 0070). Each
+ * Point event-time commands at one section of a view stream. Each
  * section is a zoom root of its own, so outdent limits, sibling ranges, drag
  * targets, and the caret walk all read the section the user is working in.
  * Pass null to fall back to the route's zoom root.
@@ -55,11 +55,11 @@ export function getViewIsHidden(): (node: Node) => boolean {
   return isHidden;
 }
 
-/** The active `?q=` query filter's pruned set (ADR 0047), read live OUTSIDE render. Null
+/** The active `?q=` query filter's pruned set, read live OUTSIDE render. Null
  *  when no filter is on. Event-time readers: the caret/focus walks (arrow nav,
  *  delete-focus, selection caret exits -- they must hand back RENDERED rows,
- *  ADR 0047 amendment) and the markdown paste, which must know whether what it
- *  just inserted actually landed on screen (ADR 0044: a paste never mutates
+ *  amendment) and the markdown paste, which must know whether what it
+ *  just inserted actually landed on screen (a paste never mutates
  *  view state, so it discloses instead). */
 export function getViewFilter(): QueryFilter | null {
   return filter;

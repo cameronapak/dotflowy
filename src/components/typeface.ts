@@ -1,4 +1,4 @@
-// The Allo font experiment (ADR 0104). The account holds both the switch and
+// The Allo font experiment. The account holds both the switch and
 // the knobs, so every device shows the same Allo. localStorage caches the last
 // known value so first paint uses it before the account loads, and <html>
 // carries it as a class plus CSS variables that styles.css reads.

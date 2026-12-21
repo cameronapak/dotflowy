@@ -874,8 +874,8 @@ function DataSection() {
   );
 }
 
-/** Daily notes options (ADR 0070). Week start stays available while Daily notes
- *  is off (ADR 0068); the presentation options are disabled until it is on.
+/** Daily notes options. Week start stays available while Daily notes
+ *  is off; the presentation options are disabled until it is on.
  *  Account-wide and optimistic; a failed save rolls back and says so. */
 function useDailyOptions() {
   const preferences = useEditorFeatures();
@@ -965,8 +965,8 @@ function DailyNotesOptions() {
   );
 }
 
-/** Embeds' one option: account-wide consent to contact providers (ADR 0064,
- *  October 8 amendment). It stays switchable while Embeds is off so a
+/** Embeds' one option: account-wide consent to contact providers.
+ *  It stays switchable while Embeds is off so a
  *  revocation is always reachable. */
 function ExternalEmbedsOption() {
   const preferences = useEditorFeatures();
@@ -1170,7 +1170,7 @@ function PluginsSection() {
 }
 
 /** A theme's swatch: a preset's page and primary, or a custom theme's first
- *  and second colors (ADR 0088). */
+ *  and second colors. */
 function ThemeSwatch({ id }: { id: ColorThemeId }) {
   const seed = parseCustomTheme(id);
   let background: string;
@@ -1233,7 +1233,7 @@ function AppearanceSection() {
     <div id="appearance">
       <Section title="Appearance">
         <RowGroup>
-          {/* The color theme (ADR 0082): one row like Mode, with the choices
+          {/* The color theme: one row like Mode, with the choices
             in a menu (a sheet on narrow screens). */}
           <div className="flex flex-col gap-3 bg-card px-4 py-3">
             <div className="flex items-center justify-between gap-4">
@@ -1280,7 +1280,7 @@ function AppearanceSection() {
                     ))}
                     <ResponsiveMenuSeparator />
                     {/* One custom slot that reopens this device's last custom
-                      theme (ADR 0088). */}
+                      theme. */}
                     <ResponsiveMenuRadioItem
                       value={customTheme}
                       aria-label={`Custom, ${colorThemeLabel(customTheme)}${
@@ -1466,7 +1466,7 @@ const experimentIds = [
 
 /** Opt-in features that are still being tested. The switch is a synced
  *  discovery gate, not authorization: the server still checks the plan, and an
- *  existing connection keeps working until it is disconnected (ADR 0097). */
+ *  existing connection keeps working until it is disconnected. */
 function ExperimentsSection({ plan }: { plan: PlanName | null }) {
   const hash = useLocation({ select: (location) => location.hash });
   const { preferences, disabled, save } = useDailyOptions();

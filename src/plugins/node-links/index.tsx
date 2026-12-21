@@ -1,4 +1,4 @@
-// Node links plugin (ADR 0032). A `[[nodeId]]` token in `node.text` renders as
+// Node links plugin. A `[[nodeId]]` token in `node.text` renders as
 // a chip showing the TARGET's live text; click zooms to it. Seam A (widget
 // token -- the live label needs a subscribing component, see chip.tsx) + Seam B
 // (delegated click -> zoom) + Seam H (the `[[` picker). The pure grammar +
@@ -22,7 +22,7 @@ import {
   NODE_LINK_PATTERN,
 } from "../../data/node-links";
 import { pickerDateSuggestions } from "../../data/parse-go-to-date";
-// Bounded exemption (ADR 0038/0057): suppress the mapped day uuid row when a
+// Bounded exemption: suppress the mapped day uuid row when a
 // date suggestion wins. Identity lookup only — not get-or-create; not a seam.
 import { getMappedId } from "../daily/daily-index";
 import {
@@ -52,7 +52,7 @@ function linkWidget(tok: string): WidgetEl {
 // query -- the replaced span is then exactly `[[<typed>`. Entries strip that
 // leading `[` before searching. Unlike tags, the typed query MAY contain
 // spaces (node text is multi-word); the menu still dies naturally when nothing
-// matches (openWhenEmpty stays false -- ADR 0032: no create-on-no-match), when
+// matches (openWhenEmpty stays false: no create-on-no-match), when
 // a `]` lands (the token closed or was abandoned), or past a sane length.
 function linkMenuMatch(before: string): MenuTrigger | null {
   const triggerIndex = before.lastIndexOf("[[");
@@ -103,7 +103,7 @@ function linkPickerEntries(
   ctx: PluginContext,
 ): MenuEntry[] {
   const q = raw.toLowerCase();
-  // Date entries fold INTO this picker (ADR 0038) -- the menu engine's
+  // Date entries fold INTO this picker -- the menu engine's
   // dispatch is first-match-wins on the trigger, so a second `[[` menu
   // would shadow. Relatives + ISO + gated NL chrono live in
   // `pickerDateSuggestions` (client-only; date-links stays Worker-safe).
@@ -216,7 +216,7 @@ export default definePlugin({
       // link's. Before code (10) so a link pasted into a bullet wins over a
       // stray backtick span. An atom (data-src) but NOT folding -- it never
       // reveals raw source on caret proximity (the interior is an opaque id;
-      // revealing it is noise, not editing power -- ADR 0032). Backspace
+      // revealing it is noise, not editing power). Backspace
       // deletes the whole token; that's the unlink story.
       precedence: 5,
       component: NodeLinkChip,
@@ -247,7 +247,7 @@ export default definePlugin({
   // recent-first so an empty `[[` offers what you touched last. Excludes the
   // node being edited (no self-link from the picker), mirror instances (link
   // the source -- instances share its content), and blank nodes. No create row:
-  // link creation requires an existing target (ADR 0032). `@` opens the same
+  // link creation requires an existing target. `@` opens the same
   // picker and inserts the same tokens; only its empty state differs.
   menus: [
     {

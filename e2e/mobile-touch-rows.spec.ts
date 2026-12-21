@@ -7,7 +7,7 @@ import {
   text,
 } from "./fixtures";
 
-// Coarse-pointer tap-to-edit (ADR 0029) uses mobile emulation, not a
+// Coarse-pointer tap-to-edit uses mobile emulation, not a
 // synthetic class, so the same pointer media query as on touch devices runs.
 test.use({
   hasTouch: true,

@@ -1,5 +1,5 @@
 // Shared inline decoration for contentEditable bullet/title text. The tokens
-// themselves (`code` runs, #tags, rich links) are PLUGIN-CONTRIBUTED (ADR 0001):
+// themselves (`code` runs, #tags, rich links) are PLUGIN-CONTRIBUTED:
 // each registers a regex fragment + a declarative `render` in src/plugins/, and
 // the registry composes them into one combined regex + dispatch (registry.ts).
 // This file owns only the generic machinery -- the one decorate pass, escaping
@@ -16,12 +16,12 @@
 // and rendered text have identical length. FOLDING tokens (links, inline code,
 // emphasis) are the exception: each folds to a shorter atomic widget unless the
 // caret is within/adjacent, when it reveals its markers as real, walk-through
-// text -- a link's `[label](✎)` (ADR 0005's bracket reveal, only the bare url
+// text -- a link's `[label](✎)` (bracket reveal, only the bare url
 // stays an atom), or code/emphasis's dimmed `` ` ``/`*` markers flanking the
-// styled run (ADR 0025). An atom carries its full source in `data-src` (+
+// styled run. An atom carries its full source in `data-src` (+
 // `data-src-len`) and `contenteditable="false"`; the caret helpers below count
 // it off `data-src` generically, so every consumer keeps speaking source
-// offsets -- with no per-token special-casing (the unlock in ADR 0001 D6).
+// offsets -- with no per-token special-casing.
 
 import { useEffect, type RefObject } from "react";
 
@@ -51,7 +51,7 @@ export function useEditorFeatureDecoration(
   }, [bible, daily, ready, ref, composing]);
 }
 
-/** True for a widget descriptor (Seam A's React mode -- ADR 0006) vs an `El`. */
+/** True for a widget descriptor (Seam A's React mode) vs an `El`. */
 function isWidgetEl(el: El | WidgetEl): el is WidgetEl {
   // SAFETY: typeof "object" rules out the El string form, leaving WidgetEl
   return typeof el === "object" && (el as WidgetEl).kind === "widget";
@@ -80,7 +80,6 @@ const renderCache = new WeakMap<HTMLElement, string>();
 // you can arrow/click in from either edge); otherwise it FOLDS to a clean <a>.
 // A selection also keeps tokens containing either interior endpoint revealed,
 // so restoring the range cannot snap that endpoint to an atom's edge.
-// See ADR 0005 (per-link reveal) and ADR 0025 (emphasis/code folding).
 function inlineMarkupElements(
   text: string,
   revealOffset: number | null,
@@ -97,7 +96,7 @@ function inlineMarkupElements(
     const end = start + tok.length;
     children.push(text.slice(last, localStart));
     // The plugin that owns this token returns a declarative descriptor; the
-    // core escapes + serializes it, so a plugin never hands us raw HTML (D6).
+    // core escapes + serializes it, so a plugin never hands us raw HTML.
     // Keep an interior selection endpoint addressable as real text. Endpoints
     // at atom boundaries need no reveal; a range can still select a whole atom.
     const endpoint =
@@ -153,7 +152,7 @@ function serializeEl(el: El | WidgetEl): string {
   return out;
 }
 
-// Serialize a widget descriptor to the `<dotflowy-widget>` atom (ADR 0006). The
+// Serialize a widget descriptor to the `<dotflowy-widget>` atom. The
 // core owns the atom contract -- `data-src` (+ `data-src-len`) and
 // `contenteditable="false"` make `readSource`/the caret math treat it as one
 // opaque unit (isAtom keys on `data-src`), exactly like a folded link. The
@@ -194,7 +193,7 @@ function escapeHtml(s: string): string {
 // True for an ATOMIC folding-token widget -- any element carrying its full
 // source in `data-src` (a folded link, code, or emphasis run). Keyed on
 // `data-src` alone, not on "link", so the caret math is generic over folding
-// tokens (ADR 0001 D6). Non-folding tokens (#tags), a revealed run's markers,
+// tokens. Non-folding tokens (#tags), a revealed run's markers,
 // and revealed links carry no data-src, so they read back 1:1 as plain text.
 function isAtom(node: Node): node is HTMLElement {
   // SAFETY: nodeType === 1 means the node is an Element, rendered here as HTMLElement
@@ -221,7 +220,7 @@ let markedAtom: HTMLElement | null = null;
 // onInput/onCompositionEnd/paste read through this instead: walk the tree
 // emitting `data-src` for atoms (folded links/code/emphasis, a revealed link's
 // url chip) and textContent for everything else (a revealed run's markers +
-// interior, and #tags, are all 1:1 with their source). See ADR 0005 / ADR 0025.
+// interior, and #tags, are all 1:1 with their source).
 export function readSource(el: HTMLElement): string {
   let out = "";
   const visit = (node: Node) => {
@@ -588,7 +587,7 @@ function domPointAt(
 }
 
 // Select the SOURCE range `[start, end]` within `el` (start === end collapses to
-// a caret). The selection toolbar (ADR 0036) re-selects the just-wrapped
+// a caret). The selection toolbar re-selects the just-wrapped
 // interior so a re-press toggles it back off and the button stays lit; unlike
 // setCaretOffset it addresses two points, one per edge.
 export function setSelectionOffsets(
@@ -626,7 +625,7 @@ function placeAtWidget(widget: HTMLElement, side: "before" | "after"): void {
 // caret is revealed (and others fold). Cheap by design -- it bails on a
 // link-free line, and decorate()'s render cache makes a move within the same
 // active link a no-op. `paused` suspends it during IME composition. Returns a
-// cleanup to call on blur. See ADR 0005 (per-link reveal).
+// cleanup to call on blur.
 export function watchCaretReveal(
   el: HTMLElement,
   paused: () => boolean,
@@ -652,7 +651,7 @@ export function watchCaretReveal(
 // layout (caret at the true end); we then re-read the source offset, reveal, and
 // restore the caret. No-op if focus left before the frame. The selectionchange
 // watcher already covers a click; this is the belt for a focus that emits no
-// selectionchange (e.g. a programmatic el.focus()). See ADR 0005.
+// selectionchange (e.g. a programmatic el.focus()).
 //
 // The text is re-read from the DOM AT FRAME TIME (readSource), never captured
 // at focus time: a synchronous edit landing between the focus and the frame

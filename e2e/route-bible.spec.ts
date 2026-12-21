@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Route Bible plugin (ADR 0026): a Scripture reference in node.text renders as a
+// Route Bible plugin: a Scripture reference in node.text renders as a
 // non-folding chip (Seam A) that opens a passage edit popover on click (Seam B).
 // Detection is liberal-regex-PROPOSES / grab-bcv-parser-DISPOSES, so a valid
 // reference chips and a non-reference falls through to plain text. Unlike a rich
@@ -17,7 +17,7 @@ import {
 const text = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"] > .outline-row .node-text`);
 
-// The chip is the `<dotflowy-widget>` atom carrying data-bible-ref (ADR 0028).
+// The chip is the `<dotflowy-widget>` atom carrying data-bible-ref.
 const chip = (page: Page, id: string) =>
   text(page, id).locator("[data-bible-ref]");
 
@@ -122,7 +122,7 @@ test("verse, chapter and multiple references chip independently; non-references 
     "https://route.bible/jhn.3.16?src=dotflowy",
   );
 
-  // The chip is a real-TSX atomic widget (ADR 0028): the `<dotflowy-widget>`
+  // The chip is a real-TSX atomic widget: the `<dotflowy-widget>`
   // custom element mounted BibleChip, so its lucide icons (the book + the
   // external-link SVGs) are present -- proof the React root rendered inside the
   // atom, not a serialized El string.

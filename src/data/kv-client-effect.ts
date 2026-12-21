@@ -9,7 +9,6 @@ import { transportRetries, withRequestBudget } from "./request-policy";
  * kv-api.ts (kvFetch/kvPut/kvDelete run these programs through `runPromise`, so
  * the TanStack DB mutation path keeps its throw contract) and `claimMapping`
  * (daily-index.ts), which only adopts a validated claim winner.
- * See docs/adr/0012-effect-replaces-errore.md.
  *
  * Design notes (Effect v4):
  *  - Domain errors are tagged classes via `Data.TaggedError('Tag')<{}>`.

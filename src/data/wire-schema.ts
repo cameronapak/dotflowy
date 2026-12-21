@@ -4,7 +4,7 @@ import { SOURCE_SERVICES, serviceForUrl } from "./source-apps";
 
 // Shared by browser, Worker and fixtures. Keep this leaf free of browser and
 // Cloudflare runtime imports. No defaults or optional Node fields: TanStack DB
-// needs the encoded and decoded shapes to agree (ADR 0003).
+// needs the encoded and decoded shapes to agree.
 export const NodeSchema = Schema.Struct({
   id: Schema.String,
   parentId: Schema.NullOr(Schema.String),
@@ -20,7 +20,7 @@ export const NodeSchema = Schema.Struct({
   updatedAt: Schema.Number,
   origin: Schema.NullOr(Schema.String),
   // Mutations enforce Kind exclusivity with isTask; old clients may send both,
-  // so readers give kind precedence (ADR 0045).
+  // so readers give kind precedence.
   kind: Schema.NullOr(Schema.Literals(["paragraph", "embed", "numbered"])),
 });
 export type Node = Schema.Schema.Type<typeof NodeSchema>;
@@ -94,14 +94,14 @@ const calendar = Schema.optional(CalendarSyncStateSchema);
 
 /** The Worker's `package.json` version (`worker/version.ts`), stamped onto every
  *  handshake frame so a long-lived tab can notice its bundle has gone stale
- *  (ADR 0046, compared against `src/data/app-version.ts`). A changelog
+ *  (compared against `src/data/app-version.ts`). A changelog
  *  cannot inform a stale client, and stale clients are exactly who a MAJOR bump
  *  is for.
  *
  *  OPTIONAL, and it must stay that way: a `resume` from a DO that predates this
  *  field, and the e2e Worker mock, both omit it. Effect Schema ignores excess
  *  properties, so an OLD client decodes a new frame and drops it -- adding this
- *  cannot break a tab mid-session. (ADR 0003's no-optionals rule governs `Node`,
+ *  cannot break a tab mid-session. (no-optionals rule governs `Node`,
  *  where a default would make the field optional in the encoded type; a frame is
  *  not a persisted row.) */
 const serverVersion = Schema.optional(Schema.String);

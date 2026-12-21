@@ -1,6 +1,6 @@
-// Spoiler plugin (ADR 0043). `||text||` renders as the sixth FOLDING token,
-// modelled on the code run's container-reveal (ADR 0001) and the highlight
-// fold (ADR 0035): folded, the fences hide and the run is one atomic span
+// Spoiler plugin. `||text||` renders as the sixth FOLDING token,
+// modelled on the code run's container-reveal and the highlight
+// fold: folded, the fences hide and the run is one atomic span
 // skinned as a SOLID OPAQUE BAR (not blur -- blur bleeds at the edges and reads
 // less deliberate); revealed (caret within/adjacent), the `||` fences are real,
 // dimmed, walk-through text INSIDE the container and the interior shows -- the
@@ -19,7 +19,7 @@
 // ops (src/data/spoiler.ts) and the Worker serialization, not in this render.
 //
 // Seams contributed: A (folding token), C (slash command), D (keymap). The
-// desktop selection toolbar's Eye button (ADR 0036) is wired in
+// desktop selection toolbar's Eye button is wired in
 // SelectionFormatToolbar.tsx via the shared plain-marker toggle.
 
 import { SpoilerIcon } from "@/lib/icons";
@@ -37,16 +37,16 @@ import {
 const SPOILER_MARKER: MarkerPair = { pre: "||", post: "||" };
 
 // The at-rest opaque bar: `--spoiler` (muted-foreground in the default theme,
-// a primary blend in other color themes, ADR 0082) paints the whole run in a solid
+// a primary blend in other color themes) paints the whole run in a solid
 // mid-grey (a spoiler bar, deliberately NOT the harsh primary black). Inside
 // highlights, blend the matching palette foreground toward the highlight fill
 // for a stronger colored bar that still belongs to its surrounding surface.
 // `text-transparent` hides the letters behind it, so the interior is present in
 // the DOM (selectable, and `data-src` carries the raw `||text||` so in-app
-// copy/export round-trip verbatim -- ADR 0043's human-egress row) but
+// copy/export round-trip verbatim) but
 // unreadable. `box-decoration-clone` keeps the bar solid if the run wraps a
 // line; `select-none` would fight copy, so it's intentionally absent. No plugin
-// stylesheet (ADR 0031): the utilities carry the skin.
+// stylesheet: the utilities carry the skin.
 // No horizontal padding: the bar hugs the `||text||` glyphs exactly, so it
 // stays width-matched to the revealed run (no reflow) AND the caret lands flush
 // against the fences on BOTH edges when revealed (padding would inset the fence
@@ -57,7 +57,7 @@ const BAR_CLASS =
 // The revealed container: no bar (the interior must be legible), the interior
 // in readable inline ink, the dimmed `||` fences as real walk-through text (so
 // the caret steps through the fence one char at a time -- `||interior|` is
-// reachable), over a tint that matches the node-multi-selection slab (ADR 0018,
+// reachable), over a tint that matches the node-multi-selection slab (
 // `oklch(from var(--primary) l c h / 0.1)` in styles.css) -- a 10% primary
 // overlay reads clearly in both themes, where `bg-muted` (near-white) washed out
 // on the light page. Keyed by `.md-spoiler-reveal` so the exact from-color +
@@ -71,7 +71,7 @@ const REVEAL_CLASS =
 // occupies, and entering/leaving the run swaps bar<->text with ZERO horizontal
 // reflow (the `.md-punct` fences differ from the bar only in color/opacity, same
 // glyphs + font, so the widths match to the pixel). `data-src`/`data-src-len`
-// carry the same source (the generic atom shape of ADR 0005), so readSource
+// carry the same source (the generic atom shape), so readSource
 // reconstructs `||text||` and the caret math counts the atom as one unit.
 // `data-spoiler` is the e2e / selection hook.
 function foldedSpoilerEl(tok: string): El {
@@ -108,7 +108,7 @@ export default definePlugin({
   // emphasis block (30-34); `|` shares a leading char with nothing, so there's
   // no double-vs-single coupling to order around. `code` (10) shields its
   // interior, so `` `||x||` `` stays literal -- Discord's "negated by a code
-  // block" rule falls out for free (ADR 0043).
+  // block" rule falls out for free.
   tokens: [
     {
       id: "spoiler",
@@ -140,7 +140,7 @@ export default definePlugin({
       keywords: ["spoiler", "hide", "redact", "secret", "mask", "markdown"],
       available: () => true,
       // Wrap is caret/selection-scoped -- excluded from the Cmd+K command
-      // center, which has no live caret (ADR 0034).
+      // center, which has no live caret.
       caretScoped: true,
       run: (nodeId: string, ctx: PluginContext) =>
         toggleWrapSelection(nodeId, SPOILER_MARKER, ctx.mutations.onTextChange),
@@ -148,7 +148,7 @@ export default definePlugin({
   ],
 
   // Seam D: Mod+Shift+S (free of the reserved-key denylist; emphasis owns
-  // Mod+Shift+X, highlight Mod+Shift+H -- ADR 0043).
+  // Mod+Shift+X, highlight Mod+Shift+H).
   keymap: [
     {
       id: "spoiler",

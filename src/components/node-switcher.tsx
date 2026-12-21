@@ -120,7 +120,7 @@ declare module "@tanstack/history" {
 }
 
 /**
- * Cmd+K command center (ADR 0034): a keyboard-first door to BOTH nodes and
+ * Cmd+K command center: a keyboard-first door to BOTH nodes and
  * actions. It is the old node quick-switcher (a fuzzy jump-to over every node)
  * grown a command palette -- global/system actions (the header + More menu) plus
  * node-contextual actions (indent/complete/delete/move + plugin `/` commands)
@@ -210,7 +210,7 @@ function matchingActions(q: string, actions: CommandCenterAction[]) {
   );
 }
 
-/** Capture the occurrence before Find takes focus (ADR 0034). */
+/** Capture the occurrence before Find takes focus. */
 function readFocusedRowKey(): string | null {
   // SAFETY: document.activeElement is an Element or null, elements here are HTMLElements
   const active = document.activeElement as HTMLElement | null;
@@ -233,7 +233,7 @@ export function NodeSwitcher() {
   const [scope, setScope] = useState<FindScope>("all");
   // The ambient target snapshot -- captured at open, frozen for the overlay's
   // lifetime (never re-read while open: `activeElement` is the search input by
-  // then). See ADR 0034 / issue #83.
+  // then). See issue #83.
   const [targetFocusedId, setTargetFocusedId] = useState<string | null>(null);
   // The MCP connect dialog is a shell sibling (not inside the CommandDialog) so
   // it survives the switcher closing on select -- mirrors header-more-menu.tsx.
@@ -398,7 +398,7 @@ function SwitcherDialog({
   // The React Compiler otherwise memoizes the cmdk list children and freezes the
   // first (target-less) render's list, so ambient/command groups added on a
   // later render never appear -- the same freeze that forces OutlineEditor's
-  // opt-out (ADR 0019). The list is rebuilt from cheap state each render anyway.
+  // opt-out. The list is rebuilt from cheap state each render anyway.
   "use no memo";
   const { index } = useTree();
   const { aiAppIcons } = useEditorFeatures();
@@ -573,10 +573,10 @@ function SwitcherDialog({
   const globalActions = useGlobalActions({ openConnect: onOpenConnect });
 
   // Saved queries fill Find when selected; Show in outline or Shift+Enter
-  // applies them to the current view (ADR 0083, 0089).
+  // applies them to the current view.
   const savedQueries = useSavedQueries();
 
-  // Per-result "actions for this node" sub-view (ADR 0034 / #83's `->` path).
+  // Per-result "actions for this node" sub-view (#83's `->` path).
   const subActions = actionNodeId
     ? buildNodeActions(actionNodeId, index, bridge)
     : [];
@@ -1503,7 +1503,7 @@ function SearchActionRow({ action }: { action: SearchAction }) {
   );
 }
 
-/** A saved-filter row (ADR 0048): runs the query on select. `value` is prefixed
+/** A saved-filter row: runs the query on select. `value` is prefixed
  *  so it never collides with a node id or action id in cmdk. */
 function SavedFilterRow({
   row,
@@ -1528,8 +1528,7 @@ function SavedFilterRow({
   );
 }
 
-/** Saved filters with rename and delete (ADR 0048 #4, moved into Find by ADR
- *  0089). A row fills Find with its query. Pencil opens an inline name input:
+/** Saved filters with rename and delete in Find. A row fills Find with its query. Pencil opens an inline name input:
  *  Enter commits, Escape or blur cancels. X deletes. Plain buttons, not cmdk
  *  items, because a row holds three controls; desktop keyboard users reach the
  *  same filters by typing their name. */

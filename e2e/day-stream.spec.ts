@@ -17,7 +17,7 @@ const experiment = {
   value: { key: "experiment:day-stream", enabled: true },
 };
 
-// ADR 0070: a zoomed day note continues into the days around it. Fixed days far
+// a zoomed day note continues into the days around it. Fixed days far
 // from "now", so the stream around them is all Empty days but these two.
 const DAY = "2030-06-12";
 const PREV = "2030-06-11";

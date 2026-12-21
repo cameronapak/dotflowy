@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Node mirrors (ADR 0022), slice 2c: full editing parity INSIDE a mirror. Stage 1
+// Node mirrors, slice 2c: full editing parity INSIDE a mirror. Stage 1
 // shipped render + the field split; 2a/2b made focus + caret nav path-addressed.
 // 2c makes STRUCTURAL edits behave per the field split -- position ops target the
 // INSTANCE, content + child inserts target the SOURCE -- and lands focus in the
@@ -238,7 +238,7 @@ test("Enter at the START of a mirror's own row makes room beside the INSTANCE", 
   // SPLIT from stranding the source's tail on a local node. The insert-above
   // arm is checked BEFORE it, and rightly so: it writes nothing to the source
   // and positions the new empty node beside the INSTANCE -- position is the
-  // instance's side of the field split (ADR 0022). M is P's head child, so
+  // instance's side of the field split. M is P's head child, so
   // this also runs the null-afterId head insert; guard the DEV chain tripwire.
   const chainErrors = watchChainErrors(page);
   await load(page, MIRROR_TREE);

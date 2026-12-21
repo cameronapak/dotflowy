@@ -2,7 +2,7 @@
  * Runtime feature flags. One concern: a single switch can be flipped at runtime
  * (localStorage) without a rebuild, so e2e can exercise both paths and a
  * dogfooder can roll back instantly. A flag lives here only while its rollback
- * path does -- `virtualized` (ADR 0019) and `mobile-bar` (ADR 0030) were
+ * path does -- `virtualized` and `mobile-bar` were
  * deleted with their fallbacks once dogfooded.
  */
 
@@ -10,12 +10,12 @@ import { hasWindow } from "../env";
 
 const MIRRORS_KEY = "dotflowy:flag:mirrors";
 
-// Compiled default ON. Mirrors (ADR 0022) shipped to all users; localStorage
+// Compiled default ON. Mirrors shipped to all users; localStorage
 // "off" is the escape hatch if a regression turns up.
 const MIRRORS_DEFAULT = true;
 
 /**
- * Whether node mirrors (ADR 0022) are active. Read at render time by the visible-
+ * Whether node mirrors are active. Read at render time by the visible-
  * order walk (mirror resolution + path keys) and the mirror create/chrome paths.
  * ON by default for all users; localStorage "off" is the rollback escape hatch.
  * SSR/prerender has no window and never renders the live store anyway

@@ -10,16 +10,16 @@ index built in `buildTreeIndex` (pure, unit-tested) and maintained incrementally
 constructor; legacy D1 import maps to `mirrorOf: null`; client backfills null at
 snapshot load. Nothing reads `mirrorOf` yet (dark, as designed).
 
-Stage 0 of [PRD](../PRD.md) / [ADR 0022](../../../docs/adr/0022-node-mirrors.md). Adds the data field and
+Stage 0 of [PRD](../PRD.md). Adds the data field and
 the reverse index with **no behavior change** — pure foundation.
 
 ## Scope
 
 - `src/data/schema.ts`: add `mirrorOf: Schema.NullOr(Schema.String)` to `nodeSchema` (required + nullable,
-  **no default** — [ADR 0003](../../../docs/adr/0003-no-schema-defaults.md)).
+  **no default**).
 - `src/data/tree.ts`: `makeNode` sets `mirrorOf: null`.
 - `worker/wire.ts`: add `mirrorOf` to the node body schema; confirm the Worker's derived `Node` type picks
-  it up (no hand-written drift — [ADR 0014](../../../docs/adr/0014-validate-the-worker-do-trust-boundary.md)).
+  it up (no hand-written drift).
 - DO `nodes` table (`worker/outline-do.ts`): add the `mirrorOf` column to the constructor schema; ALTER/
   default-null for existing DOs so reads don't break.
 - `src/data/collection.ts`: backfill `mirrorOf: null` on snapshot load for rows missing it (the

@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Emphasis plugin (ADR 0025). Inline `*italic*`, `**bold**`, `~~strike~~`, and
+// Emphasis plugin. Inline `*italic*`, `**bold**`, `~~strike~~`, and
 // Bear-style `~underline~` render as FOLDING tokens (modelled on the rich-link
 // fold): the markers hide (the run folds to a clean styled atom) and reveal as
 // REAL, walk-through text only when the caret is within/adjacent to the run.
@@ -206,7 +206,7 @@ test("caret reveals real markers, edits inside the fence, then refolds on blur",
 test("each marker hotkey pressed twice on a selection toggles it back off", async ({
   page,
 }) => {
-  // Emphasis plus spoiler (ADR 0043) and highlight (ADR 0035), which share the
+  // Emphasis plus spoiler and highlight, which share the
   // toolbar's toggles.
   // The wrapped run stays revealed under the selection, so its markers show.
   const hotkeys = [

@@ -4,12 +4,12 @@ import { childrenOf, type Node, type TreeIndex } from "./tree";
 
 /**
  * One visible row of the outline, in display order, as the windowed renderer and
- * the caret-neighbor walk both consume it (ADR 0019). `depth` is relative to the
+ * the caret-neighbor walk both consume it. `depth` is relative to the
  * zoom root (a direct child of the root is depth 0), driving the row's visual
  * indentation now that nesting is no longer DOM structure. `ancestorCompleted`
  * is the fade-inheritance bit carried DOWN the walk -- true when any ancestor
  * *within the current view* is completed -- so a flat row knows to render faded
- * without a parent passing it a prop (ADR 0002).
+ * without a parent passing it a prop.
  */
 export interface VisibleRow {
   /**
@@ -20,7 +20,7 @@ export interface VisibleRow {
   id: string;
   /**
    * The node to read CONTENT from — `text`, `isTask`, `completed`, and children:
-   * `mirrorOf ?? id` (ADR 0022). Differs from {@link id} only on a mirror's own
+   * `mirrorOf ?? id`. Differs from {@link id} only on a mirror's own
    * row; everything inside a mirrored subtree is real nodes (content === id).
    */
   contentId: string;
@@ -29,7 +29,7 @@ export interface VisibleRow {
    * key. A bare `id` until the walk crosses a mirror, then a compound path key —
    * because a source's descendant appears under every instance, so its bare id is
    * no longer unique. Equal to `id` for every mirror-free row, so the 99% outline
-   * keeps today's exact identity (ADR 0022 "don't regress").
+   * keeps today's exact identity.
    */
   key: string;
   depth: number;
@@ -39,7 +39,7 @@ export interface VisibleRow {
   /**
    * A mirror whose source is already an expanded ancestor on this path: rendered
    * as a non-expandable capped row so the walk can't recurse forever (the cycle
-   * net for a loop formed after creation — ADR 0022).
+   * net for a loop formed after creation).
    */
   capped: boolean;
   /** A mirror whose `mirrorOf` resolves to no node (sync race / bug): rendered as
@@ -55,8 +55,8 @@ const PATH_SEP = String.fromCharCode(1);
  * Split a {@link VisibleRow.key} back into its segment node ids. A mirror-free
  * key is a single bare id, so this returns `[id]`; a key inside a mirrored
  * subtree is the `PATH_SEP`-joined instance-id chain, so this returns each hop
- * in display order. The LAST segment is always the row's own instance id
- * (ADR 0022).
+ * in display order. The LAST segment is always the row's own instance id.
+ *
  */
 export function parseRowKey(key: string): string[] {
   return key.split(PATH_SEP);
@@ -115,15 +115,15 @@ export function parentKeyOf(key: string): string | null {
  * `isHidden` is the composed Seam-G prune (hide-completed today), so this MIRRORS
  * what the editor renders -- a node absent from the DOM is absent here too.
  *
- * `filter` (the `?q=` query filter's pruned set, ADR 0047) switches the walk to
+ * `filter` (the `?q=` query filter's pruned set) switches the walk to
  * filter-mode: collapse state is IGNORED at the walk level (matches inside a
  * closed subtree are revealed) and only nodes in `filter.visibleIds` survive --
  * exactly the per-node filter the render applies. A match's OWN collapse is
- * respected by which descendants `buildQueryFilter` put in `visibleIds`
- * (ADR 0047 §8), not here. The caret walk passes the SAME filter (ADR 0047
- * amendment), so render and nav share one builder AND one visible set.
+ * respected by which descendants `buildQueryFilter` put in `visibleIds`,
+ * not here. The caret walk passes the SAME filter,
+ * so render and nav share one builder AND one visible set.
  *
- * `mirrorsEnabled` (ADR 0022) turns on mirror resolution: a node with `mirrorOf`
+ * `mirrorsEnabled` turns on mirror resolution: a node with `mirrorOf`
  * windows its source's content + children, rows gain a content id + a path-based
  * key, and cycles cap / broken sources render a leaf. Default OFF, and when off
  * every branch collapses back to the original mirror-free walk (no resolution, no
@@ -267,7 +267,7 @@ const EMPTY_EXPANDED: ReadonlySet<string> = new Set<string>();
  * zoom root, or null if none. Used for caret motion across bullets and for
  * landing the caret above/below a node multi-selection. Takes and returns row
  * keys (the render address), so it crosses mirror boundaries correctly — a
- * windowed source descendant has a path key, not a bare id (ADR 0022). For a
+ * windowed source descendant has a path key, not a bare id. For a
  * mirror-free row key === id, so this is unchanged from before.
  *
  * `mirrorsEnabled` MUST match how the editor renders (callers pass
@@ -280,8 +280,7 @@ const EMPTY_EXPANDED: ReadonlySet<string> = new Set<string>();
  * `filter` MUST be the active `?q=` filter (callers pass `getViewFilter()`) for
  * the same reason `mirrorsEnabled` must match the render: the neighbor sequence
  * has to be the rendered sequence. An unfiltered walk hands back rows the filter
- * pruned out of the DOM -- an unmounted neighbor is a silent focus no-op (ADR
- * 0047 amendment; this was the filtered-nav bug).
+ * pruned out of the DOM -- an unmounted neighbor is a silent focus no-op (this was the filtered-nav bug).
  */
 export function findVisibleNeighbor(
   index: TreeIndex,
@@ -309,8 +308,8 @@ export function findVisibleNeighbor(
 }
 
 /**
- * The render key to focus after a structural edit (insert / move) inside a mirror
- * (ADR 0022, Stage 2c). A source descendant windows into EVERY instance, so a node
+ * The render key to focus after a structural edit (insert / move) inside a mirror.
+ * A source descendant windows into EVERY instance, so a node
  * id can address several rows; focus must land in the instance the user was
  * editing. Rather than compose the key by hand (fragile across reparent moves),
  * re-derive it from the freshly-built visible rows — the SAME render walk the UI

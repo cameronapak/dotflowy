@@ -1,4 +1,4 @@
-// Markdown paste core (ADR 0044): markdown source -> intermediate forest ->
+// Markdown paste core: markdown source -> intermediate forest ->
 // a landing plan. The INVERSE of `markdown.ts`'s `outlineToMarkdown`, and its
 // sibling: the design is anchored on `parse(outlineToMarkdown(t)) === t`, not
 // on "import anything". Pure, DOM-free, `bun test`-able — the `opml-import.ts`
@@ -12,20 +12,20 @@
 //
 // Idempotent = parse it, serialize it with `outlineToMarkdown`, parse again,
 // and you are at a fixed point. That is why the fence delimiters survive as
-// bullets, why a blockquote keeps its text behind one `> ` (ADR 0079), and why
+// bullets, why a blockquote keeps its text behind one `> `, and why
 // marker stripping never recurses.
 //
 // NOT remark/micromark/marked: a CommonMark library yields an AST of paragraphs
 // and inline nodes which we would then have to RE-SERIALIZE back to markdown to
 // obtain `node.text` -- parse-then-unparse, landing where the raw string already
 // was, having lost byte-exactness on the way. We need block structure and
-// nothing else. See ADR 0044; do not add a markdown dependency here.
+// nothing else. Do not add a markdown dependency here.
 
 import { OPML_APP_MAX_NODES } from "./opml-import";
 import { QUOTE_MARKER } from "./quote";
 import { childrenOf, type NodeKind, type TreeIndex } from "./tree";
 
-/** The paste ceiling, shared with the OPML app import (ADR 0044: one number,
+/** The paste ceiling, shared with the OPML app import (one number,
  *  one place). Over it, the paste is rejected outright -- nothing inserted. */
 export const PASTE_MAX_NODES = OPML_APP_MAX_NODES;
 
@@ -69,12 +69,11 @@ const HEADING_RE = /^(#{1,6}) +(.*)$/;
  *  promises to keep. The price is that foreign markdown which pads its marker
  *  (`-   item`) imports with the padding as leading text: visible, and one
  *  keystroke to delete, where dropped indentation is silent and unrecoverable.
- *  This parser is `outlineToMarkdown`'s inverse before it is anyone's importer.
- *  See ADR 0044. */
+ *  This parser is `outlineToMarkdown`'s inverse before it is anyone's importer. */
 const LIST_MARKER_RE = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /** A run of blockquote markers at the very start of the content. The run
- *  collapses to ONE `> ` on the node's text -- a quote (ADR 0079) -- because a
+ *  collapses to ONE `> ` on the node's text -- a quote -- because a
  *  node has no nesting inside its text: `>> x` and `>x` both land as `> x`, and
  *  that exports as `- > x`, a fixed point. */
 const BLOCKQUOTE_RE = /^(?:>[ \t]*)+/;
@@ -127,7 +126,7 @@ function leaf(
  *    a paragraph; we do not. Honoring paragraph continuation reads nicely on
  *    hard-wrapped prose and then fuses a pasted poem, name list, or stack trace
  *    into a single bullet. The outliner's atomic unit is the line. A marker-less
- *    line becomes a PARAGRAPH node (ADR 0045); marker lines parse as before.
+ *    line becomes a PARAGRAPH node; marker lines parse as before.
  *  - **Headings drive nesting.** `## Background` is a CHILD of the preceding
  *    `# Intro`; body and lists under a heading nest beneath it. A document's
  *    heading hierarchy IS an outline in another notation, and flattening it to
@@ -267,11 +266,11 @@ function pushListLine(
  * content is gone. Likewise `- # foo` keeps the text `# foo` -- the heading
  * grammar only fires at the start of a line's content, before any marker.
  *
- * A line with NO list marker is a **paragraph** (ADR 0045 / ADR 0044's
- * amendment): markdown's own paragraph syntax is a bare line, so that is what a
+ * A line with NO list marker is a **paragraph**:
+ * markdown's own paragraph syntax is a bare line, so that is what a
  * bare line maps to.
  *
- * A blockquote is a **quote** (ADR 0079): its `>` run becomes one `> ` at the
+ * A blockquote is a **quote**: its `>` run becomes one `> ` at the
  * start of the text, and the node is never a paragraph, because a paragraph
  * whose text starts with `> ` exports with the `- ` fallback and would not come
  * back a paragraph. A list marker or checkbox inside the quote still applies.
@@ -302,7 +301,7 @@ function stripLine(content: string): [string, boolean, boolean, NodeKind] {
 /**
  * Whether `text` survives being emitted as a BARE line -- i.e. whether the
  * parser above would read `INDENT * d + text` back as a paragraph carrying
- * exactly `text`. The exporter's guard (ADR 0044's amendment): when this is
+ * exactly `text`. The exporter's guard: when this is
  * false, the paragraph falls back to the `- ` prefix and its kind degrades to
  * bullet, keeping every character and staying a fixed point.
  *
@@ -420,7 +419,7 @@ export function planMarkdownPaste(args: {
   const literalIds = first.literal ? [anchorId] : [];
 
   // Depth-first pre-order emission: every chunked-frame prefix stays chain-valid
-  // for live remote viewers (ADR 0037's lesson), and each node's prevSiblingId is
+  // for live remote viewers, and each node's prevSiblingId is
   // the previously-emitted sibling AT ITS LEVEL. Returns the emitted root ids.
   const emit = (
     siblings: readonly MdNode[],
@@ -494,7 +493,7 @@ export function planMarkdownPaste(args: {
       // when it truly leads the bullet. A plain line never un-tasks.
       isTask: head === "" && first.isTask ? true : null,
       completed: head === "" && first.isTask ? first.completed : null,
-      // Kind inherits under the same head-is-empty rule (ADR 0044's amendment):
+      // Kind inherits under the same head-is-empty rule:
       // pasting prose into an empty bullet makes it a paragraph; pasting it
       // mid-sentence leaves the bullet a bullet.
       kind: head === "" ? first.kind : null,

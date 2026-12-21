@@ -1,6 +1,6 @@
 // One month of days with previous/next month buttons. Shared by the week
-// strip's month picker (ADR 0055) and the link picker's "Pick a date…" popover
-// (ADR 0038). Purpose-built -- no react-day-picker.
+// strip's month picker and the link picker's "Pick a date…" popover.
+// Purpose-built -- no react-day-picker.
 
 import { ActionButton } from "@/components/ui/action-button";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/lib/icons";

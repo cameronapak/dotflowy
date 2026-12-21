@@ -192,7 +192,7 @@ by default or hides them when the caller explicitly requests retention.
   options. Extend it instead of creating a timing-pinned suite.
 - `CONTRIBUTING.md:274-305` keeps styling and animation timings unpinned in
   durable tests; browser frame probes are temporary evidence instead.
-- Preserve `docs/adr/0078-writing-chrome.md:18-21`: deliberate 600ms editor
+- Preserve deliberate 600ms editor
   fades are unrelated and are not findings in this audit.
 
 ## Steps

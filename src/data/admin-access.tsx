@@ -4,7 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useAccountRefresh } from "./use-account-refresh";
 
 /**
- * Whether the server says this session is an admin (ADR 0090). A display hint
+ * Whether the server says this session is an admin. A display hint
  * for menus, Find, and the admin pages; every admin API checks the session
  * itself. Not persisted: an account switch reloads the page (AuthGate), and
  * focus revalidates so a removed admin loses the entry on the next return.

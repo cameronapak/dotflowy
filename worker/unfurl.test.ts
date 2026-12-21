@@ -4,7 +4,7 @@
  * server-side title sanitizer. These are the parts that decide what the Worker
  * will and won't fetch and what it returns, so they're worth pinning here in the
  * `bun test` pure tier. The hardened fetch + HTMLRewriter extraction need the CF
- * runtime and aren't unit-tested (they import Workers globals). See docs/adr/0016.
+ * runtime and aren't unit-tested (they import Workers globals).
  */
 
 import { expect, test } from "bun:test";

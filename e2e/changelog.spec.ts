@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { openSeededOutline, seedOutline, STANDARD_TREE } from "./fixtures";
 
 /**
- * The changelog (ADR 0046): a "What’s new" dialog reached from the App menu and
+ * The changelog: a "What’s new" dialog reached from the App menu and
  * Cmd+K, with an unread signal (a dot on the avatar, plus emphasis on the
  * "What’s new" item) driven by a synced cursor.
  *

@@ -122,7 +122,7 @@ export type WeekStartMigrationResult =
 type SqlVal = string | number | null;
 
 /** One decoded PATCH update as the Worker's boundary schema produced it
- *  (ADR 0010: the changes record is open; the DO filters it against its
+ *  (the changes record is open; the DO filters it against its
  *  writable-column allowlist at the write). */
 type PatchUpdate = (typeof NodesPatchBody.Type)["updates"][number];
 /** One value from a PATCH changes record, still uncoerced. */
@@ -186,7 +186,7 @@ function rowToNode(r: NodeRow): Node {
     origin: r.origin,
     // The column is a plain TEXT, so narrow it back to the literal union: an
     // unrecognized value reads as a bullet rather than escaping into a frame the
-    // client's `ServerMessageSchema` would then reject (ADR 0045 / ADR 0014).
+    // client's `ServerMessageSchema` would then reject.
     kind:
       r.kind === "paragraph" || r.kind === "embed" || r.kind === "numbered"
         ? r.kind
@@ -233,11 +233,11 @@ export class UserOutlineDO extends DurableObject<Env> {
   }
 
   // --- schema migration ------------------------------------------------------
-  // Ordered, versioned migrator (ADR 0023). `meta.schema_version` records the
+  // Ordered, versioned migrator. `meta.schema_version` records the
   // last-applied step; on construct we run every step `> current`, each inside a
   // `transactionSync`, and bump the version. This replaces the constructor's
   // ad-hoc `CREATE TABLE IF NOT EXISTS` block AND the hand-rolled
-  // `PRAGMA table_info` / `ALTER TABLE mirrorOf` dance (ADR 0022) — schema
+  // `PRAGMA table_info` / `ALTER TABLE mirrorOf` dance — schema
   // evolution is now append-only: a change is a new MIGRATIONS entry.
 
   /** Ordered schema steps. v1 is the IDEMPOTENT BASELINE: a fresh DO and a
@@ -246,7 +246,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    *  plus the guarded `mirrorOf` add. From v2 onward every step is guaranteed to
    *  run exactly once, so no future step needs a `PRAGMA`/`IF NOT EXISTS` guard.
    *  (This idempotent-baseline / exactly-once-tail split is the load-bearing
-   *  invariant — see ADR 0023.) */
+   *  invariant.) */
   private static readonly MIGRATIONS: ReadonlyArray<{
     version: number;
     up: (sql: SqlStorage) => void;
@@ -305,7 +305,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       // Node provenance (write-once): who created a node. NULL = human (every
       // pre-existing row backfills to NULL, the correct "made by the user"
       // default); a harness name = an agent via MCP. Exactly-once tail step, so
-      // no existence guard needed (ADR 0023). ADD COLUMN defaults existing rows
+      // no existence guard needed. ADD COLUMN defaults existing rows
       // to NULL, which is exactly the semantics we want.
       version: 2,
       up: (sql) => {
@@ -313,7 +313,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       },
     },
     {
-      // Node kind (ADR 0045): NULL = a bullet or a task (per `isTask`), which is
+      // Node kind: NULL = a bullet or a task (per `isTask`), which is
       // exactly what every pre-existing row is, so ADD COLUMN's NULL default is
       // the correct backfill. Exactly-once tail step, no existence guard.
       version: 3,
@@ -330,7 +330,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       },
     },
     {
-      // Exactly-once capture attempts (ADR 0065): one row per attemptId so a
+      // Exactly-once capture attempts: one row per attemptId so a
       // retried shortcut captures once, with the fingerprint that detects an
       // attempt ID reused for different content.
       version: 5,
@@ -346,7 +346,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       },
     },
     {
-      // Owner-controlled subtree locking (ADR 0067). Existing nodes are
+      // Owner-controlled subtree locking. Existing nodes are
       // unlocked; descendants derive effective state without row rewrites.
       version: 6,
       up: (sql) => {
@@ -410,7 +410,7 @@ export class UserOutlineDO extends DurableObject<Env> {
   /** Run a read query and return its rows as `T[]`. The one seam for the
    *  wide-row reads that need the runtime-shape cast — it replaces the inline
    *  `as unknown as NodeRow[]` at the `nodes` SELECT sites (`getNodes`,
-   *  `patchNodes`); ADR 0023. The narrow single-column reads elsewhere
+   *  `patchNodes`). The narrow single-column reads elsewhere
    *  (`currentSeq`, `getKv`, `initialFrame`, …) keep using the type-checked
    *  `exec<{…}>()` overload, which needs no cast. */
   private readRows<T>(query: string, ...params: SqlVal[]): T[] {
@@ -698,7 +698,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    * mid-loop. Returns the FINAL seq the batch committed at (the current seq if
    * the batch was empty), which the originating client waits for before
    * dropping its optimistic overlay (so a fast follow-up edit can't read a
-   * reverted state). See docs/adr/0009 and docs/adr/0014.
+   * reverted state).
    *
    * Insert/update ops carry the full post-mutation node (an upsert); the DO
    * recomputes insert-vs-update from row existence, so the client's op type is
@@ -779,7 +779,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     }
   }
 
-  /** Preference, mappings, and tree move together or not at all (ADR 0068). */
+  /** Preference, mappings, and tree move together or not at all. */
   migrateWeekStart(
     weekStart: WeekStart,
     limit: number | null,
@@ -1461,7 +1461,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    *
    * Both handshake frames carry `serverVersion` — the deploy the client is now
    * talking to. It rides here rather than on `change` frames because a reconnect
-   * is exactly when a days-old tab meets a newer Worker (ADR 0046).
+   * is exactly when a days-old tab meets a newer Worker.
    */
   private initialFrame(since: number | null, clientId?: string): ServerMessage {
     const seq = this.currentSeq();
@@ -1702,7 +1702,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    * sits ABOVE the restored DO's seq (time went backwards). The DO's handshake
    * (`initialFrame`) already answers a `since > seq` cursor with a full snapshot,
    * not a resume, and the client's `resetAppliedSeq` drops its cursor to match —
-   * so a restore can't leave a live tab on a broken resume (ADR 0008). No client
+   * so a restore can't leave a live tab on a broken resume. No client
    * change needed; see docs/runbooks/restore-user-pitr.md.
    */
   async restoreToTime(

@@ -5,7 +5,7 @@ import { AmpFeedbackConfig } from "../data/amp-feedback";
 import { hardReset } from "../lib/auth-client";
 import { captureNodeZoomShortcut } from "./node-zoom-shortcut";
 
-/** Owner-only, server-authorized exception to ADR 0031. Removing a script tag
+/** Owner-only, server-authorized exception to the ban on third-party host scripts. Removing a script tag
  * cannot unload its code: tear down the document when this gate unmounts. */
 export function AmpFeedback({ userId }: Readonly<{ userId: string }>) {
   useEffect(() => {

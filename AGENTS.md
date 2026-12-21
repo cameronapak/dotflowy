@@ -10,8 +10,9 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 ## Guardrails
 
-- **Own technical decisions.** New plugin, route, seam, `Node` field, side-collection, or ADR-worthy behavior: read the matching ADRs, then make and document technical decisions independently. Update affected ADRs, docs, tests, and contracts in the same change. Ask Cam only for unresolved product, policy, irreversible, security, or materially ambiguous decisions. Existing delivery approvals and verification requirements still apply.
-- **Grilling is optional.** Use `/grill-with-docs` when Cam requests it; recommend it when you identify a genuinely consequential unresolved tradeoff. Use [domain-modeling](./.agents/skills/domain-modeling/SKILL.md) independently for terminology and ADRs.
+- **Own technical decisions.** Make reversible choices within the requested scope. A past preference alone doesn't require approval to try a compatible alternative. Ask Cam about unresolved product, policy, irreversible, security, or materially ambiguous decisions. Existing delivery approvals and verification requirements still apply.
+- **Keep constraints with their owners.** Update affected tests, contracts and guides together. Where the reason isn't obvious, explain the failure a change could cause beside the code or in the relevant runbook. Leave decision history in Git.
+- **Grilling is optional.** Use `/grill-with-docs` when Cam requests it; recommend it when you identify a genuinely consequential unresolved tradeoff. Use [domain-modeling](./.agents/skills/domain-modeling/SKILL.md) independently for terminology.
 - **There is no client-side data migration.**
 - **Key the DO through `resolveUserId`**, never the email. The one exception is the owner-continuity bridge to `'default'`.
 - **The `/api` session check trusts the server session.**
@@ -20,27 +21,13 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 - **Send all transactional email through `worker/email.ts`.** Park sends on `ctx.waitUntil`.
 - **Decode request bodies against Effect Schema.**
 - **The app is a pure static SPA.** Code that touches `nodesCollection` stays off the server and render pass.
-- **Classic is the only browser and MCP backend.** Retained storage, applied migration history, and backups need separate approval for destructive cleanup ([ADR 0075](./docs/adr/0075-finalize-backend-retirement.md)).
+- **Classic is the only browser and MCP backend.** Retained storage, applied migration history, and backups need separate approval for destructive cleanup ([retention safeguards](./docs/runbooks/offsite-backup-r2.md#retired-storage)).
 - **Documentation Freshness.** If `AGENTS.md` or `README.md` becomes false about a path, command, or tool, correct it in the same change. Ask first before changing policy, philosophy, or positioning.
 - **Run the app before calling an observable change done.** Drive it in `bun run cf:dev` or an e2e spec.
 
 ## Design
 
 For app UI changes and reviews, read [DESIGN.md](./DESIGN.md) for tokens, interaction patterns and responsive checks.
-
-New feature or design: `ls docs/adr/` and read the ADRs that match the surface. Filenames name their surface except:
-
-| Surface                                                | ADR                                                    |
-| ------------------------------------------------------ | ------------------------------------------------------ |
-| Plugin seams, adding a plugin                          | 0001, 0031, and [`docs/plugins.md`](./docs/plugins.md) |
-| Structural write atomicity, and why field edits differ | 0009, 0010                                             |
-| Auth gate, Google sign-in, email verification          | 0011                                                   |
-| Effect: errore removal, sync socket, schemas, fiber    | 0012, 0013, 0021, 0053                                 |
-| Touch targets, reading size, and the bullet dot        | 0029                                                   |
-| Spotlight dim + breathing room                         | 0033, 0060                                             |
-| Focus sessions, Pomodoro, and Document PiP             | 0074, 0002                                             |
-| Retired backend storage and restore guards             | 0075                                                   |
-| Row ⋯ menu, Mod+Shift+., and node action surfaces      | 0094, 0034                                             |
 
 ## Architecture
 
@@ -53,14 +40,14 @@ Use the matching local skills together when a change crosses boundaries. If a sk
 - Browser, Worker, MCP or CLI operation: [add-a-capability](./.agents/skills/add-a-capability/SKILL.md). Trace each affected caller to the shared rule and check permissions at the server.
 - Lost edits, retries, Undo or reconnects: [durability](./.agents/skills/durability/SKILL.md). Distinguish server commit, HTTP acknowledgement, sync cursor and visible rows.
 - Worker SQL, pagination or slow reads: [query-design](./.agents/skills/query-design/SKILL.md). For browser collections use [db-core](./.agents/skills/db-core/SKILL.md).
-- Editor modes and transitions: [ADR 0020](./docs/adr/0020-node-selection-as-an-xstate-machine.md). Keep selection transitions in XState and socket lifetime in Effect.
+- Keep selection transitions in XState and socket lifetime in Effect.
 - Plugin, seam, token, kit UI, caret or keymap: [plugins guide](./docs/plugins.md). **A node renders in three places.**
 
 ## Verification
 
 - Reproducing failures or writing, reviewing or pruning tests: [test-behaviour](./.agents/skills/test-behaviour/SKILL.md) and [testing rules](./CONTRIBUTING.md#testing). **A perf guard asserts a countable invariant.**
 - Test a user-visible failure no cheaper check catches, especially auth, destructive writes, retries, resolution and external formats. Extend an existing case first. Cover each behavior at the lowest layer that can reproduce it. For bug fixes, watch the regression test fail without the fix.
-- Effect code: load [effect](./.agents/skills/effect/SKILL.md) and read `$(bun run effect:src)/AGENTS.md` before editing. Use Effect for effectful work, including unstable APIs when they fit (ADR 0021). **The typed-error channel is the error model.** Run [effect:review before and after](./CONTRIBUTING.md#focused-effect-feedback), then `bun run check:effect`.
+- Effect code: load [effect](./.agents/skills/effect/SKILL.md) and read `$(bun run effect:src)/AGENTS.md` before editing. Use Effect for effectful work, including unstable APIs when they fit. **The typed-error channel is the error model.** Run [effect:review before and after](./CONTRIBUTING.md#focused-effect-feedback), then `bun run check:effect`.
 - Code review: use `/code-review` when available. For auth, SSRF, Worker-to-DO trust or signup gates, use `/security-review` when available and check the [security model](./SECURITY_MODEL.md) directly.
 
 ## Billing
@@ -69,7 +56,7 @@ Entitlements and checkout: [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 ## Release
 
-Every direct push to `main` or PR needs a new root changeset, including an empty one for changes that are not news. Follow [local checks and shipping](./CONTRIBUTING.md#before-you-ship-or-open-a-pr). App version bump or changelog: [ADR 0046](./docs/adr/0046-changelog-and-release-versioning.md). CLI version or npm release: [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
+Every direct push to `main` or PR needs a new root changeset, including an empty one for changes that are not news. Follow [local checks and shipping](./CONTRIBUTING.md#before-you-ship-or-open-a-pr). Use `bun run release` for app bumps so changesets are archived before deletion.
 
 - **CLI delivery:** shipping packaged CLI changes to `main` starts automatic npm publication. Follow the [CLI release handoff](./CONTRIBUTING.md#cli-release-handoff) and report the verified npm version or the failed stage; an app deploy or green version job is not CLI publication.
 

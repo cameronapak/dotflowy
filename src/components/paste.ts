@@ -1,4 +1,4 @@
-// Core paste handling for bullets and the zoomed title (Seam I, ADR 0001). The
+// Core paste handling for bullets and the zoomed title (Seam I). The
 // browser's default contentEditable paste injects arbitrary rich HTML, which
 // breaks the "the DOM is always rebuilt from plain-text source" model. So we
 // ALWAYS preventDefault and insert plain text ourselves -- then let plugins
@@ -28,7 +28,7 @@ import {
 } from "./inline-code";
 import { pasteMarkdownTree, type PasteFocusSink } from "./markdown-paste";
 
-// --- Mod+Shift+V: paste literal (ADR 0044) ------------------------------------
+// --- Mod+Shift+V: paste literal ------------------------------------
 // The `paste` event exposes `clipboardData`, never the modifier keys that
 // produced it. The keystroke's `keydown` always fires first (the paste event is
 // the browser's *response* to it), so we arm a flag there and read it in the
@@ -90,7 +90,7 @@ export interface StructuralPasteTarget {
  * null if there was no clipboard to read.
  *
  * `nodeId` + `getCtx` let plugins run a post-paste side effect (Seam I's
- * `afterPaste`, ADR 0016) -- e.g. the links plugin fetching a pasted URL's title
+ * `afterPaste`) -- e.g. the links plugin fetching a pasted URL's title
  * and swapping it into the label. `getCtx` is the same stable PluginContext
  * factory used everywhere; it's only called when a paste actually happened.
  */
@@ -129,7 +129,7 @@ export function pasteIntoBullet(
   const selectedText = source.slice(start, end);
   const hasSelection = end > start;
 
-  // Multi-line paste is ALWAYS structural (ADR 0044) -- no content sniffing.
+  // Multi-line paste is ALWAYS structural -- no content sniffing.
   // Today's fallback (join with spaces) is itself lossy: the line breaks are
   // destroyed and unrecoverable, so the conservative-looking branch is the
   // destructive one. Splitting a joined paragraph back apart is retyping;
@@ -163,7 +163,7 @@ export function pasteIntoBullet(
   // or auto-links a URL); otherwise plain text, formatting stripped. `literal`
   // skips the chain entirely -- a "literal" paste that still chips your URL is a
   // broken promise, and a modifier whose meaning depends on the line count is a
-  // cliff (ADR 0044).
+  // cliff.
   const replacement = literal
     ? null
     : pasteReplacement({
@@ -180,7 +180,7 @@ export function pasteIntoBullet(
   const caret = start + inserted.length;
   onText(next);
   // Caret lands right after the insert; revealing whatever link it's now on
-  // (a just-pasted link shows raw until the user clicks away). See ADR 0005.
+  // (a just-pasted link shows raw until the user clicks away).
   decorate(el, next, caret, false);
   setCaretOffset(el, caret);
   // Post-paste side effects, now that the DOM reflects the insert (so a plugin
@@ -198,7 +198,7 @@ export function pasteIntoBullet(
  * Copy the selected SOURCE (not the rendered text) to the clipboard. A folded
  * link renders only its label, so the browser's native copy would drop the
  * `(url)` half; this writes the source slice instead -- "whatever you copy
- * comes back as markdown" (ADR 0005). Returns the source + selection range on
+ * comes back as markdown". Returns the source + selection range on
  * success, or null when there's no selection inside `el` (native copy
  * proceeds; on a link-free line source == rendered text anyway).
  */

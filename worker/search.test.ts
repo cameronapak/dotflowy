@@ -118,7 +118,7 @@ describe("DQL agent matching", () => {
     expect(ids(nodes, "is:agent has:link highlight:red GUIDE")).toEqual([
       "label",
     ]);
-    // A folded link matches by its domain (ADR 0103), never by its path.
+    // A folded link matches by its domain, never by its path.
     expect(ids(nodes, "guides")).toEqual(["label"]);
     expect(ids(nodes, "secret-path")).toEqual([]);
     expect(ids(nodes, "is:unknown")).toEqual(["literal"]);

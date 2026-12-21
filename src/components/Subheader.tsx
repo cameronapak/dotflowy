@@ -169,7 +169,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         className={cn("bg-muted/30", open && "border-b border-border")}
       >
         <div ref={contentRef}>
-          {/* Touch selection's count and Done (ADR 0018); null otherwise. */}
+          {/* Touch selection's count and Done; null otherwise. */}
           <SelectionStatus />
           {subheaderSlots
             .filter((s) => s.placement === "full-width")
@@ -182,7 +182,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
             className="mx-auto flex max-w-180 flex-wrap items-center gap-2 px-6 py-2 empty:hidden max-sm:px-4"
           >
             <BackToFind />
-            {/* The `?q=` filter is CORE chrome (ADR 0047 §6); it sits beside the
+            {/* The `?q=` filter is CORE chrome; it sits beside the
               plugin subheader slots the way core commands sit beside plugin
               commands. Renders nothing when idle, so the band still collapses. */}
             <QueryFilterBar />

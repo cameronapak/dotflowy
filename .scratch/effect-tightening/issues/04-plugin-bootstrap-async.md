@@ -16,7 +16,7 @@ Built:
 
 Gates: typecheck + typecheck:test + lint clean, unit 134/134, e2e rich-links 11/11 serial (incl. the
 title-swap + failed-fetch-fallback). The "write-after-delete" the plan billed was ALREADY guarded by
-`current == null` + verbatim-match, so part 2 is ADR-0021 alignment + a managed/interruptible fiber, NOT
+`current == null` + verbatim-match, so part 2 is Effect alignment + a managed/interruptible fiber, NOT
 a critical bug fix (honest correction of the plan's framing).
 
 ## Scope
@@ -31,7 +31,7 @@ a critical bug fix (honest correction of the plan's framing).
   a title into a bullet's DOM **after that bullet was deleted** (a real write-after-free). Model the
   fetch as an interruptible Effect (`Effect.tryPromise` + the unfurl already has a Worker-side 5s cap);
   fork it tied to the node's lifetime and interrupt on unmount/delete. Keep the graceful-fallback (a
-  failed/blocked fetch leaves the `[url](url)` placeholder, ADR 0016). This **fixes a bug**, not just
+  failed/blocked fetch leaves the `[url](url)` placeholder). This **fixes a bug**, not just
   style.
 - **daily `ensure*` + `pending.ts` → Effect.** `ensureNodeExists`/`ensureContainer`/`ensureDay`
   (`daily/index.tsx:79–155`) are `async/await` + `.catch(() => {})` chains; `withDailyNavigation`
@@ -52,7 +52,7 @@ capture/focus semantics), behind a **known-flaky e2e** (`daily-notes.spec.ts`).
 The genuine effects there are small: `withDailyNavigation`'s `try/finally` → `Effect.ensuring`, and
 `ensureNodeExists`'s `await waitForNode(...).catch(() => {})` → compose the issue-03 `waitForNodeE`. The
 rest is correct, readable async orchestration with no retry/timeout/concurrency/resource benefit — and
-ADR 0021's own test ("if the code already makes the call obvious, the code is the doc; don't churn it").
+the project rule ("if the code already makes the call obvious, the code is the doc; don't churn it").
 So: net LOW value, MED risk in fragile code. Recommend leaving it unless the daily flow is being touched
 for another reason — at which point the `waitForNodeE` compose + `ensuring` ride along cheaply.
 
@@ -71,4 +71,4 @@ for another reason — at which point the `waitForNodeE` compose + `ensuring` ri
   that into `ctx.mutations` during the conversion.
 - `assertTouchedChainsClean` (`structural.ts:79`) and `healSiblingChains` (`collection.ts:215`)
   try/catch blocks are **invariant tripwires / repair guards, not effects** — leave them as plain
-  try/catch (ADR 0021: pure-ish guards aren't wrapped).
+  try/catch (pure-ish guards aren't wrapped).

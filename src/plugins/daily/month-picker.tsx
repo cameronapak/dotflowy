@@ -1,4 +1,4 @@
-// Compact account-week month calendar popover for the week strip (ADR 0055).
+// Compact account-week month calendar popover for the week strip.
 // Purpose-built — no react-day-picker. Day pick → write-free goToDate.
 
 import { useMemo, useState } from "react";
@@ -73,7 +73,7 @@ export function MonthPickerButton({
           weekStart={weekStart}
           withContent={withContent}
           onPick={(key) => {
-            // In the Day stream, scroll to the day (ADR 0070).
+            // In the Day stream, scroll to the day.
             if (key !== selectedDayKey && !scrollStreamTo(key))
               goToDate(key, getCtx(), { morph: false });
             setOpen(false);

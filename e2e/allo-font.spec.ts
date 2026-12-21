@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { seedOutline, type SeedNode } from "./fixtures";
 
-// The Allo font experiment (ADR 0104). The switch and knobs are the account's,
+// The Allo font experiment. The switch and knobs are the account's,
 // so they survive losing this device's storage, and a slider drag saves once.
 
 const TREE: SeedNode[] = [

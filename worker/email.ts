@@ -32,7 +32,7 @@ export interface EmailMessage {
   html: string;
   text: string;
   /** Fixed identities, never an arbitrary From: support replies, and Cam's
-   *  welcome (ADR 0096), whose replies forward to Cam's own inbox. */
+   *  welcome, whose replies forward to Cam's own inbox. */
   sender?: "support" | "cam";
 }
 

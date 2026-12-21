@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
-/** Newest-first release array, compiled from `changelog/**` at build time
- *  (ADR 0046). Shape matches the app's `Release` — landing keeps a local
+/** Newest-first release array, compiled from `changelog/**` at build time.
+ *  Shape matches the app's `Release` — landing keeps a local
  *  mirror so it never imports Effect. */
 declare module "virtual:dotflowy-changelog" {
   export type Bump = "major" | "minor" | "patch";

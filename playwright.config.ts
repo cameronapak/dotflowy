@@ -15,7 +15,7 @@ const VITE = fileURLToPath(
 const BUNDLE = fileURLToPath(
   new URL("./scripts/e2e-bundle.ts", import.meta.url),
 );
-// The suite runs against a development-mode bundle (ADR 0091). `E2E_SERVER=dev`
+// The suite runs against a development-mode bundle. `E2E_SERVER=dev`
 // drives the Vite development server instead, for a spec you are iterating on
 // against source you keep editing.
 const SERVER = process.env.E2E_SERVER ?? "bundle";

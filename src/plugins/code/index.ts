@@ -1,8 +1,8 @@
-// Code plugin (ADR 0001). The inline `code` run -- `` `like this` `` -- as a
+// Code plugin. The inline `code` run -- `` `like this` `` -- as a
 // FOLDING token: the backticks hide (the run folds to a clean <code> atom) and
 // reveal as real, dimmed, walk-through text only when the caret is within or
 // adjacent to the run -- the same reveal-on-proximity model emphasis and links
-// use (ADR 0025 / ADR 0005). Dogfoods Seam A's fold, no interaction.
+// use. Dogfoods Seam A's fold, no interaction.
 
 import { CODE_RUN_PATTERN } from "../../data/code";
 import { isRevealed, mdPunct } from "../token-kit";

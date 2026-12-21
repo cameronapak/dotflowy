@@ -8,7 +8,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// ADR 0019: the windowed render mounts only ~viewport rows, regardless of how
+// the windowed render mounts only ~viewport rows, regardless of how
 // many nodes exist. These specs prove the DOM row count stays bounded as the
 // outline grows to thousands of nodes -- the whole point of the virtualization,
 // which the behavioral suite doesn't directly assert.

@@ -1,4 +1,4 @@
-// The highlight color menu (ADR 0035): a Bear-style vertical list -- Default
+// The highlight color menu: a Bear-style vertical list -- Default
 // on top, then the named colors (check on the current one), Remove highlight
 // at the bottom -- opened by clicking the revealed run's highlighter pen or by
 // right-clicking a highlight anywhere (both Seam B, through the same thin

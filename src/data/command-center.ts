@@ -57,7 +57,7 @@ export function commandKeys(id: string) {
 export type { CommandCenterAction } from "./command-center-types";
 
 /**
- * Command center (ADR 0034): the ONE unified row descriptor the Cmd+K palette
+ * Command center: the ONE unified row descriptor the Cmd+K palette
  * renders, aggregated from the existing action models by thin adapters (bridge,
  * NOT a spine -- `CommandSpec` / `NodeCommands` / the More menu are untouched).
  *
@@ -72,7 +72,7 @@ export type { CommandCenterAction } from "./command-center-types";
  *   so the switcher just calls it.
  */
 /**
- * The ambient node target captured when Cmd+K opens (ADR 0034, #83). The
+ * The ambient node target captured when Cmd+K opens (#83). The
  * focused bullet wins; else the zoom root when zoomed; else none (home view).
  * `focusedNodeId` must be read in the capture-phase keydown BEFORE the dialog
  * steals focus. Multi-select ambient (`runMany`) is deferred in v1 -- the
@@ -103,7 +103,7 @@ export async function copyNodeLinks(ids: readonly string[]): Promise<void> {
   }
 }
 
-/** Copy the subtrees of `ids` as a Markdown bullet list (ADR 0017 serializer):
+/** Copy the subtrees of `ids` as a Markdown bullet list (serializer):
  *  the palette, the row's ⋯ menu, and the selection actions. */
 export async function copyAsMarkdown(
   index: TreeIndex,
@@ -126,9 +126,9 @@ export async function copyAsMarkdown(
  *
  * `onSetTask` is intentionally omitted -- the todos plugin's `CommandSpec` owns
  * "To-do"/"Bullet" (it has `available` gating), and surfacing the raw verb too
- * would double the row (ADR 0034 de-dup: plugin CommandSpec wins over the core
+ * would double the row (plugin CommandSpec wins over the core
  * verb). Actions that keep the node alive bake a `focusNode` into their `run`
- * so the caret returns to the bullet after the overlay closes (ADR 0033/0034);
+ * so the caret returns to the bullet after the overlay closes;
  * Delete / Zoom / the Move+Mirror dialogs deliberately don't.
  */
 function buildNodeVerbActions(
@@ -307,11 +307,11 @@ function buildNodeVerbActions(
 
 /**
  * The `CommandSpec` adapter: whole-node commands that opt IN to the palette by
- * NOT being `caretScoped` (ADR 0034 -- emphasis wrap is excluded, it needs the
+ * NOT being `caretScoped` (emphasis wrap is excluded, it needs the
  * live caret the overlay steals). Gated by each spec's own `available(node)`.
  * `run` is bound to the target id + the live PluginContext.
  *
- * Plugin specs, then core's `/paragraph` (ADR 0045). Move/Mirror/Zoom are core
+ * Plugin specs, then core's `/paragraph`. Move/Mirror/Zoom are core
  * specs too, but they already appear above as node VERBS, so only the paragraph
  * spec crosses over -- no row is doubled.
  */

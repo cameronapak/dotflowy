@@ -26,7 +26,7 @@ test("buildTreeIndex groups children by parentId in sibling-chain order", () => 
   expect(childrenOf(index, "nope")).toEqual([]);
 });
 
-test("buildTreeIndex buckets every mirror under its source id (ADR 0022)", () => {
+test("buildTreeIndex buckets every mirror under its source id", () => {
   expect(
     buildTreeIndex([createNode({ id: "a" }), createNode({ id: "b" })])
       .mirrorsBySource.size,
@@ -47,7 +47,7 @@ test("buildTreeIndex buckets every mirror under its source id (ADR 0022)", () =>
   expect(index.mirrorsBySource.has("m1")).toBe(false);
 });
 
-describe("effective locks (ADR 0067)", () => {
+describe("effective locks", () => {
   test("inherit recursively and preserve a nested direct lock", () => {
     const index = buildTreeIndex([
       createNode({ id: "root", locked: true }),
@@ -76,7 +76,7 @@ describe("effective locks (ADR 0067)", () => {
   });
 });
 
-describe("orphanedMirrorsBy (delete-source guard, ADR 0022)", () => {
+describe("orphanedMirrorsBy (delete-source guard)", () => {
   // src has two children; M (under p) mirrors src.
   const tree = () => [
     createNode({ id: "src" }),

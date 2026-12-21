@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /* HTML replicas of the app's editor parts, measured against the running app
  * (`bun run cf:dev`) at its default reading size: 17px text on a 1.5 line,
  * a 16px bullet box holding a 7px dot, 24px per indent level, 16px checkbox.
- * The glyphs stay fixed as reading size changes (ADR 0029).
+ * Align marks with the first line of text, including in wrapped tasks.
  * Sources: src/styles.css (.outline-row, .bullet, .bullet-dot),
  * plugins/tags/tag-classes.ts, src/data/tag-colors.ts. */
 
@@ -79,20 +79,20 @@ export function ExampleTask({
       data-mirror={mirror && (mirror.source ? "source" : "instance")}
     >
       <Bullet />
-      <span className="relative mt-[8.5px] size-4 shrink-0">
+      <span className="mt-example-glyph relative size-4 shrink-0">
         {onChange && (
           <input
             aria-label={children.trim() || "Untitled task"}
             type="checkbox"
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
-            className="peer absolute -top-2 -left-1 h-8 w-6 cursor-pointer opacity-0"
+            className="peer absolute -inset-s-1 -top-2 h-8 w-6 cursor-pointer opacity-0"
           />
         )}
         <span
           aria-hidden
           className={cn(
-            "pointer-events-none grid size-4 place-items-center rounded-[4px] border peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
+            "rounded-example-check pointer-events-none grid size-4 place-items-center border peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
             checked
               ? "border-primary bg-primary text-primary-foreground"
               : "border-muted-foreground dark:bg-input/30",
@@ -108,9 +108,10 @@ export function ExampleTask({
           aria-label="Appears in 2 places"
           aria-haspopup="dialog"
           onClick={mirror.open}
-          className="mt-[7.5px] inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-muted/60 px-1.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="mt-example-badge inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-muted/60 px-1.5 font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <CopyPlus size={11} aria-hidden />2
+          <CopyPlus size={11} aria-hidden />
+          <span className="text-example-badge">2</span>
         </button>
       )}
       {onEdit ? (
@@ -131,17 +132,17 @@ export function ExampleTask({
             }
           }}
           className={cn(
-            "field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-[3px] outline-none",
+            "py-example-padding field-sizing-content min-w-0 flex-1 resize-none bg-transparent outline-none",
             checked && "line-through focus:no-underline",
           )}
         />
       ) : (
-        <span className="py-[3px]">{children}</span>
+        <span className="py-example-padding">{children}</span>
       )}
       {selected !== undefined && (
         <span
           className={cn(
-            "ml-auto grid size-[18px] shrink-0 place-items-center self-center rounded-full border-[1.5px]",
+            "mt-example-ring size-example-selection ms-auto grid shrink-0 place-items-center rounded-full border-(length:--example-ring)",
             selected ? "border-primary" : "border-muted-foreground opacity-50",
           )}
         >
@@ -156,9 +157,9 @@ function Bullet() {
   return (
     <span
       aria-hidden
-      className="mt-[8.5px] grid size-4 shrink-0 place-items-center pointer-coarse:mt-[4.5px] pointer-coarse:size-6"
+      className="mt-example-glyph pointer-coarse:mt-example-touch grid size-4 shrink-0 place-items-center pointer-coarse:size-6"
     >
-      <span className="size-[7px] rounded-full bg-primary/70 pointer-coarse:size-[9px]" />
+      <span className="size-example-dot pointer-coarse:size-example-touch-dot rounded-full bg-primary/70" />
     </span>
   );
 }
@@ -173,7 +174,7 @@ export function Row({
   return (
     <div className="example-row" style={{ marginLeft: depth * 24 }}>
       <Bullet />
-      <div className="flex min-w-0 flex-wrap items-center gap-x-[0.3em] py-[3px]">
+      <div className="py-example-padding flex min-w-0 flex-wrap items-center gap-x-[0.3em]">
         {children}
       </div>
     </div>
@@ -215,9 +216,9 @@ export function AppPage({
           </span>
         ))}
       </div>
-      <div className="px-2 pt-4 pb-5 text-[17px] sm:px-4">
+      <div className="text-example px-2 pt-4 pb-5 sm:px-4">
         {title && (
-          <div className="mb-2 pl-2 text-[1.4em] leading-[1.3] font-semibold">
+          <div className="mb-2 ps-2 text-[1.4em] leading-[1.3] font-semibold">
             {title}
           </div>
         )}
@@ -255,7 +256,7 @@ export function NodeSwitcher({
         />
         <span>
           {query}
-          <span className="ml-px inline-block h-[1em] w-[0.07em] translate-y-[0.15em] bg-foreground" />
+          <span className="ms-px inline-block h-[1em] w-[0.07em] translate-y-[0.15em] bg-foreground" />
         </span>
       </div>
       <p className="px-[0.6em] pt-[0.6em] pb-[0.3em] text-[0.8em] text-muted-foreground">

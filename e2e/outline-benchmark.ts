@@ -194,7 +194,7 @@ try {
                 ),
             ),
         );
-        // Find is the one search box (ADR 0089): open it on this view, then
+        // Find is the one search box: open it on this view, then
         // measure applying its query to the outline.
         await page.keyboard.press("Control+f");
         const find = page.getByRole("combobox", {

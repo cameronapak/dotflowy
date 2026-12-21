@@ -155,7 +155,7 @@ test.each([
   expect(dateSuggestions(query, "2026-07-08")).toEqual(expected);
 });
 
-// --- Account Calendar weeks (ADR 0068) --------------------------------------
+// --- Account Calendar weeks --------------------------------------
 // Ground truth is hand-verified by day-of-week arithmetic (2026-10-11 and
 // 2026-07-26 are Sundays; each result was cross-checked by calculation).
 
@@ -199,7 +199,7 @@ test.each([
   expect(monthKeyToYearKey(month)).toBe(year);
 });
 
-describe("shiftMonthKey / monthKeyToCalendarGrid (ADR 0055)", () => {
+describe("shiftMonthKey / monthKeyToCalendarGrid", () => {
   test("shiftMonthKey pages months and years", () => {
     expect(shiftMonthKey("2026-07", 1)).toBe("2026-08");
     expect(shiftMonthKey("2026-12", 1)).toBe("2027-01");
@@ -285,7 +285,7 @@ describe("display helpers", () => {
   });
 });
 
-describe("weekKeyToDays / shiftWeekKey (ADR 0054 week strip)", () => {
+describe("weekKeyToDays / shiftWeekKey (week strip)", () => {
   test("weekKeyToDays follows the key's start day, across a year boundary too", () => {
     expect(weekKeyToDays("week:2026-07-12")).toEqual([
       "2026-07-12",

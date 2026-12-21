@@ -2,9 +2,13 @@
 
 The repo deploys to **Cloudflare Workers**: one Worker (`worker/index.ts`)
 serves the static SPA _and_ routes the `/api/nodes` + `/api/kv` sync APIs to a
-**per-user Durable Object**, behind **Better Auth** accounts
-([the auth gate](./adr/0011-the-auth-gate.md)). Config is in `wrangler.jsonc`.
-Full design: [the sync design](./adr/0008-sync-via-a-per-user-durable-object.md).
+**per-user Durable Object**, behind **Better Auth** accounts. Config is in `wrangler.jsonc`.
+See [outline sync](./architecture.md#where-sync-stands).
+
+Keep `e.dotflowy.com` on the independent `faith-tools-analytics` Worker.
+Dotflowy deploys and rollbacks must not reclaim it. Cached and open faith.tools
+pages still need to send event POSTs there without redirects. Retire the hostname
+only after checking traffic and getting separate approval.
 
 ```sh
 bun install
@@ -91,7 +95,7 @@ credentials, and no release secrets, npm environment, or OIDC permission.
 
 The five required CLI checks must be earned on the generated SHA, not its
 parent. Requiring those results before accepting a source push would prevent
-direct shipping. See [ADR 0073](./adr/0073-exact-sha-checked-app-release-candidates.md).
+direct shipping.
 PR-required protection needs a different release approval flow. Never add a
 bypass or force push. Runtime secrets such as `BETTER_AUTH_SECRET` and `SENTRY_DSN` stay in
 Cloudflare; deployment authentication is unchanged.
@@ -217,11 +221,11 @@ sessions in D1. Signup is **open** — `SIGNUP_OPEN="true"`, human-gated by
 **Cloudflare Turnstile** (`TURNSTILE_SECRET_KEY` + the public
 `TURNSTILE_SITE_KEY`). Set `SIGNUP_OPEN` to anything else to pause new
 signups (email and Google); existing accounts still sign in. There are no
-invite codes ([ADR 0011](./adr/0011-the-auth-gate.md)).
+invite codes.
 
 The static shell is public so the login screen loads; only `/api/nodes` +
 `/api/kv` require a session. Set `BETTER_AUTH_SECRET`
 (`wrangler secret put`) in prod and `.dev.vars` locally — without it the
 Worker fails closed. To carry a pre-auth outline (the constant `'default'` DO)
 into your real account, set the `OWNER_USER_ID` secret to your `user.id` after
-signing up. See [the auth gate](./adr/0011-the-auth-gate.md).
+signing up.

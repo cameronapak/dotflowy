@@ -1,18 +1,17 @@
 /**
  * The MCP tool registry: outline operations and user-directed feedback. Each tool is an
  * Effect Schema input (the validator IS the published contract — the schema in
- * `tools/list` is derived from the same value that gates `tools/call`, ADR
- * 0014's one-source rule) plus an Effect handler over an `OutlineStore` (the
+ * `tools/list` is derived from the same value that gates `tools/call`) plus an Effect handler over an `OutlineStore` (the
  * caller's per-user DO stub in production, an in-memory fake in tests).
  * Feedback uses the authenticated account context supplied separately by ingress.
  *
  * Agent-native posture: whatever a human can do in the editor, within reason —
  * read/search the outline, add/edit/delete nodes, put things on today's daily
  * note, mirror nodes. Every write is planned purely (worker/outline-ops.ts)
- * and committed through the DO's `applyBatch` as ONE atomic frame (ADR 0009),
+ * and committed through the DO's `applyBatch` as ONE atomic frame,
  * so a connected editor sees an agent's edit live over the same sync socket a
  * second device would. The core protection rule holds here too: the daily
- * container can't be deleted, blanked, made a task, or completed (ADR 0015).
+ * container can't be deleted, blanked, made a task, or completed.
  */
 
 import { Clock, Data, Effect, Iterable, Schema } from "effect";
@@ -201,7 +200,7 @@ export interface ToolDef {
   input: Schema.Top & { readonly DecodingServices: never };
   /** Published contract for tools that return structuredContent. */
   output?: Schema.Top & { readonly DecodingServices: never };
-  /** Every permission the caller must hold (ADR 0100). A tool without
+  /** Every permission the caller must hold. A tool without
    *  `outline.write` never writes and publishes `readOnlyHint`; one without
    *  `agent.use` is open on every plan. Discovery and calls both read this. */
   requires: readonly ToolPermission[];
@@ -610,10 +609,10 @@ const resolveDateKey = (
   return Effect.succeed(key);
 };
 
-// --- Protection (ADR 0015, server-enforced) -----------------------------------
+// --- Protection (server-enforced) -----------------------------------
 // The daily container AND every intermediate calendar scaffold node (year,
-// month, week) are protected: no delete / blank / to-do / complete (issue #271
-// decision 6). Deleting any of them cascades — an unprotected week delete would
+// month, week) are protected: no delete / blank / to-do / complete (issue #271).
+// Deleting any of them cascades — an unprotected week delete would
 // take its days with it. Days themselves are content, so they stay editable and
 // deletable. A node's protection is resolved from the daily-index reverse map:
 // its key's `scaffoldKeyKind` tells container/year/month/week apart from day.
@@ -722,7 +721,7 @@ const timeZoneField = optional(
   }),
 );
 
-/** Required on every tool that creates nodes (ADR 0081): the app the agent is
+/** Required on every tool that creates nodes: the app the agent is
  *  running in, stamped write-once into `Node.origin` so the editor can show that
  *  app's logo. Published as "one of the listed apps, or any short name". */
 const sourceAppField = Schema.Union([
@@ -731,7 +730,7 @@ const sourceAppField = Schema.Union([
     Schema.isTrimmed(),
     Schema.isMinLength(1),
     Schema.isMaxLength(64),
-    // External capture names mark non-AI captures (ADR 0097); an agent must
+    // External capture names mark non-AI captures; an agent must
     // not make its writes look human-sent.
     Schema.makeFilter((name: string) => knownCaptureSource(name) === null),
   ),
@@ -827,7 +826,7 @@ const AddNodeInput = Schema.Struct({
 });
 
 /** One node in an `add_subtree` forest — recursive via `Schema.suspend`, which
- *  publishes as a named `$ref`/`$defs` in `tools/list` (ADR 0028). Fresh content
+ *  publishes as a named `$ref`/`$defs` in `tools/list`. Fresh content
  *  only: text + optional to-do flag + optional nested children. The decoded type
  *  IS the planner's own `SubtreeInput` — one shape, one source. */
 const SubtreeNodeInput: Schema.Codec<SubtreeInput> = Schema.Struct({
@@ -976,7 +975,7 @@ const MirrorToTodayInput = Schema.Struct({
   timeZone: timeZoneField,
 });
 
-// The OPML pair (ADR 0037). The document travels as a plain string — a
+// The OPML pair. The document travels as a plain string — a
 // non-recursive input, so no `identifier` annotation is needed (unlike
 // add_subtree's forest). Deliberately NO url-fetch argument: fetching a
 // caller-supplied URL from the Worker is an authenticated SSRF surface
@@ -1027,12 +1026,12 @@ const ExportOpmlInput = Schema.Struct({
 
 const MAX_OUTLINE_NODES = 500;
 /** One `add_subtree` batch = one DO `transactionSync` = one sync frame; cap the
- *  forest at the same ceiling an agent hits reading back (ADR 0028). */
+ *  forest at the same ceiling an agent hits reading back. */
 const MAX_BATCH_NODES = 500;
 
 /** Finalize agent-facing write receipts at the shared MCP boundary. Keep the
  * planner inputs and committed node text verbatim; only text returned to the
- * agent is redacted (ADR 0043). */
+ * agent is redacted. */
 const mcpReceipt = (text: string): string => redactSpoilers(text);
 
 /** Render a freshly-planned forest as the agent-facing bullet list with ids —
@@ -1054,7 +1053,7 @@ const renderCreatedForest = (
   return formatOutlineLines(lines);
 };
 
-// --- OPML receipt (ADR 0037) ----------------------------------------------------
+// --- OPML receipt ----------------------------------------------------
 // import_opml never echoes the forest back (the caller already holds the
 // document); it answers with a COMPACT receipt — root ids + texts, counts, and
 // the degradation tally with zero-count lines omitted. This is the only place
@@ -1575,7 +1574,7 @@ export const tools: ReadonlyArray<ToolDef> = [
           );
           // Validate the forest BEFORE claiming any daily-index ids, so an empty
           // or over-cap forest can't leave orphan container/day mappings pointing
-          // at nodes we never insert (ADR 0028 all-or-nothing).
+          // at nodes we never insert.
           const sizeError = guardForestSize(nodes, MAX_BATCH_NODES);
           if (sizeError != null) {
             return yield* Effect.fail(
@@ -1889,12 +1888,12 @@ export const tools: ReadonlyArray<ToolDef> = [
         const dryRun = input.dryRun ?? false;
         // The shared core (src/data/opml-import.ts) owns parse + mapping +
         // degradation counting — this handler is a thin shell over it, so the
-        // MCP surface can't drift from the app importer (ADR 0037).
+        // MCP surface can't drift from the app importer.
         const { forest, report } = yield* parseOpml(input.opml).pipe(
           Effect.mapError((e) => new ToolError({ reason: e.message })),
         );
         // Ceiling + emptiness BEFORE any kv claim or plan (the add_subtree
-        // guard-before-claim rule, ADR 0028) — counted post-split by the shared
+        // guard-before-claim rule) — counted post-split by the shared
         // core, so the two surfaces can't disagree on what "too big" means.
         if (report.nodesPost === 0) {
           return yield* Effect.fail(
@@ -2028,7 +2027,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         }
         // The same walk the serializer performs (mirror windows included, cycle
         // caps identical) sizes the scope; over the ceiling the WHOLE call is
-        // refused — truncated OPML that still parses is silent loss (ADR 0037).
+        // refused — truncated OPML that still parses is silent loss.
         const flat = yield* unwrap(
           flattenSubtree(index, rootId, {
             maxDepth: Number.POSITIVE_INFINITY,
@@ -2044,7 +2043,7 @@ export const tools: ReadonlyArray<ToolDef> = [
         }
         const rootNode =
           rootId !== null ? index.byId.get(trueSourceOf(index, rootId)) : null;
-        // MCP egress: redact spoilers before serializing (ADR 0043). Redact the
+        // MCP egress: redact spoilers before serializing. Redact the
         // title too -- a spoiler-bearing root node's text becomes the <title>.
         // The shared exportOpml walk stays verbatim; it's fed a redacted index.
         const title = rootNode?.text.trim()

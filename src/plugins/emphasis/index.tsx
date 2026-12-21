@@ -1,6 +1,6 @@
-// Emphasis plugin (ADR 0025). Inline emphasis -- `*italic*`, `**bold**`,
+// Emphasis plugin. Inline emphasis -- `*italic*`, `**bold**`,
 // `~~strike~~`, `~underline~` (Bear-style) -- as FOLDING tokens, modelled on the
-// rich-link fold (ADR 0005): a run shows its raw markdown markers only when the
+// rich-link fold: a run shows its raw markdown markers only when the
 // caret is within or adjacent to it, and folds to a clean styled tag otherwise.
 //
 // The markers are REAL, walk-through editable text when revealed: the caret
@@ -12,7 +12,7 @@
 //
 // Balanced delimiters support recursive styles, underscore aliases, and
 // shared bold/italic fences. Intraword underscores and unmatched syntax stay
-// literal. Commands keep canonical spellings. See ADR 0025.
+// literal. Commands keep canonical spellings.
 //
 // Pure delimiter scanning and reading-text stripping live in data/emphasis.ts.
 //
@@ -59,7 +59,7 @@ interface EmphasisKind {
   class: string;
   /** Tailwind utility that carries the actual weight/decoration. Explicit (a
    *  class selector) so a CSS reset on the bare tag can't strip the semantics --
-   *  this is why emphasis needs NO plugin stylesheet (ADR 0031: no raw plugin
+   *  this is why emphasis needs NO plugin stylesheet (no raw plugin
    *  CSS). The literal appears here so Tailwind's content scan emits it. */
   util: string;
   label: string;
@@ -118,7 +118,7 @@ const KINDS: readonly EmphasisKind[] = [
 // A folded emphasis run: one ATOMIC styled tag (`<em>`/`<strong>`/`<del>`/`<u>`).
 // The markers are hidden; `data-src`/`data-src-len` carry the full source, so
 // the core's readSource reconstructs `*italic*` and the caret helpers count the
-// atom's length (ADR 0005's generic atom path -- keyed on `data-src`, not on
+// atom's length (generic atom path -- keyed on `data-src`, not on
 // "link"). `contenteditable="false"` makes it one indivisible caret unit until
 // the caret touches an edge and the token reveals.
 function foldedEmphasisEl(
@@ -131,7 +131,7 @@ function foldedEmphasisEl(
     attrs: {
       // Semantic hook + Tailwind utility (weight/decoration) + cursor-text (the
       // atom is contenteditable=false, so it needs an explicit text cursor).
-      // No plugin stylesheet -- the utilities carry it (ADR 0031).
+      // No plugin stylesheet -- the utilities carry it.
       class: `${kind.class} ${kind.util} cursor-text`,
       "data-emphasis": true,
       contenteditable: "false",
@@ -199,7 +199,7 @@ export default definePlugin({
     },
   ],
 
-  // No plugin stylesheet (ADR 0031 retires the raw-CSS seam): the weight /
+  // No plugin stylesheet: the weight /
   // decoration ride Tailwind utilities on each token's own tag (see `util`
   // above), and the revealed markers reuse the core `.md-punct` dimming (shared
   // with links, in styles.css).
@@ -222,9 +222,9 @@ export default definePlugin({
     ],
     available: () => true,
     // Wrap is caret/selection-scoped -- excluded from the Cmd+K command center,
-    // which has no live caret (ADR 0034). Slash palette + Seam D still run it.
+    // which has no live caret. Slash palette + Seam D still run it.
     caretScoped: true,
-    // The same toggle as the hotkey and the toolbar's bold button (ADR 0036).
+    // The same toggle as the hotkey and the toolbar's bold button.
     // Typing `/` replaces any selection, so in practice /bold inserts an empty
     // pair with the caret inside.
     run: (nodeId: string, ctx: PluginContext) =>

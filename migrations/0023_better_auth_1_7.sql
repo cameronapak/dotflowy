@@ -1,4 +1,4 @@
--- Better Auth 1.7 MCP reset: existing agents reconnect once (ADR 0026).
+-- Better Auth 1.7 MCP reset: existing agents reconnect once.
 -- No identity/session changes. Do not retain plaintext legacy credentials.
 DELETE FROM verification WHERE json_valid(value) AND json_type(value, '$.clientId') IS NOT NULL;
 DROP TABLE oauthAccessToken;

@@ -21,7 +21,7 @@ import { queryClient } from "../../data/query-client";
 import { hasWindow } from "../../env";
 
 /**
- * The daily index -- the *identity* of a daily note (ADR 0001). A row maps a
+ * The daily index -- the *identity* of a daily note. A row maps a
  * key to a node id:
  *  - key `YYYY-MM-DD` (local date)  -> that day's note node
  *  - key `"container"` (sentinel)   -> the single "Daily" container node
@@ -30,12 +30,12 @@ import { hasWindow } from "../../env";
  * machine-addressable ("the node for 2026-06-23"), and that identity can't live
  * in mutable text (Seam A's tags/links derive from text precisely because their
  * identity *is* the text). Seam E keeps it off the `Node` schema. A sibling of
- * `nodesCollection`, backed by D1 through the generic /api/kv store (ADR 0008),
+ * `nodesCollection`, backed by D1 through the generic /api/kv store,
  * so daily-note identity syncs across devices.
  *
  * Mirrors `tag-colors.ts`: a D1-backed kv collection plus a
  * `subscribeChanges`/`useSyncExternalStore` reactive read (NOT `useLiveQuery`,
- * which hard-fails the `/` prerender -- ADR 0004).
+ * which hard-fails the `/` prerender).
  */
 
 /** Sentinel key for the container row (not a valid `YYYY-MM-DD`, so no clash). */
@@ -84,8 +84,7 @@ export const dailyIndexCollection = createCollection(
 
 /**
  * Local-time date key `YYYY-MM-DD`. Deliberately NOT `toISOString` (that's UTC):
- * the day boundary is the user's local midnight (SPA, no server clock -- ADR
- * 0004). The one implementation lives in the pure date-links layer (ADR 0038 --
+ * the day boundary is the user's local midnight (SPA, no server clock). The one implementation lives in the pure date-links layer (
  * the `[[YYYY-MM-DD]]` token's interior IS this key), re-exported here so the
  * key format can't fork.
  */
@@ -114,7 +113,7 @@ export function formatDayRelative(
 /** The compact *relative* label for the badge: Today / Yesterday / Tomorrow,
  *  else a short date ("Jun 23"). Complementary to the seeded full-date text, not
  *  a duplicate of it -- it's the "this is a daily note" signifier + quick
- *  orientation. Computed from the key vs today (ADR 0001). */
+ *  orientation. Computed from the key vs today. */
 export function formatDayBadge(key: string, today = localDateKey()): string {
   const rel = formatDayRelative(key, today);
   if (rel) return rel;

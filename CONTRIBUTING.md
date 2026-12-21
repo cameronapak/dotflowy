@@ -165,8 +165,7 @@ start a supervised service with `--port 3100` so its portal matches Vite's port.
 The [feedback widget guide](./docs/feedback-widget.md) covers owner-only live
 review, public versus secret configuration, access controls, and the
 review-to-update workflow. It stays disabled until `AMP_FEEDBACK_USER_ID` and
-`AMP_FEEDBACK_CLIENT_ID` are configured on the Worker. ADR 0031 records the
-approved owner-only exception; Amp enablement and deployment remain separate.
+`AMP_FEEDBACK_CLIENT_ID` are configured on the Worker. Amp enablement and deployment remain separate.
 
 ### Testing the MCP OAuth flow locally
 
@@ -182,10 +181,14 @@ bunx wrangler dev --port 8787 --local-upstream localhost:8787 --upstream-protoco
 Without these flags, Wrangler simulates the production custom domain over HTTP,
 which the MCP provider correctly rejects. Pinning only `BETTER_AUTH_URL` leaves
 the rewritten `Origin` mismatched and can fail the CSRF check. Production still
-requires HTTPS; do not broaden trusted origins to work around local routing. See
-[ADR 0026](./docs/adr/0026-agent-native-mcp-server.md).
+requires HTTPS; do not broaden trusted origins to work around local routing.
 
 ### Testing Stripe billing locally
+
+Before releasing changes to the external payment flow, get approval, run a
+Stripe test-mode checkout and verify its signed webhook. Signed fixtures in
+`worker/capture-real.test.ts` exercise the real Better Auth endpoints but
+intercept all Stripe requests, so they cannot replace this check.
 
 Billing is optional in dev — with no Stripe vars set, everything except the
 billing endpoints works. To exercise checkout/webhooks locally you need the
@@ -244,12 +247,11 @@ the account-scoped retry/eligibility claim. Checkout sets
 `payment_method_collection: if_required` and cancels at trial end without a
 payment method. A saved or added payment method can enable the disclosed
 $5/month renewal. Do not set plan-wide `freeTrial` or create a separate trial
-Price. See [ADR 0087](./docs/adr/0087-membership-experience.md#cardless-pro-trial).
-`worker/capture-real.test.ts` intercepts all Stripe requests and exercises the
-real Better Auth endpoints plus signed fixture webhooks without Stripe access.
-Before release, separately verify cardless completion, expiry, billing-portal
-conversion and first paid invoice in Stripe test mode. These fixtures do not
-authorize test-mode or live Stripe writes, production migration or deployment.
+Price.
+
+For the trial, separately verify cardless completion, expiry, billing-portal
+conversion and first paid invoice in Stripe test mode before release. Local tests
+do not authorize test-mode or live Stripe writes, production migration or deployment.
 
 Earned rewards use **Give 30 days of Pro** on completed bugs in
 `/admin/feedback`, or the standalone **Pro codes** page linked from `/admin`.
@@ -261,9 +263,7 @@ one at `/redeem` claims it. Send the redemption link with the code. No email is 
 Free gifts never create a subscription or renew; ordinary
 monthly/yearly Pro subscriptions retain their plan with renewal moved beyond
 verified coverage, and existing cancellations stay canceled. Apply migration
-0022 before code deployment, with separate approval for production. See
-[ADR 0087](./docs/adr/0087-membership-experience.md#bug-reporter-rewards-30-days-of-pro)
-for stacking, safeguards, checkout handoff, and manual review.
+0022 before code deployment, with separate approval for production.
 
 If a reward is pending, check/retry that same reward, never create a replacement
 to repair uncertain billing. Confirm its Stripe metadata, Price, trial end,
@@ -575,7 +575,9 @@ Linux WebKit does not reproduce the iPhone keyboard or safe-area behavior.
 
 ### Focused Effect feedback
 
-After `bun install --frozen-lockfile`, run `root=$(bun run effect:src)` and read `"$root/AGENTS.md"`. Follow its links into `ai-docs/src/` and check the implementation in `src/` under that same root. For example, `src/http/HttpClient.ts` marks APIs unstable and `ai-docs/src/50_http-client/10_basics.ts` shows the public import from `effect/http`. See [ADR 0040](./docs/adr/0040-effect-source-via-opensrc.md) for release-matched upstream tests.
+After `bun install --frozen-lockfile`, run `root=$(bun run effect:src)` and read `"$root/AGENTS.md"`. Follow its links into `ai-docs/src/` and check the implementation in `src/` under that same root. For example, `src/http/HttpClient.ts` marks APIs unstable and `ai-docs/src/50_http-client/10_basics.ts` shows the public import from `effect/http`.
+
+The installed package omits upstream tests. Get the installed version with `bun -p 'require("effect/package.json").version'` and read `packages/effect/test/` at the matching `effect@<version>` tag in [Effect-TS/effect](https://github.com/Effect-TS/effect). If the tag is missing, rely on the installed source rather than assuming `main` matches.
 
 `bun run effect:review --file src/data/effect-bridge.ts` prints JSON from the same locked `@effect/tsgo` and plugin configuration as CI. It includes warnings and suggestions for review. Only errors fail the check.
 
@@ -628,8 +630,7 @@ lint through `bun run lint`; `lint:cli` is the focused local command.
 | CLI     | `bun run lint:cli`, `bun run build:cli`, `bun run typecheck:cli`, `bun run test:cli`, `bun run --cwd cli check:package` | Install `cli/` dependencies first with `bun install --cwd cli --frozen-lockfile`. Tests run the Node executable against loopback fixtures. The [live test](./cli/README.md#development-and-verification) is opt-in. |
 | Landing | `bun run --cwd landing typecheck`, `bun run --cwd landing build`                                                        | Install `landing/` dependencies first. Inspect the rendered change at desktop and mobile widths.                                                                                                                    |
 
-E2E tests run against a development-mode bundle
-([ADR 0091](./docs/adr/0091-browser-suite-runs-against-a-bundle.md)).
+E2E tests run against a development-mode bundle.
 `scripts/e2e-bundle.ts` builds it once per run into
 `node_modules/.cache/e2e-bundle` and serves it; `dist/` is untouched. Set
 `E2E_SERVER=dev` to drive the Vite development server instead while you iterate
@@ -656,8 +657,11 @@ different tasks:
 - **Static audit:** `bunx react-doctor@0.9.18 --scope changed --base HEAD --verbose --no-score --no-supply-chain`
   checks uncommitted tracked changes against `HEAD`. For a branch audit, use
   `--base origin/main`. Treat findings as hypotheses, not measured costs. Keep
-  the editor's intentional compiler opt-out and manual memos (ADR 0019 and
-  ADR 0004).
+  the editor's manual memos: removing them caused about 600 row renders per
+  keystroke instead of two in a 300-node outline. Recheck typing with the
+  performance harness before changing memo boundaries. Removing the compiler
+  opt-out in [OutlineEditor](./src/components/OutlineEditor.tsx) froze the
+  virtualized window. Check that scrolling renders new rows before changing it.
 - **Runtime profile:** with `bun run cf:dev` running, use
   `bunx react-doctor@0.9.18 scan http://localhost:8787 --trace-out /tmp/dotflowy-scroll.json.gz`.
   Sign in in the profiler's browser, open a populated Daily note, reproduce one
@@ -719,7 +723,7 @@ Rules of thumb:
   `bun scripts/check-source-changesets.ts <base-sha> <head-sha>` against committed
   history. Releases are cut with `bun run release` — **never
   `changeset version` directly**, which would delete the fragments before they're
-  archived. See [ADR 0046](./docs/adr/0046-changelog-and-release-versioning.md).
+  archived.
 
 - **The CLI has a second, independent Changesets project.** A change to packaged
   CLI behavior also runs `cd cli && bun run changeset`. This includes `cli/src/**`,
@@ -730,7 +734,7 @@ Rules of thumb:
   package's semver and feeds `cli/CHANGELOG.md`. Shipping the source to `main`
   approves publication. The production workflow promotes the checked version
   and starts `CLI Release` without a second PR. See
-  [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
+  [CLI release handoff](#cli-release-handoff).
 
 - **react-doctor is an occasional manual audit, not a gate** — its accepted
   editor false-positives (the deliberately kept manual memos) are known noise
@@ -757,7 +761,10 @@ After shipping packaged CLI changes to `main`:
    `npm view dotflowy@<version> version` and verify the matching
    `dotflowy@<version>` GitHub Release. Report **published** only after those
    checks succeed; otherwise report the failed or pending stage. For partial
-   release recovery, use [ADR 0062](./docs/adr/0062-automated-cli-releases.md).
+   release recovery, [rerun the publish job](#cli-release-setup) for the same version. Never move an existing tag.
+   If dispatch failed before creating a run, start `CLI Release` on `main` with
+   no inputs to recover the current version. Verify npm and the GitHub Release
+   before restarting any production deployment blocked on the next CLI bump.
 
 ## CLI release setup
 
@@ -771,7 +778,7 @@ PAT or npm token as a workaround.
    to `main`, but add no required reviewers or wait timer. Approval to ship to `main`
    is the human approval, so the environment must not add a second approval.
 3. Verify exact candidate validation and promotion as described in
-   [ADR 0073](./docs/adr/0073-exact-sha-checked-app-release-candidates.md).
+   [deployment checks](./docs/deploying.md).
    Requiring hosted checks before source pushes would block direct shipping.
    Deployment requires the five CLI results on the prepared candidate instead.
 4. After this pipeline is on `main`, bootstrap the unclaimed npm package once
@@ -811,13 +818,10 @@ fails rather than moving a conflicting tag.
   if one fits (see the Skill Loading block in `AGENTS.md`).
 - **The typed-error channel in Effect is the error model.** See [focused Effect feedback](#focused-effect-feedback) for source and diagnostics. `kv-api.ts` must keep throwing because TanStack DB rolls back on throw.
 - **Plugins** live in `src/plugins/<name>/`; adding a feature is a folder plus one
-  line in `src/plugins/index.ts` ([ADR 0001](./docs/adr/0001-plugin-architecture.md)).
+  line in `src/plugins/index.ts`.
 - **Structural edits are atomic; field edits are direct.** Tree-shape changes
   go through `runStructural` at the call site, not inside `mutations.ts`.
-  Field edits stay a direct PATCH ([ADR 0009](./docs/adr/0009-atomic-structural-writes.md)).
-- **Load-bearing decisions are ADRs** in `docs/adr/`, numbered sequentially. A
-  decision earns one when it's hard to reverse and surprising without context;
-  otherwise the code is the doc.
+  Field edits stay a direct PATCH.
 - **After `bun add` of a React-importing package**, clear `node_modules/.vite`
   if the dev server dies on an invalid hook call.
 - **Capture a repeated incantation** in a `package.json` script or a config

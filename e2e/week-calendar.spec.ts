@@ -30,9 +30,9 @@ async function clientNavigate(page: Page, path: string) {
   }, path);
 }
 
-// This spec covers the strip's own behavior (ADR 0054), which holds with the
+// This spec covers the strip's own behavior, which holds with the
 // Day stream off. Inside the stream a pill scrolls instead of navigating; the
-// day-stream spec covers that (ADR 0070).
+// day-stream spec covers that.
 const DAY_STREAM_OFF = {
   key: "experiment:day-stream",
   value: { key: "experiment:day-stream", enabled: false },

@@ -1,6 +1,6 @@
 /**
- * Pure-logic tests for the shared OPML import core (src/data/opml-import.ts,
- * ADR 0037). The headline acceptance: the crafted Workflowy sample
+ * Pure-logic tests for the shared OPML import core (src/data/opml-import.ts).
+ * The headline acceptance: the crafted Workflowy sample
  * (docs/spec-assets/opml/workflowy-crafted-sample.opml) imports with the
  * EXACT degradation counts the fidelity probe reported
  * (docs/spec-assets/opml/fidelity-probe-report.md) — the "degraded, never
@@ -85,7 +85,7 @@ test("the crafted Workflowy sample imports with the fidelity probe's exact count
   expect(report.nodesPost).toBe(23);
   expect(report.emptyText).toBe(0);
   expect(report.textNewlineSplits).toBe(0);
-  // Degradation keys are byte-compatible with the probe report (ADR 0037).
+  // Degradation keys are byte-compatible with the probe report.
   expect(report.degraded).toEqual({
     "<mention> -> @mention(id) (name unrecoverable)": 1,
   });
@@ -112,7 +112,7 @@ test("the crafted Workflowy sample imports with the fidelity probe's exact count
   expect(texts[7]).toBe(
     "bare url [https://workflowy.com](https://workflowy.com) in text",
   );
-  // <time> adopts the ADR 0038 date token, keyed on canonical attrs.
+  // <time> adopts the date token, keyed on canonical attrs.
   expect(texts[8]).toBe("due [[2026-07-08]] ");
   // The _note splits into prepended child bullets.
   expect(texts[9]).toBe("bullet with a multi-line note");

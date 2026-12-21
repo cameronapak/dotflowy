@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Builds the credential-free Apple Shortcut template (ADR 0065).
+ * Builds the credential-free Apple Shortcut template.
  *
  * The source of truth is `shortcuts/add-to-dotflowy-today.cherri`, compiled with
  * Cherri (https://cherrilang.org). Cherri owns the action schemas, so the

@@ -41,7 +41,7 @@ import {
 /**
  * The zero-arg command surface the bar drives. Each method resolves the focused
  * bullet internally (the facade `useMobileBarActions` in OutlineEditor), so the
- * bar itself stays dumb chrome — see ADR 0030.
+ * bar itself stays dumb chrome.
  */
 export interface MobileBarActions {
   outdent: () => void;
@@ -52,7 +52,7 @@ export interface MobileBarActions {
   /** Insert a literal "/" at the caret so the row's own detectSlash opens the
    *  command palette (insert-and-open, not a toggle). */
   insertSlash: () => void;
-  /** Enter node selection on the focused bullet (ADR 0018). Drops the caret,
+  /** Enter node selection on the focused bullet. Drops the caret,
    *  so the keyboard and this bar give way to the selection bar. */
   select: () => void;
 }
@@ -150,7 +150,7 @@ function sameKeys(a: Set<string> | null, b: Set<string> | null): boolean {
 /**
  * The marker keys lit over the current selection, or null when there is no
  * formatting target (collapsed caret, cross-bullet range, a selected chip).
- * Non-null switches the bar into format mode (ADR 0069). Selection handles fire
+ * Non-null switches the bar into format mode. Selection handles fire
  * `selectionchange` continuously while dragged, so reads are rAF-coalesced; the
  * bar sits at the keyboard, not over the text, so it can update live.
  */
@@ -190,8 +190,8 @@ const TAP_MOVE_THRESHOLD = 10;
  * One toolbar button. `onPointerDown` + `preventDefault` keeps the caret and
  * keyboard alive across the tap (a plain click would blur the span and drop the
  * button's target) — EVERY button does this now; there is no blur/dismiss button,
- * since iOS's own "Done" and Android's back gesture already dismiss the keyboard
- * (ADR 0030). `scale(0.96)` on press gives the tap tactile feedback.
+ * since iOS's own "Done" and Android's back gesture already dismiss the keyboard.
+ * `scale(0.96)` on press gives the tap tactile feedback.
  *
  * The action fires on `pointerup`, and ONLY if the finger stayed within
  * `TAP_MOVE_THRESHOLD` of where it landed — firing on `pointerdown` meant a
@@ -226,7 +226,7 @@ function BarButton({
         "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
         "transition-transform duration-100 ease-out active:scale-[0.96]",
         "active:bg-accent active:text-accent-foreground",
-        // Lit = re-press removes it (ADR 0069), so it must clear 3:1 on the bar.
+        // Lit = re-press removes it, so it must clear 3:1 on the bar.
         "data-[active]:bg-foreground data-[active]:text-background",
         "disabled:opacity-35 disabled:active:scale-100",
       )}
@@ -269,7 +269,7 @@ function Divider() {
 }
 
 /**
- * Mobile-only, keyboard-anchored action strip (ADR 0030). Mounts ONLY on a coarse
+ * Mobile-only, keyboard-anchored action strip. Mounts ONLY on a coarse
  * pointer and shows ONLY while an editable bullet has DOM focus and the software
  * keyboard reduces the visual viewport. Position still follows useKeyboardViewport.
  *
@@ -294,7 +294,7 @@ export function MobileActionsBar({
   const barRef = useRef<HTMLDivElement | null>(null);
   const reconcileCaret = useRef<(() => void) | null>(null);
   const history = useHistoryState();
-  // Format mode (ADR 0069): a text selection inside one bullet swaps the node
+  // Format mode: a text selection inside one bullet swaps the node
   // actions for the formatting set. Never both — every node action targets the
   // whole bullet, and a lit format button re-pressed is the format's undo.
   const liveFormat = useFormatSelection(coarse && editing);

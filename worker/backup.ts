@@ -31,8 +31,7 @@ export type SnapshotKvRow = Schema.Schema.Type<typeof SnapshotKvRowSchema>;
 
 /**
  * One user's whole outline as exported to R2. `nodes` reuses the shared wire
- * `NodeSchema` (the same leaf the client and the DO already derive from, ADR
- * 0014), so a snapshot a stale export wrote with a missing field is rejected at
+ * `NodeSchema` (the same leaf the client and the DO already derive from), so a snapshot a stale export wrote with a missing field is rejected at
  * the restore boundary instead of inserting `undefined` into SQLite. `seq` +
  * `exportedAt` are observability metadata, not restore inputs.
  */

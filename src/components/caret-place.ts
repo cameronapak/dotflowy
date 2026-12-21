@@ -26,7 +26,7 @@ export function placeCaretAtStart(el: HTMLElement) {
  * Resolve a viewport point to a caret position. Standard API with a WebKit
  * (`caretRangeFromPoint`) fallback; coordinates are viewport-relative, matching
  * `getBoundingClientRect`. Shared by vertical caret motion (arrow up/down) and
- * the row dead-space tap-to-edit (ADR 0029).
+ * the row dead-space tap-to-edit.
  */
 export function caretFromPoint(
   x: number,
@@ -55,7 +55,7 @@ export function caretFromPoint(
  * Focus a bullet's text span in response to a tap on the row's DEAD SPACE (the
  * empty band to the right of a short line or below a wrapped one), placing the
  * caret at the tapped point when it lands inside the span and at end-of-text
- * otherwise (ADR 0029). The caller guards `e.target === e.currentTarget` so this
+ * otherwise. The caller guards `e.target === e.currentTarget` so this
  * only ever runs for genuine dead-space taps, never on the text/links/chips.
  */
 export function focusTextFromRowTap(

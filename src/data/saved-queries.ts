@@ -16,19 +16,19 @@ import {
 } from "./saved-queries-core";
 
 /**
- * Saved filter queries (ADR 0048). A filter worth typing twice is worth saving:
+ * Saved filter queries. A filter worth typing twice is worth saving:
  * the Pin on the applied filter's pill stores the `?q=` string here, and Find
  * lists it -- the desktop rail's Saved section and the phone list, where rows
- * rename and delete (ADR 0089; the bookmark symmetry).
+ * rename and delete (the bookmark symmetry).
  *
  * Storage is a kv side-collection (`saved-queries` via /api/kv, the tag-colors
  * pattern) -- it rides the per-user DO, syncs across devices, needs no `Node`
  * field. A saved query is user data, not a view preference, so localStorage
- * would strand it per-browser (ADR 0048 decision 1).
+ * would strand it per-browser.
  *
  * Mirrors `tag-colors.ts`: a kv query collection plus a
  * `subscribeChanges`/`useSyncExternalStore` reactive read (NOT `useLiveQuery`,
- * which hard-fails the `/` prerender -- ADR 0004).
+ * which hard-fails the `/` prerender).
  */
 
 const savedQuerySchema = Schema.Struct({
@@ -76,8 +76,8 @@ function liveRows(): SavedQueryRow[] {
   return savedQueriesCollection.toArray;
 }
 
-/** Save the current query, name defaulting to the query text (ADR 0048
- *  decision 3). No-op on an empty query or one already saved (idempotent, so a
+/** Save the current query, name defaulting to the query text.
+ *  No-op on an empty query or one already saved (idempotent, so a
  *  double-save can't create a duplicate). Returns the row id, or null. */
 function saveQuery(query: string, name?: string): string | null {
   const q = normalizeQuery(query);

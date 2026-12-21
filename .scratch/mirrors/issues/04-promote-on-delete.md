@@ -2,15 +2,14 @@
 
 Status: ready-for-human
 
-Stage 3 of [PRD](../PRD.md) / [ADR 0022](../../../docs/adr/0022-node-mirrors.md). Makes "delete the source"
+Stage 3 of [PRD](../PRD.md). Makes "delete the source"
 safe: content survives in a remaining instance instead of orphaning. Behind the flag.
 
 ## Scope
 
 - **Delete a mirror** = remove the one instance node (its "children" are the source's — untouched). Trivial;
   confirm it's already correct from Stage 1's create path.
-- **Delete the source with surviving instances = promote** (one `runStructural` batch,
-  [ADR 0009](../../../docs/adr/0009-atomic-structural-writes.md)):
+- **Delete the source with surviving instances = promote** (one `runStructural` batch):
   1. pick the oldest surviving instance `M'`;
   2. clear `M'.mirrorOf`;
   3. reparent the real children under `M'` (set `parentId`, fix the sibling chain);

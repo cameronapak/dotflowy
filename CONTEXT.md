@@ -1,6 +1,6 @@
 # dotflowy
 
-The ubiquitous language for dotflowy's outline domain. A glossary, not a spec — definitions only, no implementation. Decisions and their trade-offs live in [`docs/adr/`](./docs/adr/).
+The ubiquitous language for dotflowy's outline domain. A glossary, not a spec — definitions only, no implementation.
 
 ## Language
 

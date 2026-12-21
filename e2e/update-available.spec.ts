@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { openSeededOutline, seedOutline, STANDARD_TREE } from "./fixtures";
 
 /**
- * The stale-tab reload affordance (ADR 0046).
+ * The stale-tab reload affordance.
  *
  * A changelog cannot inform a client whose bundle is old, and that client is
  * exactly who a MAJOR bump exists for. The DO stamps `serverVersion` onto the

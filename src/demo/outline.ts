@@ -63,7 +63,7 @@ function nextThursday(today: string): string {
   return addDays(today, (4 - weekday + 7) % 7);
 }
 
-/** Daily > Year > Month > Week > Day for `today` (ADR 0052), holding `day`'s
+/** Daily > Year > Month > Week > Day for `today`, holding `day`'s
  *  children. Monday weeks, matching the demo account's week start. */
 function dailyNotes(today: string, children: DemoBullet[]): DemoBullet {
   const chain = dayKeyToScaffoldChain(today, "monday");

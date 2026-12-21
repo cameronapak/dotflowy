@@ -1,4 +1,4 @@
-// Shared OPML export core (ADR 0037): a TreeIndex scope -> one OPML string in
+// Shared OPML export core: a TreeIndex scope -> one OPML string in
 // the Workflowy dialect (`text` with escaped inline HTML, `_complete`
 // present-iff-true, `&#10;` newlines) plus dotflowy's invented extensions
 // (`_task`, `_kind="paragraph"`, and the mirror dialect: `id` on in-scope mirror
@@ -9,7 +9,7 @@
 //
 // The serializer is hand-rolled on purpose (~30 lines: escape `& < > " '`,
 // newlines as `&#10;` in attributes) — the output shape stays fully under our
-// control, and Workflowy imports it cleanly (live-verified, ADR 0037).
+// control, and Workflowy imports it cleanly (live-verified).
 // Content, never state: `collapsed`, `bookmarkedAt`, `origin`, and timestamps
 // are deliberately dropped.
 //
@@ -29,19 +29,19 @@ import { NODE_LINK_PATTERN, linkTargetId, linkedNodeLabel } from "./node-links";
 import { childrenOf, trueSourceOf, type TreeIndex } from "./tree";
 
 /** Where a `[[nodeId]]` link resolves for the export projection. Derives from
- *  one place instead of being scattered as literals (ADR 0037). */
+ *  one place instead of being scattered as literals. */
 const DEFAULT_APP_ORIGIN = "https://app.dotflowy.com";
 
 export interface OpmlExportOptions {
   /** `<head><title>` — the ONLY head element (no `ownerEmail`: a privacy leak
-   *  in a shareable file, ADR 0037). */
+   *  in a shareable file). */
   title: string;
   /** Origin for node-link `<a href>` projections. */
   appOrigin?: string;
 }
 
 // --- Escaping -------------------------------------------------------------------
-// Export mirrors the two-layer decode in reverse (ADR 0037): compose the
+// Export mirrors the two-layer decode in reverse: compose the
 // inline HTML first (content HTML-escaped), then XML-escape the whole
 // attribute value — so a literal `<` in node.text lands as `&amp;lt;`,
 // byte-matching Workflowy's own output.
@@ -107,7 +107,7 @@ const MD_LINK_RE = /^\[([^\]]*)\]\(([^)]*)\)$/;
 /** dotflowy highlight color -> the nearest OBSERVED Workflowy background
  *  class (blue -> `bc-sky`; the leading circle emoji is encoding, not
  *  content, and is stripped). Text-color provenance (`c-*`) is never
- *  reconstructed — everything exports as `bc-*` (ADR 0037). */
+ *  reconstructed — everything exports as `bc-*`. */
 const HIGHLIGHT_CLASS = {
   red: "bc-red",
   orange: "bc-orange",
@@ -159,7 +159,7 @@ function formatTimeDisplay(key: string, time: string | null): string {
   return display;
 }
 
-/** The ADR 0038 date token -> `<time start…>display</time>` — a TRUE
+/** The date token -> `<time start…>display</time>` — a TRUE
  *  round-trip: Workflowy rebuilds a live pill from the attrs, and our import
  *  rebuilds the token. Attrs are unpadded, matching Workflowy's serializer;
  *  `startMinute` is emitted only when non-zero (the dialect omits it for :00). */
@@ -295,7 +295,7 @@ function emitNode(
   let attrs = "";
   if (content.completed) attrs += ' _complete="true"';
   if (content.kind === null && content.isTask) attrs += ' _task="true"';
-  // ADR 0045. Present for non-null kinds; an absent `_kind` means bullet:
+  // Present for non-null kinds; an absent `_kind` means bullet:
   // foreign OPML and every export that predates this attribute import unchanged.
   if (content.kind !== null) attrs += ` _kind="${content.kind}"`;
   if (!inExpansion) {
@@ -353,7 +353,7 @@ function collectScope(
  * Serialize a scope — the zoom root's subtree (root INCLUDED), or the whole
  * outline for a null root — to one OPML 2.0 string in the Workflowy dialect.
  * `<head>` is `<title>` only. View state (`collapsed`, filters) never reaches
- * here: content, never state (ADR 0037).
+ * here: content, never state.
  */
 export function exportOpml(
   index: TreeIndex,

@@ -9,7 +9,7 @@ import {
 } from "../data/spotlight";
 
 /**
- * Whether spotlight focus mode (ADR 0033) is on. Reads the localStorage-backed
+ * Whether spotlight focus mode is on. Reads the localStorage-backed
  * toggle store, mirroring `useShowCompleted` -- it's a per-browser view
  * preference, not synced document data.
  */

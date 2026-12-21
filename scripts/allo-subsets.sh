@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild the Allo web font files for the Allo font experiment (ADR 0104).
+# Rebuild the Allo web font files for the Allo font experiment.
 #
 # Usage: scripts/allo-subsets.sh <path to AlloVariable.woff2 from the Allo release zip>
 #

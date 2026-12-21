@@ -4,7 +4,7 @@
 //
 // A single funnel so the consumers can't drift, composed to MIRROR the editor's
 // own token precedence (links 0 < date 6 < code 10 < emphasis 30 < highlight 35
-// < spoiler 40, ADR 0025) -- search/display must read a run exactly as the
+// < spoiler 40) -- search/display must read a run exactly as the
 // editor draws it:
 //
 //   1. Code runs SHIELD their interior (`stripCodeShielded`): the emphasis,
@@ -13,7 +13,7 @@
 //      `x`. An emphasis run WRAPPING code is still stripped (`` **`code`** `` ->
 //      `code`) -- only interiors are masked, not the markers around them.
 //      Spoilers drop their fences but KEEP their interior (your own search must
-//      see inside your own spoilers, ADR 0043; the MCP boundary REDACTS instead,
+//      see inside your own spoilers; the MCP boundary REDACTS instead,
 //      in the Worker).
 //
 // All halves are pure and side-effect-free (this module is imported by
@@ -33,9 +33,9 @@ function stripMarkup(text: string): string {
   return stripSpoilers(stripEmphasis(stripHighlights(text)));
 }
 
-/** Plain reading text of `text`: a leading quote marker `> ` drops (ADR 0079),
+/** Plain reading text of `text`: a leading quote marker `> ` drops,
  *  `[[2026-07-08]]` -> its display label
- *  ("Today"/"Jul 8" -- ADR 0038), `[label](url)` -> `label`, `==🔴x==` -> `x`,
+ *  ("Today"/"Jul 8"), `[label](url)` -> `label`, `==🔴x==` -> `x`,
  *  `*x*`/`**x**`/`~~x~~`/`~x~` -> `x`, `` `x` `` -> `x`, `||x||` -> `x`
  *  (in-app: interior kept). A code run keeps its interior VERBATIM, so
  *  `` `**x**` `` -> `**x**` and `` `~~s~~` `` -> `~~s~~` (the code chip shields

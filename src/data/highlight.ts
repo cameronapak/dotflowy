@@ -1,4 +1,4 @@
-// Pure highlight layer (ADR 0035). A highlight lives literally in `node.text`
+// Pure highlight layer. A highlight lives literally in `node.text`
 // as `==interior==` -- the de facto markdown highlight markup (Bear, Obsidian,
 // Typora) -- so copying a highlighted line pastes as a highlight elsewhere.
 //
@@ -9,7 +9,7 @@
 // color is keyed by NAME (one choice, every instance), but a highlight has no
 // name -- each run owns its color, and carrying it in the text keeps the
 // markdown self-describing when pasted into another app (the visible dot IS
-// the color). See ADR 0035.
+// the color).
 //
 // The palette is the six tag colors that have a circle emoji; a bare run
 // defaults to blue. Color NAMES intentionally match `TAG_COLORS` so the plugin
@@ -42,7 +42,7 @@ export const HIGHLIGHT_EMOJI: ReadonlyArray<{
   { emoji: "🟣", color: "purple" },
 ];
 
-/** A bare `==run==` is blue (Cam's call -- see ADR 0035), so the common case
+/** A bare `==run==` is blue (Cam's call), so the common case
  *  needs no emoji and stays the cleanest possible markdown. */
 export const HIGHLIGHT_DEFAULT_COLOR: HighlightColor = "blue";
 

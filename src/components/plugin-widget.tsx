@@ -1,10 +1,9 @@
-// The plugin WIDGET host (ADR 0006 -- Seam A's React mode). A token can render a
+// The plugin WIDGET host (Seam A's React mode). A token can render a
 // real React component instead of a serialized `El`. The catch: inline tokens
 // live in a contentEditable whose innerHTML the core rebuilds imperatively each
-// keystroke (ADR 0014), so React can't own those nodes directly. The bridge is
+// keystroke, so React can't own those nodes directly. The bridge is
 // ONE custom element, `<dotflowy-widget>`: the core serializes a widget token to
-// this element (an opaque atom -- `contenteditable="false"` + `data-src`, ADR
-// 0017's caret machinery), and the browser re-upgrades it on every innerHTML
+// this element (an opaque atom -- `contenteditable="false"` + `data-src`), and the browser re-upgrades it on every innerHTML
 // parse. On connect it mounts a React root rendering the token's component; on
 // disconnect it unmounts. So the hot path stays string-based while the chip's
 // interior is true TSX (components, Hugeicons, Tailwind classes -- no plugin
@@ -42,7 +41,7 @@ export function registerWidget(
 }
 
 // Define the element on the CLIENT only. `HTMLElement`/`customElements` don't
-// exist in the Node prerender pass (ADR 0004 SPA + the `/` shell prerender), and
+// exist in the Node prerender pass, and
 // `registry.ts` -- which imports this for `registerWidget` -- is in that pass, so
 // the class body (and its `createRoot` call) must never evaluate server-side.
 if (hasCustomElements() && !globalThis.customElements.get(WIDGET_TAG)) {

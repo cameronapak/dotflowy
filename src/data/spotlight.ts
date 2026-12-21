@@ -1,5 +1,5 @@
 /**
- * Spotlight focus mode (ADR 0033). When enabled, the outline dims to 0.3 while a
+ * Spotlight focus mode. When enabled, the outline dims to 0.3 while a
  * bullet is focused -- EXCEPT that focused bullet, which stays full -- so the
  * line you're editing stands out. Single-node by design: dimmed context is still
  * legible at 0.3, so one bright line against a uniform dim field reads calmer
@@ -15,16 +15,15 @@
  *     no focus listeners, no generated stylesheet, no tree walk. Single-node
  *     lighting is exactly what `:focus-within` expresses, and "dim only while a
  *     caret is in the outline" is exactly `:has(:focus)`, so CSS does both.
- *  3. Alignment (ADR 0060): a focused list row slides into place. Desktop
+ *  3. Alignment: a focused list row slides into place. Desktop
  *     (≥768) centers it in the visual viewport. Mobile (≤767, same gate as
  *     `useIsMobile`) top-aligns it just below the sticky header so a soft
  *     keyboard does not cover the caret. Same modality split as the dim -- a
  *     pointer jump eases (~200ms), keyboard nav takes a short 120ms beat so
  *     fast arrowing never swims. One rAF tween, cancelled and retargeted by
  *     the next focus. No virtualizer padding wells and no compensating
- *     scrolls: edge rows clamp, and the breathing-room padding (also ADR
- *     0060) lives in OutlineEditor.
- *  4. The breathing-room grow/collapse on toggle (ADR 0060): ONE tween drives
+ *     scrolls: edge rows clamp, and the breathing-room padding lives in OutlineEditor.
+ *  4. The breathing-room grow/collapse on toggle: ONE tween drives
  *     the region's inline padding AND the editor scroll in the same frames,
  *     so the anchored row stays glued to the screen. Two separate animations
  *     (a CSS padding transition plus a scroll tween) always fight -- that was
@@ -80,13 +79,13 @@ const SPOTLIGHT_FADE = "spotlight-fade";
 
 let installed = false;
 
-// The dim change eases on a pointer-driven focus and snaps on keyboard nav
-// (ADR 0033): a click into a distant bullet can afford a fade, but rapid
+// The dim change eases on a pointer-driven focus and snaps on keyboard nav:
+// a click into a distant bullet can afford a fade, but rapid
 // arrow-stepping must feel immediate. We only track the modality; CSS reacts.
 const onPointerDown = () => document.body.classList.add(SPOTLIGHT_FADE);
 const onKeyDown = () => document.body.classList.remove(SPOTLIGHT_FADE);
 
-// -- centering (ADR 0060) ----------------------------------------------------
+// -- centering ----------------------------------------------------
 
 /** Frequent keyboard navigation snaps; a pointer jump can afford a short ease. */
 const KEYBOARD_SLIDE_MS = 0;
@@ -173,7 +172,7 @@ function slideBy(delta: number, ms: number): void {
  */
 let breathAnimating = false;
 
-/** The outline region (ADR 0060 breathing room lives on it as `pt-[50vh]`). */
+/** The outline region (breathing room lives on it as `pt-[50vh]`). */
 function outlineRegion(): HTMLElement | null {
   return document.querySelector<HTMLElement>(
     '[role="region"][aria-label="Outline"]',
@@ -274,7 +273,7 @@ function alignScrollDelta(rowTop: number, rowHeight: number): number {
 }
 
 /** Zoomed title is an h2, not a list row. Focusing it is explicit intent, so
- *  it centers too (ADR 0060) -- children return when a child is focused. */
+ *  it centers too -- children return when a child is focused. */
 function lineOf(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;
   const title = target.closest<HTMLElement>("h2.zoomed-title");
@@ -373,7 +372,7 @@ export function installSpotlight(animate = true): void {
   }
   if (navigationOwnsScroll) return;
   const epoch = alignmentEpoch;
-  // Enable (ADR 0060): grow the breathing room and center the lit line as
+  // Enable: grow the breathing room and center the lit line as
   // ONE animation. The `pt-[50vh]` class just applied at render; pin the pad
   // back to its pre-toggle value NOW (this runs in a layout effect, before
   // paint, so the class never flashes) and let the tween own the growth. The
@@ -439,7 +438,7 @@ export function uninstallSpotlight(): void {
   window.removeEventListener("keydown", onKeyDown, true);
   window.removeEventListener("focusin", onFocusIn, true);
   document.body.classList.remove(SPOTLIGHT_ON, SPOTLIGHT_FADE);
-  // Disable (ADR 0060): collapse the breathing room as ONE animation. The
+  // Disable: collapse the breathing room as ONE animation. The
   // class just left at render; pin the pad to its current value NOW (layout
   // effect, pre-paint -- no snap) and tween it away. A node still holding
   // focus anchors the view -- the scroll tracks the collapsing pad so the

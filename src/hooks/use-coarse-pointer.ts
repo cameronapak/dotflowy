@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * A coarse pointer ("this is a finger", not a mouse) -- the ADR 0030 presence
+ * A coarse pointer ("this is a finger", not a mouse) -- the presence
  * seam for the mobile actions bar. A media query,
  * not a width breakpoint: it's about input modality, so a touch laptop with a
  * wide screen still counts and a narrow desktop window does not.

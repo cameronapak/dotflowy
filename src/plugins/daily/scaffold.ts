@@ -6,12 +6,12 @@
 // without mocking the world. The effectful cascade (atomic claims, structural
 // writes) lives in index.tsx and consumes these.
 //
-// The chronological-ascending placement decision (`sortedInsertAfterId`,
-// decision 4) is SHARED with the Worker, so it lives in the dependency-free
+// The chronological-ascending placement decision (`sortedInsertAfterId`)
+// is SHARED with the Worker, so it lives in the dependency-free
 // `date-links.ts` and is re-exported here for the client callers + tests. This
 // module owns:
 //   - `planDailyMigration` + `DailyMigrationPlan`: the derivable one-time
-//     migration (decision 8) -- which scaffold nodes to mint (parents-first) and
+//     migration -- which scaffold nodes to mint (parents-first) and
 //     which days to reparent, in ascending order. The runner resolves ids and
 //     applies the moves.
 //   - the week-badge date-range formatting.
@@ -31,8 +31,8 @@ import {
 } from "../../data/date-links";
 
 // --- sorted sibling placement -----------------------------------------------
-// The placement decision now lives in `date-links.ts` (shared with the Worker,
-// decision 9). Re-exported so existing client callers + tests import it here.
+// The placement decision now lives in `date-links.ts` (shared with the Worker).
+// Re-exported so existing client callers + tests import it here.
 export { sortedInsertAfterId } from "../../data/date-links";
 
 // --- week badge formatting --------------------------------------------------
@@ -70,7 +70,7 @@ interface DayPlacement {
   weekKey: string;
 }
 
-/** The derived migration (decision 8). Pure over the current tree + the daily
+/** The derived migration. Pure over the current tree + the daily
  *  index reverse map; the runner resolves scaffold node ids and applies it. */
 export interface DailyMigrationPlan {
   /** True when a legacy flat day (a mapped day sitting DIRECTLY under the
@@ -131,7 +131,7 @@ export function inScaffoldScope(
 }
 
 /** A top-level day is a valid relocation. Only a dangling parent is recoverable
- * into the Daily scaffold (ADR 0068). */
+ * into the Daily scaffold. */
 export function isOrphanMappedDay(
   index: TreeIndex,
   day: { parentId?: string | null },

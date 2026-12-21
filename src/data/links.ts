@@ -1,6 +1,6 @@
-// Pure link layer for rich links (ADR 0005). A link is `[label](url)` living
+// Pure link layer for rich links. A link is `[label](url)` living
 // literally in `node.text` -- never a stored field, exactly like a `code` run
-// or a `#tag`. The links plugin (src/plugins/links, ADR 0001) reuses
+// or a `#tag`. The links plugin (src/plugins/links) reuses
 // LINK_PATTERN to decorate the same runs as a token; while a bullet is focused
 // they show as raw markdown, while blurred they fold to a clean <a>.
 //
@@ -14,7 +14,7 @@ import { spliceToken } from "../plugins/token-splice";
 // "anything but `)`". Kept deliberately simple -- URLs that would break it (a
 // literal `)`, `(`, or space) are percent-encoded by encodeUrlForMarkdown when
 // WE insert a link, so every machine-made link parses. A hand-typed URL with a
-// raw `)` is the accepted rough edge (ADR 0005).
+// raw `)` is the accepted rough edge.
 export const LINK_PATTERN = "\\[[^\\]]*\\]\\([^)]*\\)";
 
 const LINK_RE = () => new RegExp(`\\[([^\\]]*)\\]\\(([^)]*)\\)`, "g");
@@ -32,7 +32,7 @@ export function hasLink(text: string): boolean {
 }
 
 /** Flatten links to their label text -- the projection used for fuzzy search
- *  and for clean display in result rows (ADR 0005). Bails before building the
+ *  and for clean display in result rows. Bails before building the
  *  regex when `text` can't contain a link (no `[`) -- `flattenInline` chains
  *  this on every node text in the `[[` node-link picker's scan while it's
  *  open, so a link-free node should cost one `includes` check. */
@@ -43,8 +43,7 @@ export function stripLinks(text: string): string {
 
 /** The lowercase hosts of every http(s) URL in `text`, without a leading
  *  `www.`: link targets, bare URLs, and embeds alike. Search matches plain
- *  words and `site:` against these, since a folded link hides its URL
- *  (ADR 0103). */
+ *  words and `site:` against these, since a folded link hides its URL. */
 export function linkHosts(text: string): string[] {
   if (!text.includes("://")) return [];
   const hosts: string[] = [];
@@ -79,7 +78,7 @@ export function linkUrlAtOffset(text: string, offset: number): string | null {
   return linkAtOffset(text, offset)?.url ?? null;
 }
 
-/** http(s) only -- the single URL shape v1 auto-detects (ADR 0005). */
+/** http(s) only -- the single URL shape v1 auto-detects. */
 export function isHttpUrl(s: string): boolean {
   return /^https?:\/\//i.test(s.trim());
 }
@@ -119,7 +118,7 @@ export function encodeUrlForMarkdown(url: string): string {
   return url.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
-// --- Title unfurl (ADR 0016) -----------------------------------------------
+// --- Title unfurl -----------------------------------------------
 // A pasted bare URL inserts the placeholder `[url](url)`; a Worker fetches the
 // page title and the label is swapped in async. These two pure helpers own the
 // client half: make a fetched title safe to live in a `[label](url)` label, and
@@ -134,7 +133,7 @@ export function sanitizeLinkLabel(title: string): string {
   return title.replace(/]/g, "").replace(/\s+/g, " ").trim();
 }
 
-/** Verbatim-match-or-drop label swap (ADR 0016): replace the FIRST occurrence
+/** Verbatim-match-or-drop label swap: replace the FIRST occurrence
  *  of the placeholder `[oldLabel](encodedUrl)` with `[newLabel](encodedUrl)`,
  *  or null when the placeholder is gone. */
 export function swapLinkLabel(

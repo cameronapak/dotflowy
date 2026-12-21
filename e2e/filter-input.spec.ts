@@ -10,7 +10,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// The `?q=` filter (ADR 0047 §6, ADR 0089): Find is the one search box. Cmd+F
+// The `?q=` filter: Find is the one search box. Cmd+F
 // opens it on the current node, Shift+Enter or Show in outline writes `?q=`,
 // and a subheader pill keeps the applied query visible while you edit the live
 // outline. The pill reopens Find prefilled; its X clears the filter.

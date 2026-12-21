@@ -55,7 +55,7 @@ export function useStoredTextDecoration({
   composingRef: RefObject<boolean>;
 }) {
   // Run after every render: focus, history, and composition are not reactive
-  // dependencies. A skipped echo must not mark the DOM as synced (ADR 0010).
+  // dependencies. A skipped echo must not mark the DOM as synced.
   useEffect(() => {
     const el = ref.current;
     if (!el || composingRef.current) return;

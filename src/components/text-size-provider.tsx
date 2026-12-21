@@ -3,7 +3,7 @@ import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import { TEXT_SIZE_KEY } from "../lib/storage-keys";
 
 /**
- * Reading-size preference (ADR 0029). A device-local setting that scales the
+ * Reading-size preference. A device-local setting that scales the
  * outline's text through one CSS variable (`--reading-font-size`, keyed off a
  * `data-text-size` attribute on <html>), NOT synced to the per-user DO --
  * ideal reading size is a property of the screen, not the account.

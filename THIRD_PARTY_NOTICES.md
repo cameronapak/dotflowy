@@ -21,12 +21,12 @@ belong to Sandbar. Dotflowy is not affiliated with, sponsored by, or
 endorsed by Sandbar. No reusable logo license or public brand kit was found;
 this notice is not a grant of permission. Dotflowy shows the mark only as an
 independent integration, never as an official partnership, and removes it if
-Sandbar asks. See [ADR 0097](docs/adr/0097-stream-capture-connection.md).
+Sandbar asks.
 
 ## Allo
 
-Used for: the opt-in Allo font experiment
-([ADR 0104](docs/adr/0104-allo-font-experiment.md)). Source:
+Used for: the opt-in Allo font experiment.
+Source:
 https://allo.joshpuckett.me/ (release 1.2.4). The web fonts in
 `src/assets/fonts/allo/` are subsets of `AlloVariable.woff2`, made with
 `scripts/allo-subsets.sh`. The font name and design are unchanged.

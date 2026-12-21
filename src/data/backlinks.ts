@@ -1,4 +1,4 @@
-// Unified backlinks (ADR 0032 + ADR 0056): node-link referrers ∪ date-mention
+// Unified backlinks: node-link referrers ∪ date-mention
 // referrers for a zoomed day. Pure — tree-store maintains the reverse indexes;
 // the UI passes the day's key from daily-index when the zoom root is a day.
 

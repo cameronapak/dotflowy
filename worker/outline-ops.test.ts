@@ -155,7 +155,7 @@ describe("planAddNode", () => {
     if (agent instanceof Error) throw agent;
     expect(inserted(agent.ops)[0]!.origin).toBe("Claude");
 
-    // A paragraph is never a task (ADR 0045).
+    // A paragraph is never a task.
     const prose = add({ isTask: true, kind: "paragraph" });
     if (prose instanceof Error) throw prose;
     expect(inserted(prose.ops)[0]!.kind).toBe("paragraph");
@@ -214,7 +214,7 @@ describe("planUpdateNode", () => {
     ).toBeInstanceOf(NodeNotFound);
   });
 
-  // Kind exclusivity at the trust boundary (ADR 0045): the server normalizes the
+  // Kind exclusivity at the trust boundary: the server normalizes the
   // pair exactly as the client funnels do, so no agent can persist an illegal one.
   test.each([
     [
@@ -429,7 +429,7 @@ describe("planReparent", () => {
     expect(headById.get("z")!.prevSiblingId).toBe("y");
   });
 
-  test("moves across different parents in one call, emitting only updates (ADR 0027)", () => {
+  test("moves across different parents in one call, emitting only updates", () => {
     // a1 (under a) and b (top level) both land under a2.
     const plan = move(fixture(), {
       nodeIds: ["a1", "b"],
@@ -728,7 +728,7 @@ describe("daily planning", () => {
   });
 
   test("a later day lands AHEAD of a trailing non-scaffold sibling under its week (finding 9)", () => {
-    // The week holds a day plus a stray bullet (outdented under it, decision 9,
+    // The week holds a day plus a stray bullet (outdented under it,
     // no daily-index mapping). A newer day chains after the last DAY, NOT past
     // the trailing bullet at the absolute tail — the shared placement decision.
     const { nodes, rev } = seededWeek("week:2026-07-13", [
@@ -756,7 +756,7 @@ describe("daily planning", () => {
 
   test("an out-of-order EARLIER day inserts BEFORE its later sibling (ascending)", () => {
     // The week already holds 07-16; ensuring 07-13 must land before it — retiring
-    // the old "past day lands on top" caveat (decision 4).
+    // the old "past day lands on top" caveat.
     const { nodes, rev } = seededWeek("week:2026-07-13", [
       createNode({
         id: "d16",
@@ -1056,7 +1056,7 @@ describe("reads", () => {
   });
 });
 
-// The MCP egress redaction (ADR 0043). Client-side stripping is covered by
+// The MCP egress redaction. Client-side stripping is covered by
 // src/data/spoiler.test.ts and search redaction by worker/search.test.ts; e2e
 // can't reach the Worker serialization (seedOutline mocks it), so these unit
 // tests guard the read and export paths: the same carve-out as

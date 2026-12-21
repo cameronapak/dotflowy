@@ -25,7 +25,7 @@ import { buildVisibleRows } from "../data/visible-order";
 import { blocksCaret } from "../plugins/registry";
 
 /**
- * Mouse entry into node multi-selection (ADR 0018, issue #476). Three presses
+ * Mouse entry into node multi-selection (issue #476). Three presses
  * feed the same `selectSpan(anchor, focus)` event, so every pointer selection
  * is the one sibling run the keyboard makes:
  *
@@ -204,7 +204,7 @@ export function useDragSelect() {
       s.marquee = { box, count, roots: null };
     }
     document.body.classList.add("drag-selecting");
-    // Caret and selection are mutually exclusive (ADR 0018).
+    // Caret and selection are mutually exclusive.
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     s.raf = requestAnimationFrame(tick);

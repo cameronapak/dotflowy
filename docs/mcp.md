@@ -11,8 +11,7 @@ Agents get read tools (`get_outline`, `list_sources`, `search_nodes`, `export_op
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write
 lands through the same atomic per-user Durable Object path as the editor, so
-open tabs see agent edits live. Design + rejected alternatives:
-[the agent-native MCP server](./adr/0026-agent-native-mcp-server.md).
+open tabs see agent edits live.
 
 `update_node` accepts `bookmarked: true` to pin a node and `false` to unpin it;
 omitting the field or passing `null` leaves the bookmark unchanged. Bookmarks
@@ -28,7 +27,6 @@ shows that app's logo. Mirrors show the original note's attribution and do not t
 On `add_node`, `add_to_today`, `add_subtree` or `import_opml`, pass the exact `sourceUrl` of the original item. Supported links are direct Gmail threads (`https://mail.google.com/mail/u/0/#inbox/<thread>`, preserving the supplied account and folder) and, for Amp, the supplied `https://ampcode.com/threads/T-<uuid>` conversation. Never construct URLs from IDs, generate share links, change permissions or paste private links into the text. If Muse only has a Gmail message ID, use `sourceApp: "Muse", sourceService: "Gmail"` and omit the URL. A valid link implies its service.
 
 In `add_subtree`, omit both fields to inherit the nearest item in the request. Setting either replaces the entire item for that branch. Use `sourceUrl: null` alone to clear it. Existing parents contribute nothing. Invalid links or conflicting services reject the whole request. Receipts count linked and service-only notes without returning URLs.
-See [ADR 0081](./adr/0081-source-app-attribution.md).
 
 For terminal access, use the [Dotflowy CLI](../cli/README.md). Settings →
 Connections has setup actions for MCP apps and the CLI, plus unified API key
@@ -91,8 +89,7 @@ of a spoiler-bearing bullet can discard the hidden text, just as in remote MCP.
 Browser tools do not directly
 delete subtrees, import OPML, send feedback, disclose spoilers, unlock bullets,
 or manage billing, credentials, or accounts. Server tool writes sync to the tab;
-they are not grouped in the tab's editor undo history. See
-[the WebMCP decision](./adr/0098-webmcp-signed-in-site-tools.md).
+they are not grouped in the tab's editor undo history.
 
 ## Feedback
 
@@ -218,7 +215,7 @@ The [plugin](../chatgpt/plugin.json) uses OAuth. Ask to see a branch (`show_outl
 
 If the connected account lacks AI access, the ChatGPT views display [account help](https://dotflowy.com/ai-access/) without loading an editor or issuing a ticket. Other outline operations return a tool error. Reconnect through ChatGPT to change accounts.
 
-The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket. See [ADR 0101](./adr/0101-embedded-outline.md).
+The frame opens the actual editor. **Your edits save immediately.** The editor syncs your whole outline, including spoilers, even when you start at one node. The model gets the text result, not the editor's sync stream. The app-only `refresh_embed` tool replaces an expired sign-in ticket.
 
 To test the frame, run `bun run test:e2e:app e2e/mcp-widget.spec.ts --project=chromium`; it simulates the ChatGPT host on another site. For a live test, deploy a preview Worker and connect it through the [ChatGPT plugin testing flow](https://developers.openai.com/plugins/deploy/connect-chatgpt) with a copy of `chatgpt/mcp.json` that points at it. ChatGPT must load `/embed` from that preview, so a tunnel to `localhost` is not enough. Use a test account: show a branch, complete a task in the card, and check the same node in a separate Dotflowy tab. Check the ChatGPT iOS and Android apps as well as the web, since the frame depends on partitioned cookies.
 
@@ -239,7 +236,7 @@ case-insensitive and uses flattened reading text. Tags are exact and
 case-sensitive, and do not inherit from parents. Unknown operators match literal
 text.
 
-Three text options narrow a term ([ADR 0102](./adr/0102-exact-text-search.md)):
+Three text options narrow a term:
 `word:cat` matches whole words only, so it skips "concatenate" (characters in
 scripts without spaces, such as Chinese, never extend a word); `case:API` matches
 exact case; and `/\d{4}-\d{2}/` is a case-insensitive JavaScript regular
@@ -252,7 +249,7 @@ text instead of failing.
 Plain words also match a link's domain: `github` finds `[Deploy notes](https://github.com/…)`
 even though the visible text never says github. `site:github.com` matches that
 domain and its subdomains, `site:github` matches any host with that label, and
-`-site:` excludes. URL paths are not searched ([ADR 0103](./adr/0103-search-link-domains.md)).
+`-site:` excludes. URL paths are not searched.
 
 Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete`,
 `is:mirror`, `is:agent`, `has:link`, `highlight:`, and `highlight:COLOR`.
@@ -304,12 +301,11 @@ dotflowy search 'is:todo -is:complete #dotflowy' --node NODE_ID --limit 100 --al
 The first command returns one page. `--cursor` continues a page; `--all` starts
 from the beginning and validates every page before printing a combined result.
 It fails without partial output if continuation fails.
-Design: [ADR 0063](./adr/0063-dql-search-parity.md).
 
 ## OPML over MCP
 
 The OPML pair speaks the Workflowy dialect through the same shared core as the
-app's own import/export ([ADR 0037](./adr/0037-opml-import-export.md)):
+app's own import/export:
 `import_opml` takes an OPML string (targeted like `add_subtree` — `parentId`,
 `date`, or the top level), lands it as one atomic batch with the caller's
 `sourceApp` stamp, and answers with a compact receipt (root ids, counts, the

@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 /**
- * Self-serve account deletion (ticket #224 / docs/adr/0051). The lifecycle
+ * Self-serve account deletion (ticket #224). The lifecycle
  * WIRING lives in worker/auth.ts's `user.deleteUser` hooks; the owner guard and
  * the Stripe teardown are factored HERE so the guard is unit-testable without a
  * live auth stack and auth.ts stays declarative.
@@ -86,7 +86,7 @@ const BILLABLE_SUBSCRIPTION_STATUSES = [
  * clean skip.
  *
  * The D1 `subscription` rows are then deleted HERE, in beforeDelete — not in
- * the best-effort afterDelete sweep (ADR 0051, the grilled ordering): Better
+ * the best-effort afterDelete sweep: Better
  * Auth's `deleteUser` does not cascade the Stripe plugin's table, and a failed
  * afterDelete would orphan the row. This runs UNCONDITIONALLY (no Stripe key
  * needed): a comped user is an operator-inserted `active` row with NO Stripe

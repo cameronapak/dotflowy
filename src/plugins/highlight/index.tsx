@@ -1,5 +1,5 @@
-// Highlight plugin (ADR 0035). `==text==` renders as a FOLDING token modelled
-// on emphasis (ADR 0025): folded, the fences hide and the run is one atomic
+// Highlight plugin. `==text==` renders as a FOLDING token modelled
+// on emphasis: folded, the fences hide and the run is one atomic
 // `<mark>`; revealed (caret within/adjacent), the `==` fences are real, dimmed,
 // walk-through text.
 //
@@ -58,7 +58,7 @@ const MARK_CLASS =
   "md-highlight [--tag-ink-lightness:var(--highlight-tag-ink-lightness)] bg-(--highlight-bg) text-inherit rounded-[0.25em] px-[0.2em] box-decoration-clone";
 
 // A folded run: one ATOMIC `<mark>` -- fences and color emoji hidden, the full
-// source in `data-src`/`data-src-len` (the generic atom shape of ADR 0005, so
+// source in `data-src`/`data-src-len` (the generic atom shape, so
 // the core's readSource and caret helpers handle it unchanged). `data-highlight`
 // carries the color name for the Seam-B recolor selector and e2e.
 function foldedHighlightEl(tok: string, view: TokenView): El {
@@ -84,7 +84,7 @@ function foldedHighlightEl(tok: string, view: TokenView): El {
 // container because a highlight HAS a visible container), not emphasis's
 // flanking markers. The color emoji is NEVER visible, even revealed: the pen
 // affordance IS its atom (`data-src` = the emoji), exactly the revealed
-// link's url-chip pattern (ADR 0005) -- readSource reconstructs the full run
+// link's url-chip pattern -- readSource reconstructs the full run
 // and the caret jumps over the pen as one 2-unit step, so copy/export still
 // yields `==🔴urgent==` while the editor shows only `==urgent==` behind a
 // pen. Backspacing the pen atom deletes the emoji -> de-colors the run. On a
@@ -198,7 +198,7 @@ export default definePlugin({
       keywords: ["highlight", "mark", "color", "format", "markdown", "style"],
       available: () => true,
       // Wrap is caret/selection-scoped -- excluded from the Cmd+K command
-      // center, which has no live caret (ADR 0034).
+      // center, which has no live caret.
       caretScoped: true,
       run: (nodeId: string, ctx: PluginContext) =>
         toggleHighlightSelection(nodeId, ctx.mutations.onTextChange),
@@ -208,7 +208,7 @@ export default definePlugin({
   // Seam D: Mod+Shift+H (Notion's highlight binding; free of the reserved-key
   // denylist and of every browser contentEditable default). The toolbar's
   // toggle: it highlights the selection and leaves it selected, so a second
-  // press strips the run, color emoji included (ADR 0035).
+  // press strips the run, color emoji included.
   keymap: [
     {
       id: "highlight",
@@ -218,8 +218,8 @@ export default definePlugin({
     },
   ],
 
-  // Query filter (ADR 0047 §4): `highlight:` (any highlight run) plus one value
-  // per palette color. Color lives IN the source as a leading emoji (ADR 0035),
+  // Query filter: `highlight:` (any highlight run) plus one value
+  // per palette color. Color lives IN the source as a leading emoji,
   // so the predicate re-uses `parseHighlight` -- a bare/default run counts as
   // blue (its own default color), so `highlight:blue` finds it. The `bare` flag
   // claims the value-less `highlight:` form (the (key, null) pair).

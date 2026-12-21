@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 /**
- * Link title unfurl (ADR 0016). Given a user-supplied URL, fetch the page
+ * Link title unfurl. Given a user-supplied URL, fetch the page
  * server-side and return its title, so a pasted bare URL can have its label
  * upgraded from the raw url to the real page title. The browser can't do this
  * (CORS), hence a Worker endpoint -- but fetching an arbitrary user URL is an
@@ -10,11 +10,11 @@
  * revalidation, no credential forwarding, a timeout, a byte cap, a content-type
  * gate). The route in worker/index.ts gates it behind the session + a rate limit.
  *
- * Effect-shaped (ADR 0021): `unfurlTitleE` is the program the Worker router
+ * Effect-shaped: `unfurlTitleE` is the program the Worker router
  * yields; timeout + interruption ride Effect's AbortSignal into each hop fetch,
  * and the body reader is released via `Effect.ensuring`. The public contract is
- * still `string | null` — every "couldn't get a title" reason collapses to null
- * (ADR 0016); typed errors would buy the client nothing.
+ * still `string | null` — every "couldn't get a title" reason collapses to null;
+ * typed errors would buy the client nothing.
  *
  * The pure decisions (target guard, YouTube video identity, title sanitizer,
  * the http(s) param check) live in unfurl-core.ts so they import cleanly under

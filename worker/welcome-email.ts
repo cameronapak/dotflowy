@@ -2,7 +2,7 @@
 
 import { sendEmail, type EmailEnv } from "./email";
 
-/** One welcome email from Cam per new verified account (ADR 0096). */
+/** One welcome email from Cam per new verified account. */
 export interface WelcomeEnv extends EmailEnv {
   DB: D1Database;
   /** ISO launch time. Only accounts created at or after it get the welcome.
@@ -62,8 +62,8 @@ You're getting this one-time note because you just created a Dotflowy account.`,
 /**
  * Sends the welcome at most once. The `welcome_email` row is claimed before
  * the send and never retried, so a repeated hook or a crash after provider
- * acceptance cannot mail twice; a rare failed send stays unsent (ADR 0087's
- * rule for support replies). Never throws: callers park it on ctx.waitUntil.
+ * acceptance cannot mail twice; a rare failed send stays unsent.
+ * Never throws: callers park it on ctx.waitUntil.
  */
 export async function sendWelcomeEmail(
   env: WelcomeEnv,

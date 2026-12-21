@@ -6,7 +6,7 @@ import type { NodeKind } from "../data/schema";
  * The per-bullet command set the editor hands to every row (OutlineRow, the
  * zoomed title, the mobile bar facade). Keeping them as a single object avoids
  * each row importing mutations + focus logic directly. Must be referentially
- * stable, or every row re-renders on every keystroke (ADR 0014).
+ * stable, or every row re-renders on every keystroke.
  */
 export interface NodeCommands {
   onTextChange: (id: string, text: string) => void;
@@ -15,7 +15,7 @@ export interface NodeCommands {
   onIndent: (id: string) => void;
   onOutdent: (id: string) => void;
   // Move a bullet (and its subtree) up/down among siblings; at the edge it
-  // reparents into the parent's adjacent sibling. See ADR 0009.
+  // reparents into the parent's adjacent sibling.
   onMoveUp: (id: string) => void;
   onMoveDown: (id: string) => void;
   // Reorder within the current sibling group, never reparenting at an edge.
@@ -25,7 +25,7 @@ export interface NodeCommands {
   // Backspace at the start of a paragraph that HAS text: merge it into the row
   // visibly above (the inverse of onEnter's mid-split). Takes the INSTANCE id,
   // like onDeleteNode -- the row disappears, and position is local to where it
-  // sits (ADR 0022); the text lands on the TARGET's content id. Bullet-only:
+  // sits; the text lands on the TARGET's content id. Bullet-only:
   // the zoomed title and the quick-add mini editor don't bind Backspace at all
   // (the three-path trap), and joining a zoom root into a node outside the view
   // is incoherent. Refuses -- with a shake, and a toast when the reason isn't
@@ -43,11 +43,11 @@ export interface NodeCommands {
     kind: NodeKind,
     text?: string,
   ) => void;
-  // Set direct owner lock intent on the node's true source (ADR 0067).
+  // Set direct owner lock intent on the node's true source.
   onSetLocked: (id: string, locked: boolean) => void;
   // Open the `/move` destination picker for this bullet.
   onRequestMove: (id: string, onApplied?: () => void) => void;
-  // Open the `/mirror` destination picker for this bullet (ADR 0022): same
+  // Open the `/mirror` destination picker for this bullet: same
   // picker, but a pick creates a live mirror under the destination.
   onRequestMirror: (id: string, onApplied?: () => void) => void;
   // Replace a just-pasted standalone node link, only if it is still unchanged.
@@ -65,11 +65,11 @@ export interface NodeCommands {
   // Zoom the outline so this node becomes the temporary root.
   onZoom: (id: string) => void;
   // Drag-to-reorder, hung off the bullet dot. pointerdown arms a drag; click
-  // zooms only when no drag happened. See ADR 0010.
+  // zooms only when no drag happened.
   onBulletPointerDown: (id: string, e: PointerEvent) => void;
   onBulletClick: (id: string) => void;
   // Queue focus (and a caret offset within it) for a row that hasn't rendered
-  // yet -- the seam bullet a multi-line markdown paste just created (ADR 0044).
+  // yet -- the seam bullet a multi-line markdown paste just created.
   // The editor owns the pendingFocus refs; this is the one command that lets a
   // row hand a caret to a node it doesn't render.
   setPendingFocus: (key: string, offset: number) => void;

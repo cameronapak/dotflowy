@@ -1,4 +1,4 @@
-// The one table of who may do what (ADR 0100). Pure and binding-free, like
+// The one table of who may do what. Pure and binding-free, like
 // spoiler.ts, so the Worker enforces and the client hints from the same rules
 // (the client builds its checker with membershipPermissions).
 //
@@ -18,7 +18,7 @@ import type { PlanName } from "./plans";
 
 /** What the credential alone allows, with no account lookup. `write` is the
  *  credential's write scope for any change, including sending feedback; `lock`
- *  is the human editor's right to create or remove node locks (ADR 0067). */
+ *  is the human editor's right to create or remove node locks. */
 export type ScopeDefinition = {
   outline: ["read", "write", "lock"];
 };
@@ -38,7 +38,7 @@ export type PermissionDefinition = ScopeDefinition &
     agent: ["use"];
     /** `daily` appends to a daily note (`/api/capture`, Apple Shortcut);
      *  `connect` manages or receives a paid external connection such as Sandbar
-     *  Stream (ADR 0097). */
+     *  Stream. */
     capture: ["daily", "connect"];
     theme: [{ name: "save"; type: { theme: string }; required: true }];
     feedback: [
@@ -47,7 +47,7 @@ export type PermissionDefinition = ScopeDefinition &
   };
 
 /** How the caller reached the Worker. `session` is the signed-in browser;
- *  `capture`, `read`, and `write` are API-key presets (ADR 0086), and OAuth
+ *  `capture`, `read`, and `write` are API-key presets, and OAuth
  *  MCP tokens carry `write`. */
 export type CallerScope = "session" | "capture" | "read" | "write";
 

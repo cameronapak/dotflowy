@@ -2,7 +2,7 @@
  * Pure-logic tests for the shared wire schema (src/data/wire-schema.ts) — the
  * one leaf the client's socket decoder and the Worker's DO broadcaster both
  * derive from. This tier proves the `ServerMessage` decode that realtime.ts's
- * `decodeFrame` runs on every inbound frame (ADR 0013): a well-formed frame
+ * `decodeFrame` runs on every inbound frame: a well-formed frame
  * decodes to a success Exit, a malformed one to a failure Exit — the exact
  * accept/reject that turns the last unchecked `as ServerMessage` cast into a
  * real validation. Decoding is side-effect-free, so it belongs here, not e2e:
@@ -96,7 +96,7 @@ test.each<[string, AnySchema, DecodeInput]>([
 
 test.each<[string, AnySchema, DecodeInput]>([
   ["a wrong node field type", NodeSchema, { ...a, isTask: "yes" }],
-  ["a node missing mirrorOf (ADR 0022)", NodeSchema, missingMirrorOf],
+  ["a node missing mirrorOf", NodeSchema, missingMirrorOf],
   ["an insert op missing its value", ChangeOpSchema, { op: "insert" }],
   ["a delete op missing its key", ChangeOpSchema, { op: "delete" }],
   [

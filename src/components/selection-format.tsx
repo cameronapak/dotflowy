@@ -1,4 +1,4 @@
-// The shared formatting surface for a text selection (ADR 0036, ADR 0069): the
+// The shared formatting surface for a text selection: the
 // facade type, the button set, and the "is this selection a formatting target"
 // read. The desktop floating toolbar and the mobile actions bar's format mode
 // both render from FORMAT_BUTTONS, so the two can't drift apart.
@@ -106,9 +106,9 @@ const toggle =
   () =>
     a.toggleMarker(marker);
 
-/** The button set, in order. Spoiler is a plain marker (ADR 0043), so it rides
- *  `toggleMarker`; highlight strips its in-source color emoji on toggle-off
- *  (ADR 0035), so it has its own action but still lights via its fence. */
+/** The button set, in order. Spoiler is a plain marker, so it rides
+ *  `toggleMarker`; highlight strips its in-source color emoji on toggle-off,
+ *  so it has its own action but still lights via its fence. */
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
   {
     key: "bold",

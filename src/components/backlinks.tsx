@@ -1,12 +1,12 @@
-// Backlinks chrome (ADR 0032 + ADR 0056) -- CORE, not a plugin seam: it joins
+// Backlinks chrome -- CORE, not a plugin seam: it joins
 // the mirror "appears in N places" family (one grammar for "this node's edges"),
 // and core chrome may depend on the core-known `[[id]]` / date-token formats
 // but never on the node-links plugin. Day-key lookup reads daily-index
 // (`useScaffoldKey`) the same way `/today` and OutlineEditor already do --
 // daily is a bundled first-party plugin, not a Lane-B peer. On a zoomed day,
 // node-link referrers and date-token mentions share ONE list (index-by-key;
-// mentions never mint). No `title:below` seam is invented for it (ADR 0031's
-// bar: a seam is extracted when a second consumer proves it).
+// mentions never mint). No `title:below` seam is invented for it.
+// A seam is extracted when a second consumer proves it.
 //
 // Shape is Notion's, not Roam's: a quiet "{n} backlinks" line under the zoomed
 // title, rendering NOTHING at zero, opening a mirror-places-style jump list on

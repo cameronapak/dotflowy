@@ -17,9 +17,9 @@ export function softwareKeyboardOpen(viewport: VisualViewport): boolean {
 }
 
 /**
- * The visible viewport's height and top edge for the mobile toolbar (ADR 0030).
+ * The visible viewport's height and top edge for the mobile toolbar.
  * Adobe handles keyboard-aware sizing; the offset follows iOS viewport panning.
- * Size only the toolbar's frame; the editor shell stays at 100% height (ADR 0077).
+ * Size only the toolbar's frame; the editor shell stays at 100% height.
  */
 export function useKeyboardViewport() {
   const { height } = useViewportSize();

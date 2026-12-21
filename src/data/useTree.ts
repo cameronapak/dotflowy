@@ -8,7 +8,7 @@ import { useTreeIndex } from "./tree-store";
  * This is the whole-index view used by readers that genuinely need everything
  * (the quick-switcher search, bookmarks). The outline editor renders through
  * the narrow `useNode` / `useVisibleChildIds` slices instead, so a keystroke
- * re-renders only the bullet that changed. See ADR 0014.
+ * re-renders only the bullet that changed.
  */
 export function useTree() {
   return { index: useTreeIndex() };

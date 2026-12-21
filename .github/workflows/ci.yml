@@ -76,10 +76,7 @@ jobs:
           bun test scripts/shortcut.test.ts
           bun test scripts/heavy-lane.test.ts
           bun test scripts/e2e-shards.test.ts
-      # AGENTS.md states gotchas inline and points at docs/ + docs/adr/ for the
-      # rest. That trade is only safe while every pointer resolves: an agent
-      # reads a miss, shrugs, and proceeds without the constraint it was meant
-      # to load. Enforced here rather than remembered.
+      # Keep Markdown links, skill aliases and source pointers to AGENTS.md valid.
       - name: Doc pointers
         run: bun run check:docs
       # The app suite runs as lanes on separate runners. A Playwright project
@@ -88,7 +85,7 @@ jobs:
         run: bun run check:e2e-lanes
       # Every PR discloses what it changed, or says out loud that it changed
       # nothing worth telling anyone (`bunx changeset --empty`). A version bump
-      # nobody trusts is worse than no version at all -- ADR 0046.
+      # nobody trusts is worse than no version at all.
       - name: Changeset present
         if: github.event_name == 'pull_request'
         run: |
@@ -233,7 +230,7 @@ jobs:
           bunx playwright install --with-deps webkit
       # One worker. Two workers have five green runs here; raising it is its
       # own measured change. The one failure seen at two was the editor race
-      # that ADR 0010 now records, which also failed at one worker.
+      # which also failed at one worker.
       - name: App browser regression
         run: bun run test:e2e:app:webkit --shard=${{ matrix.webkit_shard }}/${{ strategy.job-total }} --workers=1 --retries=0 --max-failures=1 --trace=retain-on-failure --reporter=github,json
         env:

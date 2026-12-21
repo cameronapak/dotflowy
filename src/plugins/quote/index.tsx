@@ -1,17 +1,17 @@
-// Quote plugin (ADR 0079). A node whose text source starts with `> ` reads as a
+// Quote plugin. A node whose text source starts with `> ` reads as a
 // quote. Quote-ness is derived from the text, like emphasis, so this plugin
 // owns the inline syntax only:
 //
 //  - Seam A: the leading `> ` as a FOLDING token. Folded, it is an empty atom
 //    (`data-src="> "`), so the quote reads clean. With the caret at offsets 0
-//    to 2 it reveals as dimmed `.md-punct` text (ADR 0025's reveal rule). An
+//    to 2 it reveals as dimmed `.md-punct` text (reveal rule). An
 //    empty quote (`> ` alone) does not fold; see `QUOTE_PATTERN`.
 //  - Seam C: `/quote`, which adds or removes the marker.
 //  - Seam K: `is:quote`.
 //
 // The signifier is core: the bar that replaces the dot in `BulletGlyph`, and the
 // zoomed title's bar, read `isQuoteText` the way the paragraph glyph reads
-// `kind` (ADR 0045). The marker Backspace, the empty-quote Enter, and the Enter
+// `kind`. The marker Backspace, the empty-quote Enter, and the Enter
 // carry-forward are core editor behavior too (`quote-marker.ts`, the row
 // keymap, and `OutlineEditor`'s `onEnter`).
 

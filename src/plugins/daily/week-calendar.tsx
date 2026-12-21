@@ -1,4 +1,4 @@
-// Week calendar strip (ADR 0054): a subheader band shown ONLY when zoomed on a
+// Week calendar strip: a subheader band shown ONLY when zoomed on a
 // daily day note, for one-click day-to-day navigation.
 //
 // Adapted from iconiqui's week-calendar
@@ -6,7 +6,7 @@
 // a purpose-built rewrite, not a vendored copy: only the seven-pill week row, the
 // tween-animated selection pill, and chevron paging are kept -- the grabber
 // handle, the week->month morph/grid, drag/swipe gestures, and the blur dissolve
-// are deliberately cut (ADR 0054, decision 4). ADR 0055 adds a compact month
+// are deliberately cut. The strip has a compact month
 // picker on the month label (popover), not an in-strip month morph. The chrome
 // stays STATIONARY across day switches: the pill (the sole mover) tweens with
 // the house curve, the week row has no entrance animation, and paging swaps
@@ -81,7 +81,7 @@ export function useVisibleDay() {
     : scaffoldKey && scaffoldKeyKind(scaffoldKey) === "day"
       ? scaffoldKey
       : null;
-  // In the Day stream the selected day follows the scroll (ADR 0070): the day
+  // In the Day stream the selected day follows the scroll: the day
   // in view, not the route's anchor day.
   const streamView = useStreamView();
   const inStream = routeDay !== null && streamView?.anchor === routeDay;
@@ -94,7 +94,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
   const { dayKey, inStream } = useVisibleDay();
 
   const reduceMotion = useReducedMotion();
-  // Ephemeral paging offset from the zoomed day's week (ADR 0054, decision 5):
+  // Ephemeral paging offset from the zoomed day's week:
   // reset whenever the zoomed day changes so the strip re-centers on route change.
   // Layout effect: the strip stays mounted across day switches, so the reset must
   // land before paint or a paged offset flashes the wrong week on day switch.
@@ -147,7 +147,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
       : { "--week-calendar-selection-x": `${selectionInitialX}px` };
 
   // Guard AFTER every hook (rules of hooks): render nothing on a non-day page,
-  // or with the Week strip option off (ADR 0070), so the subheader band
+  // or with the Week strip option off, so the subheader band
   // collapses.
   if (!weekStrip || !dayKey || !visibleWeek || days.length !== 7) return null;
 
@@ -243,7 +243,7 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
         </ActionButton>
       </div>
 
-      {/* The seven day pills. No entrance animation (ADR 0054, decision 4):
+      {/* The seven day pills. No entrance animation:
           paging swaps the row instantly -- the month label and week range
           carry the week change -- and a same-week day switch is silent chrome.
           The ONLY thing that moves is the selection pill, which tweens
@@ -263,18 +263,18 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
                 data-selected={selected ? "" : undefined}
                 data-today={isToday ? "" : undefined}
                 onClick={(event) => {
-                  // Clicking the already-selected day is a no-op (ADR 0054).
+                  // Clicking the already-selected day is a no-op.
                   if (key === dayKey) return;
                   if (key < today && hasContent) learn("return");
                   // In the Day stream a pill scrolls to its day; nothing is
-                  // created until you write there (ADR 0070).
+                  // created until you write there.
                   if (inStream && scrollStreamTo(key)) {
                     setOffset(0);
                     return;
                   }
                   // Write-free (issue #608): the day's note, or its date
                   // while it has none. A PLAIN navigation, not a zoom morph --
-                  // the selection pill IS the transition (ADR 0054).
+                  // the selection pill IS the transition.
                   const calendar = event.currentTarget.closest("nav");
                   const paintedSelection = calendar?.querySelector<HTMLElement>(
                     "[data-week-calendar-selection]",

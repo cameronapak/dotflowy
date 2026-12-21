@@ -3,7 +3,7 @@
 Status: in progress — 2a, 2b, 2c, 2d, 2e-1, 2e-2, 2e-3 DONE; cross-instance bleed (below) remains
 (branch `feat/mirror-of-plumbing`). Each slice is its own verified commit, mirroring Stage 1's 1a–1d discipline.
 
-Stage 2 of [PRD](../PRD.md) / [ADR 0022](../../../docs/adr/0022-node-mirrors.md). The A1 gold-plate and the
+Stage 2 of [PRD](../PRD.md). The A1 gold-plate and the
 **most regression-prone work in the app** — path-based identity for the caret-sensitive subsystems inside
 mirrored subtrees. Gate on heavy e2e. Behind the flag.
 
@@ -62,7 +62,7 @@ All in `src/components/`. Each is correct today only because no id repeats; each
   windowed instances and back up to the mirror; bottom-of-view holds focus (no teleport). Full e2e green
   (only the pre-existing daily-notes nav flake, passes isolated).
 - **2c — structural edits by the field split + path focus. DONE.** The keymap feeds a mirror row the
-  CONTENT id (slice 1b: `useBulletKeymap({ node: content })`), so 2c reframed around the ADR 0022 **field
+  CONTENT id (slice 1b: `useBulletKeymap({ node: content })`), so 2c reframed around the **field
   split** rather than a blanket "redirect to source": each structural command now derives `instanceId` /
   `contentId` from the focused row's **key** (`findFocusedId()` → `instanceIdForKey`; content = `mirrorOf ??
   instance`, flag-gated). **Position ops target the INSTANCE** (`insertSibling`, `indent`, `outdent`,
@@ -78,7 +78,7 @@ All in `src/components/`. Each is correct today only because no id repeats; each
   `nodesCollection.toArray` — settled after `runStructural`), never composed by hand, so it can't drift from
   what's on screen and lands in the editing instance under the same mirror anchor; flag-off / mirror-free it
   returns the bare id (zero rebuild). New helpers `parentKeyOf` / `focusKeyAfterEdit` in `visible-order.ts`
-  (unit-tested). Each edit stays ONE `runStructural` batch ([ADR 0009](../../../docs/adr/0009-atomic-structural-writes.md)).
+  (unit-tested). Each edit stays ONE `runStructural` batch.
   **Plus a pre-existing core bug fix:** `indent` (`mutations.ts`) read the destination parent's last child
   AFTER its `update()`; the tree-store maintains that index IN PLACE and notifies synchronously, so the read
   already included the just-moved node and pointed its own `prevSiblingId` at itself (a self-referencing
@@ -113,7 +113,7 @@ All in `src/components/`. Each is correct today only because no id repeats; each
     the INSTANCE, not the source's content id (pre-fix, a select+delete on a mirror deleted the source and
     orphaned every instance). `e2e/mirror-editing.spec.ts` "selecting a mirror selects the INSTANCE".
   - **2e-2 — virtualized subtree tint. DONE.** The flat list has no DOM nesting for a selected root's tint
-    to paint behind its children (ADR 0019), so only the root ever got `data-selected` -- for ANY node, not
+    to paint behind its children, so only the root ever got `data-selected` -- for ANY node, not
     just mirrors. Fixed via a render-walk coverage map: `src/data/selection-fill.ts` walks the current
     `buildVisibleRows` output on each selection/structure change (mirrored into a module singleton the same
     way `view-state.ts` mirrors view state, via `useSyncSelectionFillRows` in `OutlineEditor`), marking the
@@ -121,7 +121,7 @@ All in `src/components/`. Each is correct today only because no id repeats; each
     vocabulary `useSelectionEdge` already used (reused as `SelectionFill = SelectionEdge`, so the CSS needed
     no changes). `useSelectionFill(rowKey)` replaces `useSelectionEdge` in `OutlineRow` ONLY -- the recursive
     `OutlineNode` path keeps `useSelectionEdge` (its DOM nesting already paints descendants correctly, no
-    walk needed there). Per-row budget preserved (ADR 0014): a row only re-renders when ITS OWN key's fill
+    walk needed there). Per-row budget preserved: a row only re-renders when ITS OWN key's fill
     value changes. `e2e/node-multi-select.spec.ts` (CHAIN sibling-boundary test, now asserting descendant
     tint) and `e2e/mirror-editing.spec.ts` (selecting a mirror tints its windowed children too) updated --
     both PINNED the old missing-descendant-tint behavior and needed rewriting, not just extending.

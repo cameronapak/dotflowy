@@ -7,7 +7,7 @@ import {
   type SeedNode,
 } from "./fixtures";
 
-// Desktop selection formatting toolbar (ADR 0036). A fine-pointer-only floating
+// Desktop selection formatting toolbar. A fine-pointer-only floating
 // capsule that appears over a text selection inside one bullet/title and toggles
 // bold/italic/strike/underline/highlight + create-link. It's dumb chrome over
 // the same emphasis/highlight/link machinery the keyboard uses. Playwright's
@@ -73,7 +73,7 @@ test("highlight wraps the selection in a default-blue mark", async ({
   await selectAll(page, "n");
   await btn(page, "Highlight").click();
   // The toolbar keeps the selection, so the run renders REVEALED: a blue
-  // <mark> whose `==` fences are real text around the interior (ADR 0035).
+  // <mark> whose `==` fences are real text around the interior.
   const mark = text(page, "n").locator("mark[data-highlight]");
   await expect(mark).toHaveAttribute("data-highlight", "blue");
   await expect(mark).toContainText("alphabravo");
@@ -118,7 +118,7 @@ test("link opens the edit popover and creates a link", async ({ page }) => {
 
   // The popover opens prefilled with the selected text as the label.
   const popover = page.locator("[data-link-edit-popover]");
-  // Create focuses the url: the label is the selection just made (ADR 0069).
+  // Create focuses the url: the label is the selection just made.
   await expect(popover.getByLabel("Link URL")).toBeFocused();
   await expect(popover).toBeVisible();
   await popover.getByLabel("Link URL").fill("https://example.com");

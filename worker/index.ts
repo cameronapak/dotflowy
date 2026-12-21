@@ -4,7 +4,7 @@
  * Cloudflare Worker: serves the static SPA (via the ASSETS binding) and the
  * sync API — /api/nodes (the outline) and /api/kv (plugin side-collections).
  * Each request is routed to the current user's Durable Object (UserOutlineDO),
- * whose colocated SQLite holds that user's entire outline. See docs/adr/0008-sync-via-a-per-user-durable-object.md.
+ * whose colocated SQLite holds that user's entire outline.
  *
  * Identity = Better Auth (worker/auth.ts), open email + password and Google
  * signup behind the SIGNUP_OPEN switch, sessions in D1. The static shell is
@@ -158,7 +158,7 @@ interface Env extends AuthEnv {
    *  admin restore-snapshot route reads them back. Lifecycle expiry is set on
    *  the bucket itself — see docs/runbooks/offsite-backup-r2.md. */
   BACKUPS: R2Bucket;
-  /** Per-user rate limiter for the link-title unfurl endpoint (ADR 0016). */
+  /** Per-user rate limiter for the link-title unfurl endpoint. */
   UNFURL_LIMIT: RateLimit;
   /** Account-scoped external Quick-add and key-management abuse limit. */
   CAPTURE_LIMIT: RateLimit;
@@ -224,7 +224,7 @@ function rowToNode(r: NodeRow): Node {
     bookmarkedAt: r.bookmarkedAt,
     // Legacy D1 rows predate owner-controlled locks.
     locked: false,
-    // Legacy D1 data predates mirrors (ADR 0022); the import source has no such
+    // Legacy D1 data predates mirrors; the import source has no such
     // column, so every imported node is its own source.
     mirrorOf: null,
     createdAt: r.createdAt,
@@ -232,7 +232,7 @@ function rowToNode(r: NodeRow): Node {
     // Legacy D1 rows predate provenance and were all authored by the owner in
     // the editor, so they import as human (null) — never agent-stamped.
     origin: null,
-    // Legacy D1 data predates paragraphs (ADR 0045): every imported node is a
+    // Legacy D1 data predates paragraphs: every imported node is a
     // bullet or a task, which is exactly what a null `kind` means.
     kind: null,
   };
@@ -277,7 +277,7 @@ class UnknownCollection extends Data.TaggedError("UnknownCollection")<{
  * a shape the route's Effect Schema (worker/wire.ts) rejected (e.g. an op missing
  * its `value`). Caught at the outer boundary as a 400, so a bad body never
  * reaches the DO and dereferences `undefined` deep inside the SQLite write loop
- * (which would surface as a 500 from inside storage). See docs/adr/0014.
+ * (which would surface as a 500 from inside storage).
  */
 class BadRequest extends Data.TaggedError("BadRequest")<{ reason: string }> {
   get message() {
@@ -573,8 +573,8 @@ function handleNodes(
   });
 }
 
-/** A theme write (ADR 0082): a preset id, or a well-formed custom theme
- *  (ADR 0088). A malformed `custom:` value never reaches storage. */
+/** A theme write: a preset id, or a well-formed custom theme.
+ *  A malformed `custom:` value never reaches storage. */
 const ThemePreferenceRow = Schema.Struct({
   key: Schema.Literal("appearance:color-theme"),
   theme: Schema.Union([
@@ -675,12 +675,12 @@ function handleKv(
   });
 }
 
-/** Link title unfurl (ADR 0016): fetch a pasted URL's <title> server-side so a
+/** Link title unfurl: fetch a pasted URL's <title> server-side so a
  *  bare-url link can upgrade its label. The ONLY 400 is a missing or
  *  non-http(s) `url` param; every other "no title" reason (blocked target,
  *  non-HTML, unreachable, timeout) is a 200 `{title:null}` from unfurlTitleE.
  *  Per-user rate-limited (the fetch is an authenticated SSRF surface). Shared
- *  by the browser session and the ChatGPT frame (ADR 0101). */
+ *  by the browser session and the ChatGPT frame. */
 function handleUnfurl(
   url: URL,
   env: Env,
@@ -703,7 +703,7 @@ function handleUnfurl(
 }
 
 /** Rich embed lookup, only after the user opted into external embeds. Shared
- *  by the browser session and the ChatGPT frame (ADR 0101). */
+ *  by the browser session and the ChatGPT frame. */
 function handleEmbedLookup(
   request: Request,
   url: URL,
@@ -1165,7 +1165,7 @@ function handleApiRequest(
     // returns the pre-restore bookmark, so the undo path is the PITR route
     // above with that bookmark. Same identity resolution and 404-not-401 admin
     // gate as the PITR restore; the snapshot is schema-validated before it can
-    // reach the DO's SQLite (ADR 0014 — R2 content is still a trust boundary).
+    // reach the DO's SQLite (R2 content is still a trust boundary).
     if (url.pathname === "/api/admin/restore-snapshot") {
       const session = yield* Effect.promise(() =>
         auth.api.getSession({ headers: request.headers }),
@@ -1440,7 +1440,7 @@ function handleApiRequest(
       return yield* handleFeedbackRequest(request, env, session, executionCtx);
     }
 
-    // What this session may see in the app chrome (ADR 0090). A display hint
+    // What this session may see in the app chrome. A display hint
     // only: every admin route checks admin.access itself.
     if (url.pathname === "/api/account-capabilities") {
       if (request.method !== "GET")
@@ -1518,7 +1518,7 @@ function handleApiRequest(
       return json({ error: "method not allowed" }, 405);
     }
 
-    // The share target's Add to Today (ADR 0085): session-only, separate from
+    // The share target's Add to Today: session-only, separate from
     // the key-only /api/capture so neither credential authorizes the other.
     if (url.pathname === "/api/share") {
       return yield* handleShareCapture(request, env, executionCtx, {
@@ -1720,7 +1720,7 @@ const handler = {
     // them without instantiating auth — only the data API (and the token-gated
     // `/mcp`, handled in the pipeline below) is gated.
     // Only the landing demo and the embedded outline allow framing.
-    // The manifest's share_target action posts here (ADR 0085). It never
+    // The manifest's share_target action posts here. It never
     // saves; it hands the shared fields to the /share page in its fragment.
     if (url.pathname === "/share" && request.method === "POST") {
       return withFramePolicy(await handleShareLaunch(request, env));

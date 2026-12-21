@@ -167,7 +167,7 @@ interface CaptureOwner {
   /** Rechecked before each background title upgrade, so a revoked key or an
    *  ended session cannot edit the outline after the response. */
   stillAuthorized: () => Promise<boolean>;
-  /** Set only by an authenticated external connection (ADR 0097). */
+  /** Set only by an authenticated external connection. */
   origin?: CaptureSource;
   summary?: CaptureInput["summary"];
 }
@@ -342,7 +342,7 @@ export const handleCaptureRequest = Effect.fn("Capture.request")(
     ),
 );
 
-/** The share target's Add to Today (ADR 0085). The caller has already
+/** The share target's Add to Today. The caller has already
  *  validated the browser session; a capture key never reaches this route, and
  *  this route never accepts one. */
 export const handleShareCapture = Effect.fn("Capture.share")(
@@ -503,7 +503,7 @@ const shareRedirect = (fragment: string) =>
     headers: { location: `/share#${fragment}`, "cache-control": "no-store" },
   });
 
-/** `POST /share`, the manifest's share_target action (ADR 0085). It saves
+/** `POST /share`, the manifest's share_target action. It saves
  *  nothing: it moves the shared fields into the `/share` page's URL fragment,
  *  which never reaches the server or its request logs, and the signed-in page
  *  saves only after the person taps Add to Today. A launch from the share

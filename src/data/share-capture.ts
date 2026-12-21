@@ -1,4 +1,4 @@
-// The share target's client half (ADR 0085). `POST /share` moves the shared
+// The share target's client half. `POST /share` moves the shared
 // fields into the /share page's URL fragment; this module reads them, keeps
 // them across a sign-in round trip, and turns them into one capture.
 

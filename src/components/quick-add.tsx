@@ -1,4 +1,4 @@
-// Quick-add: a distraction-free capture surface (ADR 0049). Core chrome mounted
+// Quick-add: a distraction-free capture surface. Core chrome mounted
 // once in `__root.tsx`, opened by the bare "q" hotkey (Todoist parity -- fired
 // only when you're not typing) / a Cmd+K action / the phone header button. It captures a
 // REAL node in one gesture and never shows you Today unless you choose to look:
@@ -6,7 +6,7 @@
 //  - The node is BORN on the first keystroke in the current destination, edited
 //    live-synced. An untouched or fully-cleared capture leaves NOTHING behind
 //    (discard-if-empty).
-//  - Enter = commit & CLOSE (ADR 0049 amendment): files the single node and
+//  - Enter = commit & CLOSE: files the single node and
 //    dismisses the overlay. If you're NOT viewing the destination (the current
 //    zoom root differs from where it landed), a sonner toast confirms it with a
 //    "Go there" action that zooms to the destination. An empty Enter just closes.
@@ -24,7 +24,7 @@
 //  - Once a capture is BORN, the node's before-text slots (Seam F -- the todos
 //    checkbox et al.) render inline in the mini-editor, mirroring ZoomedTitle, so
 //    `/todo` shows a real checkbox. Decoration only -- no structural nav leaks.
-//  - Every commit and live-move is ONE `runStructural` batch (ADR 0009).
+//  - Every commit and live-move is ONE `runStructural` batch.
 //
 // The surface is a full mini single-node editor (`MiniNodeEditor`) so #tags,
 // [[links, /paragraph, emphasis/highlight/spoiler, folding, and the caret menus
@@ -164,7 +164,7 @@ interface PickTarget {
   label: string;
 }
 
-// --- The curated slash palette (ADR 0049) ----------------------------------
+// --- The curated slash palette ----------------------------------
 //
 // Text-authoring only: Select (quick-add has no outline to select in) and the structural verbs (core Move/Mirror/Delete and the
 // row verbs Move up/down, Collapse/Expand, Zoom in, daily's
@@ -221,7 +221,7 @@ export interface MiniEditorHandle {
  *  while the daily claim settles -- the DOM already holds the typed char, so the
  *  keystroke never blocks).
  *
- *  DRIFT OBLIGATION (ADR 0049): this handler block deliberately MIRRORS
+ *  DRIFT OBLIGATION: this handler block deliberately MIRRORS
  *  `ZoomedTitle`'s contentEditable wiring (onInput/onPaste/onCopy/onCut/onFocus/
  *  onBlur/onKeyDown + the slash/menus engines + the caret-reveal watcher + the
  *  `*:before-text` node slots -- the THIRD render path for a node's decorations,
@@ -271,7 +271,7 @@ const MiniNodeEditor = forwardRef<
     endComposition,
   } = useInputDecoration(ref);
   const caretReveal = useCaretReveal(composingRef, syncedRef);
-  // Backspace at or inside a quote's `> ` unquotes the draft (ADR 0079).
+  // Backspace at or inside a quote's `> ` unquotes the draft.
   useQuoteMarkerBackspace(ref, onText);
   const { slotsByPosition } = usePluginChrome();
   const ownsFormatEditable = useCallback(
@@ -331,11 +331,11 @@ const MiniNodeEditor = forwardRef<
     onTextChange: onText,
   });
 
-  // Text-authoring keymap ONLY (ADR 0049): the plugin keymaps (emphasis Mod+B/I/
+  // Text-authoring keymap ONLY: the plugin keymaps (emphasis Mod+B/I/
   // U, highlight, spoiler, todos toggle) all format text or node state -- none is
   // structural nav (indent/move/zoom are core-reserved keys we never wire here).
   //
-  // Enter = commit & CLOSE; Cmd+Enter = commit & keep going (ADR 0049 amendment).
+  // Enter = commit & CLOSE; Cmd+Enter = commit & keep going.
   // Cmd+Enter is claimed OUTRIGHT here, so the mini-editor DROPS the title path's
   // two Mod+Enter behaviors: the inline-link-open special case AND todos'
   // toggle-task keymap contribution (filtered out below). Todo toggle stays
@@ -364,7 +364,7 @@ const MiniNodeEditor = forwardRef<
   // PLACEHOLDER_NODE (a fake id), whose `getCtx().mutations` would target the
   // placeholder; a slot's own onChange must never fire against it. Node-state is
   // queued as an intent until born (runNodeIntent), so `/todo` on an unborn draft
-  // sets no checkbox yet -- it appears the instant the node is real (ADR 0049).
+  // sets no checkbox yet -- it appears the instant the node is real.
   const born = node.id !== PLACEHOLDER_NODE.id;
   const beforeTextSlots: readonly SlotSpec[] = born
     ? (slotsByPosition.get("title:before-text") ?? [])
@@ -405,7 +405,7 @@ const MiniNodeEditor = forwardRef<
         onPaste={(e) => {
           const el = e.currentTarget;
           // `structural=null`: a multi-line paste joins with spaces rather than
-          // creating a subtree -- the capture stays a single node (ADR 0049;
+          // creating a subtree -- the capture stays a single node (
           // markdown-tree paste is the outline's). Post-paste work waits for
           // this draft's real, persisted ID, even if capture closes meanwhile.
           const next = pasteIntoBullet(
@@ -468,7 +468,7 @@ const MiniNodeEditor = forwardRef<
 //
 // Reuses `/move`'s target-search config + candidate builder (node-target-search.ts,
 // so the two pickers can't rank the same query differently) -- but INLINE, not a
-// modal-over-modal (ADR 0049). Picking calls `onPick` with the chosen
+// modal-over-modal. Picking calls `onPick` with the chosen
 // destination; "Top level" is the Home option.
 
 const TARGET_LIMIT = 30;
@@ -559,8 +559,7 @@ function CaptureTargetPicker({
 }
 
 /** The destination selector: a trigger button whose press opens the {@link
- *  CaptureTargetPicker} in an origin-aware popover ANCHORED to the button (ADR
- *  0049 refinement -- was an in-place swap that shoved the capture text around).
+ *  CaptureTargetPicker} in an origin-aware popover ANCHORED to the button (was an in-place swap that shoved the capture text around).
  *  Shared by the current-draft chip and each session row, so the two rank the
  *  same query identically and neither reflows the overlay when picking. Base UI's
  *  Popover scales from `--transform-origin` and knows it's a child popup of the
@@ -664,7 +663,7 @@ interface Capture {
 
 /** A single in-progress capture. Self-contained so committing can hand the old
  *  draft off (its born finishes against its OWN text) and start a fresh one
- *  synchronously (ADR 0049). Every field a born reads lives HERE, not in shared
+ *  synchronously. Every field a born reads lives HERE, not in shared
  *  mutable overlay state, so concurrent drafts and a slow resolve can't corrupt
  *  each other. */
 interface DraftState {
@@ -718,11 +717,11 @@ function QuickAddOverlay({
 }) {
   const { daily } = useEditorFeatures();
   const [overlay, setOverlay] = useState<ReactNode>(null);
-  // The off-page toast's "Go there" zooms to the destination (ADR 0049
-  // amendment). Quick-add is mounted in `__root.tsx`, inside the router, so the
+  // The off-page toast's "Go there" zooms to the destination.
+  // Quick-add is mounted in `__root.tsx`, inside the router, so the
   // TanStack navigate is available here just as it is to move-dialog/daily.
   const navigate = useNavigate();
-  // Position signal (ADR 0030): lift the panel above the software keyboard on a
+  // Position signal: lift the panel above the software keyboard on a
   // coarse pointer; a fine pointer centers it and ignores the offset.
   const coarse = useCoarsePointer();
   const { height, offsetTop } = useKeyboardViewport();
@@ -739,7 +738,7 @@ function QuickAddOverlay({
   destRef.current = dest;
   const defaultRef = useRef<CaptureDestination>(dest);
 
-  // The current draft (ADR 0049). Born LAZILY on the first keystroke: the typed
+  // The current draft. Born LAZILY on the first keystroke: the typed
   // char is already in the DOM (native contentEditable) and the destination
   // resolve (the daily atomic claim) is awaited OFF the keystroke path, so typing
   // never blocks. The draft owns ALL state a born reads (text/target/intents),
@@ -786,7 +785,7 @@ function QuickAddOverlay({
     };
   }, []);
 
-  // Live-move a node under a new parent as ONE atomic batch (ADR 0009). Skips the
+  // Live-move a node under a new parent as ONE atomic batch. Skips the
   // undo point when nothing actually moved (re-picking the same parent), via the
   // move-dialog drop-on-no-op pattern -- SAFE here because the capture we just
   // pushed is guaranteed the stack top (relocate is atomic, nothing between).
@@ -850,7 +849,7 @@ function QuickAddOverlay({
       // same batch as the insert -- so the node is born with its state in ONE
       // atomic op. Applying them AFTER (a separate PATCH) races the insert POST
       // on the wire: the field edit can reach the DO before the node exists there
-      // and be lost. Coalescing into one batch removes the race (ADR 0009).
+      // and be lost. Coalescing into one batch removes the race.
       const intents = d.intents;
       d.intents = [];
       const { persisted } = runStructuralTracked(() => {
@@ -896,7 +895,7 @@ function QuickAddOverlay({
 
   // Born-aware text writer for the CURRENT draft: the first non-empty input kicks
   // off the lazy born; later inputs are direct field PATCHes (never structural --
-  // the keystroke path must not await an echo, ADR 0009). Always records the
+  // the keystroke path must not await an echo). Always records the
   // latest text so an in-flight born creates with everything typed so far.
   const commitText = useCallback(
     (text: string) => {
@@ -1035,7 +1034,7 @@ function QuickAddOverlay({
     onClose();
   }, [discardDraftIfEmpty, finishDraft, startBorn, onClose]);
 
-  // Enter = commit & CLOSE (ADR 0049 amendment). Files the SINGLE current draft,
+  // Enter = commit & CLOSE. Files the SINGLE current draft,
   // then dismisses the overlay. When the destination isn't the view you're on
   // (its parent differs from the current zoom root), a toast confirms the landing
   // with a "Go there" that zooms to it -- the toast REPLACES the session list as
@@ -1125,7 +1124,7 @@ function QuickAddOverlay({
       onDeleteNode: noop,
       // Structural nav is suppressed by construction here, and a capture draft
       // has no "bullet above" to join into -- the mini editor binds no Backspace
-      // at all, so nothing can reach this (the three-path trap, ADR 0049).
+      // at all, so nothing can reach this (the three-path trap).
       onJoinPrevious: noop,
       onToggleCompleted: (_id, completed) =>
         runNodeIntent((id) => toggleCompleted(id, completed)),
@@ -1224,13 +1223,13 @@ function QuickAddOverlay({
       keyboardOffset === 0 ? "env(safe-area-inset-bottom)" : undefined;
   }
 
-  // The shadcn Dialog owns focus-trap, Escape, backdrop, and a11y (ADR 0049 now
+  // The shadcn Dialog owns focus-trap, Escape, backdrop, and a11y (it now
   // adopts the Cmd+K command-center frame). `onOpenChange(false)` routes both the
   // Escape and the backdrop tap through the engine's `close()` so discard-if-empty
   // and the commit-immediately born still run. Positioned per pointer type: a
   // fine pointer centers near the top like the command palette; a coarse pointer
   // rides the bottom, lifted above the software keyboard by the visualViewport
-  // gap (ADR 0030), falling back to the safe-area inset when there's no keyboard.
+  // gap, falling back to the safe-area inset when there's no keyboard.
   return (
     <Dialog
       open
@@ -1256,7 +1255,7 @@ function QuickAddOverlay({
             `document` and ignores preventDefault -- so without this it would also
             close the whole overlay. While a menu listbox is open (portaled, so it
             survives to this bubble), stop the native event before it reaches that
-            document listener. Result: the ADR-0049 progressive Escape -- the first
+            document listener. Result: the progressive Escape -- the first
             press closes the menu, the next closes the dialog. */}
         <div
           className="contents"
@@ -1318,9 +1317,9 @@ function QuickAddOverlay({
           {/* Footer: one calm line (the Todoist quick-add shape). The destination
               sits bottom-left -- it's a property of WHERE the commit lands, so it
               reads as part of the save action, and the anchored popover keeps the
-              capture text from shifting (ADR 0049 refinement). The keyboard legend
+              capture text from shifting. The keyboard legend
               trails on the right. The legend is meaningless on a software keyboard,
-              so it's fine-pointer only (ADR 0030 discipline); the destination pill
+              so it's fine-pointer only; the destination pill
               stays on coarse -- it's the only retarget control on touch. */}
           {/* `pl-4` + the pill's `px-2` lands the destination glyph on the input's
               plus-icon column (12px padding + 12px input inset = 24px). */}
@@ -1367,10 +1366,10 @@ function QuickAddOverlay({
 }
 
 /**
- * The quick-add shell (ADR 0049): registers the opener + the global bare-"q"
+ * The quick-add shell: registers the opener + the global bare-"q"
  * hotkey, and mounts the overlay when
  * open. Client-only (the overlay reads the live tree via TanStack DB, which
- * hard-fails the `/` prerender -- ADR 0004), so it renders nothing until
+ * hard-fails the `/` prerender), so it renders nothing until
  * mounted, mirroring MoveDialog/NodeSwitcher.
  */
 export function QuickAdd() {

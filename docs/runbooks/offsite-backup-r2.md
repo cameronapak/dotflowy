@@ -46,7 +46,7 @@ bunx wrangler r2 bucket lifecycle list dotflowy-backups
 
 Verify the enabled expiry applies to `backups/` at 30 days, the old rule is
 gone, and no rule was changed for the retired archives or recovery manifests
-outside that prefix ([ADR 0075](../adr/0075-finalize-backend-retirement.md)).
+outside that prefix.
 R2 applies expiration asynchronously based on object upload time. After it
 has processed the rule, spot-check that normal snapshots uploaded more than
 30 days ago are gone. Keep expiration in the bucket: it works even when cron
@@ -56,6 +56,14 @@ Deploy when no previous-version backup sweep is running: older Workers could
 write to R2 outside the DO's deletion guard. Confirm the scheduled trigger
 under **Settings → Triggers** and watch the first run in Workers Logs
 (`backup sweep: N/N DOs exported`).
+
+## Retired storage
+
+The [October 3 cutover](https://ampcode.com/threads/T-01a0fca6-b7b4-7578-9fb4-8743603b08de) accounted for 233 accounts (14 resolved or moved, 219 already on Classic). That authorized retiring the runtime only. Obtain separate approval before deleting retained data, audit tables, archives or recovery manifests. Keep retired objects outside the `backups/` expiry prefix.
+
+- Keep `ShardDO`, `SHARD` and the Wrangler migration tags. Only authenticated account deletion wipes this storage, using the original user ID rather than the owner alias.
+- Keep D1 migrations 0010, 0011 and 0013 byte-for-byte with their original names. Wrangler tracks applied filenames and the tables retain audit history.
+- Preserve write fences, the snapshot resume floor, cutover receipts and the historical retired-marker key. A renamed key can make recovered content look safe to overwrite. Recovery tooling in Git history requires a separate operator review before reuse.
 
 ## Listing a user's backups
 
