@@ -114,6 +114,41 @@ test("the built CLI separates the creating app from the original service", async
   }
 });
 
+test("read-only CLI sources returns reusable queries for distinct creators, not mirror authors", async () => {
+  const fake = makeStore([
+    createNode({ id: "a", origin: "dots", collapsed: true }),
+    createNode({ id: "b", parentId: "a", origin: "My Assistant" }),
+    createNode({
+      id: "c",
+      parentId: "a",
+      prevSiblingId: "b",
+      origin: "my assistant",
+    }),
+    createNode({ id: "d", prevSiblingId: "a", origin: "Muse", mirrorOf: "a" }),
+    createNode({ id: "e", prevSiblingId: "d", origin: "Apple Shortcut" }),
+    createNode({ id: "f", prevSiblingId: "e" }),
+  ]);
+  const { server, run } = loopback(fake, "read");
+  try {
+    const listed = await run("sources");
+    expect(listed.code).toBe(0);
+    const { sources } = JSON.parse(listed.stdout).structuredContent;
+    expect(sources).toEqual([
+      { name: "Dots", query: "from:dots" },
+      { name: "My Assistant", query: 'from:"my assistant"' },
+      { name: "Apple Shortcut", query: "from:shortcut" },
+    ]);
+    const found = await run("search", sources[1].query);
+    expect(JSON.parse(found.stdout).structuredContent.nodes).toMatchObject([
+      { id: "b" },
+      { id: "c" },
+    ]);
+    expect(fake.batches).toHaveLength(0);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("built CLI search --all reads every real search_nodes page", async () => {
   const fake = makeStore([
     createNode({ id: "p", text: "Project ||hidden-parent||" }),

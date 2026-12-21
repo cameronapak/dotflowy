@@ -4275,6 +4275,7 @@ test("OAuth discovery, explicit account-bound consent, refresh rotation and isol
   ).toBeNull();
   for (const name of [
     "get_outline",
+    "list_sources",
     "search_nodes",
     "export_opml",
     "add_to_today",
@@ -4865,6 +4866,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
       "get_outline",
       "get_pro_trial",
       "list_my_feedback",
+      "list_sources",
       "search_nodes",
       "show_outline",
       "show_search",
@@ -4959,6 +4961,21 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(await publicItem).not.toContain(mail);
   expect(await owner.hello(null)).toContain(mail);
   expect(await embed.hello(null)).not.toContain(mail);
+  const listed = await rpc(reader.key, "tools/call", {
+    name: "list_sources",
+    arguments: {},
+  });
+  expect(listed.body.result).toMatchObject({
+    structuredContent: {
+      sources: expect.arrayContaining([
+        { name: "Amp", query: "from:amp" },
+        { name: "Muse", query: "from:muse" },
+      ]),
+    },
+  });
+  expect(JSON.stringify(listed.body)).not.toMatch(
+    /Invoice|Linked note|mail\.google\.com|ampcode\.com/,
+  );
   const matches = await rpc(reader.key, "tools/call", {
     name: "search_nodes",
     arguments: { query: "from:muse source:gmail has:source-link" },

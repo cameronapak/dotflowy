@@ -55,6 +55,7 @@ export const commands = {
     positional: "nodeId",
     fields: { "max-depth": { wire: "maxDepth", type: "integer" } },
   },
+  sources: { tool: "list_sources", fields: {} },
   search: {
     tool: "search_nodes",
     positional: "query",

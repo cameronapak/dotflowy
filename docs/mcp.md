@@ -7,7 +7,7 @@ in with your normal account; the client registers itself).
 
 The packaged ChatGPT plugin uses `/api/mcp/chatgpt`. It shares the same OAuth grant and outline permissions as `/mcp`. It omits `get_pro_trial`, rejects direct calls to that tool and explains missing agent access without a checkout link. The general server and CLI keep their setup workflow.
 
-Agents get read tools (`get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
+Agents get read tools (`get_outline`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write
 lands through the same atomic per-user Durable Object path as the editor, so
@@ -197,7 +197,7 @@ revokes the client's refresh family for that user.
 
 ## Tool annotations
 
-`get_pro_trial`, `get_outline`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
+`get_pro_trial`, `get_outline`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
 and admin-only `list_feedback` are read-only. `complete_feedback` and
 `reopen_feedback` are non-destructive, closed-world writes.
 `submit_feedback` writes feedback and advertises
@@ -259,12 +259,19 @@ Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.
 Date ranges, sorting expressions, and parentheses are not supported.
 
+Call `list_sources` with `{}` to discover the creators and capture sources in the
+outline. Each entry in `structuredContent.sources` has a `name` and a `query`
+ready for `search_nodes` or `show_search`. Like Find's **Your sources**, it lists
+each creator once, follows mirrors to the original and includes custom apps.
+An outline without attributed notes returns an empty list. It reads no source links.
+
 `from:` matches the recorded source exactly, ignoring case. Use the app name
 with spaces replaced by hyphens (`from:amp`, `from:claude`, `from:claude-code`,
 `from:dotflowy-cli`), or `from:sandbar` and `from:shortcut` for captures.
 `from:claude` excludes Claude Code. Use `from:"MCP Inspector"` for an unlisted
 legacy client. `from:amp release` requires both on the same note. `is:agent`
-checks AI authorship separately and excludes captures and Dotflowy CLI.
+checks AI authorship separately. It includes Voicenotes summaries and excludes
+Sandbar, Apple Shortcut and Dotflowy CLI.
 
 `source:gmail` and `source:amp` match the original service. `from:muse source:gmail has:source-link` finds email notes saved by Muse with a direct link. Searches never return the private URL.
 

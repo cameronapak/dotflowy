@@ -124,6 +124,18 @@ export const sourcesByValue = new Map(
   ]),
 );
 
+/** Find and MCP list each searchable creator once, in outline order. */
+export function collectUsedSources(nodes: Iterable<{ origin: string | null }>) {
+  const used = new Map<string, string>();
+  for (const { origin } of nodes) {
+    if (!origin?.trim()) continue;
+    const value = sourceValue(origin);
+    if (!used.has(value))
+      used.set(value, sourcesByValue.get(value) ?? origin.trim());
+  }
+  return used;
+}
+
 // Listed source apps that are tools a person runs, not AI apps. The CLI sends
 // "Dotflowy CLI" by default; an agent driving it names its own app with
 // `--source-app`, so CLI use alone never implies AI authorship.

@@ -497,6 +497,7 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     list_my_feedback: [true, false],
     get_pro_trial: [true, false],
     get_outline: [true, false],
+    list_sources: [true, false],
     search_nodes: [true, false],
     export_opml: [true, false],
     add_node: [false, false],
@@ -658,12 +659,11 @@ test("a free plan (no agent access) refuses tools/call but keeps discovery open 
 
   // tools/call, the only entitlement-gated method, is refused, and no write
   // reaches the store.
-  const read = await free("tools/call", {
-    name: "get_outline",
-    arguments: {},
-  });
-  expect(read.error.code).toBe(-32001);
-  expect(read.result).toBeUndefined();
+  for (const name of ["get_outline", "list_sources"]) {
+    const read = await free("tools/call", { name, arguments: {} });
+    expect(read.error.code).toBe(-32001);
+    expect(read.result).toBeUndefined();
+  }
   const write = await free("tools/call", {
     name: "add_node",
     arguments: { text: "nope" },

@@ -61,7 +61,7 @@ import {
   matchSavedQuery,
   type SavedQueryRow,
 } from "../data/saved-queries-core";
-import { sourcesByValue, sourceValue } from "../data/source-apps";
+import { collectUsedSources, sourcesByValue } from "../data/source-apps";
 import { collectTagCorpus } from "../data/tags";
 import {
   buildTrail,
@@ -480,18 +480,10 @@ function SwitcherDialog({
   }, [results, exact, fuse, q, nearby]);
   const token = caretToken(query, caret);
   const choosingSource = !!/^-?from:/i.test(token.token);
-  const usedSources = useMemo(() => {
-    const used = new Map<string, string>();
-    if (choosingSource) {
-      for (const { origin } of nodes) {
-        if (!origin?.trim()) continue;
-        const value = sourceValue(origin);
-        if (!used.has(value))
-          used.set(value, sourcesByValue.get(value) ?? origin.trim());
-      }
-    }
-    return used;
-  }, [choosingSource, nodes]);
+  const usedSources = useMemo(
+    () => collectUsedSources(choosingSource ? nodes : []),
+    [choosingSource, nodes],
+  );
   const tokenSuggestions =
     // Tags and every `key:` value, such as `is:todo` and `highlight:red`. A
     // bare word suggests nothing so commands and nodes stay on top.

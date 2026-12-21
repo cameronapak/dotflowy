@@ -43,6 +43,10 @@ const TOOL_GROUPS = {
       "Read your outline, or one node and its subtree, with node IDs.",
     ],
     [
+      "list_sources",
+      "See which apps have added notes to your outline and how to search for each one.",
+    ],
+    [
       "search_nodes",
       "Find nodes by text, tags, or task status. Use site:recreation.gov to find links to that domain and its subdomains, word:tent for a whole word, case:Ava to match capitalization, or /tent|tarp/ for a pattern.",
     ],

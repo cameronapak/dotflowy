@@ -103,6 +103,7 @@ Browser authorization does not hold the lock.
 | CLI                                   | MCP tool                               |
 | ------------------------------------- | -------------------------------------- |
 | `outline [NODE_ID]`                   | `get_outline`                          |
+| `sources`                             | `list_sources`                         |
 | `search "query"`                      | `search_nodes`                         |
 | `add "text"`                          | `add_node`                             |
 | `subtree --input forest.json`         | `add_subtree`                          |
@@ -125,6 +126,8 @@ tools; `dotflowy tools TOOL_NAME` prints its description and complete input sche
 dotflowy today "Follow up with Alex" --task --time-zone America/Chicago
 dotflowy add "Project notes" --parent NODE_ID --kind paragraph
 dotflowy add "First step" --parent NODE_ID --kind numbered
+dotflowy sources --json
+dotflowy search 'from:"My Assistant"'
 dotflowy search 'is:todo -is:complete #dotflowy' --node NODE_ID --limit 100 --all --json
 dotflowy update NODE_ID --completed
 dotflowy update NODE_ID --no-completed --text "Revised text"

@@ -119,6 +119,11 @@ Quoted `from:` terms match the exact creator name ignoring case, even after
 registration. This keeps saved searches like `from:"Grok Bot"` working without
 conflating the literal name `Grok-Bot` with the registered `from:grok-bot`.
 
+`list_sources` and `dotflowy sources` use Find's creator list, including custom
+names. The read requires the same agent access as search and returns only names
+and exact queries. It walks the reachable outline once without loading the
+private link collection or keeping a second index.
+
 ### Original items and source links
 
 Keep one icon for the creating app. When the original service differs, put two chips inside the card: **By Muse** (`from:muse`) finds notes Muse created and **From Gmail** (`source:gmail`) finds mail saved by any app, including notes without a link. A direct item link adds **Open email in Gmail** above the chips. Without a separate service, keep a single Find action. For example:

@@ -15,7 +15,7 @@ export const SearchInput = Schema.Struct({
   ),
   query: Schema.String.annotate({
     description:
-      "DQL: spaces mean AND, uppercase OR joins adjacent terms, - negates, and quotes preserve phrases, word:x matches a whole word, case:X matches exact case, and /pattern/ is a case-insensitive regular expression (unsafe or invalid patterns match literal text), and site:github.com matches link domains, which plain words also match. Example: is:todo -is:complete #dotflowy. Unknown operators match literal text.",
+      'DQL: spaces mean AND, uppercase OR joins adjacent terms, - negates, and quotes preserve phrases. Example: is:todo -is:complete #dotflowy. Match creators exactly ignoring case: from:dots, from:grok-bot or from:"My Assistant" for a custom app. Use list_sources when available to discover these filters. source:gmail or source:amp filters by original service. Example: from:muse source:gmail has:source-link finds linked mail saved by Muse without revealing private URLs. is:agent filters AI authorship independently. Other filters: is:mirror, is:quote, has:link, highlight:red, site:github.com. Plain text ignores case and includes link domains. Tags match whole names. word:x matches a whole word, case:X matches exact case, and /pattern/ is a case-insensitive regular expression. Unsafe or invalid patterns and unknown operators match literal text.',
   }),
   nodeId: Schema.optionalKey(
     Schema.String.annotate({
