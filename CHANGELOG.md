@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.36.0
+
+### Minor Changes
+
+- 880e32c: You can now open today’s note automatically when you launch Dotflowy. Turn on **Start on Today** in Settings → Plugins → Daily notes. It’s on by default for new accounts only.
+
 ## 3.35.0
 
 ### Minor Changes
