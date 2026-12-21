@@ -1,5 +1,12 @@
 # dotflowy
 
+## 4.0.2
+
+### Patch Changes
+
+- 46b8fd9: Creating or editing a link now keeps both brackets in titles like `[DEMO-123] Fix login`.
+- 49a084b: Scribble mode now covers Chinese, Japanese, Korean, Cyrillic and other scripts, including in notes that mix languages.
+
 ## 4.0.1
 
 ### Patch Changes
