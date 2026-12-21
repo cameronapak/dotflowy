@@ -1,5 +1,11 @@
 # dotflowy
 
+## 3.37.1
+
+### Patch Changes
+
+- 9d5e69d: Changing your selection during a touch gesture now cancels the old gesture. Lifting your finger after Escape or Select All no longer moves a bullet or changes the selection again.
+
 ## 3.37.0
 
 ### Minor Changes
