@@ -702,10 +702,16 @@ test("focusing does not synchronously expand a folded link", async ({
 test("bare URL paste folds immediately, encoding only the destination when no title is returned", async ({
   page,
 }) => {
-  await page.route(
-    (url) => url.pathname === "/api/unfurl",
-    (route) => route.fulfill({ json: { title: null } }),
-  );
+  const requested: string[] = [];
+  await page.route("**/api/unfurl?**", (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url")!;
+    requested.push(url);
+    return route.fulfill(
+      url === "https://example.com"
+        ? { json: { title: null } }
+        : { status: 500 },
+    );
+  });
   await load(page, [
     { id: "plain", parentId: null, prevSiblingId: null, text: "" },
     { id: "parens", parentId: null, prevSiblingId: "plain", text: "" },
@@ -721,16 +727,14 @@ test("bare URL paste folds immediately, encoding only the destination when no ti
   ] as const) {
     await focusBullet(page, id);
     const bullet = text(page, id);
-    await Promise.all([
-      page.waitForResponse("**/api/unfurl?**"),
-      pasteInto(bullet, { plain }),
-    ]);
+    await pasteInto(bullet, { plain });
     // The trailing space puts the caret past the link. It folds without blur.
     const anchor = bullet.locator("a[data-link]");
     await expect(anchor).toHaveText(plain);
     await expect(anchor).toHaveAttribute("href", href);
-    await expect(anchor).not.toHaveClass(/link-unfurling/);
     await expect.poll(() => readSource(page, id)).toBe(`[${plain}](${href}) `);
+    await expect.poll(() => requested).toContain(href);
+    await expect(anchor).not.toHaveClass(/link-unfurling/);
   }
 });
 
