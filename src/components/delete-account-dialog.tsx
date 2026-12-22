@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { LoaderIcon, WarningIcon } from "@/lib/icons";
 
-import { deleteAccountDrafts } from "../data/save-failure";
-import { deleteUser, hardReset } from "../lib/auth-client";
+import { deleteAccountDrafts, draftsRevoked } from "../data/save-failure";
+import { afterDeviceCleanup, deleteUser, hardReset } from "../lib/auth-client";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -48,6 +49,15 @@ export function DeleteAccountDialog({
     setError(null);
   }
 
+  function failed(message: string) {
+    // Confirmed device cleanup has already unmounted this dialog.
+    if (draftsRevoked()) toast.error(message, { duration: Infinity });
+    else {
+      setError(message);
+      setBusy(false);
+    }
+  }
+
   async function onConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (busy || !password) return;
@@ -58,16 +68,17 @@ export function DeleteAccountDialog({
     // and both Cancel and onOpenChange gate on busy, so the dialog would be
     // permanently unclosable.
     try {
-      const { error: err } = await deleteUser({ password });
-      if (err) {
-        setError(err.message ?? deletionUnconfirmed);
+      const result = await afterDeviceCleanup((headers) =>
+        deleteUser({ password, fetchOptions: { headers } }),
+      );
+      if (!result) {
         setBusy(false);
         return;
       }
+      const { error: err } = result;
+      if (err) return failed(err.message ?? deletionUnconfirmed);
     } catch {
-      setError(deletionUnconfirmed);
-      setBusy(false);
-      return;
+      return failed(deletionUnconfirmed);
     }
     // Deleted. Tear everything down and land signed out.
     deleteAccountDrafts();

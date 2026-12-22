@@ -451,14 +451,19 @@ export function MobileActionsBar({
     // Don't paint the bar above the caret while the two disagree.
     const frame = barRef.current?.parentElement;
     if (!frame) return;
+    const chrome = document.querySelector<HTMLElement>(".outline-chrome");
+    if (height >= 140 && offsetTop > 0)
+      chrome?.style.setProperty("--keyboard-pan", `${offsetTop}px`);
     // With only one line, put controls in the opposite half of the screen.
     // Narrowing the outline would rewrap and remeasure every virtual row.
     const place = () => {
       const editor = document.activeElement;
       if (height < 76 && editor instanceof HTMLElement) {
-        frame.dataset.alongside =
-          caretPosition(editor).x < window.innerWidth / 2 ? "right" : "left";
-      } else delete frame.dataset.alongside;
+        frame.setAttribute(
+          "data-alongside",
+          caretPosition(editor).x < window.innerWidth / 2 ? "right" : "left",
+        );
+      } else frame.removeAttribute("data-alongside");
     };
     place();
     if (height < 76) document.addEventListener("selectionchange", place);
@@ -472,6 +477,7 @@ export function MobileActionsBar({
       reconcileCaret.current?.();
     });
     return () => {
+      chrome?.style.removeProperty("--keyboard-pan");
       cancelAnimationFrame(raf);
       document.removeEventListener("selectionchange", place);
     };

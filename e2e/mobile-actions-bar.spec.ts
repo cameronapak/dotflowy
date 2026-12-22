@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { createNode } from "../src/data/tree";
 import {
   mockKeyboardViewport,
+  openSeededOutline,
   placeCaret,
   seedOutline,
   STANDARD_TREE,
@@ -63,6 +65,94 @@ test.describe("mobile actions bar (coarse pointer)", () => {
   });
 
   test.beforeEach(async ({ page }) => mockKeyboardViewport(page));
+
+  test("Safari panning the keyboard keeps the offline save above the first bullet", async ({
+    page,
+    context,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("dotflowy:local-text", "on"),
+    );
+    const nodes = ONE.map((node) => createNode(node));
+    const timeline = "00000000-0000-4000-8000-000000000024";
+    await seedOutline(page, nodes, { timeline });
+    await page.route("**/api/nodes", (route) =>
+      route.fulfill({
+        json: {
+          nodes,
+          seq: 0,
+          timeline,
+        },
+      }),
+    );
+    const enrollment = page.waitForResponse("**/api/nodes");
+    await openSeededOutline(page, { anchorId: "n" });
+    await enrollment;
+    const row = text(page, "n");
+    await placeCaret(row, "end");
+    await expect(bar(page)).toBeVisible();
+    await context.setOffline(true);
+    const message = page.getByRole("status").filter({ hasText: "Offline" });
+    await expect(message).toContainText("save edits on this device");
+    await page.keyboard.insertText(" offline");
+    await expect(message).toContainText("Saved on this device");
+    // iOS can move the visible top past the navigation row without a resize.
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, "offsetTop", { value: 94 });
+      visualViewport!.dispatchEvent(new Event("scroll"));
+    });
+    await expect
+      .poll(() => message.evaluate((el) => el.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(94);
+    await expect
+      .poll(() =>
+        row.evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            document
+              .querySelector("[data-offline-status]")!
+              .getBoundingClientRect().bottom,
+        ),
+      )
+      .toBeGreaterThanOrEqual(0);
+    await expect(row).toBeFocused();
+  });
+
+  test("Review text stays tappable above the keyboard through blur", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "dotflowy:draft:test-user:lost",
+        "Reserve the campsite",
+      ),
+    );
+    await load(page);
+    await placeCaret(text(page, "alpha"), "end");
+    await expect(bar(page)).toBeVisible();
+    const review = page.getByRole("button", { name: "Review text" });
+    await expect
+      .poll(() =>
+        review.evaluate(
+          (el) =>
+            el.getBoundingClientRect().bottom <=
+            document.querySelector("[data-mobile-bar]")!.getBoundingClientRect()
+              .top,
+        ),
+      )
+      .toBe(true);
+    // Blurring the bullet removes the toolbar before the tap finishes.
+    await review.tap();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Reserve the campsite");
+    await expect
+      .poll(() =>
+        dialog.evaluate(
+          (el) => el.getBoundingClientRect().bottom <= visualViewport!.height,
+        ),
+      )
+      .toBe(true);
+  });
 
   test("wrapped typing keeps the caret above the keyboard and toolbar", async ({
     page,

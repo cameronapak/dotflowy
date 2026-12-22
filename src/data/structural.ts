@@ -6,10 +6,21 @@ import type { ChangeOp } from "./realtime";
 import type { Node } from "./schema";
 
 import { openSettings } from "../components/settings-nav";
-import { persistBatchE } from "./api";
-import { getAppliedSeq, nodesCollection, waitForSeqE } from "./collection";
-import { NodesLimitError, runPromise } from "./nodes-client-effect";
-import { notifySaveFailed } from "./save-failure";
+import { getWriteTimeline, persistBatchE } from "./api";
+import {
+  getAppliedSeq,
+  nodesCollection,
+  saveDisconnectedBatch,
+  saveDisconnectedStructure,
+  waitForSeqE,
+} from "./collection";
+import { shouldQueueEdit } from "./editor-recovery";
+import {
+  NodesLimitError,
+  NodesResponseError,
+  runPromise,
+} from "./nodes-client-effect";
+import { notifySaveFailed, OfflineActionUnavailable } from "./save-failure";
 import { chainDisagreements } from "./sibling-chain";
 import { buildTreeIndex, childrenOf } from "./tree";
 
@@ -24,10 +35,12 @@ async function persistStructuralBatch(
   ops: ChangeOp[],
   baseSeq: number,
   expectedSeq?: number,
+  expectedAccount?: string,
 ): Promise<void> {
+  if (shouldQueueEdit()) throw new OfflineActionUnavailable();
   try {
     await runPromise(
-      persistBatchE(ops, expectedSeq, baseSeq).pipe(
+      persistBatchE(ops, expectedSeq, baseSeq, expectedAccount).pipe(
         Effect.flatMap(({ seq }) => waitForSeqE(seq)),
       ),
     );
@@ -106,6 +119,7 @@ export interface StructuralRun<T> {
 export function runStructuralTracked<T>(
   body: () => T,
   expectedSeq?: number,
+  expectedAccount?: string,
 ): StructuralRun<T> {
   // Nesting guard: a compound flow (e.g. the daily get-or-create, which creates
   // a container then a day) may call runStructural while already inside one.
@@ -126,13 +140,33 @@ export function runStructuralTracked<T>(
       // A captured-but-no-op command (e.g. indent at the top of a list) makes no
       // mutations; skip the network round-trip entirely.
       if (ops.length === 0) return;
+      // A single insert or reparent has no follower rewrites, so its
+      // destination is the tail. Never reinterpret a split or Undo this way.
+      if (expectedSeq === undefined && ops.length === 1 && ops[0]) {
+        const local = saveDisconnectedStructure(
+          ops[0],
+          transaction.mutations[0]?.original,
+          baseSeq,
+        );
+        if (local) return local;
+      } else if (
+        expectedSeq === undefined &&
+        (ops.length === 2 || ops.length === 3)
+      ) {
+        const local = saveDisconnectedBatch(
+          ops,
+          transaction.mutations.map((mutation) => mutation.original),
+          baseSeq,
+        );
+        if (local) return local;
+      }
       // P1 (atomic, ordered send) → P2 (hold optimistic until the
       // echo) as ONE Effect program, bridged once here at the async mutationFn
       // seam. waitForSeqE never fails, so the only rejection — which
       // rolls the transaction back — comes from the batch send (incl. the free
       // node-ceiling 403, which also toasts). A chunked >500-op batch replies
       // with its FINAL seq (worker/outline-do.ts), so the wait spans every frame.
-      await persistStructuralBatch(ops, baseSeq, expectedSeq);
+      await persistStructuralBatch(ops, baseSeq, expectedSeq, expectedAccount);
     },
   });
   tx.mutate(() => {
@@ -147,9 +181,10 @@ export function runStructuralTracked<T>(
  * burst — the OPML import, where ~18k optimistic inserts lock the main thread
  * for seconds and the modal progress dialog freezes mid-paint (a "hang" to the
  * user). Applies `slices` as multiple `mutate` calls on ONE
- * manually-committed transaction, yielding to the event loop between slices so
- * the browser paints the progress the caller's `onProgress` just rendered,
- * then commits once. The wire guarantees are UNCHANGED from `runStructural`:
+ * manually-committed transaction, yielding before each slice so the browser
+ * paints progress, then commits once. Call immediately after planning: even
+ * the first paint must be guarded against a restore. The wire guarantees are
+ * UNCHANGED from `runStructural`:
  * still one batch POST → one DO `applyBatch` → one echo-hold → one undo point.
  * Slicing is purely a main-thread scheduling concern, never a wire one.
  *
@@ -170,6 +205,9 @@ export async function runStructuralSliced(
     for (const slice of slices) slice();
     return;
   }
+  // A restore can reuse baseSeq. The send lane only fences writes from
+  // enqueue onward, so keep the plan on its original timeline until commit.
+  const timeline = getWriteTimeline();
   const baseSeq = getAppliedSeq();
   const tx = createTransaction({
     autoCommit: false,
@@ -181,12 +219,16 @@ export async function runStructuralSliced(
   });
   try {
     for (const slice of slices) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (timeline !== getWriteTimeline())
+        throw new NodesResponseError({ status: 409 });
       tx.mutate(slice);
       onProgress?.();
-      // Yield so the progress update paints before the next slice's burst.
-      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   } catch (error) {
+    // Before the first mutation no collection observes rollback's rejected
+    // receipt. The caller receives the original error below.
+    void tx.isPersisted.promise.catch(() => {});
     tx.rollback();
     throw error;
   }

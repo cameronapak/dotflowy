@@ -1,7 +1,8 @@
 "use client";
 
-import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { Toaster as Sonner, type ToasterProps, useSonner } from "sonner";
 
+import { useKeyboardViewport } from "@/hooks/use-keyboard-viewport";
 import {
   CircleCheckIcon,
   ErrorIcon,
@@ -14,11 +15,15 @@ import { useTheme } from "./theme-provider";
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
+  const { height, offsetTop } = useKeyboardViewport();
+  const { toasts } = useSonner();
 
   return (
     // SAFETY: useTheme returns "light" | "dark" | "system", which is ToasterProps["theme"]
     <Sonner
       theme={theme as ToasterProps["theme"]}
+      // A persistent Retry must never cover Review on a device without hover.
+      expand={toasts.some((item) => item.className === "recovery-notice")}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
@@ -34,6 +39,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          "--keyboard-below": `max(0px, 100dvh - ${offsetTop + height}px)`,
         } as React.CSSProperties
       }
       toastOptions={{

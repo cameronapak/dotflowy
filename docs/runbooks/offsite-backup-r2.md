@@ -10,6 +10,11 @@ Ticket [#221](https://github.com/cameronapak/dotflowy/issues/221), research in
 
 ## How it works
 
+- The Worker refuses the entire snapshot if it contains a permanently removed
+  node ID. Never bypass this check by replacing the database directly. For
+  enrolled outlines, `recovery-timelines/<DO id>` holds a random replay ID,
+  separate from `backups/`. Never restore it with the snapshot or apply backup
+  expiry rules to it. The Worker invalidates it before replacing the outline.
 - A **cron trigger** (`0 9 * * *` UTC, `wrangler.jsonc`) runs `runBackupSweep`
   (`worker/index.ts`): `SELECT id FROM "user"` in D1 (the authoritative id set —
   deliberately not the eventually-consistent DO enumeration API), owner mapped to

@@ -1,7 +1,10 @@
+import { createElement, lazy, Suspense } from "react";
+
 import {
   AlignLeftIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  ClockIcon,
   CollapseIcon,
   CopyPlusIcon,
   ExpandIcon,
@@ -29,6 +32,10 @@ import {
   isNodeLocked,
   trueSourceOf,
 } from "./tree";
+import {
+  hasVersionHistory,
+  versionHistoryAccount,
+} from "./version-history-access";
 
 /**
  * `/paragraph` is CORE, not a plugin: the paragraph glyph is core's
@@ -135,6 +142,34 @@ export const unlockCommand: CommandSpec = {
     });
   },
 };
+
+// Keep the request client out of ordinary builds.
+// Keep it out of CORE_COMMANDS too: typing a slash query would edit the
+// very bullet whose history the user wants to inspect.
+export const versionHistoryCommand: CommandSpec | undefined =
+  import.meta.env.DEV || import.meta.env.DOTFLOWY_OFFLINE_SHELL
+    ? {
+        id: "version-history",
+        label: "Version history",
+        description: "Compare and restore earlier text",
+        icon: ClockIcon,
+        keywords: ["versions", "history", "restore"],
+        available: (node) =>
+          !!versionHistoryAccount() && hasVersionHistory(node),
+        run: (id, ctx, rowKey) => {
+          const account = versionHistoryAccount();
+          if (!account || !hasVersionHistory(ctx.tree.byId.get(id))) return;
+          const Dialog = lazy(() => import("../components/version-history"));
+          ctx.openOverlay(
+            createElement(
+              Suspense,
+              null,
+              createElement(Dialog, { id, account, ctx, rowKey }),
+            ),
+          );
+        },
+      }
+    : undefined;
 
 export const MOVE_TO_EDGE_COMMANDS: CommandSpec[] = [
   {

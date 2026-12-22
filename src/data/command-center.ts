@@ -29,6 +29,7 @@ import {
   MOVE_TO_EDGE_COMMANDS,
   paragraphCommand,
   unlockCommand,
+  versionHistoryCommand,
 } from "./core-commands";
 import { isMirrorsEnabled } from "./flags";
 import { outlineToMarkdown } from "./markdown";
@@ -323,6 +324,7 @@ function buildCommandSpecActions(
   const { getCtx } = bridge;
   const out: CommandCenterAction[] = [];
   const specs: readonly CommandSpec[] = [
+    ...(versionHistoryCommand ? [versionHistoryCommand] : []),
     ...commandSpecs,
     paragraphCommand,
     lockCommand,

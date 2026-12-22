@@ -27,9 +27,12 @@ import {
 
 import { useAdminAccess } from "../data/admin-access";
 import { useUnseenReleaseCount } from "../data/changelog-cursor";
+import { getNodeActionBridge } from "../data/command-bridge";
+import { versionHistoryCommand } from "../data/core-commands";
 import { openFeedbackReport } from "../data/feedback";
 import { useMembership } from "../data/membership";
 import { toggleBookmark } from "../data/mutations";
+import { offlineShell } from "../data/offline-shell";
 import {
   copyOutlineAsMarkdown,
   setViewCollapsed,
@@ -133,6 +136,18 @@ function ViewMenuItems({
         <DropdownMenuItem onAfterClose={openFilterInput}>
           <SearchIcon />
           Search this view
+        </DropdownMenuItem>
+      )}
+      {mobile && current && versionHistoryCommand?.available(current) && (
+        <DropdownMenuItem
+          onAfterClose={() => {
+            const bridge = getNodeActionBridge();
+            if (bridge && getViewRootId() === current.id)
+              versionHistoryCommand?.run(current.id, bridge.getCtx());
+          }}
+        >
+          <versionHistoryCommand.icon />
+          {versionHistoryCommand.label}
         </DropdownMenuItem>
       )}
       {current && (
@@ -466,8 +481,7 @@ export function HeaderMoreMenu({
           </>
         )}
         <ViewMenuItems />
-        {/* The ChatGPT frame's session reaches only the outline. */}
-        {!embedded && (
+        {!embedded && !offlineShell && (
           <>
             <DropdownMenuSeparator />
             <div

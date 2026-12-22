@@ -11,6 +11,18 @@ research in [#155](https://github.com/cameronapak/dotflowy/issues/155).
 > call will not actually roll anything back off a dev machine. Verify against a
 > deployed environment (prod/staging).
 
+For an outline with permanent removals, the Worker rejects restore points before
+the latest removal, including undo bookmarks. If it cannot establish a fresh
+post-removal bookmark, it blocks all rewinds. Do not clear that guard or bypass
+it with a direct platform restore. The Worker also invalidates enrolled devices'
+replay timeline before arming a restore. A failed attempt can therefore send
+pending text to review.
+
+Once the rewind is armed, the outline refuses edits and account deletion until
+it restarts. Otherwise it could confirm a change that the restart would undo.
+If account deletion finishes first, both PITR and snapshot restores stay blocked
+for that user ID, even after the object restarts.
+
 ## Who can run it
 
 The endpoint is gated by the admin allowlist (`ADMIN_USER_IDS`, or

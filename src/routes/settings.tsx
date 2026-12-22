@@ -5,7 +5,12 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
@@ -107,12 +112,18 @@ import {
   type EditorFeature,
   type EmptyDaysMode,
 } from "../data/editor-features";
+import { changeOfflineTrust } from "../data/editor-recovery";
 import {
   checkoutError,
   startCheckout,
   useMembership,
 } from "../data/membership";
 import { useNodeCount } from "../data/node-count";
+import {
+  isOfflineTrusted,
+  isRecoverySession,
+  subscribeOfflineProfile,
+} from "../data/offline-shell";
 import {
   copyOutlineAsMarkdown,
   exportOutlineAsOpml,
@@ -600,6 +611,95 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
 
 // --- Sections ----------------------------------------------------------------
 
+function OfflineAccess({ userId }: { userId: string }) {
+  const enabled = useSyncExternalStore(
+    subscribeOfflineProfile,
+    () => isOfflineTrusted(userId),
+    () => false,
+  );
+  const [status, setStatus] = useState<
+    "ready" | "enabling" | "removing" | "cleanupFailed" | "temporaryDraft"
+  >("ready");
+  async function change(on: boolean) {
+    setStatus(on ? "enabling" : "removing");
+    const ok = await changeOfflineTrust(userId, on).catch(() => false);
+    if (ok === "temporaryDraft") {
+      setStatus(ok);
+      return;
+    }
+    setStatus(!ok && !on ? "cleanupFailed" : "ready");
+    if (!ok && on)
+      toast.error(
+        "Couldn’t set up offline access. Check your connection and browser storage, then try again.",
+      );
+  }
+  const title = "Open offline in this browser";
+  const ready = status === "ready" || (status === "temporaryDraft" && !enabled);
+  return (
+    <SettingRow
+      title={title}
+      description={
+        <span
+          id="offline-access-description"
+          role="status"
+          className="grid grid-cols-1 wrap-anywhere"
+        >
+          {/* Size the row from both explanations, even during setup or removal. */}
+          <span
+            className={cn(
+              "col-start-1 row-start-1",
+              (!ready || enabled) && "invisible",
+            )}
+          >
+            Save a copy of your outline so you can reopen it without internet.
+            Anyone using this browser profile can read it.
+          </span>
+          <span
+            className={cn(
+              "col-start-1 row-start-1",
+              (!ready || !enabled) && "invisible",
+            )}
+          >
+            Anyone using this browser profile can open your outline. Turning
+            this off removes the copy and keeps unsynced edits.
+          </span>
+          <span className="col-start-1 row-start-1 empty:hidden">
+            {status === "removing" ? (
+              "Removing the offline copy…"
+            ) : status === "enabling" ? (
+              "Preparing your offline copy…"
+            ) : status === "temporaryDraft" && enabled ? (
+              "A draft only exists in an open tab. Resolve that draft before turning off offline access."
+            ) : status === "cleanupFailed" ? (
+              <>
+                Couldn’t remove the offline copy.{" "}
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => void change(false)}
+                >
+                  Try again
+                </Button>
+              </>
+            ) : null}
+          </span>
+        </span>
+      }
+      action={
+        <SettingsSwitchTarget>
+          <Switch
+            aria-label={title}
+            aria-describedby="offline-access-description"
+            checked={enabled}
+            disabled={status !== "ready" && status !== "temporaryDraft"}
+            onCheckedChange={(on) => void change(on)}
+          />
+        </SettingsSwitchTarget>
+      }
+    />
+  );
+}
+
 function AccountSection() {
   const { data: session } = useSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -611,6 +711,11 @@ function AccountSection() {
           description={session?.user.email ?? "…"}
           action={null}
         />
+        {import.meta.env.DOTFLOWY_OFFLINE_SHELL &&
+          session &&
+          isRecoverySession(session) && (
+            <OfflineAccess userId={session.user.id} />
+          )}
         <UpdateNotifications />
         <SettingRow
           title="Google sign-in"

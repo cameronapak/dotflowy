@@ -3,7 +3,10 @@ import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { defineConfig, type BuildEnvironmentOptions, type Plugin } from "vite";
 
 import pkg from "./package.json";
@@ -62,6 +65,54 @@ function e2eModuleUrls(): Plugin {
 // the server build it finds through this config, and a CLI flag does not reach it.
 const e2eBundleDir = process.env.DOTFLOWY_E2E_BUNDLE;
 const cfDev = process.env.DOTFLOWY_CF_DEV === "true";
+const offlineShell =
+  !e2eBundleDir && process.env.DOTFLOWY_OFFLINE_SHELL === "true";
+
+// Run after Start prerenders _shell.html. build:cf copies those bytes to /.
+// The worker isn't in public/: ordinary builds must never publish it.
+function offlineShellPlugin(): Plugin {
+  return {
+    name: "dotflowy:offline-shell",
+    enforce: "post",
+    buildApp: {
+      order: "post",
+      handler(builder) {
+        const dir = builder.environments.client!.config.build.outDir;
+        // Embed the static shell in the worker, not at a navigable URL. Only
+        // this copy signals a failed navigation; leave the online HTML alone.
+        const html = readFileSync(join(dir, "_shell.html"), "utf8");
+        const shell = html.replace(
+          "<head>",
+          '<head><meta name="dotflowy-offline-shell">',
+        );
+        if (shell === html) throw new Error("Missing offline shell head");
+        const files = [
+          "manifest.webmanifest",
+          ...readdirSync(join(dir, "assets"))
+            .filter((name) => !name.endsWith(".map"))
+            .map((name) => `assets/${name}`),
+          ...readdirSync(dir).filter((name) => /\.(svg|png|ico)$/.test(name)),
+        ];
+        const manifest = files.map((file) => {
+          const hash = createHash("sha256")
+            .update(readFileSync(join(dir, file)))
+            .digest("base64");
+          return [`/${file}`, `sha256-${hash}`];
+        });
+        const data = JSON.stringify({ manifest, shell });
+        const version = createHash("sha256").update(data).digest("hex");
+        const worker = readFileSync(
+          new URL("./src/offline-worker.js", import.meta.url),
+          "utf8",
+        );
+        return writeFile(
+          join(dir, "offline-worker.js"),
+          `const version = "${version}";\nconst { manifest, shell } = ${data};\n${worker}`,
+        );
+      },
+    },
+  };
+}
 // Emit source maps only when we're going to upload + delete them (below), so
 // they never ship to the CDN on a tokenless build.
 const build: BuildEnvironmentOptions = {};
@@ -80,18 +131,22 @@ if (e2eBundleDir) {
 // It also keeps deployment trivial: any static CDN works.
 export default defineConfig({
   build,
-  define: { "import.meta.env.DOTFLOWY_CF_DEV": JSON.stringify(cfDev) },
+  define: {
+    "import.meta.env.DOTFLOWY_CF_DEV": JSON.stringify(cfDev),
+    "import.meta.env.DOTFLOWY_OFFLINE_SHELL": JSON.stringify(offlineShell),
+  },
   // cf:dev crosses high-latency portals: one client bundle avoids many waves
   // of chunk requests. Keep production and the Vite HMR loop unchanged.
-  environments: cfDev
-    ? {
-        client: {
-          build: {
-            rolldownOptions: { output: { codeSplitting: false } },
+  environments:
+    cfDev && !offlineShell
+      ? {
+          client: {
+            build: {
+              rolldownOptions: { output: { codeSplitting: false } },
+            },
           },
-        },
-      }
-    : undefined,
+        }
+      : undefined,
   server: {
     port: 3000,
     // Amp orb portals proxy the dev server through *.onamp.dev.
@@ -135,6 +190,7 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     ...(e2eBundleDir ? [e2eModuleUrls()] : []),
+    ...(offlineShell ? [offlineShellPlugin()] : []),
     // Last: after the bundle + maps exist. No-op without SENTRY_AUTH_TOKEN.
     ...(sentryAuthToken
       ? [

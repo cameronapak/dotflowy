@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Effect } from "effect";
 
 import type { ChangeOp } from "./realtime";
 
@@ -14,6 +15,7 @@ import { createNode } from "./tree";
 
 interface Pending {
   body: string;
+  headers: Headers;
   resolve: (r: Response) => void;
 }
 
@@ -23,7 +25,11 @@ function controlledQueue() {
   const queue = createWriteQueue(
     (_url, init) =>
       new Promise<Response>((resolve) => {
-        pending.push({ body: String(init.body), resolve });
+        pending.push({
+          body: String(init.body),
+          headers: new Headers(init.headers),
+          resolve,
+        });
         arrival.resolve();
         arrival = Promise.withResolvers<void>();
       }),
@@ -73,6 +79,33 @@ test("a restore discards late acknowledgements and queued writes from the previo
   expect(queue.pending).toHaveLength(1);
   expect(acks).toEqual([]);
   expect(await queue.waitForPendingWrites()).toBe(1);
+});
+
+test("a tab that rewinds before receipt selection can deliver a peer's new work", async () => {
+  const queue = controlledQueue();
+  const selected = queue.replayStoredTextE((send) =>
+    Effect.suspend(() => {
+      queue.rewindWrites(1);
+      return send("owner", {
+        timeline: crypto.randomUUID(),
+        nodeId: "a",
+        expectedText: "restored",
+        text: "continued",
+        updatedAt: 42,
+        clientId: "peer",
+        receipt: { id: crypto.randomUUID(), since: 1 },
+      });
+    }),
+  );
+  const result = runPromise(Effect.exit(selected));
+  await drain();
+  expect(queue.pending).toHaveLength(1);
+  queue.rewindWrites(0);
+  queue.at(0).resolve(ok(2));
+  // The queue's covering read decides whether to retire the receipt. A
+  // rewind is neither a 409 refusal nor an ack on the new timeline.
+  expect(await result).toMatchObject({ value: { seq: 2 } });
+  expect(await queue.waitForPendingWrites()).toBe(0);
 });
 
 test("command completion waits for its write and skips a rejected change", async () => {
@@ -194,14 +227,16 @@ test.each([false, true])(
 
 describe("persistBatchE serialization", () => {
   test("a second batch stays off the wire until the first responds", async () => {
-    const { persistBatch, requestsArrived, pending, at } = controlledQueue();
+    const { persistBatch, persistBatchE, requestsArrived, pending, at } =
+      controlledQueue();
     const p1 = persistBatch([op("a")]);
-    const p2 = persistBatch([op("b")]);
+    const p2 = runPromise(persistBatchE([op("b")], 1, 0, "reviewed"));
     await requestsArrived(1);
 
     // Only batch A is in flight; B is parked on the semaphore.
     expect(pending.length).toBe(1);
     expect(at(0).body).toContain('"a"');
+    expect(at(0).headers.has("x-dotflowy-expected-account")).toBe(false);
 
     at(0).resolve(ok(1));
     await requestsArrived(2);
@@ -209,6 +244,9 @@ describe("persistBatchE serialization", () => {
     // A's response lands → B's request now leaves the client, in order.
     expect(pending.length).toBe(2);
     expect(at(1).body).toContain('"b"');
+    expect(at(1).headers.get("x-dotflowy-expected-account")).toBe("reviewed");
+    expect(at(1).headers.has("x-dotflowy-account")).toBe(false);
+    expect(JSON.parse(at(1).body)).toHaveProperty("expectedSeq", 1);
 
     at(1).resolve(ok(2));
     expect(await p1).toEqual({ seq: 1 });

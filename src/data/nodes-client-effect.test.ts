@@ -14,11 +14,13 @@ import {
 
 function stubResponses(make: () => Response) {
   const requestBodies: Array<{ clientId?: string; expectedSeq?: number }> = [];
+  const requestHeaders: Headers[] = [];
   const withStub = Effect.provideService(NodesFetch, async (_input, init) => {
     requestBodies.push(JSON.parse(String(init.body)));
+    requestHeaders.push(new Headers(init.headers));
     return make();
   });
-  return { requestBodies, withStub };
+  return { requestBodies, requestHeaders, withStub };
 }
 
 test.each(["PATCH", "POST"])(
@@ -74,12 +76,18 @@ describe("sendBatchE", () => {
   );
 
   test("correlates every write from this page and sends expectedSeq only for history batches", async () => {
-    const { withStub, requestBodies } = stubResponses(() =>
+    const { withStub, requestBodies, requestHeaders } = stubResponses(() =>
       Response.json({ seq: 8 }),
     );
-    await runPromise(withStub(createNodesE([])));
-    await runPromise(withStub(deleteNodesE([])));
-    await runPromise(withStub(sendBatchE([], 7)));
+    await runPromise(withStub(createNodesE([], "original")));
+    await runPromise(withStub(deleteNodesE([], "original")));
+    await runPromise(withStub(sendBatchE([], 7, undefined, "original")));
+    await runPromise(withStub(updateNodesE([], 8, "original")));
+
+    for (const headers of requestHeaders) {
+      expect(headers.get("x-dotflowy-expected-account")).toBe("original");
+      expect(headers.has("x-dotflowy-account")).toBe(false);
+    }
 
     const clientIds = requestBodies.map((body) => body.clientId);
     expect(clientIds[0]).toEqual(expect.any(String));
@@ -87,6 +95,7 @@ describe("sendBatchE", () => {
     expect(requestBodies[0]).not.toHaveProperty("expectedSeq");
     expect(requestBodies[1]).not.toHaveProperty("expectedSeq");
     expect(requestBodies[2]).toHaveProperty("expectedSeq", 7);
+    expect(requestBodies[3]).not.toHaveProperty("expectedSeq");
   });
 
   test.each([

@@ -344,6 +344,7 @@ function runModel(commands: readonly Command[]): Promise<void> {
         _tag: "InitialError",
         error: new Error("sync socket closed before initial data"),
       });
+    else m.events.push({ _tag: "Disconnected" });
     m.phase = "backoff";
   };
   return withHarness(

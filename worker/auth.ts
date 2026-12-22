@@ -29,7 +29,7 @@ import {
 } from "./account-deletion";
 import { revokeCaptureKeys } from "./capture-keys";
 import { sendEmail } from "./email";
-import { isSignupOpen, resolveUserId } from "./identity";
+import { isRecoveryOrigin, isSignupOpen, resolveUserId } from "./identity";
 import { mcpProvider } from "./mcp-provider";
 import { recordWelcome } from "./membership";
 import { FOUNDING_SEAT_LIMIT, countFoundingSeats } from "./plan";
@@ -53,6 +53,8 @@ export interface AuthEnv {
   /** The deployment's public origin (e.g. https://dotflowy.example.com), used
    *  for cookie/redirect URLs and as a trusted origin. Unset in local dev. */
   BETTER_AUTH_URL?: string;
+  LOCAL_TEXT_USER_ID?: string;
+  NODE_HISTORY_USER_ID?: string;
   /** Open-signup switch (#293) — semantics documented on IdentityEnv
    *  (worker/identity.ts), decided by the pure `isSignupOpen` gate. */
   SIGNUP_OPEN?: string;
@@ -137,6 +139,13 @@ function verifyEmail(url: string) {
 </div>`,
   };
 }
+
+const isSessionResponse = Schema.is(
+  Schema.Struct({
+    user: Schema.Struct({ id: Schema.String }),
+    session: Schema.Struct({ id: Schema.String }),
+  }),
+);
 
 export function createAuth(
   env: AuthEnv,
@@ -389,6 +398,19 @@ export function createAuth(
         });
       }),
       after: createAuthMiddleware(async (ctx) => {
+        // Attach the hint to the session that opens the editor, before any
+        // writes. Keep cleanup available while replay is paused. Never send
+        // the configured account ID or the internal, unfiltered session.
+        if (
+          ctx.path === "/get-session" &&
+          env.NODE_HISTORY_USER_ID &&
+          requestOrigin &&
+          isRecoveryOrigin(requestOrigin, env.BETTER_AUTH_URL) &&
+          isSessionResponse(ctx.context.returned) &&
+          ctx.context.returned.user.id === env.NODE_HISTORY_USER_ID
+        ) {
+          return ctx.json({ ...ctx.context.returned, recovery: true });
+        }
         if (
           ctx.path === "/change-password" &&
           !(ctx.context.returned instanceof APIError)

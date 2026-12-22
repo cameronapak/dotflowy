@@ -1,5 +1,7 @@
 import { QueryClient } from "@tanstack/query-core";
 
+import { offlineShell } from "./offline-shell";
+
 /**
  * One app-wide QueryClient backing the plugin side-collections (tag-colors,
  * daily-index) -- the kv query collections in src/plugins/.
@@ -13,6 +15,7 @@ import { QueryClient } from "@tanstack/query-core";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      enabled: !offlineShell,
       refetchOnWindowFocus: true,
       staleTime: 0,
       retry: 1,

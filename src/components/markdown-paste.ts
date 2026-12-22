@@ -318,8 +318,6 @@ async function runSliced(
       applied,
     });
   show();
-  // Let the modal paint before the first slice's burst (the OPML dialog's trick).
-  await new Promise((resolve) => setTimeout(resolve, 0));
   try {
     await runStructuralSliced(slices, show);
     setRestoreProgress({ kind: "closed" });

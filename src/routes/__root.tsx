@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import {
+  ClientOnly,
   Outlet,
   createRootRoute,
   HeadContent,
@@ -14,7 +15,14 @@ import {
   useLocation,
   useRouter,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { AmpFeedback } from "../components/amp-feedback";
 import { AppleShortcutDialog } from "../components/apple-shortcut-dialog";
@@ -43,11 +51,25 @@ import { SpotlightController } from "../components/spotlight-mode";
 import { TextSizeProvider } from "../components/text-size-provider";
 import { ThemeProvider } from "../components/theme-provider";
 import { TypefaceSync } from "../components/typeface";
+import { Button } from "../components/ui/button";
 import { UpdateAvailableToast } from "../components/update-available";
 import { AdminAccessProvider } from "../data/admin-access";
+import { nodesLoadError } from "../data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "../data/editor-features";
 import { MembershipProvider } from "../data/membership";
+import {
+  isOfflineTrusted,
+  isRecoverySession,
+  offlineShell,
+  offlineUser,
+  pinRecoveryAccount,
+  recoveryEnabled,
+  setOfflineProfile,
+  subscribeOfflineProfile,
+} from "../data/offline-shell";
 import { embedded } from "../data/outline-api";
+import { useDraftsReady, useDraftsRevoked } from "../data/save-failure";
+import { useHasNodes, useSyncReady } from "../data/tree-store";
 import { isDemoBoot } from "../demo/backend";
 import { isBrowser } from "../env";
 import { hardReset, useSession } from "../lib/auth-client";
@@ -233,6 +255,14 @@ function RootComponent() {
               </ShowCompletedProvider>
             </TextSizeProvider>
           </EmbedGate>
+        ) : offlineShell ? (
+          <ClientOnly fallback={<Opening />}>
+            {offlineUser ? (
+              <OfflineOutline userId={offlineUser} />
+            ) : (
+              <OfflineUnavailable />
+            )}
+          </ClientOnly>
         ) : isPublicRoute ? (
           // Bare Outlet: a public page leaves only via hardReset, so no
           // editor state can leak across.
@@ -280,8 +310,8 @@ function RootComponent() {
             </InstallProvider>
           </TextSizeProvider>
         )}
-        {/* Outside the gate so auth-screen errors can still toast. */}
-        <Toaster />
+        {/* Auth errors can still toast. Offline notices live inside the lock. */}
+        {!offlineShell && <Toaster />}
       </ThemeProvider>
     </RootDocument>
   );
@@ -346,6 +376,83 @@ function DailyLaunch() {
   return null;
 }
 
+function OfflineUnavailable({ locked = false }: { locked?: boolean }) {
+  return (
+    <main className="grid min-h-dvh place-content-center gap-2 p-6 text-center">
+      <h1 className="text-lg font-semibold">Outline unavailable offline</h1>
+      <p className="max-w-md" role="status">
+        {locked
+          ? "Keep this tab open to protect unsaved text. In another tab, sign in to the same account and turn on “Open offline in this browser” in Settings → Account."
+          : "Reconnect and reopen Dotflowy to load your outline."}
+      </p>
+    </main>
+  );
+}
+
+function OfflineOutline({ userId }: { userId: string }) {
+  // Unmount the editor and Review, not the document that may hold the only
+  // copy of a draft. Only the original account can restore this profile.
+  const trusted = useSyncExternalStore(
+    subscribeOfflineProfile,
+    () => isOfflineTrusted(userId),
+    () => false,
+  );
+  const revoked = useDraftsRevoked();
+  const draftsReady = useDraftsReady();
+  const hasNodes = useHasNodes();
+  const ready = useSyncReady();
+  // Confirmed cleanup permanently retires this generation, even on re-trust.
+  if (revoked) return <OfflineUnavailable />;
+  if (!trusted) return <OfflineUnavailable locked />;
+  if (!ready) return <Opening />;
+  if (nodesLoadError()) return <OfflineUnavailable />;
+  // A peer can delete the last bullet while its text still needs Review.
+  // Keep the editor unmounted so it can't seed an empty offline copy.
+  return (
+    <TextSizeProvider>
+      <ShowCompletedProvider>
+        <RecoveryDrafts userId={userId} />
+        {!hasNodes ? (
+          <OfflineUnavailable />
+        ) : draftsReady ? (
+          <>
+            <Outlet />
+            <MoveDialog />
+            <MirrorPlaces />
+            <SpotlightController />
+          </>
+        ) : (
+          <Opening />
+        )}
+        <Toaster />
+      </ShowCompletedProvider>
+    </TextSizeProvider>
+  );
+}
+
+function RevokedEditor({ userId }: { userId: string }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    // Cleanup holds this lock through the auth response. A reload before
+    // then could reopen under the outgoing cookie without a draft watcher.
+    const done = () => setReady(true);
+    if (!navigator.locks) return done();
+    void navigator.locks
+      .request(`dotflowy-recovery:${userId}`, { mode: "shared" }, done)
+      .catch(done);
+  }, [userId]);
+  if (!ready) return <Opening />;
+  return (
+    <main className="grid min-h-dvh place-content-center justify-items-center gap-3 p-6 text-center">
+      <h1 className="text-lg font-semibold">This tab can’t save changes</h1>
+      <p role="status">
+        You may still be signed in. Reload to check your account.
+      </p>
+      <Button onClick={() => window.location.reload()}>Reload</Button>
+    </main>
+  );
+}
+
 function Opening() {
   return (
     <div id="dotflowy-opening" role="status" aria-label="Opening Dotflowy">
@@ -366,7 +473,23 @@ function Opening() {
 }
 
 function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
-  const { data: session, isPending } = useSession();
+  const { data: session, isPending, error } = useSession();
+  const revoked = useDraftsRevoked();
+  const ready = useDraftsReady();
+  const userId = session?.user.id;
+  const recovery = !!session && isRecoverySession(session);
+  useLayoutEffect(() => {
+    if (isPending || isDemoBoot()) return;
+    // The network can drop between loading the page and checking the cookie.
+    // No session opens here, but a transport failure must not revoke trust.
+    if (!userId && error && (!error.status || error.status >= 500)) return;
+    if (!userId || !recovery || !isOfflineTrusted(userId)) setOfflineProfile();
+    if (!userId) return;
+    if (firstUserId === null) {
+      firstUserId = userId;
+      if (recovery) pinRecoveryAccount(userId);
+    } else if (firstUserId !== userId) hardReset();
+  }, [userId, isPending, recovery, error]);
   if (isPending) return <Opening />;
   if (!session) return <AuthScreen />;
   // Identity guard: the per-call-site reloads (signOutAndReload, AuthScreen)
@@ -375,24 +498,29 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   // user while its singletons and /api/sync socket still belong to the old one
   // — truthiness alone would keep the gate open and route writes to the wrong
   // account. A different id here always means stale in-memory state: reload.
-  if (firstUserId === null) {
-    firstUserId = session.user.id;
-  } else if (session.user.id !== firstUserId) {
-    hardReset();
-    return null;
-  }
+  if (firstUserId !== null && session.user.id !== firstUserId) return null;
+  // An outgoing cookie can still authenticate while a peer holds the cleanup
+  // lock. Mount the watcher first, before exposing any editor or account UI.
+  const demo = isDemoBoot();
+  const waiting = !demo && !ready && (recovery || recoveryEnabled(userId));
   return (
     <>
       <AmpFeedback userId={session.user.id} />
-      <MembershipProvider>
-        <AdminAccessProvider>
-          <MembershipWelcome />
-          {!isDemoBoot() && <RecoveryDrafts userId={session.user.id} />}
-          {children}
-          <MembershipDialog />
-          <FeedbackDialog />
-        </AdminAccessProvider>
-      </MembershipProvider>
+      {!revoked && !demo && <RecoveryDrafts userId={session.user.id} />}
+      {revoked ? (
+        <RevokedEditor userId={session.user.id} />
+      ) : waiting ? (
+        <Opening />
+      ) : (
+        <MembershipProvider>
+          <AdminAccessProvider>
+            <MembershipWelcome />
+            {children}
+            <MembershipDialog />
+            <FeedbackDialog />
+          </AdminAccessProvider>
+        </MembershipProvider>
+      )}
     </>
   );
 }

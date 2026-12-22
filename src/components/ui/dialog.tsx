@@ -55,6 +55,7 @@ function DialogContent({
 } & {
   appearance?:
     | "soft"
+    | "recovery"
     | "flush"
     | "padded"
     | "spacious"
@@ -65,7 +66,13 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay
+        className={
+          appearance === "recovery" && !animate
+            ? "data-open:animate-none data-closed:animate-none"
+            : undefined
+        }
+      />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
@@ -75,6 +82,8 @@ function DialogContent({
           animate &&
             "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           appearance === "soft" && "rounded-3xl",
+          appearance === "recovery" &&
+            "max-h-[85dvh] grid-cols-1 overflow-y-auto overscroll-contain rounded-3xl wrap-anywhere sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:max-w-full [&_button]:min-w-11 [&_button]:whitespace-normal",
           appearance === "flush" && "p-0",
           appearance === "padded" && "p-6",
           appearance === "spacious" && "rounded-3xl sm:p-5",

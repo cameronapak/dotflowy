@@ -17,12 +17,12 @@ import type {
   CaptureReceipt,
   CaptureResult,
 } from "./capture-input";
-import type { RestorePoint } from "./restore";
-import type { NodesPatchBody } from "./wire";
+import type { NodesPatchBody, StoredActionBody, StoredTextBody } from "./wire";
 
 import manifest from "../changelog/manifest.json" with { type: "json" };
 import {
   DEFAULT_WEEK_START,
+  PROTECTED_SCAFFOLD_KINDS,
   dayKeyToScaffoldChain,
   scaffoldKeyKind,
   type WeekStart,
@@ -50,11 +50,33 @@ import {
   backupKey,
   deleteOutlineBackups,
 } from "./backup";
-import { canResumeChangelog, planChangeFrames } from "./changelog";
+import { captureDigest } from "./capture-input";
+import {
+  canResumeChangelog,
+  MAX_FRAME_OPS,
+  planChangeFrames,
+} from "./changelog";
+import { resolveUserId } from "./identity";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
+import {
+  armHistoryExpiry,
+  clearNodeHistory,
+  expireNodeHistory,
+  forgetNodeHistory,
+  type HistoryChannel,
+  initializeNodeHistory,
+  type NodeHistoryCursor,
+  readNodeHistory,
+  readRestoreImage,
+  recordNodeHistory,
+  type TextRestore,
+  versionText,
+} from "./node-history";
 import { legacyNumberedFrame, touchesNumbered } from "./numbered-compat";
+import { actionTargets, planOfflineAction } from "./offline-action";
 import { planAddSubtreeToDaily, rebaseSplit } from "./outline-ops";
 import { batchExceedsNodeLimit, countNetGrowth } from "./plan";
+import { assertSafeRestore, type RestorePoint } from "./restore";
 import { searchSnapshot, type SearchInput } from "./search";
 import { APP_VERSION } from "./version";
 import { NodeChangesSchema } from "./wire";
@@ -129,6 +151,19 @@ type PatchUpdate = (typeof NodesPatchBody.Type)["updates"][number];
 /** One value from a PATCH changes record, still uncoerced. */
 type FieldChangeValue = PatchUpdate["changes"][keyof PatchUpdate["changes"]];
 
+// Bind the attempt to the decoded intent, not the delivering tab. Never
+// store the text itself in this account's membership-only changelog.
+function storedIntentDigest(
+  receipt: (typeof StoredTextBody.Type)["receipt"],
+  intent:
+    | (typeof StoredTextBody.Type)["storedText"]
+    | (typeof StoredActionBody.Type)["storedAction"],
+) {
+  return captureDigest(
+    JSON.stringify([receipt.since, intent, ...(receipt.creates ?? [])]),
+  );
+}
+
 /** Columns a client may write, and which of them are stored as 0/1 booleans.
  *  The dynamic PATCH builds its SQL only from this allowlist, so it can't be
  *  injected. */
@@ -142,6 +177,24 @@ const isCursor = Schema.is(
     id: Schema.Literal("cursor"),
     lastSeenVersion: Schema.String,
   }),
+);
+
+// Legacy membership markers can look like complete inserts/deletes while
+// omitting updates in the same commit. Only replay explicitly complete rows.
+const DeliveryMarker = Schema.Union([
+  Schema.Struct({
+    v: Schema.Literal(2),
+    op: Schema.Literal("delete"),
+    key: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    v: Schema.Literal(2),
+    op: Schema.Literals(["insert", "update"]),
+    value: Schema.Struct({ id: Schema.NonEmptyString }),
+  }),
+]);
+const decodeMarkers = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(DeliveryMarker)),
 );
 
 // --- Realtime sync protocol -------------------------------------------------
@@ -203,6 +256,10 @@ function toSqlValue(key: string, value: FieldChangeValue): SqlVal {
 
 interface Env {
   BACKUPS: R2Bucket;
+  USER_OUTLINE: DurableObjectNamespace;
+  OWNER_USER_ID?: string;
+  NODE_HISTORY_USER_ID?: string;
+  LOCAL_TEXT_USER_ID?: string;
   /** Sentry DSN (Worker secret), read by the Sentry DO wrapper in
    *  worker/index.ts (#227). Unset => error monitoring is dormant. */
   SENTRY_DSN?: string;
@@ -223,14 +280,47 @@ interface Env {
 export class UserOutlineDO extends DurableObject<Env> {
   private sql: SqlStorage;
   private backupQueue = new OutlineBackupQueue();
+  private timeline?: string;
+  private restoring = false;
+  private readonly historyEnabled: boolean;
+  private readonly ephemeralDelivery: boolean;
+  // Compare only consecutive live writes. An eviction starts a fresh group;
+  // a session identifier never belongs in SQLite, a frame or a history page.
+  private typing?: {
+    session: string;
+    id: string;
+    seq: number;
+    at: number;
+    start: number;
+  };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    const account = env.NODE_HISTORY_USER_ID;
+    this.historyEnabled =
+      !!account &&
+      ctx.id.equals(env.USER_OUTLINE.idFromName(resolveUserId(account, env)));
+    this.ephemeralDelivery =
+      this.historyEnabled && env.LOCAL_TEXT_USER_ID === account;
     // Schema setup only — never hold blockConcurrencyWhile across external I/O.
     // Runs before any request is served, so no reader ever sees a half-built
     // schema (e.g. getNodes reading a missing `mirrorOf` column).
-    ctx.blockConcurrencyWhile(async () => this.migrate());
+    ctx.blockConcurrencyWhile(async () => {
+      this.migrate();
+      if (this.historyEnabled) {
+        ctx.storage.transactionSync(() => initializeNodeHistory(this.sql));
+      }
+      // Repair a restart between commit and scheduling, even after opt-out.
+      await armHistoryExpiry(ctx.storage);
+    });
+  }
+
+  // Retention continues if capture is later switched off. Only re-arm while
+  // there are revisions left, including on an otherwise idle outline.
+  async alarm() {
+    const next = expireNodeHistory(this.sql, Date.now());
+    if (next !== undefined) await this.ctx.storage.setAlarm(next);
   }
 
   // --- schema migration ------------------------------------------------------
@@ -451,6 +541,281 @@ export class UserOutlineDO extends DurableObject<Env> {
     return { nodes: this.getNodes(), seq: this.currentSeq() };
   }
 
+  // PITR rewinds all local storage, including meta and the receipt log. Keep
+  // just the random timeline ID outside the rollback domain. The same queue
+  // serializes issuance, replay, restore and wipe without blocking live reads.
+  private timelineKey() {
+    return `recovery-timelines/${this.ctx.id.toString()}`;
+  }
+
+  private async assertRecoverable() {
+    if (this.restoring || (await this.ctx.storage.get("backups-erased")))
+      throw new Error("Recovery unavailable");
+  }
+
+  private async recoveryTimeline() {
+    await this.assertRecoverable();
+    if (this.timeline) return this.timeline;
+    const object = await this.env.BACKUPS.get(this.timelineKey());
+    const id = object
+      ? Schema.decodeSync(Schema.String.check(Schema.isUUID()))(
+          await object.text(),
+        )
+      : crypto.randomUUID();
+    // Persist enrollment first so disabling replay cannot bypass invalidation.
+    this.sql.exec(
+      "INSERT OR IGNORE INTO meta (key,value) VALUES ('recovery_enrolled','1')",
+    );
+    // Optional recovery schema, not a migration for every outline. Refusals
+    // have no sequence or frame of their own and must survive DO eviction.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS stored_refusal (
+      id TEXT PRIMARY KEY, digest TEXT NOT NULL, since INTEGER NOT NULL,
+      reason TEXT NOT NULL CHECK(reason IN ('stale','locked','limit'))
+    ) WITHOUT ROWID`);
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS refusal_base ON stored_refusal(since)",
+    );
+    if (!object) await this.env.BACKUPS.put(this.timelineKey(), id);
+    this.timeline = id;
+    return id;
+  }
+
+  recoverySnapshot(previousTimeline?: string | null, since?: number) {
+    return this.backupQueue.run(async () => {
+      const timeline = await this.recoveryTimeline();
+      if (timeline === previousTimeline && since !== undefined) {
+        const seq = this.currentSeq();
+        const changes =
+          since === seq ? [] : this.resumeUpdates(since, seq, true);
+        if (changes) return { timeline, seq, changes };
+      }
+      return { ...this.getNodesWithSeq(), timeline };
+    });
+  }
+
+  // A restore can reuse the cursor, text and even an earlier receipt. Keep
+  // the comparison and synchronous commit in one turn of the restore queue.
+  private liveWrite<T>(timeline: string | undefined, commit: () => T) {
+    if (timeline === undefined) return commit();
+    return this.backupQueue.run(async () => {
+      if (
+        !this.ephemeralDelivery ||
+        this.restoring ||
+        timeline !== (await this.recoveryTimeline())
+      )
+        return "stale" as const;
+      return commit();
+    });
+  }
+
+  livePatch(
+    timeline: string | undefined,
+    ...args: Parameters<UserOutlineDO["patchNodes"]>
+  ) {
+    return this.liveWrite(timeline, () => this.patchNodes(...args));
+  }
+
+  liveBatch(
+    timeline: string | undefined,
+    ...args: Parameters<UserOutlineDO["applyBatchGated"]>
+  ) {
+    return this.liveWrite(timeline, () => this.applyBatchGated(...args));
+  }
+
+  liveUpsert(
+    timeline: string | undefined,
+    ...args: Parameters<UserOutlineDO["upsertNodesGated"]>
+  ) {
+    return this.liveWrite(timeline, () => this.upsertNodesGated(...args));
+  }
+
+  liveDelete(
+    timeline: string | undefined,
+    ...args: Parameters<UserOutlineDO["deleteNodes"]>
+  ) {
+    return this.liveWrite(timeline, () => this.deleteNodes(...args));
+  }
+
+  patchStoredText(edit: typeof StoredTextBody.Type) {
+    return this.backupQueue.run(async () => {
+      if (edit.timeline !== (await this.recoveryTimeline()))
+        return "stale" as const;
+      const { storedText, receipt, clientId } = edit;
+      const digest = await storedIntentDigest(receipt, storedText);
+      return this.patchNodes([storedText], clientId, false, true, {
+        ...receipt,
+        id: `text:${receipt.id.toLowerCase()}`,
+        stored: { nodeId: storedText.id, digest },
+      });
+    });
+  }
+
+  applyStoredAction(edit: typeof StoredActionBody.Type, limit: number | null) {
+    return this.backupQueue.run(async () => {
+      if (edit.timeline !== (await this.recoveryTimeline()))
+        return "stale" as const;
+      const { storedAction: action, receipt, clientId } = edit;
+      const id = `action:${receipt.id.toLowerCase()}`;
+      const digest = await storedIntentDigest(receipt, action);
+      this.assertWritable();
+      const frames = this.storedTransaction(
+        { ...receipt, id },
+        digest,
+        actionTargets(action),
+        (patchId) => {
+          const current = this.getNodes();
+          const ops = planOfflineAction(
+            current,
+            action,
+            Date.now(),
+            this.protectedScaffoldIds(),
+          );
+          if (!ops) return "stale" as const;
+          return this.commitBrowserBatch(
+            current,
+            ops,
+            limit,
+            clientId,
+            patchId,
+          );
+        },
+      );
+      if (frames === null || frames === "stale" || frames === "locked")
+        return frames;
+      if ("seq" in frames) return frames.seq;
+      return this.broadcastChange(frames);
+    });
+  }
+
+  private async invalidateTimeline() {
+    if (!this.metaValue("recovery_enrolled")) return;
+    this.timeline = undefined;
+    await this.env.BACKUPS.delete(this.timelineKey());
+  }
+
+  // Internal recovery can inspect deleted nodes. The disposable browser view
+  // must instead resolve the live bullet, its revisions and seq in one turn.
+  nodeHistory(
+    id: string,
+    cursor?: NodeHistoryCursor & { timeline: string },
+    scope?: "live",
+  ) {
+    return this.backupQueue.run(async () => {
+      if (!this.historyEnabled) return null;
+      const timeline = await this.recoveryTimeline();
+      if (cursor && cursor.timeline !== timeline) return null;
+      const now = Date.now();
+      let currentText: string | null = null;
+      if (scope === "live") {
+        const [row] = this.readRows<NodeRow>(
+          "SELECT * FROM nodes WHERE id = ?",
+          id,
+        );
+        if (!row || this.protectedScaffoldIds().has(id)) return null;
+        currentText = versionText(rowToNode(row));
+        if (currentText === null) return null;
+        if (
+          cursor &&
+          (cursor.nodeId !== id ||
+            !readRestoreImage(this.sql, { ...cursor, side: "after" }, now))
+        )
+          return null;
+      }
+      const { revisions, nextCursor } = readNodeHistory(
+        this.sql,
+        id,
+        now,
+        cursor,
+        scope === "live",
+      );
+      return {
+        timeline,
+        seq: this.currentSeq(),
+        currentText,
+        revisions,
+        nextCursor: nextCursor && { ...nextCursor, timeline },
+      };
+    });
+  }
+
+  // This is a new edit of a live bullet, not a rewind of
+  // the outline. The reviewed cursor covers peers' changes to any node.
+  restoreNodeText(review: TextRestore, scope?: "live") {
+    return this.backupQueue.run(async () => {
+      if (
+        !this.historyEnabled ||
+        review.timeline !== (await this.recoveryTimeline())
+      )
+        return "stale" as const;
+      const frames = this.ctx.storage.transactionSync(() => {
+        this.assertWritable();
+        if (
+          review.expectedSeq !== this.currentSeq() ||
+          review.seq > review.expectedSeq
+        )
+          return "stale" as const;
+        const now = Date.now();
+        const image = readRestoreImage(this.sql, review, now);
+        if (!image) return "stale" as const;
+        const unavailable =
+          scope === "live" ? ("unavailable" as const) : ("stale" as const);
+        if (this.protectedScaffoldIds().has(review.nodeId)) return unavailable;
+        const current = this.getNodes();
+        const node = current.find((n) => n.id === review.nodeId);
+        if (!node || versionText(node) === null || versionText(image) === null)
+          return unavailable;
+        if (node.text === image.text) return "stale" as const;
+        const value = { ...node, text: image.text, updatedAt: now };
+        if (validateLockedWrite(current, [{ op: "update", value }]))
+          return "locked" as const;
+        return this.recordChange([this.putNode(value)], undefined, {
+          history: { channel: "history-restore", before: current },
+        });
+      });
+      if (frames === "stale" || frames === "locked" || frames === "unavailable")
+        return frames;
+      return this.broadcastChange(frames);
+    });
+  }
+
+  // Internal only. No browser or agent operation can invoke permanent removal.
+  forgetDeletedNode(id: string, review: { timeline: string; seq: number }) {
+    return this.backupQueue.run(async () => {
+      if (
+        !this.historyEnabled ||
+        review.timeline !== (await this.recoveryTimeline())
+      )
+        return false;
+      // An unavailable or non-advancing bookmark cannot prove the removal
+      // made it into a restore point. Keep the pending fence in that case.
+      const before = await this.ctx.storage
+        .getCurrentBookmark()
+        .catch(() => null);
+      const forgotten = this.ctx.storage.transactionSync(() => {
+        this.assertWritable();
+        if (review.seq !== this.currentSeq() || this.nodeExists(id))
+          return false;
+        if (!forgetNodeHistory(this.sql, id, review.seq, Date.now()))
+          return false;
+        // Removal also erased membership evidence. Honor its new resume floor for retries.
+        this.sql.exec("DELETE FROM meta WHERE key = 'retry_floor'");
+        return true;
+      });
+      if (forgotten && before) {
+        await this.ctx.storage.sync();
+        const bookmark = await this.ctx.storage
+          .getCurrentBookmark()
+          .catch(() => null);
+        if (bookmark && bookmark > before)
+          this.sql.exec(
+            "UPDATE meta SET value = ? WHERE key = 'last_removal'",
+            bookmark,
+          );
+      }
+      return forgotten;
+    });
+  }
+
   /** Upsert one node into SQLite and return the change op describing it (insert
    *  for a new id, update for an existing one). Shared by upsertNodes (one frame
    *  per call) and applyBatch (many ops, one frame). One indexed point-lookup
@@ -534,14 +899,10 @@ export class UserOutlineDO extends DurableObject<Env> {
     );
   }
 
-  /** Honor persisted write fences. Reads and account deletion remain available. */
+  // An armed rewind will discard any writes before the deferred restart.
   private assertWritable(): void {
-    const row = this.sql
-      .exec<{ value: string }>(
-        "SELECT value FROM meta WHERE key = 'write_freeze'",
-      )
-      .toArray()[0];
-    if (row) throw new Error("OUTLINE_FROZEN");
+    if (this.restoring || this.metaValue("write_freeze") !== null)
+      throw new Error("OUTLINE_FROZEN");
   }
 
   private metaValue(key: string): string | null {
@@ -623,23 +984,13 @@ export class UserOutlineDO extends DurableObject<Env> {
         )
       )
         return "upgrade" as const;
-      if (validateLockedWrite(current, ops, allowLockChanges))
-        return "locked" as const;
-      if (limit !== null) {
-        const { inserts, deletes } = countNetGrowth(ops, (id) =>
-          this.nodeExists(id),
-        );
-        if (batchExceedsNodeLimit(this.nodeCount(), inserts, deletes, limit))
-          return null;
-      }
-      return this.recordChange(
-        ops.map((op) =>
-          op.op === "delete"
-            ? this.deleteNodeRow(op.key)
-            : this.putNode(op.value),
-        ),
+      return this.commitBrowserBatch(
+        current,
+        ops,
+        limit,
         clientId,
-        { patchId, before: current },
+        patchId,
+        allowLockChanges,
       );
     });
     if (
@@ -651,6 +1002,39 @@ export class UserOutlineDO extends DurableObject<Env> {
       return frames;
     if ("seq" in frames) return frames.seq;
     return this.broadcastChange(frames);
+  }
+
+  // Called only inside the same transaction as planning and receipt lookup.
+  private commitBrowserBatch(
+    current: readonly Node[],
+    ops: readonly ChangeOp[],
+    limit: number | null,
+    clientId?: string,
+    patchId?: string,
+    allowLockChanges = false,
+  ) {
+    if (validateLockedWrite(current, ops, allowLockChanges))
+      return "locked" as const;
+    if (limit !== null) {
+      const { inserts, deletes } = countNetGrowth(ops, (id) =>
+        this.nodeExists(id),
+      );
+      if (batchExceedsNodeLimit(this.nodeCount(), inserts, deletes, limit))
+        return null;
+    }
+    return this.recordChange(
+      ops.map((op) =>
+        op.op === "delete"
+          ? this.deleteNodeRow(op.key)
+          : this.putNode(op.value),
+      ),
+      clientId,
+      {
+        patchId,
+        before: current,
+        history: { channel: "browser-batch", before: current },
+      },
+    );
   }
 
   /** `upsertNodes`, gated by the same ceiling (the legacy first-run/seed create
@@ -685,6 +1069,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       return this.recordChange(
         nodes.map((node) => this.putNode(node)),
         clientId,
+        { history: { channel: "browser-upsert", before: current } },
       );
     });
     if (frames === null) return false;
@@ -762,7 +1147,10 @@ export class UserOutlineDO extends DurableObject<Env> {
           sources.map((value) => ({ key: value.nodeId, value })),
         );
       }
-      return this.recordChange(out, undefined, { before: current });
+      return this.recordChange(out, undefined, {
+        before: current,
+        history: { channel: "mcp", before: current },
+      });
     });
     if (frames === "stale") return frames;
     return this.broadcastChange(frames, undefined, sourceLinks);
@@ -801,6 +1189,23 @@ export class UserOutlineDO extends DurableObject<Env> {
     return this.applyWeekStartMigration(this.currentWeekStart(), limit);
   }
 
+  private dailyRows(): DailyIndexRow[] {
+    return this.getKv("daily-index").map((row) =>
+      Schema.decodeUnknownSync(
+        Schema.Struct({ key: Schema.String, nodeId: Schema.String }),
+      )(row),
+    );
+  }
+
+  private protectedScaffoldIds() {
+    const ids = new Set<string>();
+    for (const row of this.dailyRows()) {
+      const kind = scaffoldKeyKind(row.key);
+      if (kind && PROTECTED_SCAFFOLD_KINDS.has(kind)) ids.add(row.nodeId);
+    }
+    return ids;
+  }
+
   private applyWeekStartMigration(
     weekStart: WeekStart,
     limit: number | null,
@@ -814,11 +1219,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         }
       | { result: { error: "node_limit" | "locked" }; frames: [] }
     >(() => {
-      const rows = this.getKv("daily-index").map((row) =>
-        Schema.decodeUnknownSync(
-          Schema.Struct({ key: Schema.String, nodeId: Schema.String }),
-        )(row),
-      ) satisfies DailyIndexRow[];
+      const rows = this.dailyRows();
       const previousWeekStart = this.currentWeekStart();
       if (
         previousWeekStart === weekStart &&
@@ -833,8 +1234,9 @@ export class UserOutlineDO extends DurableObject<Env> {
           calendar: { weekStart },
         };
       }
+      const current = this.getNodes();
       const plan = planWeekStartMigration(
-        this.getNodes(),
+        current,
         rows,
         weekStart,
         Date.now(),
@@ -851,7 +1253,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       ) {
         return { result: { error: "node_limit" }, frames: [] };
       }
-      if (validateLockedWrite(this.getNodes(), plan.ops)) {
+      if (validateLockedWrite(current, plan.ops)) {
         return { result: { error: "locked" }, frames: [] };
       }
 
@@ -887,6 +1289,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         ),
         undefined,
         {
+          history: { channel: "calendar", before: current },
           forceFrame:
             previousWeekStart !== weekStart ||
             plan.upserts.length > 0 ||
@@ -951,12 +1354,9 @@ export class UserOutlineDO extends DurableObject<Env> {
         return { result, frames: [] };
       }
       const now = Date.now();
-      const index = buildTreeIndex(this.getNodes());
-      const rows = this.getKv("daily-index").map((row) =>
-        Schema.decodeUnknownSync(
-          Schema.Struct({ key: Schema.String, nodeId: Schema.String }),
-        )(row),
-      );
+      const current = this.getNodes();
+      const index = buildTreeIndex(current);
+      const rows = this.dailyRows();
       const ids = new Map(rows.map((row) => [row.key, row.nodeId]));
       const pending: KvRow[] = [];
       const claim = (key: string) => {
@@ -1017,7 +1417,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         const result: CaptureResult = { error: "node_limit" };
         return { result, frames: [] };
       }
-      const violation = validateLockedWrite(this.getNodes(), plan.ops);
+      const violation = validateLockedWrite(current, plan.ops);
       if (violation) throw new Error(`NODE_LOCKED: ${violation.reason}`);
       for (const row of pending) {
         this.sql.exec(
@@ -1036,6 +1436,8 @@ export class UserOutlineDO extends DurableObject<Env> {
             return this.putNode({ ...op.value, origin: input.origin ?? null });
           return this.putNode(op.value);
         }),
+        undefined,
+        { history: { channel: "capture", before: current } },
       );
       const receipt: CaptureReceipt = {
         saved: true,
@@ -1081,9 +1483,11 @@ export class UserOutlineDO extends DurableObject<Env> {
         .toArray()[0];
       if (!row) return [];
       const value = { ...rowToNode(row), text, updatedAt: Date.now() };
-      if (validateLockedWrite(this.getNodes(), [{ op: "update", value }]))
-        return [];
-      return this.recordChange([this.putNode(value)]);
+      const current = this.getNodes();
+      if (validateLockedWrite(current, [{ op: "update", value }])) return [];
+      return this.recordChange([this.putNode(value)], undefined, {
+        history: { channel: "enrichment", before: current },
+      });
     });
     this.broadcastChange(frames);
     return frames.length > 0;
@@ -1104,9 +1508,11 @@ export class UserOutlineDO extends DurableObject<Env> {
       if (!row || row.mirrorOf || row.kind === "embed" || text === expected)
         return [];
       const value = { ...rowToNode(row), text, updatedAt: Date.now() };
-      if (validateLockedWrite(this.getNodes(), [{ op: "update", value }]))
-        return [];
-      return this.recordChange([this.putNode(value)]);
+      const current = this.getNodes();
+      if (validateLockedWrite(current, [{ op: "update", value }])) return [];
+      return this.recordChange([this.putNode(value)], undefined, {
+        history: { channel: "enrichment", before: current },
+      });
     });
     this.broadcastChange(frames);
     return frames.length > 0;
@@ -1119,8 +1525,118 @@ export class UserOutlineDO extends DurableObject<Env> {
     )[0];
     if (prior) return prior;
     // A missing receipt only proves a first attempt while the entire
-    // interval in which it could have committed remains replayable.
-    if (!this.canResume(since, this.currentSeq())) return "stale" as const;
+    // interval in which it could have committed still has receipts.
+    if (!this.canResume(since, this.currentSeq(), this.retryFloor()))
+      return "stale" as const;
+  }
+
+  // A terminal reply lets the device discard the edit. A delayed copy must
+  // get the same decision even after an unlock, peer Undo or plan change.
+  private storedTransaction<
+    T extends ChangeFrame[] | "locked" | "stale" | "upgrade" | null,
+  >(
+    receipt: (typeof StoredTextBody.Type)["receipt"],
+    digest: string,
+    targets: readonly string[],
+    commit: (patchId: string) => T,
+  ) {
+    return this.ctx.storage.transactionSync(() => {
+      const { id, since } = receipt;
+      const patchId = `${id}:${digest}`;
+      // The GLOB prefix contains only a fixed namespace and validated UUID.
+      const [saved] = this.readRows<{ seq: number; patchId: string }>(
+        "SELECT seq, patchId FROM changelog WHERE patchId GLOB ?",
+        `${id}:*`,
+      );
+      if (saved) return saved.patchId === patchId ? saved : ("stale" as const);
+      const [refused] = this.readRows<{
+        digest: string;
+        reason: "stale" | "locked" | "limit";
+      }>("SELECT digest, reason FROM stored_refusal WHERE id = ?", id);
+      if (refused) {
+        if (refused.digest !== digest) return "stale" as const;
+        return refused.reason === "limit" ? null : refused.reason;
+      }
+
+      // Below this floor the base can never be proven again. A future base,
+      // however, may become current and needs its own refusal like any gap.
+      const seq = this.currentSeq();
+      const floor = Math.max(this.retryFloor(), seq - CHANGELOG_KEEP);
+      if (since < floor) return "stale" as const;
+      const result = this.continuousTargets(targets, receipt, seq)
+        ? commit(patchId)
+        : ("stale" as const);
+      if (result === null || result === "locked" || result === "stale") {
+        this.sql.exec("DELETE FROM stored_refusal WHERE since < ?", floor);
+        // Even at one unchanged sequence, storage must stay bounded. Never
+        // evict a live decision or tell the device to discard without proof.
+        const { n } = this.sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM stored_refusal")
+          .one();
+        if (n >= CHANGELOG_KEEP) throw new Error("Stored refusal log full");
+        this.sql.exec(
+          "INSERT INTO stored_refusal (id, digest, since, reason) VALUES (?, ?, ?, ?)",
+          id,
+          digest,
+          since,
+          result ?? "limit",
+        );
+      }
+      return result;
+    });
+  }
+
+  // Text and even createdAt can survive a delete followed by Undo. Require
+  // uninterrupted membership since the stored edit's base. Bound JSON work
+  // after a large import; on insufficient evidence keep a draft instead.
+  private continuousTargets(
+    ids: readonly string[],
+    { since, creates = [] }: (typeof StoredActionBody.Type)["receipt"],
+    seq: number,
+  ) {
+    const gap = seq - since;
+    if (gap < 0) return false;
+    if (!gap) return !creates.length;
+    const { frames, bytes } = this.sql
+      .exec<{ frames: number; bytes: number }>(
+        `SELECT COUNT(*) AS frames, SUM(octet_length(ops)) AS bytes
+       FROM changelog WHERE seq > ?`,
+        since,
+      )
+      .one();
+    if (frames !== gap || bytes > 4 * 1024 * 1024) return false;
+    // Only the named creation can introduce a target after the original
+    // cursor. A delete, a second insert or a missing proof fails closed.
+    const expected = new Map(
+      creates.map(({ nodeId, receiptId }) => [nodeId, receiptId]),
+    );
+    if (expected.size !== creates.length) return false;
+    const changes = this.sql.exec<{
+      target: string;
+      op: string;
+      patchId: string | null;
+    }>(
+      `SELECT c.patchId, entry.value ->> '$.op' AS op,
+       CASE entry.value ->> '$.op'
+         WHEN 'delete' THEN entry.value ->> '$.key'
+         WHEN 'insert' THEN entry.value ->> '$.value.id'
+       END AS target FROM changelog c, json_each(c.ops) entry
+       WHERE c.seq > ?1 AND target IN (SELECT value FROM json_each(?2)) LIMIT ?3`,
+      since,
+      JSON.stringify(ids),
+      expected.size + 1,
+    );
+    for (const { target, op, patchId } of changes) {
+      const id = expected.get(target);
+      if (
+        op !== "insert" ||
+        !id ||
+        !patchId?.startsWith(`action:${id.toLowerCase()}:`)
+      )
+        return false;
+      expected.delete(target);
+    }
+    return !expected.size;
   }
 
   patchNodes(
@@ -1128,14 +1644,14 @@ export class UserOutlineDO extends DurableObject<Env> {
     clientId?: string,
     allowLockChanges = false,
     supportsNumbered = true,
-    receipt?: (typeof NodesPatchBody.Type)["receipt"],
+    receipt?: (typeof StoredTextBody.Type)["receipt"] & {
+      stored?: { nodeId: string; digest: string };
+    },
+    session?: string,
   ): number | "locked" | "upgrade" | "stale" {
     this.assertWritable();
-    const frames = this.ctx.storage.transactionSync(() => {
-      if (receipt) {
-        const prior = this.lookupReceipt(receipt.id, receipt.since);
-        if (prior) return prior;
-      }
+    const stored = receipt?.stored;
+    const commit = (patchId?: string) => {
       const current = this.getNodes();
       if (
         !supportsNumbered &&
@@ -1162,6 +1678,9 @@ export class UserOutlineDO extends DurableObject<Env> {
         if (!expected.size) break;
         const update = expected.get(node.id);
         if (!update) continue;
+        // A mirror displays its source, even if its own hidden text still matches.
+        if (node.id === stored?.nodeId && node.mirrorOf !== null)
+          return "stale" as const;
         if (
           node.text !== update.expectedText &&
           node.text !== update.changes.text
@@ -1194,11 +1713,37 @@ export class UserOutlineDO extends DurableObject<Env> {
         )[0] as NodeRow | undefined;
         if (row) ops.push({ op: "update", value: rowToNode(row) });
       }
+      const edit = updates.length === 1 ? updates[0] : undefined;
+      const typing =
+        session &&
+        edit &&
+        edit.changes.text !== undefined &&
+        Object.keys(edit.changes).every(
+          (key) => key === "text" || key === "updatedAt",
+        )
+          ? { session, id: edit.id }
+          : undefined;
       return this.recordChange(ops, clientId, {
-        patchId: receipt?.id,
+        patchId,
         before: current,
+        history: { channel: "browser-patch", before: current, typing },
       });
-    });
+    };
+    const frames =
+      receipt && stored
+        ? this.storedTransaction(
+            receipt,
+            stored.digest,
+            [stored.nodeId],
+            commit,
+          )
+        : this.ctx.storage.transactionSync(() => {
+            const prior =
+              receipt && this.lookupReceipt(receipt.id, receipt.since);
+            return prior ?? commit(receipt?.id);
+          });
+    // A text patch cannot have a node-limit receipt.
+    if (frames === null) return "stale";
     if (frames === "locked" || frames === "upgrade" || frames === "stale")
       return frames;
     if ("seq" in frames) return frames.seq;
@@ -1220,6 +1765,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       return this.recordChange(
         ids.map((id) => this.deleteNodeRow(id)),
         clientId,
+        { history: { channel: "browser-delete", before: current } },
       );
     });
     if (frames === false || frames === "upgrade") return frames;
@@ -1266,10 +1812,16 @@ export class UserOutlineDO extends DurableObject<Env> {
       forceFrame = false,
       patchId,
       before,
+      history,
     }: {
       forceFrame?: boolean;
       patchId?: string;
       before?: readonly Node[];
+      history?: {
+        channel: HistoryChannel;
+        before: readonly Node[];
+        typing?: { session: string; id: string };
+      };
     } = {},
   ): ChangeFrame[] {
     let frames = planChangeFrames(ops, this.currentSeq(), undefined, clientId);
@@ -1284,10 +1836,17 @@ export class UserOutlineDO extends DurableObject<Env> {
     if (!frames.length) return frames;
     const authoring = before ? changesAuthoring(before, ops) : ops.length > 0;
     for (const f of frames) {
+      const stored = this.ephemeralDelivery
+        ? f.ops.map((op): typeof DeliveryMarker.Type =>
+            op.op === "delete"
+              ? { v: 2, op: op.op, key: op.key }
+              : { v: 2, op: op.op, value: { id: op.value.id } },
+          )
+        : f.ops;
       this.sql.exec(
         "INSERT INTO changelog (seq, ops, clientId, patchId, authoring) VALUES (?, ?, ?, ?, ?)",
         f.seq,
-        JSON.stringify(f.ops),
+        JSON.stringify(stored),
         f.clientId ?? null,
         f === frames.at(-1) ? (patchId ?? null) : null,
         authoring ? 1 : 0,
@@ -1296,10 +1855,44 @@ export class UserOutlineDO extends DurableObject<Env> {
     const finalSeq = frames[frames.length - 1]?.seq;
     if (finalSeq === undefined) return frames;
     this.setSeq(finalSeq);
+    if (this.ephemeralDelivery) {
+      // Keep the original receipt boundary. Never serve membership markers
+      // as socket changes, even after enrollment ends or the DO restarts.
+      this.sql.exec(`INSERT OR IGNORE INTO meta (key,value) VALUES
+        ('retry_floor',COALESCE((SELECT value FROM meta WHERE key='resume_floor'),'0'))`);
+      this.sql.exec(
+        "INSERT OR REPLACE INTO meta (key,value) VALUES ('resume_floor',?)",
+        String(finalSeq),
+      );
+    }
     this.sql.exec(
       "DELETE FROM changelog WHERE seq <= ?",
       finalSeq - CHANGELOG_KEEP,
     );
+    if (this.historyEnabled && authoring && history) {
+      const now = Date.now();
+      const prior = this.typing;
+      const { typing } = history;
+      const start =
+        typing &&
+        prior &&
+        prior.seq === finalSeq - 1 &&
+        prior.session === typing.session &&
+        prior.id === typing.id &&
+        now >= prior.at &&
+        now - prior.at < 60_000
+          ? prior.start
+          : finalSeq;
+      recordNodeHistory(
+        this.sql,
+        history.before,
+        frames,
+        history.channel,
+        now,
+        typing && start,
+      );
+      this.typing = typing && { ...typing, seq: finalSeq, at: now, start };
+    }
     return frames;
   }
 
@@ -1320,6 +1913,9 @@ export class UserOutlineDO extends DurableObject<Env> {
     links?: ReadonlyMap<string, SourceLink>,
   ): number {
     if (!frames.length) return this.currentSeq();
+    if (this.historyEnabled) {
+      this.ctx.waitUntil(armHistoryExpiry(this.ctx.storage));
+    }
     const sockets = this.ctx.getWebSockets();
     for (const [index, frame] of frames.entries()) {
       const frameCalendar = index === frames.length - 1 ? calendar : undefined;
@@ -1403,16 +1999,34 @@ export class UserOutlineDO extends DurableObject<Env> {
     const hello = this.parseHello(raw);
     if (!hello || this.expired(ws)) return;
     ws.serializeAttachment(hello.numbered === true);
-    let frame = this.initialFrame(hello.since, hello.clientId);
-    if (hello.numbered && !this.ctx.getTags(ws).length) {
-      const sourceLinks = this.sourceLinks().filter(sourceFact);
-      if (sourceLinks.length) frame = { ...frame, sourceLinks };
+    const personal = hello.numbered && !this.ctx.getTags(ws).length;
+    const send = (timeline?: string) => {
+      const frame = this.initialFrame(hello.since, hello.clientId);
+      if (personal) {
+        const links = this.sourceLinks().filter(sourceFact);
+        ws.send(
+          JSON.stringify({
+            ...frame,
+            timeline,
+            sourceLinks: links.length ? links : undefined,
+          }),
+        );
+      } else {
+        ws.send(
+          JSON.stringify(
+            hello.numbered === true ? frame : legacyNumberedFrame(frame),
+          ),
+        );
+      }
+    };
+    if (personal && this.ephemeralDelivery) {
+      // A rewind can reuse the entire cursor. Sample the frame and send it
+      // under the same restore fence as the authenticated recovery read.
+      return this.backupQueue.run(async () =>
+        send(await this.recoveryTimeline()),
+      );
     }
-    ws.send(
-      JSON.stringify(
-        hello.numbered === true ? frame : legacyNumberedFrame(frame),
-      ),
-    );
+    send();
   }
 
   /** Complete the closing handshake (CF best practice for Hibernation). */
@@ -1447,18 +2061,109 @@ export class UserOutlineDO extends DurableObject<Env> {
     }
   }
 
-  private canResume(since: number, seq: number): boolean {
+  private retryFloor() {
+    return Number(
+      this.metaValue("retry_floor") ?? this.metaValue("resume_floor") ?? 0,
+    );
+  }
+
+  private canResume(
+    since: number,
+    seq: number,
+    floor = Number(this.metaValue("resume_floor") ?? 0),
+  ): boolean {
     if (since === seq) return true;
     const oldest =
       this.sql
         .exec<{ m: number | null }>("SELECT MIN(seq) AS m FROM changelog")
         .toArray()[0]?.m ?? null;
-    return canResumeChangelog(
+    return canResumeChangelog(since, seq, oldest, floor);
+  }
+
+  // A current row can reproduce an upsert only if nothing touched that ID
+  // again. Never invent an intermediate state or advance past missing evidence.
+  private resumeUpdates(
+    since: number,
+    seq: number,
+    forDevice = false,
+  ): ChangeFrame[] | undefined {
+    if (
+      !this.ephemeralDelivery ||
+      since < this.retryFloor() ||
+      since >= seq ||
+      seq - since > MAX_FRAME_OPS
+    )
+      return;
+    const markers = this.sql.exec<{
+      seq: number;
+      clientId: string | null;
+      patchId: string | null;
+      ops: string;
+      bytes: number;
+    }>(
+      "SELECT seq,clientId,patchId,ops,octet_length(ops) AS bytes FROM changelog WHERE seq > ? AND seq <= ? ORDER BY seq",
       since,
       seq,
-      oldest,
-      Number(this.metaValue("resume_floor") ?? 0),
     );
+    const ids = new Set<string>();
+    const frames: {
+      seq: number;
+      clientId: string | null;
+      createdBy: string | undefined;
+      ops: readonly (typeof DeliveryMarker.Type)[];
+    }[] = [];
+    // Bound the single SQLite JSON parameter even for unusually long IDs.
+    let remaining = 128 * 1024;
+    for (const row of markers) {
+      remaining -= row.bytes;
+      if (remaining < 0 || row.seq !== since + frames.length + 1) return;
+      const decoded = decodeMarkers(row.ops);
+      if (decoded._tag === "None") return;
+      const ops = decoded.value;
+      if (!ops.length || ids.size + ops.length > MAX_FRAME_OPS) return;
+      for (const op of ops) {
+        const id = op.op === "delete" ? op.key : op.value.id;
+        if (ids.has(id)) return;
+        ids.add(id);
+      }
+      // Only the account-checked device refresh needs proof of which queued
+      // creation introduced this ID. Never send receipts over the socket.
+      const createdBy =
+        forDevice &&
+        ops[0]?.op === "insert" &&
+        row.patchId?.startsWith("action:")
+          ? row.patchId.split(":")[1]
+          : undefined;
+      frames.push({ seq: row.seq, clientId: row.clientId, createdBy, ops });
+    }
+    if (frames.length !== seq - since) return;
+    const nodes = new Map(
+      this.readRows<NodeRow>(
+        "SELECT * FROM nodes WHERE id IN (SELECT value FROM json_each(?))",
+        JSON.stringify([...ids]),
+      ).map((row) => [row.id, rowToNode(row)]),
+    );
+    const changes: ChangeFrame[] = [];
+    for (const { seq, clientId, createdBy, ops: markers } of frames) {
+      const ops: ChangeOp[] = [];
+      for (const marker of markers) {
+        if (marker.op === "delete") {
+          if (nodes.has(marker.key)) return;
+          ops.push({ op: "delete", key: marker.key });
+          continue;
+        }
+        const value = nodes.get(marker.value.id);
+        if (!value) return;
+        ops.push({ op: marker.op, value });
+      }
+      changes.push({
+        seq,
+        clientId: clientId ?? undefined,
+        ops,
+        ...(createdBy && { createdBy }),
+      });
+    }
+    return changes;
   }
 
   /**
@@ -1473,6 +2178,7 @@ export class UserOutlineDO extends DurableObject<Env> {
    */
   private initialFrame(since: number | null, clientId?: string): ServerMessage {
     const seq = this.currentSeq();
+    let changes: ChangeFrame[] | undefined;
     if (since !== null && this.canResume(since, seq)) {
       const rows = this.sql
         .exec<{ seq: number; ops: string; clientId: string | null }>(
@@ -1480,24 +2186,32 @@ export class UserOutlineDO extends DurableObject<Env> {
           since,
         )
         .toArray();
+      changes = rows.map((r) => {
+        // SAFETY: above resume_floor recordChange stores only full ChangeOp arrays.
+        const ops = JSON.parse(r.ops) as ChangeOp[];
+        return r.clientId === null
+          ? { seq: r.seq, ops }
+          : { seq: r.seq, ops, clientId: r.clientId };
+      });
+    } else if (since !== null) {
+      changes = this.resumeUpdates(since, seq);
+    }
+    if (changes) {
       return {
         type: "resume",
         seq,
-        changes: rows.map((r) => {
-          // SAFETY: the ops column is only ever written by recordChange as JSON.stringify(ChangeOp[]).
-          const ops = JSON.parse(r.ops) as ChangeOp[];
-          return r.clientId === null
-            ? { seq: r.seq, ops }
-            : { seq: r.seq, ops, clientId: r.clientId };
-        }),
+        changes,
         serverVersion: APP_VERSION,
         calendar: { weekStart: this.currentWeekStart() },
       };
     }
     // A snapshot loses the individual authors of intermediate changes. Only
-    // forced recovery needs this bounded scan; a failed resume has a gap.
+    // a retained receipt window can still prove which edits came from peers.
     let historyFloor = seq;
-    if (since === null && Schema.is(Schema.String)(clientId)) {
+    if (
+      (since === null || this.ephemeralDelivery) &&
+      Schema.is(Schema.String)(clientId)
+    ) {
       const { oldest, peer } = this.sql
         .exec<{ oldest: number | null; peer: number | null }>(
           `SELECT MIN(seq) AS oldest,
@@ -1509,7 +2223,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       historyFloor = Math.max(
         oldest === null ? seq : oldest - 1,
         peer ?? 0,
-        Number(this.metaValue("resume_floor") ?? 0),
+        this.retryFloor(),
       );
     }
     return {
@@ -1644,6 +2358,10 @@ export class UserOutlineDO extends DurableObject<Env> {
    */
   wipe(doName: string): Promise<void> {
     return this.backupQueue.run(async () => {
+      // Ordinary write freezes allow account deletion. A pending rewind
+      // would undo the wipe itself, including the backups-erased marker.
+      if (this.restoring) throw new Error("OUTLINE_FROZEN");
+      await this.invalidateTimeline();
       await deleteOutlineBackups(this.env.BACKUPS, doName);
       for (const ws of this.ctx.getWebSockets()) {
         try {
@@ -1716,35 +2434,42 @@ export class UserOutlineDO extends DurableObject<Env> {
   async restoreToTime(
     point: RestorePoint,
   ): Promise<{ previousBookmark: string; targetBookmark: string }> {
-    const result = await this.ctx.blockConcurrencyWhile(async () => {
-      this.assertWritable();
-      // Persisted cutover receipts must still prevent restoring pre-cutover data.
-      if (
-        this.metaValue("preserve_classic_receipt") ||
-        this.metaValue("applied_retirement_migration") ||
-        this.metaValue("lunora_retired")
-      ) {
-        throw new Error("PITR is unavailable after retirement has begun");
-      }
-      this.sql.exec(
-        "INSERT INTO meta (key, value) VALUES ('pitr_armed', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
-      );
-      try {
-        // These are local Durable Object storage operations, not remote I/O.
-        const previousBookmark = await this.ctx.storage.getCurrentBookmark();
-        const targetBookmark =
-          point.kind === "bookmark"
-            ? point.bookmark
-            : await this.ctx.storage.getBookmarkForTime(point.at);
-        await this.ctx.storage.onNextSessionRestoreBookmark(targetBookmark);
-        return { previousBookmark, targetBookmark };
-      } catch (error) {
-        this.sql.exec("DELETE FROM meta WHERE key = 'pitr_armed'");
-        throw error;
-      }
+    return this.backupQueue.run(async () => {
+      await this.assertRecoverable();
+      const floor = this.metaValue("last_removal");
+      const targetBookmark =
+        point.kind === "bookmark"
+          ? point.bookmark
+          : await this.ctx.storage.getBookmarkForTime(point.at);
+      assertSafeRestore(floor, targetBookmark);
+      await this.invalidateTimeline();
+      const result = await this.ctx.blockConcurrencyWhile(async () => {
+        this.assertWritable();
+        // Persisted cutover receipts must still prevent restoring pre-cutover data.
+        if (
+          this.metaValue("preserve_classic_receipt") ||
+          this.metaValue("applied_retirement_migration") ||
+          this.metaValue("lunora_retired")
+        ) {
+          throw new Error("PITR is unavailable after retirement has begun");
+        }
+        this.sql.exec(
+          "INSERT INTO meta (key, value) VALUES ('pitr_armed', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+        );
+        try {
+          // These are local Durable Object storage operations, not remote I/O.
+          const previousBookmark = await this.ctx.storage.getCurrentBookmark();
+          await this.ctx.storage.onNextSessionRestoreBookmark(targetBookmark);
+          this.restoring = true;
+          return { previousBookmark, targetBookmark };
+        } catch (error) {
+          this.sql.exec("DELETE FROM meta WHERE key = 'pitr_armed'");
+          throw error;
+        }
+      });
+      this.deferredAbort("point-in-time restore");
+      return result;
     });
-    this.deferredAbort("point-in-time restore");
-    return result;
   }
 
   /** Restart the DO shortly after the current RPC reply has left, kicking
@@ -1817,45 +2542,72 @@ export class UserOutlineDO extends DurableObject<Env> {
     nodes: readonly Node[];
     kv: readonly SnapshotKvRow[];
   }): Promise<{ previousBookmark: string | null; nodes: number; kv: number }> {
-    const previousBookmark = await this.ctx.blockConcurrencyWhile(async () => {
-      this.assertWritable();
-      if (
-        this.metaValue("preserve_classic_receipt") ||
-        this.metaValue("lunora_retired")
-      ) {
-        throw new Error(
-          "snapshot replacement is unavailable after permanent retirement",
-        );
-      }
-      let bookmark: string | null = null;
-      try {
-        bookmark = await this.ctx.storage.getCurrentBookmark();
-      } catch {
-        // PITR bookmarks are unavailable in local development.
-      }
-      this.ctx.storage.transactionSync(() => {
-        this.assertWritable();
-        this.sql.exec("DELETE FROM nodes");
-        this.sql.exec("DELETE FROM kv");
-        this.sql.exec("DELETE FROM changelog");
-        for (const n of data.nodes) this.putNode(n);
-        for (const r of data.kv) {
-          this.sql.exec(
-            "INSERT INTO kv (collection, key, value, updatedAt) VALUES (?, ?, ?, ?)",
-            r.collection,
-            r.key,
-            r.value,
-            r.updatedAt,
-          );
+    return this.backupQueue.run(async () => {
+      await this.assertRecoverable();
+      // Refuse before invalidating devices or entering blockConcurrencyWhile:
+      // throwing inside that block would also restart the live outline.
+      if (this.metaValue("last_removal")) {
+        const ids = new Set(data.nodes.map((n) => `forgotten:${n.id}`));
+        for (const { key } of this.sql.exec<{ key: string }>(
+          "SELECT key FROM meta WHERE key GLOB 'forgotten:*'",
+        )) {
+          if (ids.has(key))
+            throw new Error("Snapshot contains a permanently removed node");
         }
-        this.setSeq(this.currentSeq() + 1);
-        this.sql.exec(
-          "INSERT INTO meta (key, value) VALUES ('seeded', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
-        );
-      });
-      return bookmark;
+      }
+      await this.invalidateTimeline();
+      const previousBookmark = await this.ctx.blockConcurrencyWhile(
+        async () => {
+          this.assertWritable();
+          if (
+            this.metaValue("preserve_classic_receipt") ||
+            this.metaValue("lunora_retired")
+          ) {
+            throw new Error(
+              "snapshot replacement is unavailable after permanent retirement",
+            );
+          }
+          let bookmark: string | null = null;
+          try {
+            bookmark = await this.ctx.storage.getCurrentBookmark();
+          } catch {
+            // PITR bookmarks are unavailable in local development.
+          }
+          this.ctx.storage.transactionSync(() => {
+            this.assertWritable();
+            this.sql.exec("DELETE FROM nodes");
+            this.sql.exec("DELETE FROM kv");
+            this.sql.exec("DELETE FROM changelog");
+            // A previously enrolled outline can be replaced with recovery off.
+            if (
+              this.sql
+                .exec(
+                  "SELECT 1 FROM sqlite_master WHERE name = 'stored_refusal'",
+                )
+                .toArray().length
+            )
+              this.sql.exec("DELETE FROM stored_refusal");
+            clearNodeHistory(this.sql);
+            for (const n of data.nodes) this.putNode(n);
+            for (const r of data.kv) {
+              this.sql.exec(
+                "INSERT INTO kv (collection, key, value, updatedAt) VALUES (?, ?, ?, ?)",
+                r.collection,
+                r.key,
+                r.value,
+                r.updatedAt,
+              );
+            }
+            this.setSeq(this.currentSeq() + 1);
+            this.sql.exec(
+              "INSERT INTO meta (key, value) VALUES ('seeded', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            );
+          });
+          return bookmark;
+        },
+      );
+      this.deferredAbort("snapshot restore");
+      return { previousBookmark, nodes: data.nodes.length, kv: data.kv.length };
     });
-    this.deferredAbort("snapshot restore");
-    return { previousBookmark, nodes: data.nodes.length, kv: data.kv.length };
   }
 }

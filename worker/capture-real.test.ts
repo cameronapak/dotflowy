@@ -20,13 +20,26 @@ import type {
 } from "./capture-input";
 import type { CaptureKeyEntry } from "./capture-keys";
 import type { FixtureInput } from "./capture-real-fixture";
-import type { KvClaimBody, KvUpsertBody } from "./wire";
+import type {
+  KvClaimBody,
+  KvUpsertBody,
+  NodesDeleteBody,
+  NodesPatchBody,
+  NodesPostBody,
+  RestoreVersionBody,
+  StoredActionBody,
+  VersionHistoryBody,
+} from "./wire";
 
+import { FREE_NODE_LIMIT } from "../src/data/plans";
 import { createNode } from "../src/data/tree";
+import { VersionHistoryPageSchema } from "../src/data/version-history-schema";
 import { captureDigest } from "./capture-input";
 
 let mf: Miniflare;
 let directory: string;
+const localTextUser = randomUUID();
+const localPassword = "disposable-patch-password";
 const outboundUrls: string[] = [];
 // Stripe transport is fixture-owned. No request in this suite reaches Stripe.
 const stripeSubscriptions = new Map<string, string>();
@@ -159,6 +172,8 @@ beforeAll(async () => {
             },
           },
           env: {
+            LOCAL_TEXT_USER_ID: { type: "text", value: localTextUser },
+            NODE_HISTORY_USER_ID: { type: "text", value: localTextUser },
             USER_OUTLINE: {
               type: "durable-object",
               worker: "capture-test",
@@ -411,6 +426,10 @@ beforeAll(async () => {
     const sql = await readFile(`migrations/${migration}`, "utf8");
     await db.exec(sql.replace(/--[^\n]*/g, "").replaceAll("\n", " "));
   }
+  await fixture("seed", {
+    userId: localTextUser,
+    password: await hashPassword(localPassword),
+  });
 }, 60_000);
 
 afterAll(async () => {
@@ -2326,6 +2345,17 @@ test("retained shards stay inert until authenticated account erasure, without af
   });
   expect(stale.written).toBe(false);
   expect(await bucket.head(backup)).toBeNull();
+  // A restore can also arrive after deletion if the operator already
+  // selected the account and downloaded the snapshot before the wipe.
+  const restore = await mf.dispatchFetch(
+    "http://localhost/fixture/restore-snapshot",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId }),
+    },
+  );
+  expect(restore.status).toBe(500);
   expect(await neighborShard.exec("SELECT value FROM retained_test")).toEqual([
     { value: "retain me" },
   ]);
@@ -2371,19 +2401,9 @@ test("persisted cutover receipts still prevent replacing a recovered outline", a
   }
 });
 
-test("HTTP PATCH rejects an invalid batch without partial writes, then clears nullable fields without changing identity", async () => {
-  const userId = randomUUID();
-  const password = "disposable-patch-password";
-  await fixture("seed", { userId, password: await hashPassword(password) });
-  const capture = await fixture<CaptureResult>("capture", {
-    userId,
-    attemptId: randomUUID(),
-    date: "2026-11-07",
-    text: "Original content",
-  });
-  if ("error" in capture)
-    throw new Error(`fixture capture failed: ${capture.error}`);
-  const { nodeId } = capture.receipt;
+async function localSession() {
+  const userId = localTextUser;
+  const password = localPassword;
   const signin = await mf.dispatchFetch(
     "http://localhost/api/auth/sign-in/email",
     {
@@ -2400,16 +2420,109 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     .getSetCookie()
     .map((value) => value.split(";")[0])
     .join("; ");
-  const patch = (updates: unknown[], receipt?: { id: string; since: number }) =>
-    mf.dispatchFetch("http://localhost/api/nodes", {
-      method: "PATCH",
+  const base = await mf.dispatchFetch("http://localhost/api/nodes", {
+    headers: { cookie, "x-dotflowy-account": userId },
+  });
+  expect(base.status).toBe(200);
+  expect(base.headers.get("cache-control")).toContain("no-store");
+  const { timeline } = Schema.decodeUnknownSync(
+    Schema.Struct({ timeline: Schema.String.check(Schema.isUUID()) }),
+  )(await base.json());
+  return { userId, cookie, timeline };
+}
+
+test("live writes require the supplied timeline even at the current cursor", async () => {
+  const { userId, cookie, timeline } = await localSession();
+  const snapshot = async () =>
+    (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const send = async (
+    epoch: string,
+    method: string,
+    body:
+      | typeof NodesPostBody.Type
+      | typeof NodesPatchBody.Type
+      | typeof NodesDeleteBody.Type,
+  ) => {
+    const response = await mf.dispatchFetch("http://localhost/api/nodes", {
+      method,
       headers: {
-        "content-type": "application/json",
-        origin: "http://localhost",
         cookie,
+        origin: "http://localhost",
+        "content-type": "application/json",
+        "x-dotflowy-expected-account": userId,
+        "x-dotflowy-timeline": epoch,
       },
-      body: JSON.stringify({ updates, receipt }),
+      body: JSON.stringify(body),
     });
+    return response.status;
+  };
+  const stale = randomUUID();
+  const node = createNode({ id: randomUUID(), text: "original" });
+  const create = { nodes: [node] };
+  expect(await send(timeline, "POST", create)).toBe(200);
+  const before = await snapshot();
+  const batch: typeof NodesPostBody.Type = {
+    ops: [{ op: "update", value: { ...node, text: "changed" } }],
+    expectedSeq: before.seq,
+  };
+  const patch = { updates: [{ id: node.id, changes: { collapsed: true } }] };
+  const remove = { ids: [node.id] };
+  expect(await send(stale, "POST", batch)).toBe(409);
+  expect(await send(stale, "PATCH", patch)).toBe(409);
+  expect(await send(stale, "DELETE", remove)).toBe(409);
+  expect(
+    await send(stale, "POST", { nodes: [createNode({ id: randomUUID() })] }),
+  ).toBe(409);
+  expect(await send("invalid", "POST", batch)).toBe(400);
+  expect(await snapshot()).toMatchObject({
+    nodes: before.nodes,
+    seq: before.seq,
+  });
+  expect(await send(timeline, "POST", batch)).toBe(200);
+  expect(await send(timeline, "PATCH", patch)).toBe(200);
+  expect((await snapshot()).nodes.find((n) => n.id === node.id)).toMatchObject({
+    text: "changed",
+    collapsed: true,
+  });
+  expect(await send(timeline, "DELETE", remove)).toBe(200);
+  expect((await snapshot()).nodes).toEqual(
+    before.nodes.filter((n) => n.id !== node.id),
+  );
+});
+
+test("HTTP PATCH rejects an invalid batch without partial writes, then clears nullable fields without changing identity", async () => {
+  const { userId, cookie, timeline } = await localSession();
+  const capture = await fixture<CaptureResult>("capture", {
+    userId,
+    attemptId: randomUUID(),
+    date: "2026-11-07",
+    text: "Original content",
+  });
+  if ("error" in capture)
+    throw new Error(`fixture capture failed: ${capture.error}`);
+  const { nodeId } = capture.receipt;
+  const patch = (
+    updates: unknown[],
+    receipt?: { id: string; since: number },
+    account?: string,
+    epoch = timeline,
+  ) => {
+    const headers: HeadersInit = {
+      "content-type": "application/json",
+      origin: "http://localhost",
+      cookie,
+    };
+    if (account !== undefined) headers["x-dotflowy-account"] = account;
+    return mf.dispatchFetch("http://localhost/api/nodes", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(
+        account === undefined
+          ? { updates, receipt }
+          : { storedText: updates[0], receipt, timeline: epoch },
+      ),
+    });
+  };
   const before = (await fixture<Inspection>("inspect", { userId })).snapshot;
   const rejected = await patch([
     { id: nodeId, changes: { text: "Must not land" } },
@@ -2475,8 +2588,118 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
     expect(saved.nodes.find((n) => n.id === nodeId)).toMatchObject(peer);
   }
 
-  // The first attempt finds no row. A peer restores the same ID before retry.
-  const restored = after.find((node) => node.id === nodeId)!;
+  // A different session cannot claim the receipt. A collapse while the
+  // original user is away leaves the text safe to apply after sign-in.
+  const start = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const pending = [
+    {
+      id: nodeId,
+      expectedText: "Edited",
+      changes: { text: "Resumed", updatedAt: 122 },
+    },
+  ];
+  const pendingReceipt = { id: randomUUID(), since: start.seq };
+  expect((await patch(pending, pendingReceipt, randomUUID())).status).toBe(412);
+  expect(
+    (await patch(pending, pendingReceipt, userId, randomUUID())).status,
+  ).toBe(409);
+  const refused = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(refused.seq).toBe(start.seq);
+  expect(refused.nodes).toEqual(start.nodes);
+  const connect = async (since = start.seq) => {
+    const upgrade = await mf.dispatchFetch("http://localhost/api/sync", {
+      headers: { cookie, origin: "http://localhost", upgrade: "websocket" },
+    });
+    expect(upgrade.status).toBe(101);
+    const socket = upgrade.webSocket!;
+    socket.accept();
+    const receive = () =>
+      new Promise<unknown>((resolve) =>
+        socket.addEventListener(
+          "message",
+          (e) => resolve(JSON.parse(String(e.data))),
+          { once: true },
+        ),
+      );
+    const hello = receive();
+    socket.send(
+      JSON.stringify({
+        type: "hello",
+        since,
+        numbered: true,
+        clientId: "reader",
+      }),
+    );
+    return { socket, receive, hello: await hello };
+  };
+  const online = await connect();
+  expect(online.hello).toMatchObject({ type: "resume", timeline, changes: [] });
+  const collapse = online.receive();
+  expect(
+    (await patch([{ id: nodeId, changes: { collapsed: true } }])).status,
+  ).toBe(200);
+  expect(await collapse).toMatchObject({ type: "change" });
+  const live = online.receive();
+  const applied = await patch(pending, pendingReceipt, userId);
+  expect(applied.status).toBe(200);
+  expect(await live).toMatchObject({
+    type: "change",
+    ops: [{ value: { id: nodeId, text: "Resumed" } }],
+  });
+  online.socket.close();
+  const storage = await mf.unsafeGetDurableObjectStorage(
+    "capture-test",
+    "UserOutlineDO",
+    { name: userId },
+  );
+  expect(
+    await storage.exec(
+      "SELECT seq FROM changelog WHERE ops LIKE '%Resumed%' OR ops LIKE '%Original content%'",
+    ),
+  ).toEqual([]);
+  await mf.unsafeEvictDurableObject("capture-test", "UserOutlineDO", {
+    name: userId,
+  });
+  const recent = await connect(start.seq + 1);
+  expect(recent.hello).toMatchObject({
+    type: "resume",
+    seq: start.seq + 2,
+    changes: [
+      {
+        seq: start.seq + 2,
+        ops: [
+          {
+            op: "update",
+            value: { id: nodeId, text: "Resumed", collapsed: true },
+          },
+        ],
+      },
+    ],
+  });
+  recent.socket.close();
+  // The same bullet changed twice. Its current row cannot stand in for the first edit.
+  const returning = await connect();
+  expect(returning.hello).toMatchObject({
+    type: "snapshot",
+    timeline,
+    seq: start.seq + 2,
+    nodes: expect.arrayContaining([
+      expect.objectContaining({ id: nodeId, text: "Resumed" }),
+    ]),
+  });
+  returning.socket.close();
+  const offline = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const restored = offline.nodes.find((node) => node.id === nodeId)!;
+  expect(restored.text).toBe("Resumed");
+  const queued = [
+    {
+      id: nodeId,
+      expectedText: restored.text,
+      changes: { text: "Offline", updatedAt: 123 },
+    },
+  ];
+  const queuedReceipt = { id: randomUUID(), since: offline.seq };
+  // The first legacy attempt finds no row. A peer restores the same ID before retry.
   await fixture("delete", { userId, nodeId });
   const missing = (await fixture<Inspection>("inspect", { userId })).snapshot;
   const receipt = { id: randomUUID(), since: missing.seq };
@@ -2508,12 +2731,717 @@ test("HTTP PATCH rejects an invalid batch without partial writes, then clears nu
   );
   const saved = (await fixture<Inspection>("inspect", { userId })).snapshot;
   expect(saved.nodes.find((node) => node.id === nodeId)?.completed).toBe(false);
+  const replaced = await connect(offline.seq);
+  expect(replaced.hello).toMatchObject({ type: "snapshot", seq: saved.seq });
+  replaced.socket.close();
+  expect(await (await patch(pending, pendingReceipt, userId)).json()).toEqual(
+    await applied.json(),
+  );
+  // Same ID and text, but this edit was never accepted before deletion.
+  expect((await patch(queued, queuedReceipt, userId)).status).toBe(409);
+  const unchanged = (await fixture<Inspection>("inspect", { userId })).snapshot;
+  expect(unchanged.seq).toBe(saved.seq);
+  expect(unchanged.nodes).toEqual(saved.nodes);
   await fixture("delete", { userId, nodeId });
   const deleted = (await fixture<Inspection>("inspect", { userId })).snapshot;
   expect(await (await restore()).json()).toEqual(ack);
   const retried = (await fixture<Inspection>("inspect", { userId })).snapshot;
   expect(retried.seq).toBe(deleted.seq);
   expect(retried.nodes).toEqual(deleted.nodes);
+
+  // While away, the reader missed the deletion and a different writer's
+  // replacement bullet plus an edit to its parent in the same commit.
+  const parent = deleted.nodes.find((n) => n.id === restored.parentId)!;
+  const inserted = { ...restored, id: randomUUID(), text: "New bullet" };
+  const edited = { ...parent, text: "Edited parent" };
+  const ops = [
+    { op: "insert", value: inserted },
+    { op: "update", value: edited },
+  ];
+  const mixed = await mf.dispatchFetch("http://localhost/api/nodes", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: "http://localhost",
+      cookie,
+    },
+    body: JSON.stringify({ ops, clientId: "writer" }),
+  });
+  expect(mixed.status).toBe(200);
+  const seq = deleted.seq + 1;
+  const replay = await connect(saved.seq);
+  replay.socket.close();
+  expect(replay.hello).toMatchObject({
+    type: "resume",
+    seq,
+    changes: [
+      { seq: deleted.seq, ops: [{ op: "delete", key: nodeId }] },
+      { seq, clientId: "writer", ops },
+    ],
+  });
+  const log = await mf.unsafeGetDurableObjectStorage(
+    "capture-test",
+    "UserOutlineDO",
+    { name: userId },
+  );
+  expect(
+    await log.exec(
+      "SELECT seq FROM changelog WHERE ops LIKE '%New bullet%' OR ops LIKE '%Edited parent%'",
+    ),
+  ).toEqual([]);
+  await log.exec("DELETE FROM changelog WHERE seq = ?", deleted.seq);
+  const gap = await connect(saved.seq);
+  gap.socket.close();
+  expect(gap.hello).toMatchObject({ type: "snapshot", seq });
+
+  // Older membership-only frames could silently omit the parent edit.
+  for (const evidence of [
+    JSON.stringify([{ op: "insert", value: { id: inserted.id } }]),
+    JSON.stringify([{ v: 2, op: "insert", value: { id: nodeId } }]),
+    JSON.stringify([{ v: 2, op: "delete", key: inserted.id }]),
+    JSON.stringify([{ v: 2, op: "delete", key: "x".repeat(128 * 1024) }]),
+    JSON.stringify(
+      Array.from({ length: 501 }, (_, i) => ({
+        v: 2,
+        op: "delete",
+        key: String(i),
+      })),
+    ),
+    "[]",
+    "invalid",
+  ]) {
+    await log.exec("UPDATE changelog SET ops = ? WHERE seq = ?", evidence, seq);
+    const fallback = await connect(deleted.seq);
+    fallback.socket.close();
+    expect(fallback.hello).toMatchObject({
+      type: "snapshot",
+      seq,
+      nodes: expect.arrayContaining([expect.objectContaining(edited)]),
+    });
+  }
+});
+
+test("stored actions append against live siblings, preserve peer edits and reject replaced identities", async () => {
+  const { userId, cookie, timeline } = await localSession();
+  const snapshot = async () =>
+    (await fixture<Inspection>("inspect", { userId })).snapshot;
+  const post = (
+    body: typeof NodesPostBody.Type | typeof StoredActionBody.Type,
+    account?: string,
+  ) => {
+    const headers: HeadersInit = {
+      cookie,
+      origin: "http://localhost",
+      "content-type": "application/json",
+    };
+    if (account) headers["x-dotflowy-account"] = account;
+    return mf.dispatchFetch("http://localhost/api/nodes", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  };
+  const intent = (
+    since: number,
+    storedAction: (typeof StoredActionBody.Type)["storedAction"],
+  ) => ({
+    timeline,
+    clientId: "offline",
+    receipt: { id: randomUUID(), since },
+    storedAction,
+  });
+  const send = (body: typeof StoredActionBody.Type) => post(body, userId);
+  const start = await snapshot();
+  const parentId = randomUUID();
+  const home = intent(start.seq, {
+    kind: "create",
+    nodeId: parentId,
+    parentId: null,
+    text: "",
+  });
+  expect((await post(home)).status).toBe(400);
+  expect((await post(home, randomUUID())).status).toBe(412);
+  expect((await send({ ...home, timeline: randomUUID() })).status).toBe(409);
+  expect((await post({ ops: [] }, userId)).status).toBe(400);
+  expect(await (await send(home)).json()).toEqual({ seq: start.seq + 1 });
+  const parent = (await snapshot()).nodes.find((n) => n.id === parentId)!;
+  const refresh = async (epoch: string) => {
+    const response = await mf.dispatchFetch("http://localhost/api/nodes", {
+      headers: {
+        cookie,
+        "x-dotflowy-account": userId,
+        "x-dotflowy-since": String(start.seq),
+        "x-dotflowy-timeline": epoch,
+      },
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  expect(await refresh(timeline)).toEqual({
+    timeline,
+    seq: start.seq + 1,
+    changes: [
+      {
+        seq: start.seq + 1,
+        clientId: "offline",
+        createdBy: home.receipt.id,
+        ops: [{ op: "insert", value: parent }],
+      },
+    ],
+  });
+  expect(await refresh(randomUUID())).toMatchObject({
+    timeline,
+    nodes: expect.arrayContaining([parent]),
+  });
+  expect(parent).toMatchObject({
+    text: "",
+    isTask: false,
+    origin: null,
+    parentId: null,
+  });
+  // These edits all started at the same offline cursor. Only the exact
+  // creation, not a matching ID, can authorize attaching the child.
+  const nested = intent(start.seq, {
+    kind: "create",
+    nodeId: randomUUID(),
+    parentId,
+    text: "Itinerary",
+  });
+  const dependsOn = (receiptId: string, id = randomUUID()) => ({
+    ...nested,
+    receipt: {
+      ...nested.receipt,
+      id,
+      creates: [{ nodeId: parentId, receiptId }],
+    },
+  });
+  expect((await send(nested)).status).toBe(409);
+  expect((await send(dependsOn(randomUUID()))).status).toBe(409);
+  const child = dependsOn(home.receipt.id);
+  expect(await (await send(child)).json()).toEqual({ seq: start.seq + 2 });
+  expect((await send(dependsOn(randomUUID(), child.receipt.id))).status).toBe(
+    409,
+  );
+  const childId = child.storedAction.nodeId;
+  const rename = (receiptId: string) =>
+    mf.dispatchFetch("http://localhost/api/nodes", {
+      method: "PATCH",
+      headers: {
+        cookie,
+        origin: "http://localhost",
+        "content-type": "application/json",
+        "x-dotflowy-account": userId,
+      },
+      body: JSON.stringify({
+        timeline,
+        receipt: {
+          id: randomUUID(),
+          since: start.seq,
+          creates: [{ nodeId: childId, receiptId }],
+        },
+        storedText: {
+          id: childId,
+          expectedText: "Itinerary",
+          changes: { text: "Day one", updatedAt: 100 },
+        },
+      }),
+    });
+  expect((await rename(home.receipt.id)).status).toBe(409);
+  expect((await rename(child.receipt.id)).status).toBe(200);
+  const itinerary = (await snapshot()).nodes.find((n) => n.id === childId)!;
+  expect(itinerary).toMatchObject({ parentId, text: "Day one" });
+  expect(
+    (
+      await post({
+        ops: [
+          { op: "delete", key: childId },
+          { op: "insert", value: itinerary },
+        ],
+      })
+    ).status,
+  ).toBe(200);
+  expect((await rename(child.receipt.id)).status).toBe(409);
+  expect((await post({ ops: [{ op: "delete", key: childId }] })).status).toBe(
+    200,
+  );
+  const task = createNode({
+    id: randomUUID(),
+    isTask: true,
+    text: "Camera",
+    prevSiblingId: parentId,
+  });
+  const follower = createNode({
+    id: randomUUID(),
+    prevSiblingId: task.id,
+    text: "Film rolls",
+  });
+  expect((await post({ nodes: [task, follower] })).status).toBe(200);
+  const base = (await snapshot()).seq;
+  const nodeId = randomUUID();
+  const add = intent(base, {
+    kind: "create",
+    nodeId,
+    parentId,
+    text: "Ticket",
+  });
+  const move = intent(base, {
+    kind: "move",
+    nodeId: task.id,
+    fromParentId: null,
+    parentId,
+  });
+  const complete = intent(base, {
+    kind: "complete",
+    nodeId: task.id,
+    expectedCompleted: false,
+    completed: true,
+  });
+  const peer = createNode({ id: randomUUID(), parentId });
+  const renamed = { ...task, text: "Camera + batteries" };
+  expect((await post({ nodes: [renamed, peer] })).status).toBe(200);
+  const [first, duplicate] = await Promise.all([
+    send(add),
+    send({ ...add, clientId: "second-tab" }),
+  ]);
+  expect(await first.json()).toEqual({ seq: base + 2 });
+  expect(await duplicate.json()).toEqual({ seq: base + 2 });
+  expect(await (await send(move)).json()).toEqual({ seq: base + 3 });
+  expect(await (await send(complete)).json()).toEqual({ seq: base + 4 });
+  const saved = await snapshot();
+  assertSiblingChains(saved.nodes);
+  expect(saved.nodes.find((n) => n.id === nodeId)).toMatchObject({
+    text: "Ticket",
+    parentId,
+    prevSiblingId: peer.id,
+  });
+  expect(saved.nodes.find((n) => n.id === task.id)).toMatchObject({
+    text: renamed.text,
+    parentId,
+    prevSiblingId: nodeId,
+    completed: true,
+  });
+  expect(saved.nodes.find((n) => n.id === follower.id)?.prevSiblingId).toBe(
+    parentId,
+  );
+
+  // Peer undoes the move and completion, then deletes the creation. Losing
+  // every HTTP reply and restarting the DO must not undo that peer's work.
+  expect(
+    (
+      await post({
+        ops: [
+          { op: "update", value: renamed },
+          { op: "update", value: follower },
+          { op: "delete", key: nodeId },
+        ],
+      })
+    ).status,
+  ).toBe(200);
+  await mf.unsafeEvictDurableObject("capture-test", "UserOutlineDO", {
+    name: userId,
+  });
+  expect(await (await send(add)).json()).toEqual({ seq: base + 2 });
+  expect(await (await send(move)).json()).toEqual({ seq: base + 3 });
+  expect(await (await send(complete)).json()).toEqual({ seq: base + 4 });
+  expect(
+    (
+      await send({
+        ...add,
+        storedAction: { kind: "create", nodeId, parentId, text: "Different" },
+      })
+    ).status,
+  ).toBe(409);
+  const undone = await snapshot();
+  expect(undone.seq).toBe(saved.seq + 1);
+  expect(undone.nodes.some((n) => n.id === nodeId)).toBe(false);
+  expect(undone.nodes.find((n) => n.id === task.id)).toEqual(renamed);
+  assertSiblingChains(undone.nodes);
+
+  const replace = (value: Node) =>
+    post({
+      ops: [
+        { op: "delete", key: value.id },
+        { op: "insert", value },
+      ],
+    });
+  expect((await replace(parent)).status).toBe(200);
+  expect((await send(intent(undone.seq, add.storedAction))).status).toBe(409);
+  expect((await send(intent(undone.seq, move.storedAction))).status).toBe(409);
+  expect((await replace(renamed)).status).toBe(200);
+  expect((await send(intent(undone.seq, complete.storedAction))).status).toBe(
+    409,
+  );
+  expect((await send(intent(undone.seq + 1, move.storedAction))).status).toBe(
+    409,
+  );
+  expect(
+    (
+      await post({
+        ops: [{ op: "update", value: { ...parent, locked: true } }],
+      })
+    ).status,
+  ).toBe(200);
+  const locked = await snapshot();
+  expect(locked.seq).toBe(undone.seq + 3);
+  expect((await send(intent(locked.seq, add.storedAction))).status).toBe(423);
+  const storage = await mf.unsafeGetDurableObjectStorage(
+    "capture-test",
+    "UserOutlineDO",
+    { name: userId },
+  );
+  await storage.exec("DELETE FROM changelog WHERE seq <= ?", base + 2);
+  // No receipt and no continuous evidence: even an otherwise valid Home append must wait.
+  const append = {
+    kind: "create",
+    nodeId,
+    parentId: null,
+    text: "Fresh",
+  } as const;
+  expect((await send(intent(base, append))).status).toBe(409);
+  await storage.exec(
+    `WITH RECURSIVE pad(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM pad WHERE n < ?)
+    INSERT INTO nodes (id, parentId, prevSiblingId, text, createdAt, updatedAt)
+    SELECT 'pad-' || n, ?, CASE WHEN n > 1 THEN 'pad-' || (n-1) END, '', 1, 1 FROM pad`,
+    FREE_NODE_LIMIT - locked.nodes.length,
+    follower.id,
+  );
+  const split = intent(locked.seq, {
+    kind: "split",
+    nodeId: randomUUID(),
+    sourceId: follower.id,
+    parentId: null,
+    followerId: null,
+    leftText: "Film ",
+    text: "rolls",
+  });
+  try {
+    const capped = await send(intent(locked.seq, append));
+    expect(capped.status).toBe(403);
+    expect(await capped.json()).toMatchObject({ error: "node_limit" });
+    expect((await send(split)).status).toBe(403);
+  } finally {
+    await storage.exec("DELETE FROM nodes WHERE id GLOB 'pad-*'");
+  }
+  // A delayed delivery cannot resurrect either half after the user discards
+  // the refused split. A deliberate new attempt has a new receipt.
+  await mf.unsafeEvictDurableObject("capture-test", "UserOutlineDO", {
+    name: userId,
+  });
+  expect((await send({ ...split, clientId: "second-tab" })).status).toBe(403);
+  expect((await snapshot()).seq).toBe(locked.seq);
+  const freshSplit = intent(locked.seq, split.storedAction);
+  expect(await (await send(freshSplit)).json()).toEqual({
+    seq: locked.seq + 1,
+  });
+  expect(await (await send(freshSplit)).json()).toEqual({
+    seq: locked.seq + 1,
+  });
+  const afterSplit = await snapshot();
+  assertSiblingChains(afterSplit.nodes);
+  expect(afterSplit.nodes.find((n) => n.id === follower.id)?.text).toBe(
+    "Film ",
+  );
+  expect(
+    afterSplit.nodes.find((n) => n.id === split.storedAction.nodeId),
+  ).toMatchObject({ prevSiblingId: follower.id, text: "rolls" });
+
+  // A day is editable content, unlike the protected week that contains it.
+  const daily = await fixture<CaptureResult>("capture", {
+    userId,
+    attemptId: randomUUID(),
+    date: "2026-11-08",
+    text: "Sunday",
+  });
+  if ("error" in daily) throw new Error(daily.error);
+  const calendar = await snapshot();
+  const day = calendar.nodes.find((n) => n.id === daily.receipt.dailyNoteId)!;
+  expect(
+    (await send(intent(calendar.seq, { ...append, parentId: day.parentId })))
+      .status,
+  ).toBe(409);
+  expect(
+    (await send(intent(calendar.seq, { ...append, parentId: day.id }))).status,
+  ).toBe(200);
+
+  const a = createNode({
+    id: randomUUID(),
+    parentId: day.id,
+    prevSiblingId: nodeId,
+  });
+  const b = createNode({
+    id: randomUUID(),
+    parentId: day.id,
+    prevSiblingId: a.id,
+  });
+  const c = createNode({
+    id: randomUUID(),
+    parentId: day.id,
+    prevSiblingId: b.id,
+  });
+  const d = createNode({
+    id: randomUUID(),
+    parentId: day.id,
+    prevSiblingId: c.id,
+  });
+  expect((await post({ nodes: [a, b, c, d] })).status).toBe(200);
+  const reorder = {
+    kind: "reorder",
+    nodeId: b.id,
+    parentId: day.id,
+    fromPrevSiblingId: a.id,
+    prevSiblingId: c.id,
+  } as const;
+  const before = (await snapshot()).seq;
+  expect((await replace(a)).status).toBe(200);
+  expect((await send(intent(before, reorder))).status).toBe(409);
+  expect((await replace(c)).status).toBe(200);
+  expect((await send(intent(before + 1, reorder))).status).toBe(409);
+  const pending = intent(before + 2, reorder);
+  expect((await post({ nodes: [{ ...d, text: "Peer rename" }] })).status).toBe(
+    200,
+  );
+  expect(await (await send(pending)).json()).toEqual({ seq: before + 4 });
+  expect(await (await send(pending)).json()).toEqual({ seq: before + 4 });
+  expect((await send(intent(before + 2, reorder))).status).toBe(409);
+  const reordered = await snapshot();
+  expect(reordered.seq).toBe(before + 4);
+  assertSiblingChains(reordered.nodes);
+  expect(reordered.nodes.find((n) => n.id === c.id)?.prevSiblingId).toBe(a.id);
+  expect(reordered.nodes.find((n) => n.id === b.id)?.prevSiblingId).toBe(c.id);
+  expect(reordered.nodes.find((n) => n.id === d.id)).toMatchObject({
+    prevSiblingId: b.id,
+    text: "Peer rename",
+  });
+});
+
+test("local version history pages one live bullet and restores only a reviewed, eligible image", async () => {
+  const { cookie, userId, timeline } = await localSession();
+  const other = await connectionAccount();
+  const session = async (cookie: string) => {
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/auth/get-session",
+      {
+        headers: { cookie, "x-dotflowy-account": userId },
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    return response.json();
+  };
+  expect(await session(cookie)).toMatchObject({
+    user: { id: userId },
+    recovery: true,
+  });
+  expect(await session(other.cookie)).not.toHaveProperty("recovery");
+  expect(await session("")).toBeNull();
+  const capture = await fixture<CaptureResult>("capture", {
+    userId,
+    attemptId: randomUUID(),
+    date: "2028-01-11",
+    text: "- start",
+  });
+  if ("error" in capture) throw new Error(capture.error);
+  const { nodeId, dailyNoteId } = capture.receipt;
+  const origin = "http://localhost";
+  // dispatchFetch rewrites the host to Miniflare's local port. Use the
+  // Worker binding to exercise rejection of a non-loopback request URL.
+  const headers = {
+    cookie,
+    origin,
+    "content-type": "application/json",
+    "x-dotflowy-expected-account": userId,
+  };
+  const worker = await mf.getWorker("capture-test");
+  const external = await worker.fetch(
+    "https://example.test/api/version-history",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ nodeId }),
+    },
+  );
+  expect(external.status).toBe(404);
+  expect(external.headers.get("cache-control")).toBe("private, no-store");
+  const request = async (
+    body:
+      | typeof VersionHistoryBody.Type
+      | (Omit<typeof RestoreVersionBody.Type, "side"> & {
+          side: string;
+          text?: string;
+        }),
+    status = 200,
+    overrides: Record<string, string> = {},
+  ) => {
+    const path = "side" in body ? "/restore" : "";
+    const response = await mf.dispatchFetch(
+      `${origin}/api/version-history${path}`,
+      {
+        method: "POST",
+        headers: { ...headers, ...overrides },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    return response.json();
+  };
+  const read = async (cursor?: (typeof VersionHistoryBody.Type)["cursor"]) =>
+    Schema.decodeUnknownSync(VersionHistoryPageSchema)(
+      await request({ nodeId, cursor }),
+    );
+  const write = async (
+    method: string,
+    body:
+      | typeof NodesPostBody.Type
+      | typeof NodesPatchBody.Type
+      | typeof NodesDeleteBody.Type
+      | typeof KvUpsertBody.Type,
+    path = "nodes",
+  ) => {
+    const response = await mf.dispatchFetch(`${origin}/api/${path}`, {
+      method,
+      headers,
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+  };
+  const patch = (id: string, changes: Partial<Node>) =>
+    write("PATCH", { updates: [{ id, changes }] });
+  await request({ nodeId }, 401, { cookie: "" });
+  await request({ nodeId }, 412, { "x-dotflowy-expected-account": "" });
+  await request({ nodeId }, 404, {
+    cookie: other.cookie,
+    "x-dotflowy-expected-account": other.userId,
+  });
+  await request({ nodeId }, 404, { authorization: "Bearer not-a-session" });
+  await request({ nodeId }, 404, { origin: "https://example.test" });
+
+  await write("PATCH", {
+    updates: Array.from({ length: 25 }, (_, i) => ({
+      id: nodeId,
+      changes: { text: String(i + 1) },
+    })),
+  });
+  const first = await read();
+  expect(first).toMatchObject({ currentText: "25", timeline });
+  if (!first.nextCursor) throw new Error("Expected an older history page");
+  expect(first.nextCursor).toEqual({
+    nodeId,
+    timeline,
+    seq: first.seq,
+    opIndex: 0,
+  });
+  const second = await read(first.nextCursor);
+  expect(second.nextCursor).toBeNull();
+  expect([...first.revisions, ...second.revisions].map((r) => r.after)).toEqual(
+    [...Array.from({ length: 25 }, (_, i) => String(25 - i)), "start"],
+  );
+  for (const wrong of [
+    { timeline: randomUUID() },
+    { nodeId: dailyNoteId },
+    { opIndex: 99 },
+  ]) {
+    await request({ nodeId, cursor: { ...first.nextCursor, ...wrong } }, 409);
+  }
+
+  const review = {
+    nodeId,
+    timeline,
+    expectedSeq: first.seq,
+    seq: first.seq,
+    opIndex: 8,
+    side: "before",
+  };
+  await request(review, 412, { cookie: other.cookie });
+  await request({ ...review, side: "text" }, 400);
+  await request({ ...review, timeline: randomUUID() }, 409);
+  await patch(dailyNoteId, { locked: true });
+  await request(review, 409);
+  await request({ ...review, expectedSeq: first.seq + 1 }, 423);
+  await patch(dailyNoteId, { locked: false });
+  const fresh = { ...review, expectedSeq: first.seq + 2 };
+  expect(await request({ ...fresh, text: "not the chosen image" })).toEqual({
+    seq: first.seq + 3,
+  });
+  await request(fresh, 409);
+  const restored = await read();
+  expect(restored.currentText).toBe("8");
+  expect(restored.revisions[0]).toMatchObject({
+    channel: "history-restore",
+    before: "25",
+    after: "8",
+  });
+
+  await patch(nodeId, { text: "||private||" });
+  await request({ nodeId }, 404);
+  await patch(nodeId, { mirrorOf: dailyNoteId, text: "hidden mirror" });
+  await request({ nodeId }, 404);
+  await patch(nodeId, { mirrorOf: null, text: "visible" });
+  const visible = await read();
+  expect(JSON.stringify(await request({ nodeId }))).not.toMatch(
+    /private|hidden mirror/,
+  );
+  for (const seq of [restored.seq + 1, restored.seq + 2]) {
+    await request(
+      { ...review, expectedSeq: visible.seq, seq, opIndex: 0, side: "after" },
+      404,
+    );
+  }
+  await write("DELETE", { ids: [nodeId] });
+  await request({ nodeId }, 404);
+  await write("POST", {
+    nodes: [
+      createNode({ id: nodeId, text: "second life", parentId: dailyNoteId }),
+    ],
+  });
+  // Hiding and revealing the same words isn't a new text version.
+  await patch(nodeId, { isTask: true });
+  await patch(nodeId, { isTask: false });
+  const reborn = await read();
+  expect(reborn.nextCursor).toBeNull();
+  expect(reborn.revisions.map((r) => [r.before, r.after])).toEqual([
+    [null, "second life"],
+  ]);
+  await request({ ...review, expectedSeq: reborn.seq }, 409);
+  await request({ nodeId, cursor: first.nextCursor }, 409);
+
+  // Identical account and client metadata do not prove the same session.
+  const peer = await localSession();
+  await patch(nodeId, { text: "r" });
+  await patch(nodeId, { text: "re" });
+  const peerWrite = await mf.dispatchFetch(`${origin}/api/nodes`, {
+    method: "PATCH",
+    headers: { ...headers, cookie: peer.cookie },
+    body: JSON.stringify({
+      updates: [{ id: nodeId, changes: { text: "peer" } }],
+    }),
+  });
+  expect(peerWrite.status).toBe(200);
+  await patch(nodeId, { text: "renamed" });
+  const renamed = await read();
+  expect(renamed.revisions.map((r) => [r.after, r.typingStart])).toEqual([
+    ["renamed", reborn.seq + 4],
+    ["peer", reborn.seq + 3],
+    ["re", reborn.seq + 1],
+    ["r", reborn.seq + 1],
+    ["second life", undefined],
+  ]);
+
+  // A newly protected scaffold has no outline seq bump. Restore must recheck
+  // daily-index even with an otherwise perfectly current review.
+  await write(
+    "POST",
+    { rows: [{ key: "2032", value: { key: "2032", nodeId } }] },
+    "kv?collection=daily-index",
+  );
+  await request({ nodeId }, 404);
+  await request(
+    { ...review, expectedSeq: renamed.seq, seq: renamed.seq, opIndex: 0 },
+    404,
+  );
+  const { snapshot } = await fixture<Inspection>("inspect", { userId });
+  expect(snapshot.seq).toBe(renamed.seq);
+  expect(snapshot.nodes.find((n) => n.id === nodeId)?.text).toBe("renamed");
 });
 
 test("feedback widget config requires the pinned real session, not email, admin status or a claimed identity", async () => {
@@ -3156,8 +4084,115 @@ async function connectionAccount() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
-  return { userId, cookie, manage };
+  return { userId, cookie, password, manage };
 }
+
+test.each(["sign-out", "delete-user"])(
+  "%s only acts on the account reviewed before device cleanup",
+  async (action) => {
+    const { userId, cookie, password } = await connectionAccount();
+    // Even a password valid for the new cookie must not authorize deletion.
+    const submit = (expected: string) =>
+      mf.dispatchFetch(`http://localhost/api/auth/${action}`, {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: "http://localhost",
+          "content-type": "application/json",
+          "x-dotflowy-expected-account": expected,
+        },
+        body: JSON.stringify(action === "delete-user" ? { password } : {}),
+      });
+    const session = () =>
+      mf.dispatchFetch("http://localhost/api/account-capabilities", {
+        headers: { cookie },
+      });
+    const refused = await submit(localTextUser);
+    expect(refused.status).toBe(412);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    expect((await session()).status).toBe(200);
+    expect((await submit(userId)).status).toBe(200);
+    expect((await session()).status).toBe(401);
+    const db = await mf.getD1Database("DB");
+    const user = await db
+      .prepare('SELECT id FROM "user" WHERE id=?')
+      .bind(userId)
+      .first();
+    expect(user).toEqual(action === "delete-user" ? null : { id: userId });
+  },
+);
+
+test("only an unenrolled recovery read gives a definitive refusal, not a replay", async () => {
+  const { userId, cookie } = await connectionAccount();
+  const recovery = (method: string, account = userId) =>
+    mf.dispatchFetch("http://localhost/api/nodes", {
+      method,
+      headers: {
+        cookie,
+        origin: "http://localhost",
+        "content-type": "application/json",
+        "x-dotflowy-account": account,
+      },
+    });
+  expect((await recovery("GET", localTextUser)).status).toBe(412);
+  expect((await recovery("PATCH")).status).toBe(503);
+  expect((await recovery("POST")).status).toBe(503);
+  expect((await recovery("GET")).status).toBe(403);
+});
+
+test("ordinary node requests bind to the reviewed account even after a cookie switch", async () => {
+  const { userId, cookie } = await connectionAccount();
+  const snapshot = async (id: string) =>
+    (await fixture<Inspection>("inspect", { userId: id })).snapshot;
+  const reviewed = await snapshot(localTextUser);
+  const before = await snapshot(userId);
+  const value = createNode({ id: randomUUID(), text: "private draft" });
+  const send = (
+    expected: string,
+    method: string,
+    body?:
+      | typeof NodesPostBody.Type
+      | typeof NodesPatchBody.Type
+      | typeof NodesDeleteBody.Type,
+  ) =>
+    mf.dispatchFetch("http://localhost/api/nodes", {
+      method,
+      headers: {
+        cookie,
+        origin: "http://localhost",
+        "content-type": "application/json",
+        "x-dotflowy-expected-account": expected,
+      },
+      body: JSON.stringify(body),
+    });
+  const batch: typeof NodesPostBody.Type = {
+    ops: [{ op: "insert", value }],
+    expectedSeq: before.seq,
+  };
+  expect((await send(localTextUser, "POST", batch)).status).toBe(412);
+  expect((await snapshot(userId)).nodes).toEqual(before.nodes);
+  // Ordinary drafts don't require enrollment in local editing.
+  expect(await (await send(userId, "POST", batch)).json()).toEqual({
+    seq: before.seq + 1,
+  });
+  const patch = { updates: [{ id: value.id, changes: { text: "private" } }] };
+  expect((await send(localTextUser, "PATCH", patch)).status).toBe(412);
+  expect(
+    (await send(localTextUser, "DELETE", { ids: [value.id] })).status,
+  ).toBe(412);
+  expect((await send(localTextUser, "GET")).status).toBe(412);
+  const sync = (expected: string) =>
+    mf.dispatchFetch(`http://localhost/api/sync?expectedAccount=${expected}`, {
+      headers: { cookie, origin: "http://localhost", upgrade: "websocket" },
+    });
+  expect((await sync(localTextUser)).status).toBe(412);
+  const connected = await sync(userId);
+  expect(connected.status).toBe(101);
+  connected.webSocket!.accept();
+  connected.webSocket!.close();
+  expect((await snapshot(userId)).nodes).toContainEqual(value);
+  expect((await snapshot(localTextUser)).nodes).toEqual(reviewed.nodes);
+});
 
 test("Voicenotes imports summaries and Main Points once per creation without enriching links", async () => {
   const { userId, manage } = await connectionAccount();

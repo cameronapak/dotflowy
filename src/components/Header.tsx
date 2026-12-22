@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useContext, type ReactNode } from "react";
 
 import type { PluginContext } from "../plugins/types";
 
+import { offlineShell } from "../data/offline-shell";
 import { embedded } from "../data/outline-api";
 import { useIsMobile } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
@@ -73,8 +74,8 @@ export function Header({
                 ))}
               <FindButton />
               <HeaderViewMenu actionNodeId={actionNodeId} />
-              {/* The ChatGPT frame's session reaches only the outline. */}
-              {!embedded && <HeaderAppMenu />}
+              {/* Neither the frame nor the offline copy has an app session. */}
+              {!embedded && !offlineShell && <HeaderAppMenu />}
             </div>
           </div>
         </header>

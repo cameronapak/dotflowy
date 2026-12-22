@@ -32,6 +32,7 @@ import {
 import * as Sentry from "@sentry/cloudflare";
 import { Data, Effect, Schema } from "effect";
 
+import type { VersionHistoryPage } from "../src/data/version-history-schema";
 import type { AfterTextWrite } from "./mcp-tools";
 import type { KvClaim, WeekStartMigrationResult } from "./outline-do";
 import type { Node } from "./wire";
@@ -72,6 +73,7 @@ import { withFramePolicy } from "./frame-policy";
 import {
   OWNER_DO_ID,
   isPlausibleEmail,
+  isRecoveryOrigin,
   isSignupOpen,
   normalizeEmail,
   resolveUserId,
@@ -81,6 +83,7 @@ import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
 import { chatgptPath, mcpPaths } from "./mcp-paths";
 import { handleMcpAuthRequest } from "./mcp-provider";
 import { acknowledgeWelcome, readMembership } from "./membership";
+import { versionText } from "./node-history";
 import { legacyNumberedNode } from "./numbered-compat";
 import { UserOutlineDO as BaseUserOutlineDO } from "./outline-do";
 import { embedSession, issueTicket, redeemTicket } from "./outline-embed";
@@ -112,6 +115,10 @@ import {
   NodesDeleteBody,
   NodesPatchBody,
   NodesPostBody,
+  RestoreVersionBody,
+  StoredActionBody,
+  StoredTextBody,
+  VersionHistoryBody,
   WeekStartPostBody,
 } from "./wire";
 
@@ -432,12 +439,92 @@ function decodeBody<S extends Schema.Top>(
   });
 }
 
+const historyPaths = ["/api/version-history", "/api/version-history/restore"];
+
+const handleVersionHistory = Effect.fn("Worker.versionHistory")(function* (
+  request: Request,
+  url: URL,
+  env: Env,
+  account: string | undefined,
+) {
+  if (
+    !env.NODE_HISTORY_USER_ID ||
+    !isRecoveryOrigin(url.origin, env.BETTER_AUTH_URL) ||
+    request.method !== "POST" ||
+    request.headers.has("authorization") ||
+    request.headers.get("origin") !== env.BETTER_AUTH_URL ||
+    request.headers.get("content-type")?.split(";")[0]?.trim() !==
+      "application/json"
+  )
+    return json({ error: "not found" }, 404);
+  if (!account) return json({ error: "unauthorized" }, 401);
+  if (request.headers.get("x-dotflowy-expected-account") !== account)
+    return json({ error: "account changed" }, 412);
+  if (account !== env.NODE_HISTORY_USER_ID)
+    return json({ error: "not found" }, 404);
+
+  const stub = env.USER_OUTLINE.get(
+    env.USER_OUTLINE.idFromName(resolveUserId(account, env)),
+  );
+  if (url.pathname === "/api/version-history/restore") {
+    const review = yield* decodeBody(request, RestoreVersionBody);
+    const seq = yield* Effect.promise(async () =>
+      stub.restoreNodeText(review, "live"),
+    );
+    if (seq === "stale") return yield* new StaleOutlineWrite();
+    if (seq === "locked") return yield* new NodeLocked();
+    if (seq === "unavailable") return json({ error: "not found" }, 404);
+    return json({ seq });
+  }
+
+  const { nodeId, cursor } = yield* decodeBody(request, VersionHistoryBody);
+  const page = yield* Effect.promise(async () =>
+    stub.nodeHistory(nodeId, cursor, "live"),
+  );
+  if (!page || page.currentText === null) {
+    if (cursor) return yield* new StaleOutlineWrite();
+    return json({ error: "not found" }, 404);
+  }
+  // Project each side separately. Never send raw node images, unrelated IDs,
+  // provenance, or the hidden text on either side of a kind change.
+  return json({
+    timeline: page.timeline,
+    seq: page.seq,
+    currentText: page.currentText,
+    revisions: page.revisions
+      // Hiding an unchanged side must not credit a kind change for the text.
+      .filter(({ before, after }) => before?.text !== after?.text)
+      .map(
+        ({
+          seq,
+          opIndex,
+          recordedAt,
+          channel,
+          typingStart,
+          before,
+          after,
+        }) => ({
+          seq,
+          opIndex,
+          recordedAt,
+          channel,
+          ...(typingStart !== null && { typingStart }),
+          before: versionText(before),
+          after: versionText(after),
+        }),
+      )
+      .filter(({ before, after }) => before !== null || after !== null),
+    nextCursor: page.nextCursor,
+  } satisfies VersionHistoryPage);
+});
+
 function handleNodes(
   request: Request,
   stub: DurableObjectStub<UserOutlineDO>,
   env: Env,
   billingUserId: string,
   scope: ScopeCan,
+  editingSession?: string,
 ): Effect.Effect<
   Response,
   | BadRequest
@@ -449,12 +536,80 @@ function handleNodes(
   return Effect.gen(function* () {
     const supportsNumbered =
       request.headers.get("x-dotflowy-numbered") === "true";
+    // Bind ordinary requests to the original session without selecting the
+    // separate recovery protocol. Neither header chooses the outline.
+    const expected = request.headers.get("x-dotflowy-expected-account");
+    if (expected !== null && expected !== billingUserId)
+      return json({ error: "account changed" }, 412);
+    const account = request.headers.get("x-dotflowy-account");
+    const timeline = request.headers.get("x-dotflowy-timeline") ?? undefined;
+    if (request.method !== "GET" && timeline !== undefined) {
+      if (expected === null) return json({ error: "account changed" }, 412);
+      if (
+        account !== null ||
+        !Schema.is(StoredTextBody.fields.timeline)(timeline)
+      )
+        return yield* new BadRequest({ reason: "invalid live timeline" });
+    }
+    if (account !== null) {
+      if (account !== billingUserId)
+        return json({ error: "account changed" }, 412);
+      const url = new URL(request.url);
+      if (
+        url.pathname !== "/api/nodes" ||
+        !isRecoveryOrigin(url.origin, env.BETTER_AUTH_URL) ||
+        request.headers.has("authorization") ||
+        ((request.headers.has("origin") ||
+          (url.protocol === "https:" && request.method !== "GET")) &&
+          request.headers.get("origin") !== env.BETTER_AUTH_URL)
+      )
+        return json({ error: "local editing paused" }, 503);
+      // Delivery can be paused, but it cannot enroll a second account.
+      // Only a read may signal fallback. Queued writes must stay pending.
+      if (
+        env.NODE_HISTORY_USER_ID !== account ||
+        env.LOCAL_TEXT_USER_ID !== account
+      )
+        return json(
+          { error: "local editing paused" },
+          request.method === "GET" ? 403 : 503,
+        );
+    }
     switch (request.method) {
       case "GET": {
+        if (account !== null) {
+          const since = request.headers.get("x-dotflowy-since");
+          const base = yield* Effect.promise(async () =>
+            stub.recoverySnapshot(
+              timeline,
+              since !== null && /^\d{1,15}$/.test(since)
+                ? Number(since)
+                : undefined,
+            ),
+          );
+          return json(base, 200, { "cache-control": "private, no-store" });
+        }
         const nodes = yield* Effect.promise(() => stub.getNodes());
         return json(supportsNumbered ? nodes : nodes.map(legacyNumberedNode));
       }
       case "POST": {
+        if (account !== null) {
+          const body = yield* decodeBody(request, StoredActionBody);
+          const limit =
+            body.storedAction.kind === "create" ||
+            body.storedAction.kind === "split"
+              ? nodeLimitForPlan(
+                  yield* Effect.promise(() => getPlan(billingUserId, env)),
+                )
+              : null;
+          const seq = yield* Effect.promise(async () =>
+            stub.applyStoredAction(body, limit),
+          );
+          if (seq === "stale") return yield* new StaleOutlineWrite();
+          if (seq === "locked") return yield* new NodeLocked();
+          if (seq === null) return yield* new NodeLimitExceeded();
+          return json({ seq });
+        }
         const { ops, nodes, clientId, expectedSeq, baseSeq, batchId } =
           yield* decodeBody(request, NodesPostBody);
         // Atomic-batch path: a single structural mutation arrives as a list of
@@ -481,21 +636,18 @@ function handleNodes(
                 yield* Effect.promise(() => getPlan(billingUserId, env)),
               )
             : null;
-          const seq = yield* Effect.promise(
-            () =>
-              // Cloudflare's RPC mapped type distributes a Promise over this
-              // scalar union; normalize it back to the method's actual promise.
-              // SAFETY: this is the declared return union of applyBatchGated.
-              stub.applyBatchGated(
-                ops,
-                limit,
-                clientId,
-                expectedSeq,
-                scope("outline.lock"),
-                supportsNumbered,
-                baseSeq,
-                batchId,
-              ) as Promise<number | null | "stale" | "locked" | "upgrade">,
+          const seq = yield* Effect.promise(async () =>
+            stub.liveBatch(
+              timeline,
+              ops,
+              limit,
+              clientId,
+              expectedSeq,
+              scope("outline.lock"),
+              supportsNumbered,
+              baseSeq,
+              batchId,
+            ),
           );
           if (seq === "upgrade")
             return yield* Effect.fail(new ClientUpgradeRequired());
@@ -512,16 +664,10 @@ function handleNodes(
           const limit = nodeLimitForPlan(
             yield* Effect.promise(() => getPlan(billingUserId, env)),
           );
-          const applied = yield* Effect.promise(
-            // SAFETY: the generated RPC stub type predates this method's new locked sentinel; the deployed method returns this declared union.
-            () =>
-              stub.upsertNodesGated(
-                nodes,
-                limit,
-                clientId,
-                supportsNumbered,
-              ) as Promise<boolean | "locked" | "upgrade">,
+          const applied = yield* Effect.promise(async () =>
+            stub.liveUpsert(timeline, nodes, limit, clientId, supportsNumbered),
           );
+          if (applied === "stale") return yield* new StaleOutlineWrite();
           if (applied === "upgrade")
             return yield* Effect.fail(new ClientUpgradeRequired());
           if (applied === "locked") return yield* Effect.fail(new NodeLocked());
@@ -530,20 +676,22 @@ function handleNodes(
         return json({ ok: true });
       }
       case "PATCH": {
-        const { updates, clientId, receipt } = yield* decodeBody(
-          request,
-          NodesPatchBody,
-        );
-        const seq = yield* Effect.promise(
-          // SAFETY: the generated RPC stub type predates this method's new locked sentinel; the deployed method returns this declared union.
-          () =>
-            stub.patchNodes(
-              updates,
-              clientId,
-              scope("outline.lock"),
-              supportsNumbered,
-              receipt,
-            ) as Promise<number | "locked" | "upgrade" | "stale">,
+        const body =
+          account === null
+            ? yield* decodeBody(request, NodesPatchBody)
+            : yield* decodeBody(request, StoredTextBody);
+        const seq = yield* Effect.promise(async () =>
+          "storedText" in body
+            ? stub.patchStoredText(body)
+            : stub.livePatch(
+                timeline,
+                body.updates,
+                body.clientId,
+                scope("outline.lock"),
+                supportsNumbered,
+                body.receipt,
+                editingSession,
+              ),
         );
         if (seq === "stale") return yield* Effect.fail(new StaleOutlineWrite());
         if (seq === "upgrade")
@@ -554,13 +702,10 @@ function handleNodes(
       case "DELETE": {
         const { ids, clientId } = yield* decodeBody(request, NodesDeleteBody);
         if (ids.length) {
-          const deleted = yield* Effect.promise(
-            () =>
-              // SAFETY: normalize Cloudflare RPC's distributed Promise union to the declared method result.
-              stub.deleteNodes(ids, clientId, supportsNumbered) as Promise<
-                boolean | "upgrade"
-              >,
+          const deleted = yield* Effect.promise(async () =>
+            stub.liveDelete(timeline, ids, clientId, supportsNumbered),
           );
+          if (deleted === "stale") return yield* new StaleOutlineWrite();
           if (deleted === "upgrade")
             return yield* Effect.fail(new ClientUpgradeRequired());
           if (!deleted) return yield* Effect.fail(new NodeLocked());
@@ -988,6 +1133,23 @@ function handleApiRequest(
     // Better Auth owns everything under /api/auth/* (sign-up/in/out, session,
     // and — via the mcp plugin — the OAuth authorize/token/register endpoints).
     if (url.pathname.startsWith("/api/auth/")) {
+      // Another tab can switch the cookie during local cleanup. Check the
+      // session on this very request before Better Auth can change it.
+      const expected = request.headers.get("x-dotflowy-expected-account");
+      if (
+        expected !== null &&
+        (url.pathname === "/api/auth/sign-out" ||
+          url.pathname === "/api/auth/delete-user")
+      ) {
+        const session = yield* Effect.promise(() =>
+          auth.api.getSession({ headers: request.headers }),
+        );
+        if (session?.user.id !== expected)
+          return json(
+            { message: "Your account changed. Reload and try again." },
+            412,
+          );
+      }
       return yield* Effect.promise(() =>
         handleMcpAuthRequest(auth, request, env.DB),
       );
@@ -1334,6 +1496,9 @@ function handleApiRequest(
     const session = yield* Effect.promise(() =>
       auth.api.getSession({ headers: request.headers }),
     );
+    if (historyPaths.includes(url.pathname)) {
+      return yield* handleVersionHistory(request, url, env, session?.user.id);
+    }
     if (
       url.pathname === "/api/admin/pro-rewards" ||
       url.pathname === "/api/admin/pro-codes" ||
@@ -1564,6 +1729,9 @@ function handleApiRequest(
       if (request.headers.get("Upgrade") !== "websocket") {
         return yield* Effect.fail(new UpgradeRequired());
       }
+      const expected = url.searchParams.get("expectedAccount");
+      if (expected !== null && expected !== session.user.id)
+        return json({ error: "account changed" }, 412);
       yield* maybeSeed;
       return yield* Effect.promise(() => stub.fetch(request));
     }
@@ -1578,6 +1746,9 @@ function handleApiRequest(
         env,
         session.user.id,
         scopePermissionsFor("session"),
+        env.NODE_HISTORY_USER_ID === session.user.id
+          ? session.session.id
+          : undefined,
       );
     }
 
@@ -1823,7 +1994,10 @@ const handler = {
         return json({ error: "internal error" }, 500);
       })
       .then((response) => {
-        if (url.pathname === "/api/feedback-widget") {
+        if (
+          url.pathname === "/api/feedback-widget" ||
+          historyPaths.includes(url.pathname)
+        ) {
           response.headers.set("cache-control", "private, no-store");
         }
         return response;

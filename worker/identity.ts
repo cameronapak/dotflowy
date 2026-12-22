@@ -56,6 +56,15 @@ export function resolveUserId(sessionUserId: string, env: IdentityEnv): string {
   return sessionUserId;
 }
 
+// Vite proxies between two loopback ports. Elsewhere only the exact pinned
+// HTTPS deployment may serve recovery, never a preview or forwarded host.
+export function isRecoveryOrigin(origin: string, pinned?: string): boolean {
+  if (!pinned) return false;
+  if (origin.startsWith("https://")) return origin === pinned;
+  const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+  return local.test(origin) && local.test(pinned);
+}
+
 /** Split a comma-separated env list into trimmed, non-empty entries. */
 function splitList(raw: string | undefined): string[] {
   return (raw ?? "")

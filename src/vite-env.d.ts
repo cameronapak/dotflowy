@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly DOTFLOWY_CF_DEV: boolean;
+  readonly DOTFLOWY_OFFLINE_SHELL: boolean;
 }
 
 /** The archived changeset fragments, parsed + Effect-Schema-validated at build

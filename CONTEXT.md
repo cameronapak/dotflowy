@@ -8,6 +8,21 @@ The ubiquitous language for dotflowy's outline domain. A glossary, not a spec â€
 A single item in the outline. Owns its text and, via child pointers, its subtree. Every node has exactly one Kind; "bullet" names one kind of node, not the node itself.
 _Avoid_: item, bullet (when precision matters), block
 
+**Undo**:
+Reversing your most recent authoring action in the current editing session.
+
+**Version history**:
+The record of earlier versions of a node, including changes by people and agents. Restoring a version concerns that node rather than the entire outline.
+
+**Trash**:
+The place to find deleted nodes while they are still recoverable.
+
+**Recovery draft**:
+Your copy of an edit that could not safely join the current outline. It stays available for review separately from the node, even if someone deleted that node.
+
+**Change set**:
+A group of related edits that a person can review together or inspect individually. One agent task can span several actions in a change set.
+
 **Creating app**:
 The app that added a note. Its icon identifies the creator, even when the note describes an item from another service.
 

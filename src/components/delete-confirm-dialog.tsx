@@ -69,8 +69,6 @@ export function DeleteConfirmDialog() {
     }
     const count = plan.deleteIds.length;
     setStage({ kind: "deleting", count, applied: 0 });
-    // Let the modal progress state paint before the first slice runs.
-    await new Promise((r) => setTimeout(r, 0));
 
     // ONE undo point BEFORE the batch: a single Cmd+Z restores everything.
     const drop = capture(index, captureKey, null, { label: "delete" });

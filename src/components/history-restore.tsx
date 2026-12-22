@@ -8,6 +8,7 @@ import { LoaderIcon } from "@/lib/icons";
 import { waitForPendingWritesE } from "../data/api";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { getNodeActionBridge } from "../data/command-bridge";
+import { shouldQueueEdit } from "../data/editor-recovery";
 import {
   RESTORE_SLICE_OPS,
   getHistoryState,
@@ -30,6 +31,10 @@ import {
   NodesTimeoutError,
   runPromise,
 } from "../data/nodes-client-effect";
+import {
+  notifySaveFailed,
+  OfflineActionUnavailable,
+} from "../data/save-failure";
 import { getSelectionState, selectSingle } from "../data/selection-state";
 import { runStructuralTracked, runStructuralSliced } from "../data/structural";
 import { getTreeIndex } from "../data/tree-store";
@@ -194,6 +199,10 @@ export const runHistoryRestoreE = Effect.fn("History.requestRestore")(
   ) =>
     Effect.suspend(() => {
       if (getHistoryState().busy) return Effect.succeed(null);
+      if (shouldQueueEdit()) {
+        notifySaveFailed(new OfflineActionUnavailable());
+        return Effect.succeed(null);
+      }
       textRun = null;
       preparedText = null;
       setHistoryBusy(true);
@@ -244,7 +253,6 @@ const applyHistoryE = Effect.fn("History.restore")((
       );
     } else {
       show(0);
-      yield* Effect.yieldNow;
       yield* restoreAttempt(() =>
         runStructuralSliced(
           plan!.slices,

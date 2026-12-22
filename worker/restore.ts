@@ -18,6 +18,13 @@ export type RestorePoint =
   | { kind: "time"; at: number }
   | { kind: "bookmark"; bookmark: string };
 
+// Cloudflare bookmarks within an object are lexically ordered. Compare the
+// resolved bookmark, never a requested time (which is only approximate).
+export function assertSafeRestore(floor: string | null, target: string) {
+  if (floor !== null && (floor === "pending" || target < floor))
+    throw new Error("PITR blocked by permanent removal");
+}
+
 /** The rolling window Cloudflare PITR retains (30 days). A time outside it can't
  *  be resolved to a bookmark, so we reject it at the boundary with a clean 400
  *  rather than let `getBookmarkForTime` throw a 500 deep in the DO. */

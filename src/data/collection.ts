@@ -6,6 +6,11 @@ import { Cause, Duration, Effect, Fiber, Schema, Stream } from "effect";
 import type { ChangeOp, ServerMessage, SyncEvent } from "./realtime";
 import type { Node } from "./schema";
 
+import {
+  recognizeDisconnectedInsert,
+  recognizeDisconnectedMove,
+  recognizeDisconnectedReorder,
+} from "../../worker/offline-action";
 import { hasWindow } from "../env";
 import {
   createNodes,
@@ -16,11 +21,25 @@ import {
 } from "./api";
 import { noteServerVersion } from "./app-version";
 import { publishCalendarSync } from "./calendar-sync";
+import {
+  noteDeviceChange,
+  noteDeviceDisconnect,
+  reopenOfflineEditor,
+  replacingDeviceTimeline,
+  saveDisconnectedEdit,
+  shouldQueueEdit,
+} from "./editor-recovery";
 import { isMirrorsEnabled } from "./flags";
 import { clearHistory } from "./history";
+import { offlineUser } from "./offline-shell";
 import { createSyncStream } from "./realtime";
 import { appRuntime } from "./runtime";
-import { persistOrNotify } from "./save-failure";
+import {
+  keepDraft,
+  offlineDraftAccount,
+  OfflineActionUnavailable,
+  persistOrNotify,
+} from "./save-failure";
 import { nodeSchema } from "./schema";
 import { chainDisagreements } from "./sibling-chain";
 import { publishSourceLinks } from "./source-links";
@@ -124,9 +143,83 @@ export function whenNodesSyncReady(): Promise<void> {
  *  Used by the daily plugin's claim loser-path; a no-op before the socket
  *  connects (or during the `/` prerender). */
 let resyncFn: (() => void) | null = null;
+let publishLocal:
+  | ((
+      nodes: readonly Node[],
+      insertedId: string | undefined,
+      since: number,
+    ) => void)
+  | undefined;
+export function saveDisconnectedBatch(
+  ops: readonly ChangeOp[],
+  originals: readonly (Partial<Node> | undefined)[],
+  since: number,
+) {
+  const publish = publishLocal;
+  if (!publish || !shouldQueueEdit()) return;
+  const action =
+    recognizeDisconnectedInsert(ops, originals) ??
+    recognizeDisconnectedMove(ops, originals) ??
+    recognizeDisconnectedReorder(ops, originals);
+  const [first, ...rest] = ops.flatMap((op) =>
+    op.op === "delete" ? [] : [op.value],
+  );
+  if (!action || !first) return;
+  return saveDisconnectedEdit(
+    first,
+    {},
+    since,
+    (accepted, insertedId) =>
+      publish([...accepted, ...rest], insertedId, since),
+    action,
+  );
+}
+
+export function saveDisconnectedStructure(
+  op: ChangeOp,
+  original: Partial<Node> | undefined,
+  since: number,
+) {
+  if (!publishLocal || op.op === "delete" || !shouldQueueEdit()) return;
+  const node = op.value;
+  if (node.mirrorOf || node.locked) return;
+  if (op.op === "insert") {
+    if (
+      node.kind ||
+      node.isTask ||
+      node.completed ||
+      node.origin ||
+      node.bookmarkedAt ||
+      node.collapsed
+    )
+      return;
+    return saveDisconnectedEdit(node, {}, since, publishLocal, {
+      kind: "create",
+      nodeId: node.id,
+      parentId: node.parentId,
+      text: node.text,
+    });
+  }
+  const action = recognizeDisconnectedMove([op], [original]);
+  if (action)
+    return saveDisconnectedEdit(node, {}, since, publishLocal, action);
+}
 export function resyncNodes(): void {
   resyncFn?.();
 }
+
+// Another tab can finish replay or discard a refusal. Only this collection
+// knows which locally published rows still lack an authoritative echo.
+const localRows = new Map<string, Node>();
+// Read the live sync adapter's base, never an optimistic row, a PATCH
+// acknowledgement over an older frame, or the disposable offline shell.
+let serverRows: ReadonlyMap<string, Node> | undefined;
+export const recoverySync = {
+  refresh: resyncNodes,
+  waitForSeq: waitForSeqStrictE,
+  hasLocalRows: () => localRows.size > 0,
+  serverNode: (id: string) => serverRows?.get(id),
+};
 
 /**
  * The highest change-frame `seq` this client has applied (snapshot, resume, or
@@ -198,8 +291,7 @@ function advanceAppliedSeq(seq: number): void {
 /** A snapshot replaces the cursor, including a lower authoritative sequence.
  *  Only release writes covered by that snapshot: one captured before a later
  *  write committed cannot replace that write's optimistic state. */
-function resetAppliedSeq(seq: number): void {
-  const rewound = seq < appliedSeq;
+function resetAppliedSeq(seq: number, rewound = seq < appliedSeq): void {
   appliedSeq = seq;
   for (const w of seqWaiters) {
     if (rewound || seq >= w.seq) {
@@ -477,6 +569,54 @@ export const nodesCollection = createCollection({
       // Compare snapshots with acknowledged server state, not optimistic rows:
       // an unchanged resync can arrive while a local write is still pending.
       const syncedNodes = new Map<string, Node>();
+      // Retire the optimistic overlay without advancing the server cursor.
+      publishLocal = (nodes, insertedId, since) => {
+        if (since !== appliedSeq) return;
+        if (
+          nodes.some((node) =>
+            node.id === insertedId
+              ? syncedNodes.has(node.id)
+              : !syncedNodes.has(node.id) && !localRows.has(node.id),
+          )
+        )
+          return;
+        begin();
+        for (const node of nodes) {
+          const insert = node.id === insertedId;
+          localRows.set(node.id, node);
+          write({ type: insert ? "insert" : "update", value: node });
+        }
+        commit();
+      };
+      if (offlineUser) {
+        // The disposable shell never joins a live socket. Only a new page
+        // with a verified session can drain the account's pending actions.
+        const local = appRuntime.runFork(
+          reopenOfflineEditor(offlineUser).pipe(
+            Effect.orElseSucceed(() => null),
+            Effect.map((snapshot) => {
+              if (!snapshot) {
+                initialError = new Error("Reconnect to load your outline");
+              } else {
+                begin();
+                for (const value of snapshot.nodes) {
+                  write({ type: "insert", value });
+                  syncedNodes.set(value.id, value);
+                }
+                commit();
+                resetAppliedSeq(snapshot.seq);
+              }
+              ensureReady();
+            }),
+          ),
+        );
+        return () => {
+          publishLocal = undefined;
+          localRows.clear();
+          appRuntime.runFork(Fiber.interrupt(local));
+        };
+      }
+      serverRows = syncedNodes;
       const applyOps = (
         ops: readonly ChangeOp[],
         seq: number,
@@ -484,13 +624,21 @@ export const nodesCollection = createCollection({
       ): void => {
         const fromThisPage = clientId === getWriteClientId();
         if (
-          !fromThisPage &&
+          (!fromThisPage || localRows.size > 0) &&
           ops.some((op) => {
-            if (op.op === "delete") return syncedNodes.has(op.key);
+            if (op.op === "delete")
+              return (
+                localRows.has(op.key) ||
+                (!fromThisPage && syncedNodes.has(op.key))
+              );
+            // Even a metadata-only frame can replace text that a later Undo
+            // captured offline. Never let Undo resubmit the displaced text.
+            const local = localRows.get(op.value.id);
+            const value = withNodeDefaults(op.value);
+            if (local && !sameAuthoring(local, value)) return true;
+            if (fromThisPage) return false;
             const previous = syncedNodes.get(op.value.id);
-            return (
-              !previous || !sameAuthoring(previous, withNodeDefaults(op.value))
-            );
+            return !previous || !sameAuthoring(previous, value);
           })
         )
           resetExternalHistory();
@@ -498,12 +646,16 @@ export const nodesCollection = createCollection({
         for (const op of ops) {
           if (op.op === "delete") {
             write({ type: "delete", key: op.key });
+            localRows.delete(op.key);
             echoedText.delete(op.key);
             syncedNodes.delete(op.key);
             ackedFields.delete(op.key);
           } else {
             const value = withNodeDefaults(op.value);
-            write({ type: op.op, value: withAckedFields(value, seq) });
+            write({
+              type: localRows.delete(value.id) ? "update" : op.op,
+              value: withAckedFields(value, seq),
+            });
             syncedNodes.set(value.id, value);
             if (fromThisPage) echoedText.set(value.id, value.text);
             else echoedText.delete(value.id);
@@ -544,10 +696,11 @@ export const nodesCollection = createCollection({
           (msg.type === "change" &&
             (cursor === null || msg.seq !== cursor + 1)) ||
           (msg.type === "resume" &&
-            msg.changes.some(
-              (frame, index) =>
-                cursor === null || frame.seq !== cursor + index + 1,
-            ))
+            (replacingDeviceTimeline(msg.timeline) ||
+              msg.changes.some(
+                (frame, index) =>
+                  cursor === null || frame.seq !== cursor + index + 1,
+              )))
         ) {
           logSyncDiagnostic({ event: "resync", reason: "sequence-gap" });
           resyncNodes();
@@ -563,7 +716,10 @@ export const nodesCollection = createCollection({
         if (msg.calendar) publishCalendarSync(msg.calendar);
         publishSourceLinks(msg);
         if (msg.type === "snapshot") {
-          if (msg.seq < appliedSeq) {
+          const rewound =
+            msg.seq < appliedSeq ||
+            (cursor !== null && replacingDeviceTimeline(msg.timeline));
+          if (rewound) {
             rewindWrites(msg.seq);
             ackedFields.clear();
           }
@@ -571,7 +727,8 @@ export const nodesCollection = createCollection({
           // HTTP reply is still in flight. Older servers only supply rows.
           if (
             !ready ||
-            msg.seq < appliedSeq ||
+            rewound ||
+            localRows.size > 0 ||
             (msg.historyFloor !== undefined
               ? appliedSeq < msg.historyFloor
               : msg.nodes.length !== syncedNodes.size ||
@@ -589,6 +746,7 @@ export const nodesCollection = createCollection({
           // changelog window. The cursor survives truncate (separate store).
           begin();
           truncate();
+          localRows.clear();
           syncedNodes.clear();
           // A peer can restore the text of a much older local echo. It must
           // repaint the focused editor before the next keystroke.
@@ -604,7 +762,7 @@ export const nodesCollection = createCollection({
           commit();
           // Reset to this snapshot's cursor, releasing only writes it covers.
           // A newer acknowledged write may still be waiting for its own echo.
-          resetAppliedSeq(msg.seq);
+          resetAppliedSeq(msg.seq, rewound);
           initialError = null;
           ensureReady();
           logSyncDiagnostic({ event: "applied", mode: "snapshot" });
@@ -628,6 +786,7 @@ export const nodesCollection = createCollection({
           // A live change broadcast from this or another device.
           applyOps(msg.ops, msg.seq, msg.clientId);
         }
+        noteDeviceChange(msg);
       };
 
       // Allocate the producer synchronously (state only, no services), so the
@@ -651,6 +810,8 @@ export const nodesCollection = createCollection({
           if (event._tag === "InitialError") {
             initialError = event.error;
             ensureReady();
+          } else if (event._tag === "Disconnected") {
+            noteDeviceDisconnect();
           } else {
             applyMessage(event.message);
           }
@@ -713,6 +874,9 @@ export const nodesCollection = createCollection({
 
       return () => {
         resyncFn = null;
+        publishLocal = undefined;
+        serverRows = undefined;
+        localRows.clear();
         setFieldAckListener(null);
         ackedFields.clear();
         appRuntime.runFork(Fiber.interrupt(fiber));
@@ -727,10 +891,53 @@ export const nodesCollection = createCollection({
   onInsert: async ({ transaction }) => {
     // SAFETY: insert mutations on this collection always carry the full Node row that was inserted.
     const nodes = transaction.mutations.map((m) => m.modified as Node);
-    await persistOrNotify(createNodes(nodes));
+    await persistOrNotify(
+      shouldQueueEdit()
+        ? Promise.reject(new OfflineActionUnavailable())
+        : createNodes(nodes),
+    );
     return { refetch: false };
   },
   onUpdate: async ({ transaction }) => {
+    const [mutation] = transaction.mutations;
+    if (publishLocal && mutation && transaction.mutations.length === 1) {
+      const saved = saveDisconnectedEdit(
+        mutation.original,
+        mutation.changes,
+        appliedSeq,
+        publishLocal,
+      );
+      if (saved) {
+        await persistOrNotify(saved);
+        return { refetch: false };
+      }
+    }
+    // Never send an unsupported edit around a pending offline predecessor.
+    if (shouldQueueEdit()) {
+      const account = offlineDraftAccount();
+      const textChanged = transaction.mutations.some(
+        ({ original, changes }) =>
+          changes.text !== undefined && changes.text !== original.text,
+      );
+      if (account && textChanged)
+        await navigator.locks.request(
+          `dotflowy-recovery:${account}`,
+          { mode: "shared", ifAvailable: true },
+          (lock) => {
+            if (!lock || offlineDraftAccount() !== account) return;
+            for (const { original, changes } of transaction.mutations)
+              if (changes.text !== undefined && changes.text !== original.text)
+                keepDraft(original.id, changes.text, original.text);
+          },
+        );
+      return persistOrNotify(
+        Promise.reject(
+          textChanged
+            ? new Error("Offline update unavailable")
+            : new OfflineActionUnavailable(),
+        ),
+      );
+    }
     // SAFETY: update mutations on this collection only change Node fields, and keys are node ids (getKey: node.id).
     await persistOrNotify(
       updateNodes(
@@ -747,7 +954,11 @@ export const nodesCollection = createCollection({
   onDelete: async ({ transaction }) => {
     // SAFETY: delete mutation keys are node ids (getKey: node.id).
     const ids = transaction.mutations.map((m) => m.key as string);
-    await persistOrNotify(deleteNodes(ids));
+    await persistOrNotify(
+      shouldQueueEdit()
+        ? Promise.reject(new OfflineActionUnavailable())
+        : deleteNodes(ids),
+    );
     return { refetch: false };
   },
 });

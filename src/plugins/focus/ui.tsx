@@ -14,6 +14,12 @@ import {
 import type { Node } from "../../data/tree";
 
 import { flattenInline } from "../../data/inline-text";
+import {
+  isOfflineTrusted,
+  offlineUser,
+  subscribeOfflineProfile,
+} from "../../data/offline-shell";
+import { draftsRevoked, useDraftsRevoked } from "../../data/save-failure";
 import { redactSpoilers } from "../../data/spoiler";
 import { TAG_PATTERN } from "../../data/tags";
 import { getTreeIndex, useNode, useSyncReady } from "../../data/tree-store";
@@ -82,7 +88,26 @@ export function closeFocusWindow() {
   if (pipWindow && !pipWindow.closed) pipWindow.close();
 }
 
+function profileTrusted() {
+  return !offlineUser || isOfflineTrusted(offlineUser);
+}
+
+// This root can outlive the editor (for example, while visiting Settings).
+// Hide the note even if the browser hasn't closed the window yet.
+function FocusCard({ popup }: { popup: Window }) {
+  const account = useAccount();
+  const revoked = useDraftsRevoked();
+  const trusted = useSyncExternalStore(subscribeOfflineProfile, profileTrusted);
+  const visible =
+    !revoked && trusted && !!(offlineUser || account.data?.user.id);
+  useEffect(() => {
+    if (!visible) popup.close();
+  }, [popup, visible]);
+  return visible ? <FocusSurface card /> : null;
+}
+
 async function popOut() {
+  if (draftsRevoked() || !profileTrusted()) return;
   if (pipWindow && !pipWindow.closed) {
     pipWindow.focus();
     return;
@@ -90,6 +115,7 @@ async function popOut() {
   try {
     const popup = await pipApi()?.requestWindow({ width: 300, height: 180 });
     if (!popup) return;
+    if (draftsRevoked() || !profileTrusted()) return popup.close();
     pipWindow = popup;
     popup.document.title = "Focus session";
     // The page's root carries the theme as classes and settings such as the
@@ -116,7 +142,7 @@ async function popOut() {
     // is the primary fill in every state rather than the page surface.
     popup.document.body.className = "bg-primary text-primary-foreground";
     const root = createRoot(popup.document.body);
-    root.render(<FocusSurface card />);
+    root.render(<FocusCard popup={popup} />);
     publishPip();
     // Keep theme changes in step without inventing a second theme provider.
     const observer = new MutationObserver(mirrorRoot);
@@ -298,43 +324,50 @@ function FocusSurface({
 
   useEffect(() => {
     if (card || !session) return;
-    // Decorations share the editor's visibility: a mounted marker (including
-    // the title) is visible. Offscreen windowed rows remain in the current view,
-    // so walk ancestors as a fallback rather than treating scroll as wandering.
-    const index = getTreeIndex();
-    if (
-      rootId === session.nodeId ||
-      document.querySelector(`li[data-node-id="${CSS.escape(session.nodeId)}"]`)
-    ) {
-      setAway(false);
-      return;
-    }
-    const filter = getViewFilter();
-    let cursor = index.byId.get(session.nodeId);
-    let hidden = false;
-    let foundRoot = rootId === null;
-    let guard = index.byId.size + 1;
-    while (cursor && guard-- > 0) {
-      if (cursor.id === rootId) {
-        foundRoot = true;
-        break;
+    // Sample after the routed editor publishes its filter and mounts rows.
+    // The outgoing view can still own the marker during the navigation.
+    const frame = requestAnimationFrame(() => {
+      // Decorations share the editor's visibility: a mounted marker (including
+      // the title) is visible. Offscreen windowed rows remain in the current view,
+      // so walk ancestors as a fallback rather than treating scroll as wandering.
+      const index = getTreeIndex();
+      if (
+        rootId === session.nodeId ||
+        document.querySelector(
+          `li[data-node-id="${CSS.escape(session.nodeId)}"]`,
+        )
+      ) {
+        setAway(false);
+        return;
+      }
+      const filter = getViewFilter();
+      let cursor = index.byId.get(session.nodeId);
+      let hidden = false;
+      let foundRoot = rootId === null;
+      let guard = index.byId.size + 1;
+      while (cursor && guard-- > 0) {
+        if (cursor.id === rootId) {
+          foundRoot = true;
+          break;
+        }
+        if (
+          getViewIsHidden()(cursor) ||
+          (cursor.id !== session.nodeId && cursor.collapsed && !filter)
+        ) {
+          hidden = true;
+          break;
+        }
+        cursor = cursor.parentId ? index.byId.get(cursor.parentId) : undefined;
       }
       if (
-        getViewIsHidden()(cursor) ||
-        (cursor.id !== session.nodeId && cursor.collapsed && !filter)
-      ) {
+        filter &&
+        !filter.visibleIds.has(session.nodeId) &&
+        rootId !== session.nodeId
+      )
         hidden = true;
-        break;
-      }
-      cursor = cursor.parentId ? index.byId.get(cursor.parentId) : undefined;
-    }
-    if (
-      filter &&
-      !filter.visibleIds.has(session.nodeId) &&
-      rootId !== session.nodeId
-    )
-      hidden = true;
-    setAway(hidden || !foundRoot);
+      setAway(hidden || !foundRoot);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [session, now, card, rootId]);
 
   if (!session)

@@ -124,13 +124,17 @@ Use sentence case and name the outcome: “Show in outline”, “Back to search
 
 Keep ordinary saves silent. Seeing text in the outline doesn't mean the server saved it. Never infer save status from the connection or show a permanent sync indicator.
 
+While editing offline, keep a short subheader visible through typing. Use the [glossary](./ux-writing.json) to distinguish saving on this device from syncing with other devices. Say “Saved on this device” only after a local write succeeds. Explain whether sync starts automatically or the writer needs to reopen Dotflowy online. If a save fails, remove that reassurance and let the recovery notice explain what to do.
+
 Say what happened, where the words are and what the writer can do next. Keep one [recovery notice](./src/data/save-failure.ts) available while a draft needs attention. Never promise a copy you don't have.
 
-| What the editor knows                              | What to say and offer                                                                                                                                                                                       |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The device holds a draft                           | “Your text is on this device.” Offer [Review](./src/components/recovery-drafts.tsx), then Copy or Save as new bullet. Explain that the new bullet goes at the bottom of Home and leaves the original alone. |
-| Only this tab holds the draft                      | “Copy your text before closing this tab. Device storage is unavailable.”                                                                                                                                    |
-| The edit was undone and there's no draft to review | “Your recent edits were undone. Check your connection and try again.”                                                                                                                                       |
+Keep a scrolled bullet in place when the connection changes. At the top of the outline, make room for the notice so it never covers the first bullet. Keep Review above the phone keyboard, even while the editing toolbar closes. Open the review at the beginning of the draft, never on Discard. Escape returns to Review without removing the draft.
+
+| What the editor knows                              | What to say and offer                                                                                                                                                                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The device holds a draft                           | “Your text is on this device.” Offer [Review text](./src/components/recovery-drafts.tsx), then Copy or Save as new bullet. Explain that the new bullet goes at the bottom of Home and leaves the original alone. |
+| Only this tab holds the draft                      | “Your text is only in this tab. Copy it before closing or reloading.”                                                                                                                                            |
+| The edit was undone and there's no draft to review | “Your recent edits were undone. Check your connection and try again.”                                                                                                                                            |
 
 ## Components
 

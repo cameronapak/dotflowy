@@ -758,23 +758,78 @@ body:has(.outline-shell) {
   transition-property: opacity;
 }
 
+/* Keep the trigger for focus return, but don't flash it again on resolution. */
+.recovery-notice[data-removed="true"],
+body:has([data-recovery-review]) .recovery-notice {
+  visibility: hidden;
+}
+
+.toaster .recovery-notice[data-sonner-toast] [data-button] {
+  min-height: 44px;
+  height: auto;
+  padding-inline: 12px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  transition: opacity 100ms ease;
+}
+
+.toaster .recovery-notice [data-button]:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.toaster .recovery-notice [data-button]:active {
+  opacity: 0.75;
+}
+
+/* Keep focused changes and their errors above the sticky Review later row. */
+[data-recovery-review]:has([data-slot="dialog-footer"]) {
+  scroll-padding-bottom: 5rem;
+}
+
+[data-recovery-review] select {
+  text-overflow: ellipsis;
+}
+
 .outline-chrome,
 [data-outline-add] {
   transition-duration: 600ms;
   transition-timing-function: ease-in-out;
 }
 
+/* A save warning must not wait for the writing fade to finish. */
+.outline-chrome:has([data-offline-status]) {
+  transition: none;
+}
+
+@media (pointer: coarse) {
+  /* Growing the header during a keyboard pan makes Safari scroll the page
+     a second time and underreport the space above the keyboard. Keep the
+     outline in the fixed viewport with its toolbar; rows still scroll inside. */
+  .outline-shell:has([data-offline-status]) {
+    position: fixed;
+    inset: 0;
+  }
+}
+
+/* Safari can pan past the entire toolbar to reveal the caret. Reserve only
+   that much space above the notice so it never overlays a bullet. */
+.outline-chrome:has([data-offline-status]) > .outline-header {
+  min-height: var(--keyboard-pan, 0px);
+}
+
 /* Keep the reserved space and caret still while navigation fades away.
- * Keyboard focus always wins, including assistive-technology navigation. */
-.outline-chrome[data-writing]:not(:focus-within),
+ * Keyboard focus and the offline save message must stay visible. */
+.outline-chrome[data-writing]:not(:focus-within, :has([data-offline-status])),
 .outline-chrome[data-writing]:not(:focus-within)
   ~ .outline-scroll
   [data-outline-add]:not(:focus) {
   opacity: 0;
 }
 
-.outline-chrome[data-writing]:not(:focus-within),
-.outline-chrome[data-writing]:not(:focus-within) *,
+.outline-chrome[data-writing]:not(:focus-within, :has([data-offline-status])),
+.outline-chrome[data-writing]:not(:focus-within, :has([data-offline-status])) *,
 .outline-chrome[data-writing]:not(:focus-within)
   ~ .outline-scroll
   [data-outline-add]:not(:focus) {
@@ -914,6 +969,7 @@ body:has(.outline-shell) {
   .desktop-menu,
   .glass-header-solid-group,
   .mobile-actions-solid,
+  [data-recovery-review],
   .menu-sheet {
     outline: 1px solid CanvasText;
   }
@@ -1120,6 +1176,71 @@ body:has(.outline-shell) {
   width: auto;
   margin: 10px 16px;
   background-color: var(--border);
+}
+
+[aria-describedby="offline-access-description"] {
+  transition-property: background-color, border-color, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [aria-describedby="offline-access-description"] [data-slot="switch-thumb"] {
+    transition: none;
+  }
+  [data-recovery-review] button:active {
+    translate: none;
+  }
+}
+
+/* A draft can be the only copy. Keep Review above the keyboard and its
+   editing toolbar, even while the browser pans to the caret. */
+@media (width < 768px), (pointer: coarse) {
+  [data-sonner-toaster][data-y-position="bottom"]:has(.recovery-notice) {
+    /* The toolbar unmounts on blur, between touch down and click. Keep its
+       clearance until the keyboard itself closes so the tap still lands. */
+    bottom: max(
+      16px,
+      env(safe-area-inset-bottom),
+      calc(var(--keyboard-below) + min(56px, var(--keyboard-below)))
+    );
+  }
+  :is(.recovery-notice, [data-recovery-review]) button {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Keep the native picker from zooming the comparison on focus. */
+  [data-recovery-review] select {
+    font-size: max(16px, 1rem);
+    touch-action: manipulation;
+  }
+  [aria-describedby="offline-access-description"]::after {
+    inset-block: -14px;
+  }
+  #offline-access-description button {
+    min-height: 44px;
+  }
+}
+
+@media (width < 768px), (pointer: coarse) and (max-height: 500px) {
+  [data-recovery-review] {
+    top: auto;
+    bottom: max(calc(var(--sheet-below) + 8px), env(safe-area-inset-bottom));
+    left: calc(env(safe-area-inset-left) + 8px);
+    right: calc(env(safe-area-inset-right) + 8px);
+    translate: none;
+    width: auto;
+    max-width: none;
+    max-height: calc(
+      100dvh - max(var(--sheet-top), env(safe-area-inset-top)) -
+        max(var(--sheet-below), env(safe-area-inset-bottom)) - 16px
+    );
+    border-radius: 28px;
+    box-shadow: var(--chrome-shadow);
+  }
+  .dark [data-recovery-review],
+  .dark [data-recovery-review] [data-slot="dialog-footer"] {
+    background: var(--chrome-surface);
+  }
 }
 
 @media (width < 768px) {

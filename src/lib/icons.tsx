@@ -28,6 +28,7 @@ import {
   CircleIcon as Circle,
   Clock01Icon,
   CloudLittleRainIcon,
+  CloudOffIcon as CloudOff,
   Copy01Icon,
   CopyPlusIcon as CopyPlus,
   CornerDownLeftIcon,
@@ -150,6 +151,7 @@ export const CircleIcon = createIcon(Circle);
 export const CircleCheckIcon = createIcon(CheckmarkCircle01Icon);
 export const ClockIcon = createIcon(Clock01Icon);
 export const CloseIcon = createIcon(Cancel01Icon);
+export const CloudOffIcon = createIcon(CloudOff);
 export const CollapseIcon = createIcon(ArrowShrinkIcon);
 export const CopyIcon = createIcon(Copy01Icon);
 export const CopyPlusIcon = createIcon(CopyPlus);

@@ -9,11 +9,25 @@ import { expect, test } from "bun:test";
 import {
   isAdminSession,
   isPlausibleEmail,
+  isRecoveryOrigin,
   isSignupOpen,
   resolveUserId,
 } from "./identity";
 
 const session = (id: string, email: string) => ({ user: { id, email } });
+
+test("recovery requires a pinned HTTPS origin except for local proxies", () => {
+  const app = "https://app.example.test";
+  expect(isRecoveryOrigin(app, app)).toBe(true);
+  expect(isRecoveryOrigin(app)).toBe(false);
+  expect(isRecoveryOrigin(`${app}.example.org`, app)).toBe(false);
+  expect(isRecoveryOrigin(`${app}:8443`, app)).toBe(false);
+  expect(isRecoveryOrigin("http://app.test", "http://app.test")).toBe(false);
+  expect(isRecoveryOrigin("http://localhost", app)).toBe(false);
+  expect(
+    isRecoveryOrigin("http://127.0.0.1:8787", "http://localhost:3000"),
+  ).toBe(true);
+});
 
 test("resolveUserId keys each user's DO by user.id and bridges ONLY the exact OWNER_USER_ID to 'default'", () => {
   expect(resolveUserId("user_abc", {})).toBe("user_abc");

@@ -18,6 +18,7 @@ import { Socket } from "effect/socket";
 import type { SyncDiagnostic } from "./sync-diagnostics";
 import type { ServerMessage } from "./wire-schema";
 
+import { recoverySocketAccount } from "./offline-shell";
 import { outlineApi } from "./outline-api";
 import { logSyncDiagnostic } from "./sync-diagnostics";
 import { ServerMessageSchema } from "./wire-schema";
@@ -56,21 +57,18 @@ export type { ChangeOp, ServerMessage } from "./wire-schema";
 // can't drift.
 
 /**
- * What the sync stream emits. `Message` is a decoded server frame. `InitialError`
- * is the one lifecycle signal the consumer needs: a connection dropped BEFORE
- * this client ever synced any data (offline / server down / auth lost). The
- * consumer uses it to mark ready + record the failure, so first-run bootstrap
- * won't seed over a real-but-unreachable outline. It fires at most once — only
- * before the first `Message` — and is in-band (no side callback) so the consumer
- * folds every signal over one stream.
+ * Before the first frame, InitialError prevents seeding over an unreachable
+ * outline. After that, Disconnected lets the editor keep local edits until
+ * a new handshake, even when the browser still reports network access.
  */
 export type SyncEvent =
   | { _tag: "Message"; message: ServerMessage }
+  | { _tag: "Disconnected" }
   | { _tag: "InitialError"; error: Error };
 
 /** The producer surface: a stream of events + a control effect to force resync. */
 export interface SyncStream {
-  /** Server frames + `InitialError`, in connection order. */
+  /** Server frames and connection failures in arrival order. */
   events: Stream.Stream<SyncEvent, never, Socket.WebSocketConstructor>;
   /** Force a full resync: the current connection drops and the next one ignores
    *  the cursor, so the server replies with a fresh snapshot the collection
@@ -94,7 +92,11 @@ class HelloTimeoutError extends Data.TaggedError("HelloTimeoutError")<{}> {}
 
 function syncUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}${outlineApi}/sync`;
+  const url = `${proto}//${window.location.host}${outlineApi}/sync`;
+  const account = recoverySocketAccount();
+  return account
+    ? `${url}?expectedAccount=${encodeURIComponent(account)}`
+    : url;
 }
 
 /** Decode inbound `ServerMessage`s (schema-derived exit, no throw). */
@@ -276,6 +278,8 @@ export const createSyncStream = (
                 _tag: "InitialError",
                 error: new Error("sync socket closed before initial data"),
               });
+            } else {
+              yield* Queue.offer(out, { _tag: "Disconnected" });
             }
             const n = yield* Ref.getAndUpdate(attempt, (x) => x + 1);
             const delay = yield* backoffDelay(n);

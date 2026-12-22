@@ -7,15 +7,47 @@ import {
   useState,
 } from "react";
 
+import { CloudOffIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 import type { PluginContext } from "../plugins/types";
 
+import { offlineUser } from "../data/offline-shell";
 import { getOutlineScroller } from "../data/outline-scroll";
+import { useOfflineStatus } from "../data/save-failure";
 import { usePluginChrome } from "../plugins/registry";
 import { BackToFind } from "./node-switcher";
 import { QueryFilterBar } from "./query-filter";
 import { SelectionStatus } from "./selection-mode";
+
+function OfflineStatus() {
+  const status = useOfflineStatus();
+  if (!status) return null;
+  return (
+    <div
+      role="status"
+      data-offline-status
+      className="mx-auto flex max-w-180 flex-wrap items-start gap-x-2 px-6 py-2 text-sm leading-5 max-sm:px-4"
+    >
+      <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
+      <span className="font-medium">Offline</span>
+      {status !== "failed" && (
+        <span className="flex min-w-0 flex-1 basis-48 flex-wrap gap-x-1 wrap-anywhere text-muted-foreground">
+          <span>
+            {status === "saved"
+              ? "Saved on this device."
+              : "We’ll save edits on this device."}
+          </span>
+          <span>
+            {offlineUser
+              ? "Reopen Dotflowy online to sync."
+              : "Sync resumes automatically."}
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
 
 /**
  * Contextual chrome band below the main header. Plugin subheader slots render
@@ -42,7 +74,12 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
   // closes the band, scroll the outline by each frame's height change so the
   // rows below stay where they are instead of sliding under the finger.
   const bandRef = useRef<HTMLDivElement>(null);
-  const anchorRows = useRef({ active: false, height: 0, carry: 0 });
+  const anchorRows = useRef({
+    active: false,
+    height: 0,
+    carry: 0,
+    offline: false,
+  });
   const followBand = useCallback((latest?: { height?: string | number }) => {
     const band = bandRef.current;
     const anchor = anchorRows.current;
@@ -94,12 +131,28 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     // The band can take its new height in the same commit that adds the bar,
     // so correct against the height remembered from before it (this observer
     // callback runs before the frame paints).
-    if (content.querySelector("[data-subheader-anchor-rows]"))
-      anchorRows.current.active = true;
-    followBand();
     // offsetHeight on the bordered shell — scrollHeight on the inner row
     // clipped the bottom border under overflow-hidden.
     const nextHeight = has ? shell.offsetHeight : 0;
+    const anchor = anchorRows.current;
+    const offline = !!content.querySelector("[data-offline-status]");
+    if (offline !== anchor.offline) {
+      anchor.offline = offline;
+      // Keep a scrolled passage still on disconnect/reconnect. At the top,
+      // make room instead of scrolling the first bullet behind the notice.
+      const scroller = getOutlineScroller();
+      if (scroller && scroller.scrollTop > 0) {
+        const focused = scroller.querySelector(":focus");
+        anchor.active =
+          !focused ||
+          !offline ||
+          focused.getBoundingClientRect().top >=
+            scroller.getBoundingClientRect().top + nextHeight - anchor.height;
+      }
+    }
+    if (content.querySelector("[data-subheader-anchor-rows]"))
+      anchor.active = true;
+    followBand();
     setBand((current) => ({
       open: has,
       height: nextHeight,
@@ -169,6 +222,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         className={cn("bg-muted/30", open && "border-b border-border")}
       >
         <div ref={contentRef}>
+          <OfflineStatus />
           {/* Touch selection's count and Done; null otherwise. */}
           <SelectionStatus />
           {subheaderSlots

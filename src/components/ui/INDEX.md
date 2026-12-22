@@ -22,7 +22,7 @@ Use Button for standard actions. A calendar day or outline bullet owns its own h
 ## Menus and overlays
 
 - Command: keyboard search and command results.
-- Dialog: a modal with a title and optional actions.
+- Dialog: a modal with a title and optional actions. The recovery appearance keeps long drafts scrollable and actions reachable at large text sizes.
 - Drawer: a swipeable panel.
 - DropdownMenu: a menu anchored to a trigger.
 - Menu: Base UI menu parts for editor selections and virtual anchors.

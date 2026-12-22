@@ -130,6 +130,235 @@ cursor) are query collections over a generic `/api/kv` store (one `kv` table
 in the same DO, namespaced by collection), reconciling on tab focus — so a
 custom tag color or a daily note follows you across devices too.
 
+### Recovery foundations (disabled)
+
+The production editor still uses the write path above. For a disposable test,
+build with `DOTFLOWY_OFFLINE_SHELL=true bun run build:cf`. Pin `BETTER_AUTH_URL`
+to the exact HTTPS origin (HTTP loopback proxies are allowed in development).
+On the Worker, set `NODE_HISTORY_USER_ID` and `LOCAL_TEXT_USER_ID` to the same
+Better Auth user ID. Only the first selects the account. If the second differs
+or is absent, delivery pauses and no other outline changes its sync format.
+Never switch the selected account while it still has device copies or drafts.
+
+Better Auth marks only that user's session response with `recovery: true`.
+The top-level editor pins the account before starting its draft watcher. The
+build contains no account ID. The localStorage `dotflowy:local-text` switch
+is only for Vite loopback fixtures. Neither the session hint nor a browser
+preference authorizes a server operation. After the account snapshot loads,
+[`editor-recovery.ts`](../src/data/editor-recovery.ts) queues single-bullet text
+edits, task completion, plain inserts and splits, single-bullet sibling reorders
+and moves to another list's tail in [`localTextQueueFor`](../src/data/local-text-queue.ts)
+when offline or after a socket disconnect, even if the browser reports online.
+At startup and reconnect, keep edits in order through the last pending append
+and server echo. If local rows remain without an echo, replace them with a
+socket snapshot and clear Undo before resuming live writes. A peer may already
+have resolved the refusal, leaving no draft to signal the need for a refresh.
+Clear Undo when a frame displaces a local edit, even a lock-only change.
+Live tabs also check the shared queue before sending. If a peer has pending
+work, roll back the live action and retain failed text for review.
+Before a disconnect is visible, the enrolled writer takes a shared cleanup
+lock and stages nonblank text in account-specific localStorage before waiting
+for the PATCH lane. A Web Lock keeps other tabs from presenting an in-flight
+copy as recovered. The HTTP reply releases the lane. Only the latest draft
+can retire its copy after the socket covers the write on the same timeline.
+An unknown outcome calls for checking the outline before saving a copy.
+If the renderer
+dies, the next reader offers the text for comparison, never automatic replay:
+the server may already have committed it. A storage warning means later words
+may exist only in memory. Keep the tab open and copy them before leaving.
+The personal socket upgrade checks the pinned account against the session.
+The enrolled handshake and authenticated read must agree on the timeline.
+On mismatch, request a full socket snapshot even if the sequence is unchanged.
+Live writes carry their original timeline through transport retries. The DO
+checks it under the restore lock before committing or accepting a receipt.
+An old acknowledgment cannot retire work on a new timeline.
+Refused text and captures stay in IndexedDB until confirmed discard or a saved
+copy. A mirror cannot accept a fresh edit to its hidden text. Moves and task changes
+stay on the device for review. Deferring keeps the receipt. Keeping the current
+version discards only the confirmed receipt without writing to the server.
+Sign-out and account deletion
+require connectivity and confirmation before discarding pending edits.
+An IndexedDB transaction
+stores the text, its expected predecessor and a stable receipt together per
+account. Continuous typing in the same tab can replace the last unsent edit
+against the same base. The first delivery seals it in IndexedDB before sending.
+A lost reply leaves the edit pending. Retry the same payload: the DO
+checks the receipt before checking current text, so a later peer edit survives.
+Store terminal refusals separately with the receipt ID, intent digest, base
+sequence and reason, never the text. A delayed duplicate cannot commit after
+an unlock or Undo. Prune below the retry floor. If all 1,000 slots are still
+needed, fail without a final decision and leave the device copy pending.
+Stored text requires `x-dotflowy-account` to match the session user. A mismatch
+(412) leaves the edit pending. The header never selects the outline. The body
+omits `updates` so an older Worker or a request missing the header cannot
+silently apply it as a regular PATCH.
+
+For a new receipt, matching text alone cannot prove the target survived.
+Check the retained changelog inside the write transaction. A gap, a delete
+or insert of that ID, or more than 4 MiB of intervening stored evidence sends the
+edit and its continuations to drafts. The byte limit bounds JSON parsing after
+large imports. A full queue refuses new edits without evicting old ones. Never
+report local success before the transaction commits.
+
+With delivery enabled, the enrolled DO broadcasts full changes but stores
+only receipts, sequence and authoring metadata, and operation kinds and IDs for
+the last 1,000 frames. Previously stored frames age out normally. `resume_floor`
+prevents a socket from reading reduced frames even after enrollment ends. For
+up to 500 distinct bullet IDs across consecutive frames, one indexed query reads
+inserted and updated bullets and checks that deleted ones are absent.
+The DO restores the original sequence, order and client
+of each frame. Repeating an ID would substitute today's row for an intermediate
+edit. Repetitions, inconsistent rows, legacy markers, empty frames, oversized
+markers or missing evidence fall back to a snapshot instead.
+`retry_floor` preserves the earlier evidence boundary for retries and Undo.
+Permanent removal clears that evidence and resets both to the removal boundary.
+
+Explicit replay reserves the same send lane as typing and structural edits,
+then takes an exclusive per-account delivery lock across tabs. Hold it from
+receipt selection through settlement. Undo waits for that delivery. The Worker
+binds the receipt to its original intent. A retry can return an older receipt,
+so don't paint its text over a newer edit.
+
+In disposable environments only, `NODE_HISTORY_USER_ID` selects one account
+through `resolveUserId`. The DO records before and after node state for browser
+PATCH, gated batches and upserts, deletes, MCP batches, daily capture, automatic
+text updates and calendar migrations in the write transaction. The channel identifies the write path,
+not the person, agent or task. Source links, capture receipts, daily mappings and
+preferences are outside this history. Never infer a complete reversal from node
+images alone. Each revision stands alone: ordinary updates store the prior node,
+a Unicode text splice and changed fields. Large updates use two rows. Read both
+rows of a revision together by sequence and operation index. This experimental
+schema requires fresh disposable storage.
+[`node-history.ts`](../worker/node-history.ts) schedules expiry after 30 days.
+Replacing a snapshot clears those revisions. They are separate from session
+Undo and aren't part of exported snapshots. Internal reads page through unexpired
+revisions on one timeline, keeping both halves of a large revision together.
+`restoreNodeText` takes an exact retained image of a live plain bullet and
+commits its text as a new edit only if the reviewed outline is still current.
+`history_live` records the earliest eligible operation for each tracked live
+bullet. SQLite cascades deletion even while recording is off, so reusing an ID
+cannot make an earlier lifetime restorable. Expiry of the short sync log alone
+doesn't block a valid restore.
+
+On the pinned origin, the enrolled editor can open **Version history**
+from a plain bullet's menu (on a phone, zoom in and open **More**). The
+[history client](../src/data/version-history-client.ts) waits for pending writes
+and their echoes. The Worker checks session, origin and account and projects only
+eligible text from the live lifetime. A spoiler marker, even an unfinished one,
+excludes that image. A changed outline requires a new comparison. Restoration
+uses the reviewed revision key, never client-supplied text, and never retries
+automatically. A lost reply requires a fresh read. Agents have no history API.
+The picker groups consecutive live text edits on one bullet from the same
+authenticated session. A pause of 60 seconds, another write or DO restart
+starts a new group. Only the starting sequence is stored, never the session
+identifier. Each revision remains selectable. Embedded, replayed and tool writes
+stay separate: the session at delivery doesn't identify the original writer.
+The picker names the source of a change, not the author of the previous text.
+Individual agent and task attribution and structural recovery remain open.
+
+`LOCAL_TEXT_USER_ID` limits the recovery snapshot and replay to one authenticated
+account. A 401 or 412 pauses the queue across tabs until the same account resumes.
+Only a 403 on the initial recovery read with no queued work or drafts permits
+an unenrolled account to fall back to ordinary writes. Cleanup still runs.
+By default, the browser experiment retains the resume cursor and unsynced work,
+including the text needed to check for conflicts. It does not keep a full
+outline. A trusted profile stores a full snapshot separately from pending edits.
+Reopening reads both in one transaction. Pending text that cannot safely
+overlay the snapshot stays available to copy without changing delivery state.
+Even an empty trusted snapshot can open Review without seeding new bullets.
+After an acknowledgment, require an authenticated read covering the commit
+on the original timeline before removing the receipt. An interrupted read
+leaves the sealed request available for retry.
+A changed timeline turns the edit and its dependent work into drafts. Pending
+text must still match its base, timeline, target and expected predecessor.
+Session expiry leaves the original account's draft writer available for late
+failures. If another tab is signing out, a returning writer waits for the
+cleanup decision and checks its generation again before exposing the editor.
+A tab with a memory-only draft holds a shared Web Lock so cleanup can
+warn about it without sharing its text. An opaque revision lock changes with
+each temporary edit. Opted-in sign-out checks the session, queue revision,
+temporary revisions and stored drafts across tabs. A changed review blocks
+sign-out. Live writes and offline appends take a
+shared per-account Web Lock through any draft fallback. Sign-out and deletion
+take the same lock exclusively through the auth response. A fresh tab that cannot take the shared
+startup lock hides the editor until a fresh authenticated reload. Failed auth
+after cleanup also requires a reload. Old
+tabs recheck their draft generation before opening a queue. IndexedDB and
+localStorage cannot commit together: a
+late draft can still block sign-out after the confirmed queue is cleared.
+Old handles cannot write after cleanup. Live outline writes in the experiment,
+the final auth request and Save as new bullet send `x-dotflowy-expected-account`.
+The Worker rejects a changed session
+before invoking the action. This header never selects the account.
+
+Use disposable notes. Enrollment protects edits in the open tab but does not
+grant permission to keep a full copy. Open online first in a secure top-level
+browser with Web Locks. The default build does not publish `/offline-worker.js`.
+Choose **Settings → Account → Open offline in this browser** only on a private
+profile. Anyone using that unlocked profile can read the copy without a PIN.
+Only grant access after the static build installs and an account-checked full
+read commits. A previous automatic account marker never grants access.
+Turning the switch off revokes offline tabs and removes the base and incremental
+changes. It preserves the cursor, pending actions, drafts and up to 128 creation
+receipts (IDs and sequence only) for live tabs still waiting for an echo.
+Resolve memory-only drafts before turning off access: locking a tab would hide them. If
+removal fails, retry in Settings. The next authenticated start also cleans up
+an interrupted removal. Remote revocation cannot reach a disconnected device.
+
+The service worker caches only the static build. Installation uses same-origin
+cookies for private hosts, rejects redirects and checks every file against its
+build hash. Neither API data nor navigation responses enter the cache.
+Offline Home and node launches
+read the device copy without opening a socket. An absent or paused copy blocks
+the editor. The fallback document blocks API connections even when connectivity
+returns. Reopen online to authenticate and deliver. If neither store accepts an
+edit, copy the temporary draft before closing the tab. Losing the local account
+marker locks an open offline tab without reloading it. Keep that tab open and
+restore trust from the same account in another tab to recover temporary words.
+Confirmed sign-out cleanup permanently retires that document, even on re-trust.
+This is not device authentication.
+
+**Pausing the disposable experiment:** keep the compatible client, Worker and
+`NODE_HISTORY_USER_ID` in place for history and reviewed sign-out. Removing
+`LOCAL_TEXT_USER_ID` refuses recovery reads (403) and delivery
+(503). It doesn't revoke a disconnected browser. Turn off **Open offline in this
+browser** on each profile to remove its full copy while preserving pending work.
+Restore enrollment for the same account and retry online to drain the queue.
+Verify the server contents and resolve drafts before retiring that client.
+Never roll back by deleting `/offline-worker.js` or replacing it with the SPA:
+Chromium kept the last installed worker in both cases. A build without recovery
+cannot do the reviewed sign-out cleanup or deliver stranded edits.
+
+Socket frames trigger a coalesced account-checked GET rather than supplying
+cached rows directly. Send the device cursor and timeline. A matching timeline
+can use the same bounded reconstruction as socket resume. Commit the latest
+operation per changed ID and the cursor in one transaction. On reopen, apply
+these rows before pending edits. After 500 operations
+request a new full base. A restore, repeated IDs in a gap or missing evidence
+also needs a snapshot. Closing before refresh finishes can leave a stale copy.
+
+[`planOfflineAction`](../worker/offline-action.ts) computes sibling links from
+the saved base on reopen and from the live tree on delivery. The Worker checks
+identity continuity and binds each receipt to the request. An unsent create can
+absorb immediate typing. Once sent, retry it unchanged until an authenticated
+refresh covers the acknowledged sequence. Sibling moves check both anchors
+and replan follower links against current rows; they never replay whole stale
+nodes. An edit targeting an offline-created bullet carries that insertion's
+receipt. The Worker verifies the insertion and uninterrupted lifetime of each
+dependency. A split also needs the exact joined text and neighboring bullets.
+Keep later typing separate so retrying the split cannot change either half.
+Multi-selection, deletion and Undo are outside the offline experiment.
+
+Sequence numbers can repeat after a restore. Keep a random outline timeline in
+R2 outside the database rollback, and invalidate it before either restore. An
+edit from a previous timeline becomes a draft even if the text matches. Verify
+this on deployed, disposable storage before enabling replay.
+
+Internal removal covers one deleted node's history and fences its ID against
+reinsertion. It clears changelog operations across the outline while preserving
+receipts, so older clients must fetch a snapshot. It does not erase linked
+side data, other devices or existing backups. No removal endpoint is exposed.
+
 ### Where sync stands
 
 The collection interface is backend-agnostic — that's how moving the backend

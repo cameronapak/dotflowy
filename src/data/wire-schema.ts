@@ -25,6 +25,50 @@ export const NodeSchema = Schema.Struct({
 });
 export type Node = Schema.Schema.Type<typeof NodeSchema>;
 
+const parentId = Schema.NullOr(Schema.NonEmptyString);
+export const OfflineActionSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.tag("create"),
+    nodeId: Schema.NonEmptyString,
+    parentId,
+    text: Schema.String,
+    slot: Schema.optionalKey(
+      Schema.Struct({
+        prevSiblingId: parentId,
+        followerId: Schema.NonEmptyString,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.tag("split"),
+    nodeId: Schema.NonEmptyString,
+    sourceId: Schema.NonEmptyString,
+    parentId,
+    followerId: parentId,
+    leftText: Schema.String,
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.tag("move"),
+    nodeId: Schema.NonEmptyString,
+    fromParentId: parentId,
+    parentId,
+  }),
+  Schema.Struct({
+    kind: Schema.tag("reorder"),
+    nodeId: Schema.NonEmptyString,
+    parentId,
+    fromPrevSiblingId: parentId,
+    prevSiblingId: parentId,
+  }),
+  Schema.Struct({
+    kind: Schema.tag("complete"),
+    nodeId: Schema.NonEmptyString,
+    expectedCompleted: Schema.Boolean,
+    completed: Schema.Boolean,
+  }),
+]);
+
 /** Undo and recovery ignore browsing and metadata changes. */
 export const AUTHORING_FIELDS = [
   "parentId",
@@ -61,8 +105,20 @@ export const OutlineSeqSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
 );
 
+const receiptId = Schema.String.check(Schema.isUUID());
+export const StoredReceiptSchema = Schema.Struct({
+  id: receiptId,
+  since: OutlineSeqSchema,
+  // A reorder can refer to the moved node, its parent and both anchors.
+  creates: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ nodeId: Schema.NonEmptyString, receiptId }),
+    ).check(Schema.isMaxLength(4)),
+  ),
+});
+
 /** A committed batch of ops at a monotonic sequence number. */
-const ChangeFrameSchema = Schema.Struct({
+export const ChangeFrameSchema = Schema.Struct({
   seq: OutlineSeqSchema,
   ops: Schema.Array(ChangeOpSchema),
   /** Transport correlation only: absent means an old client or external writer. */
@@ -121,9 +177,12 @@ export function sourceFact({ url, service }: SourceLink) {
   return undefined;
 }
 const sourceLinks = Schema.optional(Schema.Array(SourceLinkSchema));
+// Only enrolled, non-embed sockets carry a recovery timeline.
+const timeline = Schema.optional(Schema.String.check(Schema.isUUID()));
 
 const SnapshotMessage = Schema.Struct({
   type: Schema.Literal("snapshot"),
+  timeline,
   seq: OutlineSeqSchema,
   /** Earliest cursor from which this page can prove it missed no peer edit. */
   historyFloor: Schema.optional(OutlineSeqSchema),
@@ -134,6 +193,7 @@ const SnapshotMessage = Schema.Struct({
 });
 const ResumeMessage = Schema.Struct({
   type: Schema.Literal("resume"),
+  timeline,
   seq: OutlineSeqSchema,
   changes: Schema.Array(ChangeFrameSchema),
   sourceLinks,

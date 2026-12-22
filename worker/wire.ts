@@ -20,10 +20,13 @@
 
 import { Schema, Struct } from "effect";
 
+import { VersionHistoryCursorSchema } from "../src/data/version-history-schema";
 import {
   ChangeOpSchema,
   NodeSchema,
+  OfflineActionSchema,
   OutlineSeqSchema,
+  StoredReceiptSchema,
   WeekStartSchema,
 } from "../src/data/wire-schema";
 export type { Node } from "../src/data/wire-schema";
@@ -33,6 +36,8 @@ export type { Node } from "../src/data/wire-schema";
 /** POST /api/nodes. Either an atomic structural batch (`ops`) or the legacy
  *  upsert / first-run seed (`nodes`); both optional, an empty body is a no-op. */
 export const NodesPostBody = Schema.Struct({
+  // Never acknowledge a stored action as a legacy no-op without account binding.
+  storedAction: Schema.optionalKey(Schema.Never),
   ops: Schema.optional(Schema.Array(ChangeOpSchema)),
   nodes: Schema.optional(Schema.Array(NodeSchema)),
   clientId: Schema.optional(Schema.String),
@@ -47,12 +52,39 @@ export const NodeChangesSchema = NodeSchema.mapFields((fields) =>
   Struct.map(Struct.omit(fields, ["id", "origin"]), Schema.optionalKey),
 );
 
+export const VersionHistoryBody = Schema.Struct({
+  nodeId: Schema.NonEmptyString,
+  cursor: Schema.optionalKey(VersionHistoryCursorSchema),
+});
+
+export const RestoreVersionBody = Schema.Struct({
+  ...VersionHistoryCursorSchema.fields,
+  expectedSeq: OutlineSeqSchema,
+  side: Schema.Literals(["before", "after"]),
+});
+
+export const StoredActionBody = Schema.Struct({
+  timeline: Schema.String.check(Schema.isUUID()),
+  receipt: StoredReceiptSchema,
+  clientId: Schema.NonEmptyString,
+  storedAction: OfflineActionSchema,
+});
+
+// A Worker without replay guards must reject this body as missing `updates`.
+export const StoredTextBody = Schema.Struct({
+  timeline: Schema.String.check(Schema.isUUID()),
+  receipt: StoredReceiptSchema,
+  clientId: Schema.optional(Schema.String),
+  storedText: Schema.Struct({
+    id: Schema.NonEmptyString,
+    expectedText: Schema.String,
+    changes: Schema.Struct({ text: Schema.String, updatedAt: Schema.Int }),
+  }),
+});
+
 export const NodesPatchBody = Schema.Struct({
   receipt: Schema.optional(
-    Schema.Struct({
-      id: Schema.String.check(Schema.isUUID()),
-      since: OutlineSeqSchema,
-    }),
+    StoredReceiptSchema.mapFields(Struct.omit(["creates"])),
   ),
   updates: Schema.Array(
     Schema.Struct({
