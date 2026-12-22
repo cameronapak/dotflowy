@@ -132,16 +132,15 @@ custom tag color or a daily note follows you across devices too.
 
 ### Recovery foundations
 
-The pilot covers a single account. Other accounts use the write path above.
-For a disposable test,
-build with `DOTFLOWY_OFFLINE_SHELL=true bun run build:cf`. Pin `BETTER_AUTH_URL`
+Production uses `RECOVERY_MODE=all` for every signed-in account on every plan.
+Build with `DOTFLOWY_OFFLINE_SHELL=true bun run build:cf`. Pin `BETTER_AUTH_URL`
 to the exact HTTPS origin (HTTP loopback proxies are allowed in development).
-On the Worker, set `NODE_HISTORY_USER_ID` and `LOCAL_TEXT_USER_ID` to the same
-Better Auth user ID. Only the first selects the account. If the second differs
-or is absent, delivery pauses and no other outline changes its sync format.
-Never switch the selected account while it still has device copies or drafts.
+Each request still routes through `resolveUserId` using the authenticated session.
+The browser's account headers can reject a mismatch, never select an outline.
+Only deployments without `RECOVERY_MODE` use the original single-account
+`NODE_HISTORY_USER_ID` and matching `LOCAL_TEXT_USER_ID` settings.
 
-Better Auth marks only that user's session response with `recovery: true`.
+Better Auth marks the pinned origin's signed-in session response with `recovery: true`.
 The top-level editor pins the account before starting its draft watcher. The
 build contains no account ID. The localStorage `dotflowy:local-text` switch
 is only for Vite loopback fixtures. Neither the session hint nor a browser
@@ -220,16 +219,15 @@ receipt selection through settlement. Undo waits for that delivery. The Worker
 binds the receipt to its original intent. A retry can return an older receipt,
 so don't paint its text over a newer edit.
 
-In disposable environments only, `NODE_HISTORY_USER_ID` selects one account
-through `resolveUserId`. The DO records before and after node state for browser
+Each outline's DO records before and after node state for browser
 PATCH, gated batches and upserts, deletes, MCP batches, daily capture, automatic
 text updates and calendar migrations in the write transaction. The channel identifies the write path,
 not the person, agent or task. Source links, capture receipts, daily mappings and
 preferences are outside this history. Never infer a complete reversal from node
 images alone. Each revision stands alone: ordinary updates store the prior node,
 a Unicode text splice and changed fields. Large updates use two rows. Read both
-rows of a revision together by sequence and operation index. This experimental
-schema requires fresh disposable storage.
+rows of a revision together by sequence and operation index. The DO initializes
+history on first use. It doesn't reconstruct changes from before enrollment.
 [`node-history.ts`](../worker/node-history.ts) schedules expiry after 30 days.
 Replacing a snapshot clears those revisions. They are separate from session
 Undo and aren't part of exported snapshots. Internal reads page through unexpired
@@ -257,11 +255,10 @@ stay separate: the session at delivery doesn't identify the original writer.
 The picker names the source of a change, not the author of the previous text.
 Individual agent and task attribution and structural recovery remain open.
 
-`LOCAL_TEXT_USER_ID` limits the recovery snapshot and replay to one authenticated
-account. A 401 or 412 pauses the queue across tabs until the same account resumes.
+A 401 or 412 pauses the queue across tabs until the same account resumes.
 Only a 403 on the initial recovery read with no queued work or drafts permits
-an unenrolled account to fall back to ordinary writes. Cleanup still runs.
-By default, the browser experiment retains the resume cursor and unsynced work,
+the editor to fall back to ordinary writes. Cleanup still runs.
+By default, the browser retains the resume cursor and unsynced work,
 including the text needed to check for conflicts. It does not keep a full
 outline. A trusted profile stores a full snapshot separately from pending edits.
 Reopening reads both in one transaction. Pending text that cannot safely
@@ -331,12 +328,12 @@ restore trust from the same account in another tab to recover temporary words.
 Confirmed sign-out cleanup permanently retires that document, even on re-trust.
 This is not device authentication.
 
-**Pausing the disposable experiment:** keep the compatible client, Worker and
-`NODE_HISTORY_USER_ID` in place for history and reviewed sign-out. Removing
-`LOCAL_TEXT_USER_ID` refuses recovery reads (403) and delivery
+**Pausing delivery:** deploy `RECOVERY_MODE=paused` with the compatible client
+and Worker. This preserves history and reviewed sign-out, including for the
+original pilot account. The Worker refuses recovery reads (403) and delivery
 (503). It doesn't revoke a disconnected browser. Turn off **Open offline in this
 browser** on each profile to remove its full copy while preserving pending work.
-Restore enrollment for the same account and retry online to drain the queue.
+Restore `RECOVERY_MODE=all` and retry online to drain the queue.
 Verify the server contents and resolve drafts before retiring that client.
 Never roll back by deleting `/offline-worker.js` or replacing it with the SPA:
 Chromium kept the last installed worker in both cases. A build without recovery

@@ -31,7 +31,6 @@ export async function startBackend() {
   const directory = await mkdtemp(join(tmpdir(), "dotflowy-worker-browser-"));
   const scriptPath = join(directory, "worker.mjs");
   const key = randomUUID();
-  const recoveryUserId = randomUUID();
   let mf: Miniflare | undefined;
   try {
     await build({
@@ -118,8 +117,7 @@ export async function startBackend() {
                 type: "text",
                 value: "no-owner-in-this-fixture",
               },
-              NODE_HISTORY_USER_ID: { type: "text", value: recoveryUserId },
-              LOCAL_TEXT_USER_ID: { type: "text", value: recoveryUserId },
+              RECOVERY_MODE: { type: "text", value: "all" },
               FIXTURE_KEY: { type: "text", value: key },
             },
             exports: {
@@ -200,7 +198,6 @@ export async function startBackend() {
     return {
       origin,
       db,
-      recoveryUserId,
       provenance,
       outbound,
       async control(path: "inspect", userId: string) {

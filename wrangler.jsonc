@@ -62,6 +62,9 @@
     // unset or any other value closes signup (existing accounts still sign in).
     // Turnstile protects email signup when its secret is configured below.
     "SIGNUP_OPEN": "true",
+    // "paused" suspends queued delivery but preserves history and cleanup.
+    // A full offline copy still requires explicit trust in each browser.
+    "RECOVERY_MODE": "all",
     // Cloudflare Turnstile SITE key (#293) — PUBLIC (ships to the browser), so a
     // var, not a secret. Surfaced to the SPA via GET /api/auth-config. Set it to
     // the widget's site key from the Cloudflare dashboard (Turnstile → your

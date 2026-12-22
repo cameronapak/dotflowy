@@ -29,7 +29,13 @@ import {
 } from "./account-deletion";
 import { revokeCaptureKeys } from "./capture-keys";
 import { sendEmail } from "./email";
-import { isRecoveryOrigin, isSignupOpen, resolveUserId } from "./identity";
+import {
+  isRecoveryOrigin,
+  isSignupOpen,
+  recoveryMode,
+  resolveUserId,
+  type RecoveryEnv,
+} from "./identity";
 import { mcpProvider } from "./mcp-provider";
 import { recordWelcome } from "./membership";
 import { FOUNDING_SEAT_LIMIT, countFoundingSeats } from "./plan";
@@ -42,7 +48,7 @@ import { trialCheckoutParams } from "./pro-trial";
 import { sendWelcomeEmail, type WelcomeUser } from "./welcome-email";
 
 /** The slice of the Worker env Better Auth needs. */
-export interface AuthEnv {
+export interface AuthEnv extends RecoveryEnv {
   DB: D1Database;
   /** The `send_email` binding (worker/email.ts). Optional: absent in plain
    *  local dev, where sends fall back to console logging. */
@@ -53,8 +59,6 @@ export interface AuthEnv {
   /** The deployment's public origin (e.g. https://dotflowy.example.com), used
    *  for cookie/redirect URLs and as a trusted origin. Unset in local dev. */
   BETTER_AUTH_URL?: string;
-  LOCAL_TEXT_USER_ID?: string;
-  NODE_HISTORY_USER_ID?: string;
   /** Open-signup switch (#293) — semantics documented on IdentityEnv
    *  (worker/identity.ts), decided by the pure `isSignupOpen` gate. */
   SIGNUP_OPEN?: string;
@@ -403,11 +407,10 @@ export function createAuth(
         // the configured account ID or the internal, unfiltered session.
         if (
           ctx.path === "/get-session" &&
-          env.NODE_HISTORY_USER_ID &&
           requestOrigin &&
           isRecoveryOrigin(requestOrigin, env.BETTER_AUTH_URL) &&
           isSessionResponse(ctx.context.returned) &&
-          ctx.context.returned.user.id === env.NODE_HISTORY_USER_ID
+          recoveryMode(env, ctx.context.returned.user.id) !== "off"
         ) {
           return ctx.json({ ...ctx.context.returned, recovery: true });
         }

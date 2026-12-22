@@ -57,7 +57,7 @@ import {
   MAX_FRAME_OPS,
   planChangeFrames,
 } from "./changelog";
-import { resolveUserId } from "./identity";
+import { recoveryMode, resolveUserId, type RecoveryEnv } from "./identity";
 import { manageImages, purgeAccountImages, type ImageAction } from "./images";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import {
@@ -256,13 +256,11 @@ function toSqlValue(key: string, value: FieldChangeValue): SqlVal {
   return (value ?? null) as SqlVal;
 }
 
-interface Env {
+interface Env extends RecoveryEnv {
   BACKUPS: R2Bucket;
   IMAGES: R2Bucket;
   USER_OUTLINE: DurableObjectNamespace;
   OWNER_USER_ID?: string;
-  NODE_HISTORY_USER_ID?: string;
-  LOCAL_TEXT_USER_ID?: string;
   /** Sentry DSN (Worker secret), read by the Sentry DO wrapper in
    *  worker/index.ts (#227). Unset => error monitoring is dormant. */
   SENTRY_DSN?: string;
@@ -302,11 +300,16 @@ export class UserOutlineDO extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     const account = env.NODE_HISTORY_USER_ID;
-    this.historyEnabled =
-      !!account &&
-      ctx.id.equals(env.USER_OUTLINE.idFromName(resolveUserId(account, env)));
-    this.ephemeralDelivery =
-      this.historyEnabled && env.LOCAL_TEXT_USER_ID === account;
+    const mode = recoveryMode(
+      env,
+      env.RECOVERY_MODE === undefined &&
+        account &&
+        ctx.id.equals(env.USER_OUTLINE.idFromName(resolveUserId(account, env)))
+        ? account
+        : undefined,
+    );
+    this.historyEnabled = mode !== "off";
+    this.ephemeralDelivery = mode === "active";
     // Schema setup only — never hold blockConcurrencyWhile across external I/O.
     // Runs before any request is served, so no reader ever sees a half-built
     // schema (e.g. getNodes reading a missing `mirrorOf` column).
@@ -2018,6 +2021,9 @@ export class UserOutlineDO extends DurableObject<Env> {
             sourceLinks: links.length ? links : undefined,
           }),
         );
+        // Count reconnect handshakes, never the cursor, client or outline.
+        if (timeline && hello.since !== null)
+          console.info({ event: "sync.reconnect", result: frame.type });
       } else {
         ws.send(
           JSON.stringify(

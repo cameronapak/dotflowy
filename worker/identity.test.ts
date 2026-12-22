@@ -11,10 +11,26 @@ import {
   isPlausibleEmail,
   isRecoveryOrigin,
   isSignupOpen,
+  recoveryMode,
   resolveUserId,
 } from "./identity";
 
 const session = (id: string, email: string) => ({ user: { id, email } });
+
+test("a delivery pause applies to everyone, including the original pilot", () => {
+  const pilot = { NODE_HISTORY_USER_ID: "owner", LOCAL_TEXT_USER_ID: "owner" };
+  for (const account of ["owner", "other"]) {
+    expect(recoveryMode({ ...pilot, RECOVERY_MODE: "all" }, account)).toBe(
+      "active",
+    );
+    expect(recoveryMode({ ...pilot, RECOVERY_MODE: "paused" }, account)).toBe(
+      "paused",
+    );
+    expect(recoveryMode({ ...pilot, RECOVERY_MODE: "ALL" }, account)).toBe(
+      "off",
+    );
+  }
+});
 
 test("recovery requires a pinned HTTPS origin except for local proxies", () => {
   const app = "https://app.example.test";

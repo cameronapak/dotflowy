@@ -18,7 +18,7 @@ import { Socket } from "effect/socket";
 import type { SyncDiagnostic } from "./sync-diagnostics";
 import type { ServerMessage } from "./wire-schema";
 
-import { recoverySocketAccount } from "./offline-shell";
+import { expectedOutlineAccount } from "./offline-shell";
 import { outlineApi } from "./outline-api";
 import { logSyncDiagnostic } from "./sync-diagnostics";
 import { ServerMessageSchema } from "./wire-schema";
@@ -94,7 +94,7 @@ function syncUrl(): string {
   const { protocol, host } = globalThis.location ?? window.location;
   const proto = protocol === "https:" ? "wss:" : "ws:";
   const url = `${proto}//${host}${outlineApi}/sync`;
-  const account = recoverySocketAccount();
+  const account = expectedOutlineAccount();
   return account
     ? `${url}?expectedAccount=${encodeURIComponent(account)}`
     : url;

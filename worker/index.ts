@@ -76,6 +76,7 @@ import {
   isRecoveryOrigin,
   isSignupOpen,
   normalizeEmail,
+  recoveryMode,
   resolveUserId,
 } from "./identity";
 import { handleImages } from "./images";
@@ -450,7 +451,6 @@ const handleVersionHistory = Effect.fn("Worker.versionHistory")(function* (
   account: string | undefined,
 ) {
   if (
-    !env.NODE_HISTORY_USER_ID ||
     !isRecoveryOrigin(url.origin, env.BETTER_AUTH_URL) ||
     request.method !== "POST" ||
     request.headers.has("authorization") ||
@@ -462,7 +462,7 @@ const handleVersionHistory = Effect.fn("Worker.versionHistory")(function* (
   if (!account) return json({ error: "unauthorized" }, 401);
   if (request.headers.get("x-dotflowy-expected-account") !== account)
     return json({ error: "account changed" }, 412);
-  if (account !== env.NODE_HISTORY_USER_ID)
+  if (recoveryMode(env, account) === "off")
     return json({ error: "not found" }, 404);
 
   const stub = env.USER_OUTLINE.get(
@@ -566,12 +566,8 @@ function handleNodes(
           request.headers.get("origin") !== env.BETTER_AUTH_URL)
       )
         return json({ error: "local editing paused" }, 503);
-      // Delivery can be paused, but it cannot enroll a second account.
       // Only a read may signal fallback. Queued writes must stay pending.
-      if (
-        env.NODE_HISTORY_USER_ID !== account ||
-        env.LOCAL_TEXT_USER_ID !== account
-      )
+      if (recoveryMode(env, billingUserId) !== "active")
         return json(
           { error: "local editing paused" },
           request.method === "GET" ? 403 : 503,
@@ -1781,7 +1777,7 @@ function handleApiRequest(
         env,
         session.user.id,
         scopePermissionsFor("session"),
-        env.NODE_HISTORY_USER_ID === session.user.id
+        recoveryMode(env, session.user.id) !== "off"
           ? session.session.id
           : undefined,
       );
@@ -2029,6 +2025,17 @@ const handler = {
         return json({ error: "internal error" }, 500);
       })
       .then((response) => {
+        if (
+          url.pathname === "/api/nodes" &&
+          request.headers.has("x-dotflowy-account") &&
+          !response.ok
+        ) {
+          console.warn({
+            event: "sync.refused",
+            operation: request.method === "GET" ? "read" : "delivery",
+            status: response.status,
+          });
+        }
         if (
           url.pathname === "/api/feedback-widget" ||
           historyPaths.includes(url.pathname)

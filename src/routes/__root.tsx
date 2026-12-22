@@ -494,8 +494,12 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
   if (firstUserId !== null && session.user.id !== firstUserId) return null;
   // An outgoing cookie can still authenticate while a peer holds the cleanup
   // lock. Mount the watcher first, before exposing any editor or account UI.
+  // Even an online-only editor needs the pinned account on its first socket.
   const demo = isDemoBoot();
-  const waiting = !demo && !ready && (recovery || recoveryEnabled(userId));
+  const waiting =
+    !demo &&
+    !ready &&
+    (import.meta.env.DOTFLOWY_OFFLINE_SHELL || recoveryEnabled(userId));
   return (
     <>
       <AmpFeedback userId={session.user.id} />

@@ -15,7 +15,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 **Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. We store Google access and refresh tokens encrypted and don't keep Google ID tokens. If you signed up with an invite code while signups were invite-only, we keep a record of it. After you sign up and your email is confirmed, we send you one welcome email from Cam. We don't track whether you open it or click its links. If you reply, your message goes to Cam's inbox, which Google hosts.
 
-**Your notes.** The outline you write is the product — we store it so we can sync and display it. That's the only reason.
+**Your notes.** We store your outline to display it, sync your edits across devices and help you recover earlier versions.
 
 **Images.** When you attach an image, we store the original in private Cloudflare R2 storage. Originals can contain location and camera information. Only your signed-in account can download them through the app. Agents and embedded outlines can see the reference and alt text in your notes, but cannot fetch the image through their connections. Settings → Data lets you download a ZIP with your synced Markdown outline and its images.
 
@@ -27,13 +27,17 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 **Waitlist.** We no longer run a waitlist. If you joined it before signups opened, we keep the email you submitted only to tell you Dotflowy is open.
 
-**Operational logs.** Cloudflare, our hosting provider, processes every request and may transiently log IP addresses and request metadata for security and operations. We don't build profiles from logs.
+**Operational logs.** Cloudflare, our hosting provider, processes every request and may transiently log IP addresses and request metadata for security and operations. We count reconnections and failed sync requests by outcome, without adding your writing, account ID or bullet IDs to those counts. We don't build profiles from logs.
 
 **What we don't collect:** no third-party analytics, no advertising trackers, no session recording, no fingerprinting. Nothing watches how you use the app. If we ever add analytics — even a privacy-respecting kind — we'll update this policy first, and it will say so plainly.
 
 ## Where your data lives
 
-Your outline is stored in a **per-user database** (a Cloudflare Durable Object with its own SQLite database) — one per account, keyed to your account alone. Account, waitlist, and subscription records live in Cloudflare D1. All of it is encrypted at rest and all traffic is encrypted in transit (TLS).
+Your outline is stored in a **per-user database** (a Cloudflare Durable Object with its own SQLite database) — one per account, keyed to your account alone. Account, waitlist, and subscription records live in Cloudflare D1. Cloudflare encrypts this data at rest and all traffic is encrypted in transit (TLS).
+
+**On your device.** Dotflowy automatically saves pending edits, recovery drafts and the information needed to check for conflicting changes in your browser when storage is available. If you turn on **Open offline in this browser** in Settings → Account, Dotflowy also saves a copy of your outline. Anyone with access to that browser profile can read local data. Only turn this on in a profile you trust.
+
+Turning off offline access removes the outline copy while keeping pending edits. Signing out clears local recovery data for that account in that browser after you review any unsynced work. An expired session can leave drafts on the device until you sign back in. Clearing browser data can erase unsynced edits. We can't remotely clear a disconnected device.
 
 ## Who can see your notes — the honest part
 
@@ -79,6 +83,8 @@ The live demo on dotflowy.com runs the real app entirely in your browser. You do
 Your outline database has an automatic **30-day point-in-time recovery window** — if something is accidentally lost, we can restore it to any point in the last 30 days. We also keep daily outline backups on a 30-day expiration policy. We do our best, but no system is loss-proof, so export is always one click away: your full outline in OPML or Markdown, free, on every plan.
 
 ## Deletion and retention
+
+**Version history.** We keep changes to bullets, including deleted text, for 30 days in your outline database. After that, they expire and are scheduled for removal. You can compare and restore earlier text on eligible plain bullets. Restoring creates a new edit. History is separate from your outline exports and daily backups.
 
 After we detect that the last reference to an image is gone, we keep the original for recovery for 30 days, then delete it during the next successful daily cleanup. This also covers uploads interrupted before the note was saved. You can restore a removed image to Home or delete it permanently in Settings → Data. Permanent deletion leaves a missing image if you later restore an old note. Deleting your account removes all your original images, including those awaiting cleanup.
 

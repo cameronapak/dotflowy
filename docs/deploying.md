@@ -71,6 +71,17 @@ when [pausing delivery](./architecture.md#recovery-foundations).
 Ordinary `bun run build:cf` builds omit `/offline-worker.js`. Vite may emit a
 fingerprinted sync worker asset, but the ordinary client never loads it.
 
+For recovery health, group Workers Logs by `event`. `sync.reconnect` counts
+cursor handshakes by `result` (resume or full snapshot). `sync.refused` counts
+failed recovery requests by operation and status. Separate expected conflicts
+(409), session changes (401/412) and planned pauses (403/503) from unexpected
+server errors. These signals cover requests that reach the server, not devices
+that are still offline. Never log note text, IDs, headers or cursors. Compare
+daily SQLite rows written and stored bytes for the `UserOutlineDO` namespace
+in Cloudflare with the pre-deploy baseline. Include R2 operations on the backup
+bucket when checking costs. Use the delivery pause if recovery writes appear
+unsafe. Do not disable the compatible client or remove the mode binding.
+
 Only one production workflow runs at a time. It finishes the active deployment;
 intermediate waiting runs can be replaced by the newest run. The next run selects
 current `main` and releases all pending app changesets together.

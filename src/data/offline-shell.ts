@@ -1,7 +1,10 @@
 import { isBrowser } from "../env";
+import { firstUserId } from "./outline-api";
 
 export const recoveryBuild =
   import.meta.env?.DEV || import.meta.env?.DOTFLOWY_OFFLINE_SHELL === true;
+
+let onlineOnly = false;
 
 function supportsOfflineProfile() {
   return (
@@ -9,6 +12,8 @@ function supportsOfflineProfile() {
     isBrowser() &&
     window.top === window &&
     window.isSecureContext &&
+    !onlineOnly &&
+    !!globalThis.indexedDB &&
     !!navigator.locks
   );
 }
@@ -29,11 +34,17 @@ export function pinRecoveryAccount(userId: string) {
   enrolled = userId;
 }
 
-export function recoverySocketAccount() {
-  return enrolled;
+export function expectedOutlineAccount() {
+  return (
+    enrolled ??
+    (import.meta.env?.DOTFLOWY_OFFLINE_SHELL
+      ? (firstUserId ?? undefined)
+      : undefined)
+  );
 }
 
 export function recoveryEnabled(userId?: string) {
+  if (onlineOnly) return false;
   if (
     import.meta.env.DEV &&
     ["localhost", "127.0.0.1"].includes(location.hostname)
@@ -45,6 +56,26 @@ export function recoveryEnabled(userId?: string) {
 
 // Earlier experiments wrote the account automatically. That isn't consent.
 const profileKey = "dotflowy:trusted-offline-account";
+
+// A policy denial on a fresh profile needn't disable online editing. A
+// failed open alone is never evidence that there are no edits to deliver.
+export async function fallBackIfEmpty(userId: string, current: () => boolean) {
+  if (offlineShell || enrolled !== userId) return false;
+  try {
+    const databases = await indexedDB.databases();
+    if (
+      !current() ||
+      databases.some(({ name }) => name === "dotflowy-local-text") ||
+      localStorage.getItem(profileKey) ||
+      Object.keys(localStorage).some((key) => key.startsWith("dotflowy:draft"))
+    )
+      return false;
+    onlineOnly = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // The marker can revoke access across tabs, but cannot identify the person
 // at the keyboard. Only an authenticated account can grant new trust.

@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Exit, Fiber, Schedule } from "effect";
+import { Data, Duration, Effect, Exit, Fiber, Result, Schedule } from "effect";
 import { toast } from "sonner";
 
 import type { recoverySync } from "./collection";
@@ -9,6 +9,7 @@ import type { OfflineActionSchema, ServerMessage } from "./wire-schema";
 import { setLiveWriteCheck } from "./api";
 import { localTextQueueFor, TextQueueStorageError } from "./local-text-queue";
 import {
+  fallBackIfEmpty,
   isOfflineTrusted,
   offlineUser,
   prepareOfflineShell,
@@ -398,28 +399,76 @@ export function watchEditorRecovery(
     stopSync = undefined;
     stopDrafts?.();
   }
-  void navigator.locks?.request(
-    `dotflowy-recovery:${userId}`,
-    { mode: "shared", ifAvailable: !hasDraftWriter(userId) },
-    (lock) => {
-      if (stopped) return;
-      if (!lock) return resetDrafts();
-      stopDrafts = watchDrafts(userId, () => {
-        // Peer cleanup revokes both kinds of review. A pending sync must
-        // not repopulate the action list after the draft watcher closes.
-        if (offlineDraftAccount() !== userId) {
-          stop();
-          showActions?.([]);
+  const first = !hasDraftWriter(userId);
+  async function onlineOnly(cause: unknown) {
+    if (
+      !first ||
+      stopped ||
+      !(cause instanceof DOMException) ||
+      cause.name !== "SecurityError" ||
+      !(await fallBackIfEmpty(
+        userId,
+        () => !stopped && !hasDraftWriter(userId),
+      ))
+    )
+      return false;
+    if (!stopped) stopDrafts = watchDrafts(userId, review);
+    return true;
+  }
+  void navigator.locks
+    ?.request(
+      `dotflowy-recovery:${userId}`,
+      { mode: "shared", ifAvailable: first },
+      async (lock) => {
+        if (stopped) return;
+        if (!lock) return resetDrafts();
+        // Open under the same lock as sign-out, before exposing the editor.
+        // On remount the original writer still owns the generation check.
+        const open = Effect.runSync(
+          Effect.cachedWithTTL(
+            localTextQueueFor(
+              userId,
+              () =>
+                !stopped &&
+                ((first && !hasDraftWriter(userId)) ||
+                  offlineDraftAccount() === userId),
+            ),
+            (exit) => (Exit.isSuccess(exit) ? Duration.infinity : 0),
+          ),
+        );
+        if (first && import.meta.env.DOTFLOWY_OFFLINE_SHELL) {
+          const result = await Effect.runPromise(Effect.result(open));
+          if (
+            Result.isFailure(result) &&
+            result.failure._tag === "TextQueueStorageError" &&
+            (await onlineOnly(result.failure.cause))
+          )
+            return;
+          if (stopped) return;
         }
-        review();
-      });
-      stopSync = startSync(userId, sync);
-    },
-  );
+        stopDrafts = watchDrafts(userId, () => {
+          // Peer cleanup revokes both kinds of review. A pending sync must
+          // not repopulate the action list after the draft watcher closes.
+          if (offlineDraftAccount() !== userId) {
+            stop();
+            showActions?.([]);
+          }
+          review();
+        });
+        stopSync = startSync(userId, sync, open);
+      },
+    )
+    .catch(async (cause: unknown) => {
+      if (!(await onlineOnly(cause)) && !stopped) resetDrafts();
+    });
   return stop;
 }
 
-function startSync(userId: string, sync: typeof recoverySync) {
+function startSync(
+  userId: string,
+  sync: typeof recoverySync,
+  open: ReturnType<typeof localTextQueueFor>,
+) {
   if (offlineDraftAccount() !== userId) return;
   let running: Fiber.Fiber<void> | undefined;
   let stopped = false;
@@ -428,12 +477,6 @@ function startSync(userId: string, sync: typeof recoverySync) {
   let delivered = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cachedSeq = -1;
-  const open = Effect.runSync(
-    Effect.cachedWithTTL(
-      localTextQueueFor(userId, () => offlineDraftAccount() === userId),
-      (exit) => (Exit.isSuccess(exit) ? Duration.infinity : 0),
-    ),
-  );
   opening = open;
   phase = "opening";
   setLiveWriteCheck({
@@ -509,8 +552,7 @@ function startSync(userId: string, sync: typeof recoverySync) {
             error._tag === "TextQueueUnavailable" &&
             error.reason === "staleSnapshot",
         }),
-        // The experiment is browser-wide but enrollment is per account. A
-        // definitive refusal can bypass recovery only on an empty startup.
+        // A delivery pause permits ordinary writes only on an empty startup.
         Effect.catchTag("NodesResponseError", (error) =>
           error.status === 403 && !active?.timeline
             ? queue

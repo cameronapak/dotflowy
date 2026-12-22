@@ -15,6 +15,7 @@ import {
   sendStoredTextE,
   updateNodesE,
 } from "./nodes-client-effect";
+import { expectedOutlineAccount } from "./offline-shell";
 import {
   keepDraft,
   liveWriteAccount,
@@ -204,7 +205,7 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
     const account = liveWriteAccount();
     const check = liveCheck;
     const origin = check?.timeline();
-    const request = send(account ?? undefined, origin);
+    const request = send(account ?? expectedOutlineAccount(), origin);
     const checked =
       account && check
         ? check.allowed.pipe(

@@ -56,6 +56,27 @@ export function resolveUserId(sessionUserId: string, env: IdentityEnv): string {
   return sessionUserId;
 }
 
+export interface RecoveryEnv {
+  RECOVERY_MODE?: string;
+  NODE_HISTORY_USER_ID?: string;
+  LOCAL_TEXT_USER_ID?: string;
+}
+
+// This selects features, never the outline. During a pause, keep history and
+// account-bound cleanup available even on devices with outstanding edits.
+export function recoveryMode(env: RecoveryEnv, account: string | undefined) {
+  if (env.RECOVERY_MODE === "all") return "active";
+  if (env.RECOVERY_MODE === "paused") return "paused";
+  // Existing single-account deployments can upgrade before switching modes.
+  if (
+    env.RECOVERY_MODE !== undefined ||
+    !account ||
+    account !== env.NODE_HISTORY_USER_ID
+  )
+    return "off";
+  return account === env.LOCAL_TEXT_USER_ID ? "active" : "paused";
+}
+
 // Vite proxies between two loopback ports. Elsewhere only the exact pinned
 // HTTPS deployment may serve recovery, never a preview or forwarded host.
 export function isRecoveryOrigin(origin: string, pinned?: string): boolean {
