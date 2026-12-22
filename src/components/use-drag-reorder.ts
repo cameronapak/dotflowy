@@ -777,6 +777,10 @@ export function useDragReorder(deps: DragDeps) {
       // A new selection invalidates both the pending gap and external drops.
       // Mouse presses can themselves clear selection through mousedown.
       if (e.pointerType === "touch") {
+        // The extra gutter is for holds only. A tap there can be dismissing
+        // typing suggestions and must not zoom into the neighboring row.
+        consumed.current =
+          e.clientX < e.currentTarget.getBoundingClientRect().left;
         // Touch browsers may defer :active until they recognize a tap.
         e.currentTarget.setAttribute("data-drag-press", "");
         const selection = getSelectionState();
