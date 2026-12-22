@@ -613,15 +613,10 @@ for (const [provider, viewport] of [
   }) => {
     await page.setViewportSize(viewport);
     await mockProvider(page);
-    // A real provider frame or widget takes a moment to reload on every remount.
-    await page.route("https://www.youtube.com/embed/**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await route.fallback();
-    });
     await page.route("https://platform.twitter.com/widgets.js", (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: `window.twttr={widgets:{createTweet:async(id,element)=>{await new Promise(r=>setTimeout(r,400));const tweet=document.createElement("article");tweet.setAttribute("data-testid","official-x-widget");tweet.style.cssText="height:300px";tweet.textContent="Tweet "+id;element.append(tweet);return tweet}}};`,
+        body: `window.twttr={widgets:{createTweet:async(id,element)=>{await window.reloadWidget?.();const tweet=document.createElement("article");tweet.setAttribute("data-testid","official-x-widget");tweet.style.cssText="height:300px";tweet.textContent="Tweet "+id;element.append(tweet);return tweet}}};`,
       }),
     );
     const tail = (prefix: string, n: number, after: string | null) =>
@@ -646,51 +641,69 @@ for (const [provider, viewport] of [
     );
     await page.goto("/");
     const row = page.locator('li[data-node-id="media"]');
-    if (provider === "x")
-      await expect(page.getByTestId("official-x-widget")).toBeVisible({
-        timeout: 15000,
-      });
-    else
-      await expect(body(page).locator("iframe")).toHaveCSS("opacity", "1", {
-        timeout: 15000,
-      });
-    await expect
-      .poll(() => row.evaluate((el) => el.getBoundingClientRect().height))
-      .toBeGreaterThan(150);
-    // Let the reveal animation settle before reading the loaded height.
-    await page.waitForTimeout(300);
-    const height = await row.evaluate(
-      (el) => el.getBoundingClientRect().height,
-    );
+    const loadedHeight = async () => {
+      if (provider === "x")
+        await expect(page.getByTestId("official-x-widget")).toBeVisible({
+          timeout: 15000,
+        });
+      else
+        await expect(body(page).locator("iframe")).toHaveCSS("opacity", "1", {
+          timeout: 15000,
+        });
+      // The widget can be visible while its wrapper is still growing.
+      const reveal = body(page).locator("[data-embed-reveal]");
+      await expect
+        .poll(() =>
+          reveal.evaluate(
+            (el) =>
+              el.getBoundingClientRect().height -
+              el.firstElementChild!.getBoundingClientRect().height,
+          ),
+        )
+        .toBeCloseTo(0, 1);
+      return row.evaluate((el) => el.getBoundingClientRect().height);
+    };
+    const height = await loadedHeight();
+    expect(height).toBeGreaterThan(150);
     await page.mouse.move(viewport.width / 2, viewport.height / 2);
     await page.mouse.wheel(0, 3600);
     await expect(row).toHaveCount(0);
+    // Hold only the reload, until the placeholder has painted.
+    let release!: () => void;
+    const reload = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.exposeFunction("reloadWidget", () => reload);
+    await page.route("https://www.youtube.com/embed/**", async (route) => {
+      await reload;
+      await route.fallback();
+    });
     // Scroll back until the row remounts in the overscan above the viewport,
     // then sample its height every frame while the frame reloads.
-    const sampled = page.evaluate(
-      () =>
-        new Promise<number[]>((resolve) => {
-          const heights: number[] = [];
-          let start = 0;
-          const sample = () => {
-            const el = document.querySelector('li[data-node-id="media"]');
-            if (el) {
-              start ||= performance.now();
-              heights.push(el.getBoundingClientRect().height);
-            }
-            if (!start || performance.now() - start < 1_000)
-              requestAnimationFrame(sample);
-            else resolve(heights);
-          };
-          sample();
-        }),
-    );
+    const sampled = await page.evaluateHandle(() => {
+      const heights: number[] = [];
+      const sample = () => {
+        const el = document.querySelector('li[data-node-id="media"]');
+        if (el) heights.push(el.getBoundingClientRect().height);
+        frame = requestAnimationFrame(sample);
+      };
+      let frame = requestAnimationFrame(sample);
+      return { heights, stop: () => cancelAnimationFrame(frame) };
+    });
     await page.mouse.wheel(0, -1800);
     await expect(async () => {
       await page.mouse.wheel(0, -100);
       await expect(row).toHaveCount(1, { timeout: 100 });
     }).toPass({ intervals: [0] });
-    const heights = await sampled;
+    await expect
+      .poll(() => sampled.evaluate((s) => s.heights.length))
+      .toBeGreaterThan(1);
+    release();
+    expect(await loadedHeight()).toBeCloseTo(height, 0);
+    const heights = await sampled.evaluate((s) => {
+      s.stop();
+      return s.heights;
+    });
     for (const h of heights) expect(h).toBeCloseTo(height, 0);
   });
 }
