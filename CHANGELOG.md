@@ -1,5 +1,15 @@
 # dotflowy
 
+## 4.2.0
+
+### Minor Changes
+
+- cce9981: Paste or drop images onto bullets, or choose Image from the bullet menu. Keep an image as a thumbnail or resize it inline. Quick add and search show previews. Retry failed uploads in place, undo removal, or recover removed images for 30 days in Settings → Data. Markdown ZIP exports include the originals.
+
+### Patch Changes
+
+- ae6f3d3: On phones, hold a bullet or the space just to its left until the label lifts, then drag. Small movements during the hold no longer indent the bullet, and letting go without dragging keeps your selection. Scribble mode also covers the lifted label.
+
 ## 4.1.2
 
 ### Patch Changes
