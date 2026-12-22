@@ -123,6 +123,7 @@ interface DragDeps {
     newParentInstanceId: string | null,
     afterSiblingInstanceId: string | null,
     pointerType: string,
+    land?: (row: Element | null) => void,
   ) => void;
 }
 
@@ -173,28 +174,55 @@ function positionPill(s: DragState) {
 
 const DRAG_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-function releasePill(pill: HTMLElement, source: Element | null) {
-  const end: Keyframe = { opacity: 0 };
-  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    end.scale = "0.95";
-    const target = source?.getBoundingClientRect();
+// The wrapper tracks the finger. Each card travels independently between its
+// row's first line and the stack, even if the finger moves during pickup.
+function animateCards(
+  pill: HTMLElement,
+  phase: "lift" | "release",
+  targetFor: (key: string) => Element | null,
+) {
+  const lifting = phase === "lift";
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const box = pill.getBoundingClientRect();
+  for (const card of pill.querySelectorAll<HTMLElement>(".drag-card")) {
+    const row = targetFor(card.dataset.source!);
+    const target = (
+      row?.querySelector(".node-text") ?? row
+    )?.getBoundingClientRect();
+    const edge: Keyframe = { opacity: 0 };
     if (
+      !reduced &&
       target &&
       target.bottom > 0 &&
-      target.top < window.innerHeight &&
+      target.top < innerHeight &&
       target.right > 0 &&
-      target.left < window.innerWidth
+      target.left < innerWidth
     ) {
-      const from = pill.getBoundingClientRect();
-      end.translate = `${target.right - from.left}px ${target.top - from.top}px`;
+      edge.translate = `${target.left - box.left - 10}px ${target.top - box.top}px`;
+      edge.scale = "1.06";
+    }
+    const animation = card.animate([edge, { opacity: 1, offset: 0.28 }, {}], {
+      direction: lifting ? "normal" : "reverse",
+      duration: edge.translate ? 210 : 120,
+      easing: lifting ? DRAG_EASING : "ease-in-out",
+      fill: lifting ? "none" : "forwards",
+    });
+    if (!lifting && card === pill.lastElementChild) {
+      animation.onfinish = animation.oncancel = () => pill.remove();
     }
   }
-  const exit = pill.animate([end], {
-    duration: end.translate ? 160 : 100,
-    easing: end.translate ? "ease-in-out" : DRAG_EASING,
-    fill: "forwards",
-  });
-  exit.onfinish = exit.oncancel = () => pill.remove();
+  pill
+    .querySelector(".drag-count")
+    ?.animate(
+      lifting
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [{ opacity: 1 }, { opacity: 0 }],
+      {
+        duration: 90,
+        delay: lifting && !reduced ? 110 : 0,
+        fill: "both",
+      },
+    );
 }
 
 export function useDragReorder(deps: DragDeps) {
@@ -218,7 +246,8 @@ export function useDragReorder(deps: DragDeps) {
       s.external?.element.removeAttribute("data-external-drop-active");
       s.indicator?.remove();
       if (s.pill && s.pointerType === "touch" && outcome !== "unmount") {
-        releasePill(s.pill, outcome === "cancel" ? s.bullet : null);
+        if (outcome === "cancel")
+          animateCards(s.pill, "release", depsRef.current.getRowEl);
       } else s.pill?.remove();
       for (const key of s.sourceKeys) {
         depsRef.current.getRowEl(key)?.classList.remove("drag-source");
@@ -332,23 +361,53 @@ export function useDragReorder(deps: DragDeps) {
     }
 
     const index = depsRef.current.getIndex();
-    let text =
-      index.byId.get(instanceIdForKey(s.id))?.text?.trim() || "Untitled";
-    if (s.nodeIds.length > 1) text += ` +${s.nodeIds.length - 1}`;
-
     const pill = document.createElement("div");
     pill.className = "drag-pill";
-    pill.textContent = text;
+    pill.setAttribute("aria-hidden", "true");
+    const card = document.createElement("div");
+    card.className = "drag-card";
+    card.dataset.source = s.id;
+    const label = document.createElement("span");
+    label.textContent =
+      index.byId.get(instanceIdForKey(s.id))?.text?.trim() || "Untitled";
+    card.append(label);
+    if (s.nodeIds.length > 1) {
+      const count = document.createElement("span");
+      if (s.pointerType === "touch") count.className = "drag-count";
+      count.textContent = ` +${s.nodeIds.length - 1}`;
+      card.append(count);
+      // Keep large selections cheap: show at most two other mounted roots.
+      if (
+        s.pointerType === "touch" &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        const roots = new Set(s.nodeIds);
+        for (const key of s.sourceKeys) {
+          const id = instanceIdForKey(key);
+          if (key === s.id || !roots.has(id)) continue;
+          const text = depsRef.current
+            .getRowEl(key)
+            ?.querySelector(".node-text");
+          if (!text) continue;
+          roots.delete(id);
+          const extra = document.createElement("div");
+          extra.className = "drag-card";
+          extra.dataset.source = key;
+          extra.textContent = text.textContent;
+          pill.append(extra);
+          if (pill.childElementCount === Math.min(2, s.nodeIds.length - 1))
+            break;
+        }
+      }
+    }
+    pill.append(card);
+    // A mouse can start a new drag before the previous touch lands.
+    document.querySelector("body > .drag-pill")?.remove();
     document.body.appendChild(pill);
     s.pill = pill;
     positionPill(s);
     if (s.pointerType === "touch") {
-      const start: Keyframe = { opacity: 0, offset: 0 };
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        start.translate = "0 8px";
-        start.scale = "0.95";
-      }
-      pill.animate([start, {}], { duration: 150, easing: DRAG_EASING });
+      animateCards(pill, "lift", depsRef.current.getRowEl);
     }
 
     const indicator = document.createElement("div");
@@ -624,18 +683,42 @@ export function useDragReorder(deps: DragDeps) {
       const grabbedKey = s.id;
       const pointerType = s.pointerType;
       cleanup(external || pending ? "drop" : "cancel");
+      const pill = pointerType === "touch" ? s.pill : null;
       if (external) {
+        if (pill) animateCards(pill, "release", () => external.element);
         external.spec.onDrop(
           external.element,
           nodeIds,
           depsRef.current.getPluginContext(),
         );
       } else if (pending) {
+        // The landing flash knows the post-move render address, including
+        // mirrors. A rejected or filtered-out move may never mount a row.
+        let land: ((row: Element | null) => void) | undefined;
+        if (pill) {
+          let waiting = true;
+          const finish = (row: Element | null) => {
+            if (!waiting) return;
+            waiting = false;
+            clearTimeout(fallback);
+            // The virtualizer can still be positioning the row when it
+            // claims its flash. Read the settled box just before paint.
+            requestAnimationFrame(() => {
+              if (!pill.isConnected) return;
+              animateCards(pill, "release", (key) =>
+                key === grabbedKey ? row : depsRef.current.getRowEl(key),
+              );
+            });
+          };
+          const fallback = window.setTimeout(() => finish(null), 100);
+          land = finish;
+        }
         depsRef.current.onMove(
           grabbedKey,
           pending.parentId,
           pending.afterSiblingId,
           pointerType,
+          land,
         );
       }
       return;

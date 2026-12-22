@@ -2672,7 +2672,41 @@ body > .drag-pill {
   top: 0;
   left: 0;
   width: max-content;
+}
+
+.drag-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   transform-origin: left center;
+}
+
+.drag-card > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drag-count {
+  font: 600 12px/1.4 var(--font-sans);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+
+.drag-card:not(:last-child) {
+  position: absolute;
+  inset: 0;
+  translate: 3px 4px;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 12%);
+}
+
+.drag-card:nth-last-child(3) {
+  translate: 6px 8px;
+}
+
+.drag-card:last-child {
+  position: relative;
 }
 
 /* The floating label that follows the pointer. */
@@ -2680,6 +2714,10 @@ body > .drag-pill {
   position: fixed;
   z-index: 50;
   pointer-events: none;
+}
+
+.drag-card,
+:where(.selection-marquee) .drag-pill {
   max-width: 320px;
   overflow: hidden;
   white-space: nowrap;

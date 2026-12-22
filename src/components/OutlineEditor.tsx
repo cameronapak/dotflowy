@@ -600,7 +600,13 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // Resolved only on pointer-up, after the drag hook's own cleanup. Like the
     // delegated Seam-B handlers above, this reads the live event-time context.
     getPluginContext: () => pluginCtx(),
-    onMove: (grabbedKey, newParentInstanceId, afterSiblingId, pointerType) =>
+    onMove: (
+      grabbedKey,
+      newParentInstanceId,
+      afterSiblingId,
+      pointerType,
+      land,
+    ) =>
       runStructural(() => {
         const index = getTreeIndex();
         const instanceId = instanceIdForKey(grabbedKey);
@@ -624,7 +630,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           // not the device's primary pointer (hybrids can use either).
           if (pointerType !== "touch") pendingFocus.current = key;
           // Tint the row it landed on so the eye can find what just moved.
-          pendingFlash.current = { key, dropped: pointerType === "touch" };
+          pendingFlash.current = { key, land };
           // Vanish disclosure (issue #244): a drop that lands the node outside
           // the active filter's visible set (e.g. a match-descendant dragged
           // under a non-matching context ancestor, or into a collapsed match)
@@ -2744,7 +2750,7 @@ function FocusPass({
     if (flash) {
       const el = refs.get(flash.key);
       if (el) {
-        flashRow(el.closest(".outline-row"), flash.dropped);
+        flashRow(el.closest(".outline-row"), flash.land);
         pendingFlash.current = null;
       } else if (!scrollRowIntoView(flash.key)) {
         pendingFlash.current = null;

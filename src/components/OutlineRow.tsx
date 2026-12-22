@@ -380,7 +380,7 @@ function RowChrome({
       pendingFocusAtStart.current = false;
     }
     if (pendingFlash.current?.key === rowKey) {
-      flashRow(el.closest(".outline-row"), pendingFlash.current.dropped);
+      flashRow(el.closest(".outline-row"), pendingFlash.current.land);
       pendingFlash.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
