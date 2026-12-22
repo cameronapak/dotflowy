@@ -85,6 +85,7 @@ async function outline(
       exportName: "Fixture",
     },
     BACKUPS: { type: "r2", name: "disposable" },
+    IMAGES: { type: "r2", name: "disposable-images" },
   } as const;
   mf = new Miniflare({
     unsafeInspectDurableObjects: true,
@@ -180,6 +181,37 @@ async function outline(
 }
 
 const tables = "SELECT name FROM sqlite_master WHERE name='node_history'";
+
+test("a restored snapshot keeps the original image through expiry, then releases it after the last reference", async () => {
+  const { name, stub } = await outline();
+  const bucket = await mf.getR2Bucket("IMAGES");
+  const day = 86_400_000;
+  const start = Date.now() + day;
+  const upload = await stub.images(
+    { kind: "upload", bytes: new ArrayBuffer(50), extension: "png" },
+    50,
+  );
+  if (!upload || !("name" in upload) || !upload.name)
+    throw new Error("Upload refused");
+  const key = `${stub.id.toString()}/${upload.name}`;
+  const text = `![Landscape](images/${upload.name} "50%")`;
+  await stub.patchNodes([{ id: "a", changes: { text } }]);
+  const snapshot = await stub.exportSnapshot();
+  await stub.patchNodes([{ id: "a", changes: { text: "removed" } }]);
+  await stub.writeBackup(name, start);
+  await stub.writeBackup(name, start + 29 * day);
+  expect(await bucket.head(key)).not.toBeNull();
+  await stub.restoreSnapshot(snapshot);
+  await stub.writeBackup(name, start + 31 * day);
+  expect(await bucket.head(key)).not.toBeNull();
+  expect(
+    await stub.images({ kind: "purge", name: upload.name }, 50),
+  ).toMatchObject({ status: 409 });
+  await stub.patchNodes([{ id: "a", changes: { text: "removed again" } }]);
+  await stub.writeBackup(name, start + 32 * day);
+  await stub.writeBackup(name, start + 62 * day);
+  expect(await bucket.head(key)).toBeNull();
+});
 const fault = `INSERT INTO node_history (seq,opIndex,nodeId,recordedAt,side,text,channel,
   isTask,completed,collapsed,locked,createdAt,updatedAt)
   VALUES (2,1,?,0,?,'fault',?,0,0,0,0,0,0)`;

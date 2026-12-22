@@ -8,6 +8,12 @@ history is unavailable, not a longer retention window.
 Ticket [#221](https://github.com/cameronapak/dotflowy/issues/221), research in
 [#155](https://github.com/cameronapak/dotflowy/issues/155).
 
+## Private images
+
+Provision `dotflowy-private-images` for the `IMAGES` binding before deployment. Keep public access disabled and do not apply an age-based expiration rule. Local Wrangler simulates this bucket. The outline snapshots and SQLite recovery contain relative Markdown references only. Neither is a second copy of the image bytes.
+
+The outline serializes image operations with backup, restore and account deletion. Original keys start with the outline DO ID. `state/<DO ID>` holds the last minute of upload activity and first observed removal times outside the SQLite rollback boundary. Never rewind this ledger. The daily sweep checks current references after writing the snapshot and expires unreferenced originals after 30 days. A newly uploaded file counts as live for one minute while the browser saves the reference. After a restore, open Settings → Data → Manage images to reconcile immediately. Permanently deleted originals stay unavailable. ZIP exports list missing files in `unavailable-images.txt`.
+
 ## How it works
 
 - The Worker refuses the entire snapshot if it contains a permanently removed

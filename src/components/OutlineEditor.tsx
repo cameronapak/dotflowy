@@ -163,6 +163,7 @@ import { hasMatchMedia, hasResizeObserver, hasWindow } from "../env";
 import { useIsMobile } from "../hooks/use-mobile";
 import { useWritingChrome } from "../hooks/use-writing-chrome";
 import { DailyNavigationProgress } from "../plugins/daily/navigation-progress";
+import { dragImages, dropImages } from "../plugins/images/upload";
 import {
   blocksCaret,
   buildViewFilter,
@@ -4129,7 +4130,11 @@ function ZoomedTitle({
         {/* Block cell so a wrapped title flows UNDER the slot icons, mirroring
           the list row's .row-body (floated icons shorten only the first line
           box). A span, not a div -- an h2 only permits phrasing content. */}
-        <span className="row-body">
+        <span
+          className="row-body"
+          onDragOver={dragImages}
+          onDrop={(e) => dropImages(e, node.id, getCtx, locked)}
+        >
           {beforeTextSlots.map((slot) => (
             <Fragment key={slot.id}>{slot.render(node, getCtx)}</Fragment>
           ))}

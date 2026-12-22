@@ -21,6 +21,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FileUploadIcon,
+  ImageIcon,
   LinkIcon,
   LoaderIcon,
   LogoutIcon,
@@ -132,6 +133,7 @@ import { membershipPermissions } from "../data/permissions";
 import { FREE_NODE_LIMIT, PLAN_LABELS, type PlanName } from "../data/plans";
 import { childrenOf } from "../data/tree";
 import { getTreeIndex } from "../data/tree-store";
+import { isDemoBoot } from "../demo/backend";
 import {
   connectGoogle,
   signOutAndReload,
@@ -140,6 +142,7 @@ import {
 } from "../lib/auth-client";
 import { cn } from "../lib/utils";
 import { FocusSettings } from "../plugins/focus/settings";
+import { ImageStorage } from "../plugins/images/settings";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -946,6 +949,31 @@ function DataSection() {
             </Button>
           }
         />
+        {!isDemoBoot() && (
+          <>
+            <SettingRow
+              icon={<DownloadIcon />}
+              title="Export with images"
+              description="Download your synced outline as Markdown with original images in a ZIP file."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  nativeButton={false}
+                  render={<a href="/api/images/export.zip" download />}
+                >
+                  Download ZIP
+                </Button>
+              }
+            />
+            <SettingRow
+              icon={<ImageIcon />}
+              title="Image storage"
+              description="Check your usage, restore removed images or delete them permanently."
+              action={<ImageStorage />}
+            />
+          </>
+        )}
         <SettingRow
           icon={<DownloadIcon />}
           title="Export OPML"

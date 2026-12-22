@@ -27,6 +27,7 @@ import {
   scaffoldKeyKind,
   type WeekStart,
 } from "../src/data/date-links";
+import { imageTokens } from "../src/data/images";
 import {
   parseMarkdownForest,
   PASTE_MAX_NODES,
@@ -57,6 +58,7 @@ import {
   planChangeFrames,
 } from "./changelog";
 import { resolveUserId } from "./identity";
+import { manageImages, purgeAccountImages, type ImageAction } from "./images";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import {
   armHistoryExpiry,
@@ -256,6 +258,7 @@ function toSqlValue(key: string, value: FieldChangeValue): SqlVal {
 
 interface Env {
   BACKUPS: R2Bucket;
+  IMAGES: R2Bucket;
   USER_OUTLINE: DurableObjectNamespace;
   OWNER_USER_ID?: string;
   NODE_HISTORY_USER_ID?: string;
@@ -2363,6 +2366,7 @@ export class UserOutlineDO extends DurableObject<Env> {
       if (this.restoring) throw new Error("OUTLINE_FROZEN");
       await this.invalidateTimeline();
       await deleteOutlineBackups(this.env.BACKUPS, doName);
+      await purgeAccountImages(this.env.IMAGES, this.ctx.id.toString());
       for (const ws of this.ctx.getWebSockets()) {
         try {
           ws.close(1000, "account deleted");
@@ -2490,6 +2494,31 @@ export class UserOutlineDO extends DurableObject<Env> {
 
   // --- off-site backup: R2 export / snapshot restore (ticket #221) -----------
 
+  private imageReferences() {
+    const names = new Set<string>();
+    for (const row of this.sql.exec<{ text: string }>(
+      "SELECT text FROM nodes WHERE instr(text, '](images/') > 0",
+    )) {
+      for (const match of imageTokens(row.text)) names.add(match[2]!);
+    }
+    return names;
+  }
+
+  images(action: ImageAction, limit: number) {
+    return this.backupQueue.run(async () => {
+      if (await this.ctx.storage.get<boolean>("backups-erased"))
+        throw new Error("Account deleted");
+      return manageImages(
+        this.env.IMAGES,
+        this.ctx.id.toString(),
+        () => this.imageReferences(),
+        action,
+        limit,
+        Date.now(),
+      );
+    });
+  }
+
   writeBackup(doName: string, now: number): Promise<boolean> {
     return this.backupQueue.run(async () => {
       if (await this.ctx.storage.get<boolean>("backups-erased")) return false;
@@ -2497,6 +2526,14 @@ export class UserOutlineDO extends DurableObject<Env> {
         backupKey(doName, now),
         JSON.stringify(this.exportSnapshot()),
         { httpMetadata: { contentType: "application/json" } },
+      );
+      await manageImages(
+        this.env.IMAGES,
+        this.ctx.id.toString(),
+        () => this.imageReferences(),
+        { kind: "sweep" },
+        0,
+        now,
       );
       return true;
     });

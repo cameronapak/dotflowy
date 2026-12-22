@@ -37,6 +37,7 @@ import {
   Download01Icon,
   File01Icon,
   FileUploadIcon as FileUpload,
+  Image01Icon,
   FilterIcon as Filter,
   FocusIcon as Focus,
   GitForkIcon as GitFork,
@@ -164,6 +165,7 @@ export const ExpandIcon = createIcon(ArrowExpandIcon);
 export const ExternalLinkIcon = EmbedIcon;
 export const FileIcon = createIcon(File01Icon);
 export const FileUploadIcon = createIcon(FileUpload);
+export const ImageIcon = createIcon(Image01Icon);
 export const FilterIcon = createIcon(Filter);
 export const FocusIcon = createIcon(Focus);
 export const GitForkIcon = createIcon(GitFork);

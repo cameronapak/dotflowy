@@ -6,10 +6,12 @@ Only reviewed code compiled into the bundle (Lane A) may draw on nodes, regardle
 
 For plugin controls, menus and inline marks, follow the [app design guide](../DESIGN.md).
 
+The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Quick add binds async insertions to the invoking draft and shows the atom until the outline opens. Only the signed-in browser can fetch the bytes. Keep image uploads out of text-only capture and embed routes.
+
 For slash commands that defer work to a dialog or picker, call `ctx.onCommandApplied?.()` only after the choice takes effect. Opening, filtering or dismissing a picker does not count as learning a command. The caret menu handles text replacements itself.
 
 - **`types.ts`** — the typed contract (`definePlugin`, `El`/`WidgetEl`, `TokenSpec`, `InteractionSpec`, `CommandSpec`, `KeymapSpec`, `SlotSpec`, `HeaderSlotSpec`, `SubheaderSlotSpec`, `ExternalDropTargetSpec`, `NodeProtection`, `ViewTransform`, `MenuSpec`, `InputSpec`, the Seam-J `Search*` types, `PluginContext`).
-- **`index.ts`** — the one explicit ordered array `plugins = [todos, provenance, code, links, embeds, nodeLinks, routeBible, tags, emphasis, highlight, spoiler, quote, daily, scribble, presentation, focus]`. Add a plugin = add a folder + one line. Array order is the precedence tiebreak and dispatch order. `editorFeaturePlugins` maps the reviewed optional plugins to their account preference keys.
+- **`index.ts`** — the one explicit ordered array `plugins = [todos, provenance, code, links, embeds, nodeLinks, routeBible, tags, emphasis, highlight, spoiler, quote, daily, scribble, presentation, focus, images]`. Embeds omit `focus` and `images`. Add a plugin = add a folder + one line. Array order is the precedence tiebreak and dispatch order. `editorFeaturePlugins` maps the reviewed optional plugins to their account preference keys.
 - **`registry.ts`** — derives the token regex, dispatch, transforms, menus, commands, keymaps, slots, protection, search providers, and input chain from that array. Optional Bible, Daily, and Embeds editor seams refresh when account preferences change; widget registration, protection, and preloads remain unconditional. React consumers read dynamic slots and commands through `usePluginChrome`. The core consumes these and stays generic.
 
 Seams wired today (each row: the contract, who owns it):

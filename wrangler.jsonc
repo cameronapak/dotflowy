@@ -124,6 +124,7 @@
   // Create the bucket + its lifecycle expiry once before the first deploy —
   // see docs/runbooks/offsite-backup-r2.md. Local dev simulates R2 on disk.
   "r2_buckets": [
+    { "binding": "IMAGES", "bucket_name": "dotflowy-private-images" },
     {
       "binding": "BACKUPS",
       "bucket_name": "dotflowy-backups",

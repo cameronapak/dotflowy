@@ -1,6 +1,6 @@
 # Dotflowy Privacy Policy
 
-**Effective date:** July 11, 2026 · **Last updated:** December 5, 2026
+**Effective date:** July 11, 2026 · **Last updated:** December 22, 2026
 
 Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma limited liability company. This policy says exactly what data we handle, where it lives, who can see it, and what we will never do with it. We'd rather over-disclose than hide anything.
 
@@ -16,6 +16,8 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 **Account data.** Your email address and a hashed password (we can't read your password). If you sign in with Google, we receive your name, email address, and profile picture from Google instead. We store Google access and refresh tokens encrypted and don't keep Google ID tokens. If you signed up with an invite code while signups were invite-only, we keep a record of it. After you sign up and your email is confirmed, we send you one welcome email from Cam. We don't track whether you open it or click its links. If you reply, your message goes to Cam's inbox, which Google hosts.
 
 **Your notes.** The outline you write is the product — we store it so we can sync and display it. That's the only reason.
+
+**Images.** When you attach an image, we store the original in private Cloudflare R2 storage. Originals can contain location and camera information. Only your signed-in account can download them through the app. Agents and embedded outlines can see the reference and alt text in your notes, but cannot fetch the image through their connections. Settings → Data lets you download a ZIP with your synced Markdown outline and its images.
 
 **Billing data.** Handled by Stripe. We store your subscription status and plan; Stripe holds your card details. We never see your card number.
 
@@ -77,6 +79,8 @@ The live demo on dotflowy.com runs the real app entirely in your browser. You do
 Your outline database has an automatic **30-day point-in-time recovery window** — if something is accidentally lost, we can restore it to any point in the last 30 days. We also keep daily outline backups on a 30-day expiration policy. We do our best, but no system is loss-proof, so export is always one click away: your full outline in OPML or Markdown, free, on every plan.
 
 ## Deletion and retention
+
+After we detect that the last reference to an image is gone, we keep the original for recovery for 30 days, then delete it during the next successful daily cleanup. This also covers uploads interrupted before the note was saved. You can restore a removed image to Home or delete it permanently in Settings → Data. Permanent deletion leaves a missing image if you later restore an old note. Deleting your account removes all your original images, including those awaiting cleanup.
 
 You can **delete your account yourself, in the app**. Deletion removes your account record, your entire outline, and its daily backups. Deleted outline data can persist in the point-in-time recovery window for up to 30 days. To be removed from the waitlist, email us and we'll delete your address.
 

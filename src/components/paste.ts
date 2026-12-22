@@ -19,6 +19,7 @@ import type { ClipboardEvent } from "react";
 import type { MdPastePlacement } from "../data/markdown-import";
 import type { PluginContext } from "../plugins/types";
 
+import { attachImages } from "../plugins/images/upload";
 import { afterPaste, pasteReplacement } from "../plugins/registry";
 import {
   decorate,
@@ -108,6 +109,10 @@ export function pasteIntoBullet(
   e.preventDefault();
 
   const literal = consumeLiteralArm();
+  if (!literal && cd.files.length && !el.closest('[aria-readonly="true"]')) {
+    attachImages(nodeId, getCtx(), Array.from(cd.files));
+    return null;
+  }
   // A single trailing newline terminates the last line; it does not add an empty
   // one. So a URL copied out of a terminal ("https://x.com\n") stays a SINGLE-
   // line paste and keeps the links plugin's wrap + unfurl (Seam I).

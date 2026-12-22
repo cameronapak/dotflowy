@@ -166,6 +166,8 @@ export interface PluginContext {
   /** Deferred slash actions notify the invoking palette after applying a
    * choice. Opening or cancelling a picker isn't completion. */
   onCommandApplied?: () => void;
+  /** Async insertions in Quick add must stay bound to the original draft. */
+  appendToDraft?: (suffix: string) => boolean;
   /** The live tree index (read-only use; mutate via `mutations`). */
   tree: TreeIndex;
   /** The promoted command set -- mutations + focus, already stable. */

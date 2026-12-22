@@ -1,6 +1,6 @@
 # Dotflowy Terms of Service
 
-**Effective date:** July 11, 2026 · **Last updated:** December 5, 2026
+**Effective date:** July 11, 2026 · **Last updated:** December 22, 2026
 
 Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma limited liability company ("we," "us"). These terms are an agreement between you and FAITH TOOLS SOFTWARE SOLUTIONS, LLC covering your use of Dotflowy (the app at app.dotflowy.com, the dotflowy.com website, and the Dotflowy API and MCP endpoints — together, "the Service").
 
@@ -21,6 +21,8 @@ Your notes are yours. You retain all ownership of everything you put into Dotflo
 You grant us only the license we need to run the Service: to store your content, sync it between your devices, display it back to you, and transmit it to AI agents **you** choose to connect. We claim no other rights. We never use your content to train AI models, and we never sell it or share it for advertising.
 
 You can export your entire outline at any time, in OPML or Markdown, on any plan, for free — including after you cancel.
+
+**Image storage.** Free accounts include 250 MB. Pro and Founding include 5 GB. Each JPEG, PNG, WebP or GIF can be up to 10 MB and 40 megapixels. We limit uploads to 15 images and 50 MB per minute. New uploads pause if they would exceed your allowance or if live and removed images together would exceed twice that allowance. Reusing the same upload counts once. When paid access ends, including a trial or gift, you can still view, download, export and remove your existing images.
 
 ## 4. Plans, billing, and refunds
 

@@ -78,6 +78,7 @@ import {
   normalizeEmail,
   resolveUserId,
 } from "./identity";
+import { handleImages } from "./images";
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
 import { chatgptPath, mcpPaths } from "./mcp-paths";
@@ -165,6 +166,7 @@ interface Env extends AuthEnv {
    *  admin restore-snapshot route reads them back. Lifecycle expiry is set on
    *  the bucket itself — see docs/runbooks/offsite-backup-r2.md. */
   BACKUPS: R2Bucket;
+  IMAGES: R2Bucket;
   /** Per-user rate limiter for the link-title unfurl endpoint. */
   UNFURL_LIMIT: RateLimit;
   /** Account-scoped external Quick-add and key-management abuse limit. */
@@ -1555,6 +1557,30 @@ function handleApiRequest(
     }
 
     const userId = resolveUserId(session.user.id, env);
+    if (
+      url.pathname === "/api/images" ||
+      url.pathname.startsWith("/api/images/")
+    ) {
+      if (
+        (request.method !== "GET" || url.pathname === "/api/images") &&
+        request.headers.get("x-dotflowy-expected-account") !== session.user.id
+      )
+        return json(
+          { error: "Account changed. Reload before managing images." },
+          412,
+        );
+      const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
+      const paid =
+        (request.method !== "GET" || url.pathname === "/api/images") &&
+        (yield* Effect.promise(() => getPlan(session.user.id, env))) !== "free";
+      return yield* handleImages(
+        request,
+        url,
+        stub,
+        env.IMAGES,
+        paid ? 5_000_000_000 : 250_000_000,
+      );
+    }
     if (url.pathname === "/api/webmcp") {
       const headers = { "cache-control": "private, no-store" };
       if (request.method !== "POST")

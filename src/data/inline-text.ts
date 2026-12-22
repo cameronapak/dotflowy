@@ -23,6 +23,7 @@ import { stripCodeShielded } from "./code";
 import { flattenDateLinks } from "./date-links";
 import { stripEmphasis } from "./emphasis";
 import { stripHighlights } from "./highlight";
+import { IMAGE_PATTERN } from "./images";
 import { stripLinks } from "./links";
 import { stripQuoteMarker } from "./quote";
 import { stripSpoilers } from "./spoiler";
@@ -33,6 +34,8 @@ function stripMarkup(text: string): string {
   return stripSpoilers(stripEmphasis(stripHighlights(text)));
 }
 
+const images = new RegExp(IMAGE_PATTERN, "gu");
+
 /** Plain reading text of `text`: a leading quote marker `> ` drops,
  *  `[[2026-07-08]]` -> its display label
  *  ("Today"/"Jul 8"), `[label](url)` -> `label`, `==🔴x==` -> `x`,
@@ -42,7 +45,10 @@ function stripMarkup(text: string): string {
  *  the markers -- see the module header). Markup-free text passes through
  *  untouched. */
 export function flattenInline(text: string, today?: string): string {
-  return stripCodeShielded(stripQuoteMarker(text), (masked) =>
-    stripMarkup(stripLinks(flattenDateLinks(masked, today))),
-  );
+  return stripCodeShielded(stripQuoteMarker(text), (masked) => {
+    const readable = masked.includes("](images/")
+      ? masked.replace(images, (_, alt) => ` ${alt || "Image"}`).trimStart()
+      : masked;
+    return stripMarkup(stripLinks(flattenDateLinks(readable, today)));
+  });
 }

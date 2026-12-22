@@ -1148,6 +1148,12 @@ function QuickAddOverlay({
     (): PluginContext => ({
       tree: getTreeIndex(),
       mutations: commands,
+      appendToDraft: ((draft) => (suffix: string) => {
+        if (!mountedRef.current || draftRef.current !== draft) return false;
+        commitText(draft.text + suffix);
+        editorRef.current?.restore(draft.text);
+        return true;
+      })(draftRef.current!),
       nav: { zoom: () => {}, open: () => {} },
       openOverlay: (next) => {
         setOverlay(next);
@@ -1171,7 +1177,7 @@ function QuickAddOverlay({
         );
       },
     }),
-    [commands, editorRef],
+    [commands, editorRef, commitText],
   );
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {

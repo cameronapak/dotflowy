@@ -17,6 +17,7 @@ import type { PluginContext, SlotSpec } from "../plugins/types";
 import type { NodeCommands } from "./node-commands";
 
 import { isMirrorsEnabled } from "../data/flags";
+import { flattenInline } from "../data/inline-text";
 import { isQuoteText, stripQuoteMarker } from "../data/quote";
 import { useSelectionFill } from "../data/selection-fill";
 import { clearSelection } from "../data/selection-state";
@@ -28,6 +29,7 @@ import {
   useVisibleChildIds,
 } from "../data/tree-store";
 import { rowKeyFor } from "../data/visible-order";
+import { dragImages, dropImages } from "../plugins/images/upload";
 import {
   autoformat,
   getProtection,
@@ -406,6 +408,11 @@ function RowChrome({
     enabled: !slash.isOpen && !menus.isOpen,
   });
 
+  const label = (
+    content.text.includes("](images/")
+      ? flattenInline(content.text)
+      : stripQuoteMarker(content.text)
+  ).trim();
   return (
     <li
       className="outline-node"
@@ -502,6 +509,8 @@ function RowChrome({
             children) focuses the text and drops a caret at the tapped point. */}
         <div
           className="row-body"
+          onDragOver={dragImages}
+          onDrop={(e) => dropImages(e, content.id, pluginCtx, locked)}
           onClick={(e) => {
             if (e.target !== e.currentTarget) return;
             focusTextFromRowTap(textRef.current, e.clientX, e.clientY);
@@ -536,7 +545,7 @@ function RowChrome({
             suppressContentEditableWarning
             spellCheck={false}
             role="textbox"
-            aria-label={stripQuoteMarker(content.text).trim() || "Empty bullet"}
+            aria-label={label || "Empty bullet"}
             aria-readonly={locked}
             aria-multiline="true"
             data-completed={content.completed}
@@ -683,10 +692,7 @@ function RowChrome({
         />
         {/* Bullet actions (#192): hover and editing reveal it; coarse pointers
             use the `/` palette instead, since the chevron owns this edge. */}
-        <NodeActionsButton
-          rowKey={rowKey}
-          label={stripQuoteMarker(content.text).trim() || "empty bullet"}
-        />
+        <NodeActionsButton rowKey={rowKey} label={label || "empty bullet"} />
         {slash.menu}
         {menus.menu}
       </div>

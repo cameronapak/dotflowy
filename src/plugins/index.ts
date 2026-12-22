@@ -15,6 +15,7 @@ import embeds from "./embeds";
 import emphasis from "./emphasis";
 import focus from "./focus";
 import highlight from "./highlight";
+import images from "./images";
 import links from "./links";
 import nodeLinks from "./node-links";
 import presentation from "./presentation";
@@ -47,7 +48,7 @@ export const plugins: PluginDef[] = [
   scribble,
   presentation,
   // Focus requires a full browser account and can open a PiP window.
-  ...(embedded ? [] : [focus]),
+  ...(embedded ? [] : [focus, images]),
 ];
 
 // Only these reviewed plugins have optional editor conveniences.

@@ -67,7 +67,7 @@ import {
   setOfflineProfile,
   subscribeOfflineProfile,
 } from "../data/offline-shell";
-import { embedded } from "../data/outline-api";
+import { embedded, firstUserId, pinOutlineAccount } from "../data/outline-api";
 import { useDraftsReady, useDraftsRevoked } from "../data/save-failure";
 import { useHasNodes, useSyncReady } from "../data/tree-store";
 import { isDemoBoot } from "../demo/backend";
@@ -323,13 +323,6 @@ function RootComponent() {
  * data API it hits) require a session. The prerender and pending session show
  * the same public loading UI, without flashing sign-in or exposing user data.
  */
-/**
- * The user id this page's data-layer singletons first loaded under. A module
- * value (not a ref): it must survive the gate unmounting/remounting and be
- * remembered across an expiry (id → null → different id), where a previous-
- * render comparison would misread the new id as a fresh sign-in.
- */
-let firstUserId: string | null = null;
 
 // Mount once inside the signed-in shell, not on each visit to Home. Keep
 // Home usable if preferences are slow; any interaction wins over startup.
@@ -486,7 +479,7 @@ function AuthGate({ children }: Readonly<{ children: ReactNode }>) {
     if (!userId || !recovery || !isOfflineTrusted(userId)) setOfflineProfile();
     if (!userId) return;
     if (firstUserId === null) {
-      firstUserId = userId;
+      pinOutlineAccount(userId);
       if (recovery) pinRecoveryAccount(userId);
     } else if (firstUserId !== userId) hardReset();
   }, [userId, isPending, recovery, error]);

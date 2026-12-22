@@ -186,6 +186,7 @@ beforeAll(async () => {
             },
             DB: { type: "d1", id: "capture-db" },
             BACKUPS: { type: "r2", name: "capture-backups" },
+            IMAGES: { type: "r2", name: "capture-images" },
             CAPTURE_LIMIT: {
               type: "rate-limit",
               namespace: "1003",
@@ -2225,6 +2226,47 @@ test("retained shards stay inert until authenticated account erasure, without af
     .map((value) => value.split(";")[0])
     .join("; ");
   const neighbor = await account();
+  const images = await mf.getR2Bucket("IMAGES");
+  const endpoint = `${(await mf.ready).origin}/api/images`;
+  const headers = {
+    cookie,
+    origin: (await mf.ready).origin,
+    "x-dotflowy-expected-account": userId,
+  };
+  const png = await readFile("public/favicon-16.png");
+  const upload = (body: Uint8Array, origin = headers.origin) =>
+    mf.dispatchFetch(endpoint, {
+      method: "POST",
+      headers: { ...headers, origin, "content-type": "image/png" },
+      body,
+    });
+  expect((await upload(png, "https://example.org")).status).toBe(403);
+  expect((await upload(new TextEncoder().encode("<svg/>"))).status).toBe(415);
+  const response = await upload(png);
+  expect(response.status).toBe(200);
+  const { name } = Schema.decodeUnknownSync(
+    Schema.Struct({ name: Schema.String }),
+  )(await response.json());
+  const url = `${endpoint}/${name}`;
+  const privateFile = await mf.dispatchFetch(url, { headers });
+  expect(privateFile.headers.get("cache-control")).toContain("no-store");
+  expect(privateFile.headers.get("content-type")).toBe("image/png");
+  expect(Buffer.from(await privateFile.arrayBuffer())).toEqual(png);
+  expect((await mf.dispatchFetch(url)).status).toBe(401);
+  const other = await localSession();
+  expect(
+    (
+      await mf.dispatchFetch(endpoint, {
+        method: "POST",
+        headers: { ...headers, cookie: other.cookie },
+        body: png,
+      })
+    ).status,
+  ).toBe(412);
+  expect(
+    (await mf.dispatchFetch(url, { headers: { cookie: other.cookie } })).status,
+  ).toBe(404);
+  expect((await images.list()).objects).toHaveLength(2);
   await fixture("capture", {
     userId,
     attemptId: randomUUID(),
@@ -2313,6 +2355,7 @@ test("retained shards stay inert until authenticated account erasure, without af
     },
   );
   expect(deleted.status, await deleted.clone().text()).toBe(200);
+  expect((await images.list()).objects).toHaveLength(0);
   expect(
     await db.prepare('SELECT id FROM "user" WHERE id=?').bind(userId).first(),
   ).toBeNull();
