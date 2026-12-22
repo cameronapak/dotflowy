@@ -640,8 +640,29 @@ function OfflineAccess({ userId }: { userId: string }) {
         "Couldn’t set up offline access. Check your connection and browser storage, then try again.",
       );
   }
-  const title = "Open offline in this browser";
-  const ready = status === "ready" || (status === "temporaryDraft" && !enabled);
+  const title = "Available offline";
+  const busy = status === "enabling" || status === "removing";
+  // Setup can take up to 30 seconds. Name it once a spinner alone has had
+  // a moment; a quick change keeps the explanation in place.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), 2000);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [busy]);
+  const progress =
+    status === "removing"
+      ? "Removing the offline copy…"
+      : status === "enabling"
+        ? "Preparing your offline copy…"
+        : null;
+  const notice =
+    (busy && slow) ||
+    status === "cleanupFailed" ||
+    (status === "temporaryDraft" && enabled);
   return (
     <SettingRow
       title={title}
@@ -651,30 +672,31 @@ function OfflineAccess({ userId }: { userId: string }) {
           role="status"
           className="grid grid-cols-1 wrap-anywhere"
         >
-          {/* Size the row from both explanations, even during setup or removal. */}
+          {/* Size the row from both explanations. Keep the current one in
+              view while the spinner shows a quick setup or removal. */}
           <span
             className={cn(
               "col-start-1 row-start-1",
-              (!ready || enabled) && "invisible",
+              (notice || enabled) && "invisible",
             )}
           >
             Save a copy of your outline so you can reopen it without internet.
-            Anyone using this browser profile can read it.
+            Anyone using this browser profile can read it without signing in.
           </span>
           <span
             className={cn(
               "col-start-1 row-start-1",
-              (!ready || !enabled) && "invisible",
+              (notice || !enabled) && "invisible",
             )}
           >
-            Anyone using this browser profile can open your outline. Turning
-            this off removes the copy and keeps unsynced edits.
+            Anyone using this browser profile can read your outline without
+            signing in. Turning this off removes the copy and keeps unsynced
+            edits.
           </span>
+          <span className="sr-only">{progress}</span>
           <span className="col-start-1 row-start-1 empty:hidden">
-            {status === "removing" ? (
-              "Removing the offline copy…"
-            ) : status === "enabling" ? (
-              "Preparing your offline copy…"
+            {busy && slow ? (
+              <span aria-hidden>{progress}</span>
             ) : status === "temporaryDraft" && enabled ? (
               "A draft only exists in an open tab. Resolve that draft before turning off offline access."
             ) : status === "cleanupFailed" ? (
@@ -693,15 +715,25 @@ function OfflineAccess({ userId }: { userId: string }) {
         </span>
       }
       action={
-        <SettingsSwitchTarget>
-          <Switch
-            aria-label={title}
-            aria-describedby="offline-access-description"
-            checked={enabled}
-            disabled={status !== "ready" && status !== "temporaryDraft"}
-            onCheckedChange={(on) => void change(on)}
+        <div className="flex items-center">
+          {/* Reserve the slot so progress never rewraps the explanation. */}
+          <LoaderIcon
+            aria-hidden
+            className={cn(
+              "size-4 text-muted-foreground",
+              busy ? "motion-safe:animate-spin" : "invisible",
+            )}
           />
-        </SettingsSwitchTarget>
+          <SettingsSwitchTarget>
+            <Switch
+              aria-label={title}
+              aria-describedby="offline-access-description"
+              checked={enabled}
+              disabled={status !== "ready" && status !== "temporaryDraft"}
+              onCheckedChange={(on) => void change(on)}
+            />
+          </SettingsSwitchTarget>
+        </div>
       }
     />
   );

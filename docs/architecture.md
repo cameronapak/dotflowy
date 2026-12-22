@@ -293,9 +293,10 @@ Open online first in a secure top-level browser with Web Locks. The default
 build does not publish `/offline-worker.js`. In recovery builds, a signed-in
 installed app (standalone, window controls overlay or iOS Home Screen) starts
 offline setup after the first successful recovery read. A browser tab requires
-**Settings → Account → Open offline in this browser**. Installation from a tab
+**Settings → Account → Available offline**. Installation from a tab
 alone doesn't enable access. Either path grants access only after the static
-build installs and an account-checked full read commits. If setup fails, the
+build installs and an account-checked full read commits. Automatic setup then
+shows a one-time notice linking to Account settings. If setup fails, the
 switch stays off and the next online app launch retries.
 
 Anyone using the same unlocked storage profile can read the copy without a PIN.
@@ -325,6 +326,9 @@ Opening the fallback or losing a socket immediately protects the write path.
 If the browser reports a connection, give it 1.5 seconds in the foreground to
 reconnect before showing Offline. A quiet check doesn't announce a sync.
 Confirmed offline events, pending edits and save failures don't wait for this timer.
+On a cold fallback launch, keep the opening screen for at most 150 ms of that
+check so a quick refusal places the notice before the first row paints. Later
+checks never hide the editor.
 
 The editor keeps using that queue without navigating. It applies the committed
 device changes together, after composition and local saves finish. If a change
@@ -333,16 +337,18 @@ advancing the visible cursor. Conflicting text stays available in Review.
 Open a new online tab for actions outside the offline editor, such as Version
 history. If neither store accepts an edit, copy the
 temporary draft before closing the tab. Losing the local account
-marker locks an open offline tab without reloading it. Keep that tab open and
-restore trust from the same account in another tab to recover temporary words.
+marker locks an open offline tab without reloading it. Stored edits resume
+after an online, signed-in reload, so the locked page offers Reload. With a
+tab-only draft it hides Reload instead: keep that tab open and restore trust
+from the same account in another tab to recover temporary words.
 Confirmed sign-out cleanup permanently retires that document, even on re-trust.
 This is not device authentication.
 
 **Pausing delivery:** deploy `RECOVERY_MODE=paused` with the compatible client
 and Worker. This preserves history and reviewed sign-out, including for the
 original pilot account. The Worker refuses recovery reads (403) and delivery
-(503). It doesn't revoke a disconnected browser. Turn off **Open offline in this
-browser** on each profile to remove its full copy while preserving pending work.
+(503). It doesn't revoke a disconnected browser. Turn off **Available offline**
+on each profile to remove its full copy while preserving pending work.
 Restore `RECOVERY_MODE=all` and retry online to drain the queue.
 Verify the server contents and resolve drafts before retiring that client.
 Never roll back by deleting `/offline-worker.js` or replacing it with the SPA:

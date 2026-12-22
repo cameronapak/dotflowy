@@ -5,6 +5,11 @@ import type { Node } from "../data/schema";
 import type { PluginContext } from "../plugins/types";
 import type { NodeCommands } from "./node-commands";
 
+import { shouldQueueEdit } from "../data/editor-recovery";
+import {
+  notifySaveFailed,
+  OfflineActionUnavailable,
+} from "../data/save-failure";
 import { selectSingle } from "../data/selection-state";
 import { getNodeOrdinal } from "../data/tree-store";
 import { dispatchClick, keymapSpecs } from "../plugins/registry";
@@ -143,6 +148,10 @@ export function useBulletKeymap({
         return;
       e.preventDefault();
       e.stopPropagation();
+      // A marker change needs a kind and text write together. Don't put a
+      // generated “-” or task prefix into Review as if the writer typed it.
+      if ((node.kind === null || node.kind === "numbered") && shouldQueueEdit())
+        return notifySaveFailed(new OfflineActionUnavailable());
       if (node.kind === "numbered") {
         const prefix = `${getNodeOrdinal(instanceId)}.`;
         const text = prefix + readSource(el);

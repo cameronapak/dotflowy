@@ -736,7 +736,7 @@ test("ordinary accounts recover unsynced edits and restore isolated version hist
     for (const { page } of [a, b]) {
       await page.goto(`${origin}/settings#account`);
       const trust = page.getByRole("switch", {
-        name: "Open offline in this browser",
+        name: "Available offline",
       });
       await expect(trust).toBeVisible();
       await expect(trust).not.toBeChecked();
@@ -851,11 +851,22 @@ test("an installed app prepares offline access once and respects turning it off"
     Object.defineProperty(navigator, "standalone", { value: true });
   });
   const settings = `${origin}/settings#account`;
-  await page.goto(settings);
+  await page.goto(`${origin}/#home`);
+  const notice = page.getByText("Your outline is available offline");
+  await expect(notice).toBeVisible({ timeout: 15000 });
+  await page
+    .locator("[data-sonner-toast]")
+    .filter({ has: notice })
+    .getByRole("button", { name: "Settings" })
+    .click();
+  await expect(page).toHaveURL(settings);
   const trust = page.getByRole("switch", {
-    name: "Open offline in this browser",
+    name: "Available offline",
   });
   await expect(trust).toBeChecked({ timeout: 15000 });
+  await page.reload();
+  await expect(trust).toBeChecked();
+  await expect(notice).toBeHidden();
   // A checked switch must mean a new document can actually open the copy.
   await context.route(`${origin}/`, (route) =>
     route.request().serviceWorker()
@@ -864,8 +875,31 @@ test("an installed app prepares offline access once and respects turning it off"
   );
   const offline = await context.newPage();
   await context.setOffline(true);
+  // iOS can still report a network when the origin is unreachable. A fast
+  // failed check should put the notice above the rows on their first paint.
+  // Hold the page's timers so the real worker can answer even on slow CI.
+  await offline.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await offline.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+  await offline.addInitScript(() => {
+    Object.defineProperty(navigator, "onLine", { value: true });
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector(".outline-row .node-text")) return;
+      observer.disconnect();
+      if (!document.querySelector("[data-offline-status]"))
+        performance.mark("rows-before-notice");
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   await offline.goto(`${origin}/#home`);
   await expect(editor(offline, "plan")).toHaveText("Weekend trip");
+  await expect(offline.locator("[data-offline-status]")).toContainText(
+    "Offline",
+  );
+  expect(
+    await offline.evaluate(
+      () => performance.getEntriesByName("rows-before-notice").length,
+    ),
+  ).toBe(0);
   await offline.close();
   await context.setOffline(false);
   await context.unroute(`${origin}/`);
@@ -881,6 +915,135 @@ test("an installed app prepares offline access once and respects turning it off"
   await expect(trust).not.toBeChecked();
   await trust.click();
   await expect(trust).toBeChecked();
+  await expect(notice).toBeHidden();
+});
+
+test("turning on offline access during startup keeps the new copy", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  const id = await signInNewAccount(context, "setup@worker-browser.test");
+  const nodes = `${origin}/api/nodes`;
+  const seed = await context.request.post(nodes, {
+    data: { nodes: [createNode({ id: "plan", text: "Trip" })] },
+  });
+  expect(seed.status()).toBe(200);
+  // Both requests start at the same revision. Finish the startup read first,
+  // after Settings has already asked for the full offline copy.
+  await page.addInitScript((account) => {
+    let start!: () => void;
+    const setup = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    let commit!: () => void;
+    const startup = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === account && value?.cursor)
+        this.transaction.addEventListener("complete", commit, { once: true });
+      return put.call(this, value, key);
+    };
+    const fetch = window.fetch;
+    let reads = 0;
+    window.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (new URL(response.url).pathname === "/api/nodes") {
+        if (++reads === 1) {
+          performance.mark("startup-read");
+          await setup;
+        } else {
+          start();
+          await startup;
+        }
+      }
+      return response;
+    };
+  }, id);
+  await page.goto(`${origin}/settings#account`);
+  await page.waitForFunction(
+    () => performance.getEntriesByName("startup-read").length,
+  );
+  const access = page.getByRole("switch", { name: "Available offline" });
+  await access.click();
+  await expect(access).toBeChecked();
+  const next = await context.newPage();
+  await next.goto(`${origin}/settings#account`);
+  await expect(
+    next.getByRole("switch", { name: "Available offline" }),
+  ).toBeChecked();
+});
+
+test("a locked offline tab keeps memory-only text private until the original account returns", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  await signInNewAccount(context, "writer@worker-browser.test");
+  const writer = await context.cookies();
+  const seed = await context.request.post(`${origin}/api/nodes`, {
+    data: { nodes: [createNode({ id: "plan", text: "Trip" })] },
+  });
+  expect(seed.status()).toBe(200);
+  const enable = async () => {
+    const settings = await context.newPage();
+    await settings.goto(`${origin}/settings#account`);
+    const access = settings.getByRole("switch", { name: "Available offline" });
+    await access.click();
+    await expect(access).toBeChecked();
+    await settings.close();
+  };
+  await enable();
+  await context.route(`${origin}/`, (route) =>
+    route.request().serviceWorker()
+      ? route.abort("internetdisconnected")
+      : route.continue(),
+  );
+  await context.setOffline(true);
+  await page.goto(`${origin}/#home`);
+  await placeCaret(editor(page, "plan"), "end");
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      IDBObjectStore.prototype.put = put;
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("dotflowy:draft:"))
+        throw new DOMException("Full", "QuotaExceededError");
+      set.call(this, key, value);
+    };
+  });
+  await page.keyboard.insertText(" private");
+  const review = page.getByRole("button", { name: "Review text" });
+  await review.click();
+  await expect(page.getByRole("dialog")).toContainText("Trip private");
+  await context.clearCookies();
+  await context.setOffline(false);
+  const locked = page.getByRole("heading", { name: "Keep this tab open" });
+  await expect(locked).toBeFocused();
+  await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
+  await context.unroute(`${origin}/`);
+  await signInNewAccount(context, "other@worker-browser.test");
+  const other = await context.request.post(`${origin}/api/nodes`, {
+    data: { nodes: [createNode({ id: "plan", text: "Other trip" })] },
+  });
+  expect(other.status()).toBe(200);
+  await enable();
+  await expect(locked).toBeVisible();
+  await expect(page.getByText("Trip private")).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await context.clearCookies();
+  await context.addCookies(writer);
+  await enable();
+  await review.click();
+  await expect(page.getByRole("dialog")).toContainText("Trip private");
+  await expect(
+    page.getByRole("button", { name: "Copy", exact: true }),
+  ).toBeEnabled();
 });
 
 test("a short socket interruption while online stays quiet", async ({
@@ -938,7 +1101,7 @@ test("a trusted cold offline launch reconnects without replacing the document or
   expect(seeded.status()).toBe(200);
   await page.goto(`${origin}/settings#account`);
   const trust = page.getByRole("switch", {
-    name: "Open offline in this browser",
+    name: "Available offline",
   });
   await trust.click();
   await expect(trust).toBeChecked();

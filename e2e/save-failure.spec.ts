@@ -14,10 +14,9 @@ import {
 const orderedTexts = (page: Page) =>
   page.locator(".outline-row .node-text").allTextContents();
 
-const saveFailedToast = (page: Page) =>
-  page.locator("[data-sonner-toast]", {
-    hasText: "Couldn’t save your changes",
-  });
+// A kept draft didn't sync; a rollback or tab-only draft wasn't saved.
+const saveFailedToast = (page: Page, title = "Couldn’t sync your changes") =>
+  page.locator("[data-sonner-toast]", { hasText: title });
 
 const offlineStatus = (page: Page) =>
   page
@@ -98,6 +97,12 @@ test("offline typing survives blur and replays against the authenticated base", 
   await text(page, "bravo").click();
   await expect(text(page, "alpha")).toHaveText("Alpha offline");
   // An unavailable action must not imply the earlier, durable typing failed.
+  // Backspacing the bullet marker must not manufacture a draft of “-Bravo”.
+  await placeCaret(text(page, "bravo"), 0);
+  await page.keyboard.press("Backspace");
+  await expect(page.getByText("This action needs a connection")).toBeVisible();
+  await expect(text(page, "bravo")).toHaveText("Bravo");
+  await expect(page.getByRole("button", { name: "Review text" })).toBeHidden();
   await page.keyboard.press("ControlOrMeta+Shift+Backspace");
   await expect(page.getByText("This action needs a connection")).toBeVisible();
   await expect(text(page, "bravo")).toHaveText("Bravo");
@@ -199,7 +204,32 @@ test("a refresh interrupted after an offline save keeps its confirmation", async
   await expect(page.getByText("Couldn’t sync this device")).toBeHidden();
 });
 
-test("typing survives an offline indent that finishes late and reconnects as one creation", async ({
+function holdNextAppend(page: Page) {
+  return page.evaluateHandle(() => {
+    const key = "dotflowy-recovery:test-user";
+    const request = navigator.locks.request.bind(navigator.locks);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let append: Promise<unknown> | undefined;
+    navigator.locks.request = new Proxy(request, {
+      apply(_, __, args: Parameters<typeof request>) {
+        if (args[0] !== key) return request(...args);
+        navigator.locks.request = request;
+        append = gate.then(() => request(...args));
+        return append;
+      },
+    });
+    return async () => {
+      if (!append) throw new Error("Edit never reached the recovery lock");
+      release();
+      await append;
+    };
+  });
+}
+
+test("typing survives a late offline create and indent and reconnects as one creation", async ({
   page,
   context,
 }) => {
@@ -227,36 +257,25 @@ test("typing survives an offline indent that finishes late and reconnects as one
   });
   await openOffline(page);
   await caretAtEnd(page, "alpha");
+  // Let the first keys race Enter, then finish the next key after Enter.
+  const finishCreate = await holdNextAppend(page);
   await page.keyboard.press("Enter");
+  await page.keyboard.type("Bri");
+  const finishKey = await holdNextAppend(page);
+  await page.keyboard.press("n");
+  await expect(offlineStatus(page)).not.toContainText("Saved on this device");
+  await finishCreate.evaluate((finish) => finish());
+  await finishKey.evaluate((finish) => finish());
+  await page.keyboard.press("g");
   await expect(offlineStatus(page)).toContainText("Saved on this device");
-  // Let Tab plan from the empty bullet, but commit the typing first.
-  const finishMove = await page.evaluateHandle(() => {
-    const key = "dotflowy-recovery:test-user";
-    const request = navigator.locks.request.bind(navigator.locks);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let move: Promise<unknown> | undefined;
-    navigator.locks.request = new Proxy(request, {
-      apply(_, __, args: Parameters<typeof request>) {
-        if (args[0] !== key) return request(...args);
-        navigator.locks.request = request;
-        move = gate.then(() => request(...args));
-        return move;
-      },
-    });
-    return async () => {
-      if (!move) throw new Error("Indent never reached the recovery lock");
-      await request(key, () => {});
-      release();
-      await move;
-    };
-  });
+  await expect(saveFailedToast(page)).toBeHidden();
+  await expect.poll(() => orderedTexts(page)).toEqual(["Trip", "Bring"]);
+  // Let Tab plan before the last word, but delay its append behind typing.
+  const finishMove = await holdNextAppend(page);
   await page.keyboard.press("Tab");
   const nested = page.locator('li[data-parent-id="alpha"] .node-text');
   await expect(nested).toBeFocused();
-  await page.keyboard.insertText("Bring film");
+  await page.keyboard.type(" film");
   await expect(offlineStatus(page)).not.toContainText("Saved on this device");
   await finishMove.evaluate((finish) => finish());
   await expect(offlineStatus(page)).toContainText("Saved on this device");
@@ -276,6 +295,8 @@ test("typing survives an offline indent that finishes late and reconnects as one
   ]);
   await page.reload();
   await expect(nested).toHaveText("Bring film");
+  expect(await orderedTexts(page)).toEqual(["Trip", "Bring film"]);
+  expect(sent).toHaveLength(1);
 });
 
 test("a full offline queue rolls back a new bullet and keeps rejected typing for review", async ({
@@ -311,7 +332,9 @@ test("a full offline queue rolls back a new bullet and keeps rejected typing for
   const before = await orderedTexts(page);
   await caretAtEnd(page, "charlie");
   await page.keyboard.press("Enter");
-  await expect(saveFailedToast(page)).toBeVisible();
+  await expect(
+    saveFailedToast(page, "Couldn’t save your changes"),
+  ).toBeVisible();
   await expect.poll(() => orderedTexts(page)).toEqual(before);
   await caretAtEnd(page, "alpha");
   await page.keyboard.insertText(" extra");
@@ -571,9 +594,9 @@ for (const resolution of ["Discard", "Save as new bullet"]) {
     await context.setOffline(false);
     await expect(offlineStatus(page)).toBeHidden();
     await saveFailedToast(page).getByRole("button", { name: "Review" }).click();
-    const dialog = page.getByRole("dialog", { name: "Unsaved text" });
+    const dialog = page.getByRole("dialog", { name: "Unsynced text" });
     await expect(dialog).toContainText("Alpha from phone");
-    await expect(dialog).not.toContainText("only available in this tab");
+    await expect(dialog).not.toContainText("only in this tab");
     // Review is available before the replacement snapshot permits live writes.
     await expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
     await expect(
@@ -747,7 +770,9 @@ test("a live tab cannot send ahead of a peer's pending text or publish a diverge
   });
   await caretAtEnd(peer, "alpha");
   await peer.keyboard.press("Enter");
-  await expect(saveFailedToast(peer)).toBeVisible();
+  await expect(
+    saveFailedToast(peer, "Couldn’t save your changes"),
+  ).toBeVisible();
   expect.soft(sent).toEqual([]);
   await peer.evaluate(() => Reflect.deleteProperty(navigator, "onLine"));
   await caretAtEnd(peer, "alpha");
@@ -785,7 +810,9 @@ test("an offline edit cannot change a peer's cleanup review", async ({
   );
   await caretAtEnd(page, "alpha");
   await page.keyboard.insertText(" during cleanup");
-  await expect(saveFailedToast(page)).toBeVisible();
+  await expect(
+    saveFailedToast(page, "Couldn’t save your changes"),
+  ).toBeVisible();
   await expect(offlineStatus(page)).toHaveText("Offline");
   await expect(text(page, "alpha")).toHaveText("Alpha");
   await release.evaluate((done) => done());
@@ -904,7 +931,9 @@ test("a failed structural write toasts and reverts the optimistic bullet", async
   await page.keyboard.press("Enter");
 
   // The failure toast appears...
-  await expect(saveFailedToast(page)).toBeVisible({ timeout: 10_000 });
+  await expect(saveFailedToast(page, "Couldn’t save your changes")).toBeVisible(
+    { timeout: 10_000 },
+  );
 
   // ...and the optimistic new bullet rolls back: the visible order returns to
   // exactly what it was before the Enter (no stray empty bullet survives).

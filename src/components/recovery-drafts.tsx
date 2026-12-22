@@ -316,13 +316,13 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
     <RecoveryDialog busy={busy} close={() => setDrafts([])}>
       <DialogHeader>
         <DialogTitle className="me-10">
-          {pending || unconfirmed ? "Recovered text" : "Unsaved text"}
+          {pending || unconfirmed ? "Recovered text" : "Unsynced text"}
         </DialogTitle>
         <DialogDescription>
           {pending
             ? "You can copy pending text now. Sync resumes automatically."
             : offlineUser
-              ? "Copy your text before closing or reloading this tab. Paste it into a new bullet to keep both versions."
+              ? "Copy your text, then paste it into a new bullet to keep both versions."
               : unconfirmed
                 ? "Check your outline first, since your text may already be there. Saving a copy adds a bullet at the bottom of Home."
                 : "Save a copy at the bottom of Home without changing the original bullet."}
@@ -331,7 +331,12 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
       {drafts.map((draft) => (
         <div key={draft.id} className="grid min-w-0 gap-2">
           {draft.pending && <p>Pending sync. Saved on this device.</p>}
-          {draft.temporary && <p>This draft is only available in this tab.</p>}
+          {draft.temporary && (
+            <p>
+              This draft is only in this tab. Copy it before closing or
+              reloading.
+            </p>
+          )}
           <p
             dir="auto"
             className="rounded-lg bg-muted p-3 text-base wrap-anywhere whitespace-pre-wrap select-text"

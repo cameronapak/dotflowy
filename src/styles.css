@@ -764,7 +764,15 @@ body:has([data-recovery-review]) .recovery-notice {
   visibility: hidden;
 }
 
-.toaster .recovery-notice[data-sonner-toast] [data-button] {
+/* Sonner reserves 16px, but the app's icons scale with the text size. */
+.toaster [data-sonner-toast][data-styled="true"] [data-icon] {
+  width: 1rem;
+  height: 1rem;
+}
+
+.toaster
+  :is(.recovery-notice, .offline-ready)[data-sonner-toast]
+  [data-button] {
   min-height: 44px;
   height: auto;
   padding-inline: 12px;
@@ -774,12 +782,18 @@ body:has([data-recovery-review]) .recovery-notice {
   transition: opacity 100ms ease;
 }
 
-.toaster .recovery-notice [data-button]:focus-visible {
+.toaster .offline-ready [data-close-button]::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+
+.toaster :is(.recovery-notice, .offline-ready) [data-button]:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
 }
 
-.toaster .recovery-notice [data-button]:active {
+.toaster :is(.recovery-notice, .offline-ready) [data-button]:active {
   opacity: 0.75;
 }
 
@@ -818,6 +832,13 @@ body:has([data-recovery-review]) .recovery-notice {
 .outline-chrome:has([data-offline-status], [data-hold-offline-space])
   > .outline-header {
   min-height: var(--keyboard-pan, 0px);
+}
+
+/* Keep the phone toolbar's own reserve (.mobile-glass-header) while its
+   chunk loads, or a cold offline launch drops the rows by its height. */
+.outline-chrome:has([data-offline-status], [data-hold-offline-space])
+  > .mobile-glass-header {
+  min-height: max(60px, var(--keyboard-pan, 0px));
 }
 
 /* Keep the reserved space and caret still while navigation fades away.

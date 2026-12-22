@@ -193,7 +193,9 @@ test("closing a seemingly online tab mid-PATCH leaves the newest text for review
   await peer.clock.resume();
   await expect(text(peer, "alpha")).toHaveText("alphabravo");
   await expect(review).toBeVisible();
-  await expect(peer.getByText("Couldn’t confirm your last save")).toBeVisible();
+  await expect(
+    peer.getByText("Couldn’t confirm your last edit synced"),
+  ).toBeVisible();
   await review.click();
   const dialog = peer.getByRole("dialog", { name: "Recovered text" });
   await expect(dialog).toContainText("Check your outline");
@@ -220,9 +222,9 @@ test("a full browser warns while the latest words are still waiting to send", as
   release();
   await expect(warning).toBeHidden();
   await page.getByRole("button", { name: "Review text" }).click();
-  const dialog = page.getByRole("dialog", { name: "Unsaved text" });
+  const dialog = page.getByRole("dialog", { name: "Unsynced text" });
   await expect(dialog).toContainText("alphabravo on the way home");
-  await expect(dialog).toContainText("only available in this tab");
+  await expect(dialog).toContainText("only in this tab");
   await expect(dialog.getByRole("button", { name: "Copy" })).toHaveCount(1);
   page.once("dialog", (prompt) => prompt.accept());
   await dialog.getByRole("button", { name: "Discard" }).click();
@@ -266,7 +268,7 @@ test("a PATCH rejected after expiry keeps the original account’s text without 
   await text(page, "alpha").waitFor({ state: "visible" });
   await review.click();
   await expect(
-    page.getByRole("dialog", { name: "Unsaved text" }),
+    page.getByRole("dialog", { name: "Unsynced text" }),
   ).toContainText("alphabravo before expiry");
 });
 
@@ -359,7 +361,7 @@ test("offline sign-out waits for a peer’s live PATCH and reviews its fallback 
   expect(requests).toBe(0);
   await peer.getByRole("button", { name: "Review text" }).click();
   await expect(
-    peer.getByRole("dialog", { name: "Unsaved text" }),
+    peer.getByRole("dialog", { name: "Unsynced text" }),
   ).toContainText("alphabravo private");
 });
 
@@ -395,7 +397,7 @@ test("offline sign-out warns before discarding another tab’s memory-only draft
   await peer.keyboard.insertText(" temporary");
   const review = peer.getByRole("button", { name: "Review text" });
   await review.click();
-  const dialog = peer.getByRole("dialog", { name: "Unsaved text" });
+  const dialog = peer.getByRole("dialog", { name: "Unsynced text" });
   await expect(dialog).toContainText("alphabravo temporary");
   await expect(
     stale.evaluate((review) => review.revokePeers()),
@@ -531,7 +533,7 @@ test("offline sign-out reviews drafts saved by another tab and clears only this 
   const peer = await context.newPage();
   await load(peer, true);
   await peer.getByRole("button", { name: "Review text" }).click();
-  const dialog = peer.getByRole("dialog", { name: "Unsaved text" });
+  const dialog = peer.getByRole("dialog", { name: "Unsynced text" });
   await expect(dialog).toContainText("changed");
   page.once("dialog", (dialog) => dialog.accept());
   await clickSignOut(page);

@@ -6,6 +6,7 @@ import type { SyncSignal } from "./offline-sync.worker";
 import type { Node } from "./schema";
 import type { OfflineActionSchema, ServerMessage } from "./wire-schema";
 
+import { openSettings } from "../components/settings-nav";
 import { setLiveWriteCheck } from "./api";
 import { localTextQueueFor, TextQueueStorageError } from "./local-text-queue";
 import {
@@ -42,7 +43,10 @@ type Session = {
   timeline?: string;
   reconnect: () => void;
   appending: number;
+  appendTail?: Promise<void>;
   appendFailed?: boolean;
+  // A failed delivery already shows its notice until a retry gets through.
+  syncFailed?: boolean;
   connected?: boolean;
   pendingText?: ReadonlyMap<string, string>;
 };
@@ -198,11 +202,12 @@ function watchOfflineReturn(session: Session, sync: typeof recoverySync) {
   function failed() {
     disconnected();
     if (current() && navigator.onLine)
+      // The worker reports a lost network as unreachable, not as a failure.
       toast.error("Couldn’t reconnect to Dotflowy", {
         id: deviceNotice,
         className: "recovery-notice",
         duration: Infinity,
-        description: "Check your connection and try again.",
+        description: "Try again in a moment.",
         action: { label: "Retry", onClick: check },
       });
   }
@@ -479,6 +484,16 @@ export function watchEditorRecovery(
   return stop;
 }
 
+// Startup, Settings and peer tabs can finish reads against the same revision.
+// Fetch again once if another transaction won. Never retry a refusal or write.
+function readSnapshot(queue: Queue, mode: "refresh" | "enable") {
+  return Effect.retry(queue.sync(mode), {
+    times: 1,
+    while: (error) =>
+      error._tag === "TextQueueUnavailable" && error.reason === "staleSnapshot",
+  });
+}
+
 function startSync(
   userId: string,
   sync: typeof recoverySync,
@@ -558,15 +573,7 @@ function startSync(
       }
       if (stopped || !active) return;
       dirty = false;
-      const snapshot = yield* queue.sync().pipe(
-        // A second tab can commit the same read, or remove the offline copy,
-        // before this one finishes. Only retry the read, never a write.
-        Effect.retry({
-          times: 1,
-          while: (error) =>
-            error._tag === "TextQueueUnavailable" &&
-            error.reason === "staleSnapshot",
-        }),
+      const snapshot = yield* readSnapshot(queue, "refresh").pipe(
         // A delivery pause permits ordinary writes only on an empty startup.
         Effect.catchTag("NodesResponseError", (error) =>
           error.status === 403 && !active?.timeline
@@ -600,6 +607,22 @@ function startSync(
       if (!active.timeline && shouldPrepareOffline()) {
         setPreparingOffline(true);
         void changeOfflineTrust(userId, "automatic")
+          .then((enabled) => {
+            if (enabled !== true || stopped || !isOfflineTrusted(userId))
+              return;
+            toast("Your outline is available offline", {
+              id: "offline-ready",
+              className: "offline-ready",
+              duration: 12000,
+              closeButton: true,
+              description:
+                "Anyone using this browser profile can read it without signing in.",
+              action: {
+                label: "Settings",
+                onClick: () => openSettings("account"),
+              },
+            });
+          })
           // Leave the switch off on failure. Settings can retry immediately,
           // and the next online launch will try again.
           .catch(() => false)
@@ -664,6 +687,7 @@ function startSync(
     )
       return;
     const synced = delivered && remaining?.length === 0 && !readDrafts().length;
+    active.syncFailed = false;
     setOfflineStatus(synced ? "synced" : "live");
     delivered = false;
     phase = "live";
@@ -721,12 +745,33 @@ function startSync(
               });
               return;
             }
+            if (active) active.syncFailed = true;
             toast.error("Couldn’t sync this device", {
               id: deviceNotice,
               duration: Infinity,
-              description: "Check your connection and try again.",
+              // Only a server or network failure leaves the device copy
+              // known; storage or a revoked queue can't promise it.
+              description: !(
+                error._tag.startsWith("Nodes") ||
+                (error._tag === "TextQueueUnavailable" &&
+                  error.reason === "staleSnapshot")
+              )
+                ? "Try again in a moment."
+                : error._tag === "NodesTransportError" ||
+                    error._tag === "NodesTimeoutError"
+                  ? "Edits saved on this device are still here. Check your connection and try again."
+                  : "Edits saved on this device are still here. Try again in a moment.",
               className: "recovery-notice",
-              action: { label: "Retry", onClick: reconnect },
+              action: {
+                label: "Retry",
+                onClick() {
+                  // Show the retry, and let its success say "Synced".
+                  if (active) active.syncFailed = false;
+                  if (phase === "draining" && navigator.onLine && !disconnected)
+                    setOfflineStatus("syncing");
+                  reconnect();
+                },
+              },
             });
           }),
         ),
@@ -766,6 +811,7 @@ function startSync(
     if (running) Effect.runFork(Fiber.interrupt(running));
     setOfflineStatus(null);
     toast.dismiss(deviceNotice);
+    toast.dismiss("offline-ready");
   };
 }
 
@@ -808,13 +854,14 @@ export async function changeOfflineTrust(
               async (clear) => {
                 if (!clear) return "temporaryDraft" as const;
                 if (!current()) return false;
+                toast.dismiss("offline-ready");
                 const revoked = setOfflineProfile(undefined, true);
                 await Effect.runPromise(queue.forgetCopy());
                 return revoked;
               },
             );
           }
-          await Effect.runPromise(queue.sync("enable"));
+          await Effect.runPromise(readSnapshot(queue, "enable"));
           if (current() && setOfflineProfile(userId)) return true;
           await Effect.runPromise(queue.forgetCopy());
           return false;
@@ -889,12 +936,22 @@ export function saveDisconnectedEdit(
   // A new edit is not covered by the previous “Synced” confirmation.
   if (phase !== "paused") {
     if (session.connected) setOfflineStatus(null);
-    else if (!offlineUser && navigator.onLine && !disconnected)
-      setOfflineStatus("syncing");
-    else setOfflineStatus("pending");
+    else if (!offlineUser && navigator.onLine && !disconnected) {
+      // During an outage each keystroke's retry fails at once. Don't flash
+      // Syncing for each one under the failure notice.
+      if (!session.syncFailed) setOfflineStatus("syncing");
+    } else setOfflineStatus("pending");
   }
-  const save = () =>
-    Effect.runPromise(
+  // Reserve input order before the shared lock callbacks can race. Otherwise
+  // a keystroke can land before its create and the next looks like a conflict.
+  const previous = session.appendTail;
+  const save = async (lock: Lock | null) => {
+    await previous;
+    if (!lock || session !== active || offlineDraftAccount() !== userId)
+      throw new Error("Device cleanup in progress");
+    if (offlineUser && !isOfflineTrusted(userId))
+      throw new Error("Offline access revoked");
+    return Effect.runPromise(
       session.queue
         .append({
           action,
@@ -942,24 +999,16 @@ export function saveDisconnectedEdit(
           ),
         ),
     );
-  // Cleanup must see the append or its fallback, even when a peer already
-  // has a temporary draft. Opt-out must also wait for the cold tab's save.
+  };
+  // Take both locks before waiting so cleanup sees every append or fallback
+  // and opt-out still waits for a cold tab's outstanding saves.
   const shared = { mode: "shared", ifAvailable: true } as const;
-  return navigator.locks
-    .request(`dotflowy-recovery:${userId}`, shared, (lock) => {
-      if (!lock || session !== active || offlineDraftAccount() !== userId)
-        throw new Error("Device cleanup in progress");
-      if (!offlineUser) return save();
-      return navigator.locks.request(
-        `dotflowy-temporary:${userId}`,
-        shared,
-        (held) => {
-          if (!held || !isOfflineTrusted(userId))
-            throw new Error("Offline access revoked");
-          return save();
-        },
-      );
-    })
+  const append = navigator.locks
+    .request(`dotflowy-recovery:${userId}`, shared, (lock) =>
+      lock && offlineUser
+        ? navigator.locks.request(`dotflowy-temporary:${userId}`, shared, save)
+        : save(lock),
+    )
     .catch((error) => {
       session.appendFailed = true;
       throw error;
@@ -978,6 +1027,10 @@ export function saveDisconnectedEdit(
         confirmDeviceSave();
       if (navigator.onLine && !disconnected) session.reconnect();
     });
+  // Reject only this mutation. Even a failed lock request must not let the
+  // next edit overtake a predecessor that is still saving.
+  session.appendTail = append.catch(() => previous);
+  return append;
 }
 
 export async function clearEditorRecovery() {

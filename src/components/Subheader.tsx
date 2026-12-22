@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 
 import type { PluginContext } from "../plugins/types";
 
-import { offlineShell } from "../data/offline-shell";
 import { getOutlineScroller } from "../data/outline-scroll";
 import { useOfflineStatus } from "../data/save-failure";
 import { usePluginChrome } from "../plugins/registry";
@@ -27,7 +26,7 @@ function OfflineStatus() {
   const syncing = status === "syncing";
   const synced = status === "synced";
   const Icon = synced ? CircleCheckIcon : syncing ? RefreshIcon : CloudOffIcon;
-  const saving = "We’ll save edits on this device.";
+  const saving = "We’ll save edits on this device. Sync resumes automatically.";
   return (
     <div
       role="status"
@@ -44,17 +43,18 @@ function OfflineStatus() {
         {synced ? "Synced" : syncing ? "Syncing…" : "Offline"}
       </span>
       {(status === "offline" || status === "saved") && (
-        <span className="flex min-w-0 flex-1 basis-48 flex-wrap gap-x-1 wrap-anywhere text-muted-foreground">
-          <span className="grid">
-            {/* Reserve the wider message so a pause never moves the caret. */}
-            <span aria-hidden className="invisible col-start-1 row-start-1">
-              {saving}
-            </span>
-            <span className="col-start-1 row-start-1">
-              {status === "saved" ? "Saved on this device." : saving}
-            </span>
+        <span className="grid min-w-0 flex-1 basis-48 wrap-anywhere text-muted-foreground">
+          {/* Reserve the longer message so a pause never moves the caret.
+              Each variant is a whole sentence pair, so the shorter one
+              leaves its slack at the end instead of mid-line. */}
+          <span aria-hidden className="invisible col-start-1 row-start-1">
+            {saving}
           </span>
-          <span>Sync resumes automatically.</span>
+          <span className="col-start-1 row-start-1">
+            {status === "saved"
+              ? "Saved on this device. Sync resumes automatically."
+              : saving}
+          </span>
         </span>
       )}
     </div>
@@ -89,9 +89,9 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
   const anchorRows = useRef({
     active: false,
     height: 0,
-    carry: 0,
     offlineHeight: 0,
   });
+  const hold = useRef<AbortController | null>(null);
   const followBand = useCallback((latest?: { height?: string | number }) => {
     const band = bandRef.current;
     const anchor = anchorRows.current;
@@ -99,18 +99,16 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     // Mid-animation, Motion reports the height it is about to paint; the DOM
     // still holds the previous frame's. "auto" (reduced motion) is NaN here.
     const animated = Number(latest?.height);
-    const height = Number.isFinite(animated) ? animated : band.offsetHeight;
+    // A held notice paints at its min-height whatever Motion animates.
+    const height = Math.max(
+      Number.isFinite(animated) ? animated : band.offsetHeight,
+      parseFloat(band.style.minHeight) || 0,
+    );
     const scroller = anchor.active ? getOutlineScroller() : null;
     if (scroller) {
-      // scrollTop snaps to whole pixels, so each frame's fractional step is
-      // rounded. Carry what didn't move into the next frame; otherwise the
-      // rounding adds up and the rows end a pixel or two from where they were.
-      // A larger shortfall means the scroller hit its end; don't replay that.
-      const want = height - anchor.height + anchor.carry;
-      const before = scroller.scrollTop;
-      scroller.scrollBy(0, want);
-      const rest = want - (scroller.scrollTop - before);
-      anchor.carry = Math.abs(rest) < 1 ? rest : 0;
+      // Safari truncates fractional scroll steps. Round the two positions
+      // instead so the steps add up to the full height across every frame.
+      scroller.scrollBy(0, Math.round(height) - Math.round(anchor.height));
     }
     anchor.height = height;
   }, []);
@@ -155,26 +153,22 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
       const band = bandRef.current;
       const focused = scroller?.querySelector("[data-history-node-id]:focus");
       // At the top there's no scroll range to absorb a shrinking notice.
-      // Hold its space until the writer leaves this bullet. Safari also needs
-      // to keep its keyboard pan for the rest of this editing session.
+      // Hold its space while the writer edits bullets, in the offline launch
+      // and after an online editor reconnects. Safari also needs to keep its
+      // keyboard pan for the rest of this editing session.
       if (
-        offlineShell &&
         band &&
-        focused &&
+        focused instanceof HTMLElement &&
         !scroller?.scrollTop &&
         offlineHeight < anchor.offlineHeight &&
         !band.hasAttribute("data-hold-offline-space")
       ) {
         band.setAttribute("data-hold-offline-space", "");
         band.style.minHeight = `${anchor.height}px`;
-        focused.addEventListener(
-          "blur",
-          () => {
-            band.removeAttribute("data-hold-offline-space");
-            band.style.removeProperty("min-height");
-          },
-          { once: true },
-        );
+        // The band's remembered height must match what it paints again.
+        hold.current = holdOfflineSpace(band, focused, () => {
+          anchorRows.current.height = band.offsetHeight;
+        });
       }
       anchor.offlineHeight = offlineHeight;
       // Keep a scrolled passage still on disconnect/reconnect. At the top,
@@ -212,6 +206,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     return () => {
       ro.disconnect();
       mo.disconnect();
+      hold.current?.abort();
     };
   }, [measure]);
 
@@ -244,7 +239,6 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         anchorRows.current.active = !!contentRef.current?.querySelector(
           "[data-subheader-anchor-rows]",
         );
-        if (!anchorRows.current.active) anchorRows.current.carry = 0;
         if (snapOpen) setBand((current) => ({ ...current, snapOpen: false }));
       }}
       className="overflow-hidden bg-background"
@@ -287,4 +281,87 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
       </div>
     </motion.div>
   );
+}
+
+// Release the held space when the writer leaves the outline's bullets. Never
+// before the press that moved focus has clicked: moving the rows first would
+// send the click to whatever slid under the pointer or finger.
+function holdOfflineSpace(
+  band: HTMLElement,
+  focused: HTMLElement,
+  released: () => void,
+) {
+  let current = focused;
+  let pressed = false;
+  let leaving = false;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const tracking = { capture: true, signal } as const;
+  const isBullet = (el: Element | null): el is HTMLElement =>
+    el instanceof HTMLElement &&
+    el.matches("[data-history-node-id]") &&
+    !!getOutlineScroller()?.contains(el);
+  const watch = (bullet: HTMLElement) => {
+    current = bullet;
+    bullet.addEventListener("blur", follow, { once: true, signal });
+  };
+  const down = () => {
+    pressed = true;
+    // Safari may remove a focused bullet without a blur.
+    if (!current.isConnected) leave();
+  };
+  const up = () => {
+    pressed = false;
+  };
+  document.addEventListener("pointerdown", down, tracking);
+  document.addEventListener("pointerup", up, tracking);
+  document.addEventListener("pointercancel", up, tracking);
+  function release() {
+    if (signal.aborted) return;
+    leaving = false;
+    // Focus came back to a bullet, or never left (a window blur keeps it).
+    if (isBullet(document.activeElement)) return watch(document.activeElement);
+    controller.abort();
+    const before = band.offsetHeight;
+    band.removeAttribute("data-hold-offline-space");
+    band.style.removeProperty("min-height");
+    // A scrolled outline keeps its rows still. The top has no range to use.
+    const scroller = getOutlineScroller();
+    if (scroller?.scrollTop) scroller.scrollTop -= before - band.offsetHeight;
+    released();
+  }
+  // Let the press that moved focus finish and dispatch its click first.
+  function afterPress() {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      document.removeEventListener("click", finish, tracking);
+      setTimeout(release);
+    };
+    const timer = setTimeout(finish, 300);
+    document.addEventListener("click", finish, { ...tracking, once: true });
+  }
+  function leave() {
+    if (leaving) return;
+    leaving = true;
+    // Touch moves focus in its compatibility mousedown, after pointer up,
+    // with the click still to come. Wait for it either way.
+    if (!pressed) return afterPress();
+    const end = () => {
+      document.removeEventListener("pointerup", end, tracking);
+      document.removeEventListener("pointercancel", end, tracking);
+      afterPress();
+    };
+    document.addEventListener("pointerup", end, tracking);
+    document.addEventListener("pointercancel", end, tracking);
+  }
+  function follow({ relatedTarget }: FocusEvent) {
+    if (relatedTarget instanceof Element && isBullet(relatedTarget))
+      return watch(relatedTarget);
+    leave();
+  }
+  watch(focused);
+  return controller;
 }

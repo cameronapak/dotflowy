@@ -20,9 +20,12 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+
+import { CloudOffIcon } from "@/lib/icons";
 
 import { AmpFeedback } from "../components/amp-feedback";
 import { AppleShortcutDialog } from "../components/apple-shortcut-dialog";
@@ -68,7 +71,13 @@ import {
   subscribeOfflineProfile,
 } from "../data/offline-shell";
 import { embedded, firstUserId, pinOutlineAccount } from "../data/outline-api";
-import { useDraftsReady, useDraftsRevoked } from "../data/save-failure";
+import {
+  reloadAfterPause,
+  useDraftsReady,
+  useDraftsRevoked,
+  useOfflineStatus,
+  useTabOnlyDraft,
+} from "../data/save-failure";
 import { useHasNodes, useSyncReady } from "../data/tree-store";
 import { isDemoBoot } from "../demo/backend";
 import { isBrowser } from "../env";
@@ -369,15 +378,61 @@ function DailyLaunch() {
   return null;
 }
 
-function OfflineUnavailable({ locked = false }: { locked?: boolean }) {
+const unavailableCopy = {
+  // Offline access ended in this document: session expiry, an account
+  // mismatch or opt-out in another tab. The queue resumes after an online,
+  // signed-in reload. Restoring trust is the only way back to tab-only text.
+  locked: {
+    title: "Reload to sync your edits",
+    body: "Edits saved on this device sync when you’re online and signed in to the same account.",
+  },
+  tabOnly: {
+    title: "Keep this tab open",
+    body: "Some text is only in this tab. To copy it, sign in to the same account in another tab and turn on “Available offline” in Settings → Account, then return here.",
+  },
+  // Another tab confirmed sign-out or deletion and retired this generation.
+  revoked: {
+    title: "This tab can’t save changes",
+    body: "You may still be signed in. Reload to check your account.",
+  },
+  unavailable: {
+    title: "Outline unavailable offline",
+    body: "Reconnect to the internet, then reload to open your outline.",
+  },
+};
+
+function OfflineUnavailable({
+  reason = "unavailable",
+}: {
+  reason?: "locked" | "revoked" | "unavailable";
+}) {
+  const tabOnly = useTabOnlyDraft() && reason === "locked";
+  const { title, body } = unavailableCopy[tabOnly ? "tabOnly" : reason];
+  // Replacing the editor drops focus. Move it to the heading, not Reload,
+  // unless something else (such as Review) already holds it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body)
+      heading.current?.focus();
+  }, []);
   return (
-    <main className="grid min-h-dvh place-content-center gap-2 p-6 text-center">
-      <h1 className="text-lg font-semibold">Outline unavailable offline</h1>
+    <main className="grid min-h-dvh place-content-center justify-items-center gap-3 p-6 text-center">
+      <CloudOffIcon aria-hidden className="size-6 text-muted-foreground" />
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="text-lg font-semibold outline-none"
+      >
+        {title}
+      </h1>
       <p className="max-w-md" role="status">
-        {locked
-          ? "Keep this tab open to protect unsaved text. In another tab, sign in to the same account and turn on “Open offline in this browser” in Settings → Account."
-          : "Reconnect and reopen Dotflowy to load your outline."}
+        {body}
       </p>
+      {!tabOnly && (
+        <Button className="pointer-coarse:min-h-11" onClick={reloadAfterPause}>
+          Reload
+        </Button>
+      )}
     </main>
   );
 }
@@ -395,8 +450,15 @@ function OfflineOutline({ userId }: { userId: string }) {
   const hasNodes = useHasNodes();
   const ready = useSyncReady();
   // Confirmed cleanup permanently retires this generation, even on re-trust.
-  if (revoked) return <OfflineUnavailable />;
-  if (!trusted) return <OfflineUnavailable locked />;
+  if (revoked) return <OfflineUnavailable reason="revoked" />;
+  // Keep the toast host: Reload can still warn about a tab-only draft.
+  if (!trusted)
+    return (
+      <>
+        <OfflineUnavailable reason="locked" />
+        <Toaster />
+      </>
+    );
   if (!ready) return <Opening />;
   if (nodesLoadError()) return <OfflineUnavailable />;
   // A peer can delete the last bullet while its text still needs Review.
@@ -408,18 +470,36 @@ function OfflineOutline({ userId }: { userId: string }) {
         {!hasNodes ? (
           <OfflineUnavailable />
         ) : draftsReady ? (
-          <>
-            <Outlet />
-            <MoveDialog />
-            <MirrorPlaces />
-            <SpotlightController />
-          </>
+          <OfflineEditor />
         ) : (
           <Opening />
         )}
         <Toaster />
       </ShowCompletedProvider>
     </TextSizeProvider>
+  );
+}
+
+function OfflineEditor() {
+  // iOS can report a network even after the navigation failed. Give the
+  // worker one short chance to place the notice before painting the rows.
+  // A slow check must never block local editing or hide an open editor.
+  const checking = useOfflineStatus() === "checking";
+  const [opening, setOpening] = useState(checking);
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => setOpening(false), 150);
+    return () => clearTimeout(timer);
+  }, [opening]);
+  if (opening && !checking) setOpening(false);
+  if (opening) return <Opening />;
+  return (
+    <>
+      <Outlet />
+      <MoveDialog />
+      <MirrorPlaces />
+      <SpotlightController />
+    </>
   );
 }
 

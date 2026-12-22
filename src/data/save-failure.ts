@@ -42,8 +42,19 @@ export function useOfflineStatus() {
 // Delay only the announcement, never the write. The next keystroke must
 // withdraw even a scheduled confirmation before its own append starts.
 export function confirmDeviceSave() {
+  cancelWithdrawal();
   clearTimeout(statusTimer);
   statusTimer = setTimeout(() => setOfflineStatus("saved"), 900);
+}
+
+// A device write finishes in milliseconds, and its completion confirms again.
+// Withdraw a shown "Saved" only when a write is still unfinished 900ms after
+// the first edit that started it, so a typing burst neither re-announces the
+// subheader nor keeps a stalled write's claim alive by typing on.
+let withdrawal: ReturnType<typeof setTimeout> | undefined;
+function cancelWithdrawal() {
+  clearTimeout(withdrawal);
+  withdrawal = undefined;
 }
 
 // A suspended app can lose its socket without losing the network. Give the
@@ -84,12 +95,22 @@ export function setOfflineStatus(status: OfflineStatus | "live" | "pending") {
   if (status === "pending") {
     clearTimeout(statusTimer);
     if (offlineStatus === "failed" || offlineStatus === "syncing") return;
+    if (offlineStatus === "saved") {
+      // Later edits don't move the deadline; any transition cancels it.
+      withdrawal ??= setTimeout(() => {
+        withdrawal = undefined;
+        offlineStatus = "offline";
+        for (const listener of listeners) listener();
+      }, 900);
+      return;
+    }
     status = "offline";
   }
   if (status === offlineStatus) return;
   if (offlineStatus === "checking")
     document.removeEventListener("visibilitychange", waitForConnection);
   clearTimeout(statusTimer);
+  cancelWithdrawal();
   offlineStatus = status;
   if (status === "checking") {
     document.addEventListener("visibilitychange", waitForConnection);
@@ -174,7 +195,16 @@ function holdDraftLock(key: string) {
 // every change. A second draft in the same tab still needs a fresh review.
 let releaseTemporary: (() => void) | undefined;
 let releaseRevision: (() => void) | undefined;
+let tabOnlyShown = false;
 function updateTemporaryLock() {
+  rotateTemporaryLock();
+  // A locked offline page decides whether Reload is safe from this.
+  if (hasTabOnlyDraft() === tabOnlyShown) return;
+  tabOnlyShown = !tabOnlyShown;
+  for (const listener of listeners) listener();
+}
+
+function rotateTemporaryLock() {
   releaseRevision?.();
   releaseRevision = undefined;
   if (
@@ -482,11 +512,21 @@ export function stageLiveText(nodeId: string, text: string, previous?: string) {
   };
 }
 
+// Text that exists only in this tab's memory. A reload would lose it.
+function hasTabOnlyDraft() {
+  return !!releaseTemporary || unstored.size > 0;
+}
+
+export function useTabOnlyDraft() {
+  return useSyncExternalStore(subscribe, hasTabOnlyDraft, () => false);
+}
+
 export function reloadAfterPause(event: { preventDefault(): void }) {
-  if (!releaseTemporary && !unstored.size) return window.location.reload();
+  if (!hasTabOnlyDraft()) return window.location.reload();
   event.preventDefault();
-  if (drafts.size) review?.();
-  else toast.warning("Keep this tab open until your text syncs.");
+  // A locked offline launch has already unmounted Review.
+  if (drafts.size && review) review();
+  else toast.warning("Some text is only in this tab. Keep it open.");
 }
 
 export function keepDraft(nodeId: string, text: string, previous?: string) {
@@ -632,9 +672,12 @@ export function notifySaveFailed(cause: unknown): void {
     // Never let the transient rollback's close timer own a Review button.
     if (saveNotice === rollbackNotice) dismissSaveNotice();
     const pending = readDrafts();
+    // Saving is on this device; syncing reaches other devices.
     const title = pending.some((draft) => draft.unconfirmed)
-      ? "Couldn’t confirm your last save"
-      : "Couldn’t save your changes";
+      ? "Couldn’t confirm your last edit synced"
+      : pending.some((draft) => draft.temporary)
+        ? "Couldn’t save your changes"
+        : "Couldn’t sync your changes";
     const id = toast.error(title, {
       id: saveNotice,
       className: "recovery-notice",
