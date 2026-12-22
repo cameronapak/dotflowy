@@ -59,7 +59,7 @@ async function load(page: Page, tree: SeedNode[]) {
 test("provider Embed frames render isolated from their child notes", async ({
   page,
 }) => {
-  for (const [provider, url, src] of [
+  const providers = [
     [
       "youtube",
       "https://www.youtube.com/watch?v=M7lc1UVf-VE&t=90",
@@ -75,57 +75,53 @@ test("provider Embed frames render isolated from their child notes", async ({
       "https://open.spotify.com/episode/7makk4oTQel546B0PZlDM5",
       "https://open.spotify.com/embed/episode/7makk4oTQel546B0PZlDM5",
     ],
-  ]) {
-    await seedOutline(
-      page,
-      [
-        {
-          id: "media",
-          parentId: null,
-          prevSiblingId: null,
-          text: url!,
-          kind: "embed",
-        },
-        {
-          id: "note",
-          parentId: "media",
-          prevSiblingId: null,
-          text: "My notes remain separate from the provider.",
-        },
-      ],
+  ] as const;
+  const tree: SeedNode[] = [];
+  for (const [index, [provider, url, src]] of providers.entries()) {
+    tree.push(
       {
-        kv: {
-          "account-prefs": [
-            {
-              key: "external-embeds",
-              value: { key: "external-embeds", enabled: true },
-            },
-          ],
-        },
+        id: provider,
+        parentId: null,
+        prevSiblingId: providers[index - 1]?.[0] ?? null,
+        text: url,
+        kind: "embed",
+      },
+      {
+        id: `${provider}-note`,
+        parentId: provider,
+        prevSiblingId: null,
+        text: `My notes for ${provider}`,
       },
     );
-    await page.route("**/api/embeds?**", (route) =>
-      route.fulfill({
-        json: {
-          embed: { provider, src, width: 480, height: 360, title: "Provider" },
-        },
-      }),
+    const embed = { provider, src, width: 480, height: 360, title: provider };
+    await page.route(
+      (request) =>
+        request.pathname === "/api/embeds" &&
+        request.searchParams.get("url") === url,
+      (route) => route.fulfill({ json: { embed } }),
     );
-    await page.route(src!, (route) =>
+    await page.route(src, (route) =>
       route.fulfill({
         contentType: "text/html",
         body: "<html><body>Provider frame</body></html>",
       }),
     );
-    await page.goto("/");
-    const frame = page.locator('[data-node-body="media"] iframe');
+  }
+  const consent = { key: "external-embeds", enabled: true };
+  await seedOutline(page, tree, {
+    kv: { "account-prefs": [{ key: consent.key, value: consent }] },
+  });
+  await page.goto("/");
+  for (const [provider, , src] of providers) {
+    const frame = page.locator(`[data-node-body="${provider}"] iframe`);
     await expect(frame).toHaveCSS("opacity", "1", { timeout: 25000 });
-    await expect(frame).toHaveAttribute("src", src!);
+    await expect(frame).toHaveAttribute("src", src);
     expect(
       await frame.evaluate((el: HTMLIFrameElement) => el.contentDocument),
     ).toBeNull();
-    await expect(text(page, "note")).toContainText("My notes remain separate");
-    await page.unroute("**/api/embeds?**");
+    await expect(text(page, `${provider}-note`)).toHaveText(
+      `My notes for ${provider}`,
+    );
   }
 });
 
@@ -703,34 +699,39 @@ test("focusing does not synchronously expand a folded link", async ({
   await page.keyboard.type("!");
   await expect.poll(() => readSource(page, "n")).toBe(LONG + "!");
 });
-test("bare URL paste folds immediately and keeps its URL when no title is returned", async ({
+test("bare URL paste folds immediately, encoding only the destination when no title is returned", async ({
   page,
 }) => {
   await page.route(
     (url) => url.pathname === "/api/unfurl",
-    (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({ title: null }),
-      }),
+    (route) => route.fulfill({ json: { title: null } }),
   );
   await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "" },
+    { id: "plain", parentId: null, prevSiblingId: null, text: "" },
+    { id: "parens", parentId: null, prevSiblingId: "plain", text: "" },
   ]);
 
-  await focusBullet(page, "n");
-  await pasteInto(text(page, "n"), { plain: "https://example.com" });
-
-  // Folds on the spot even while focused: the trailing space puts the caret
-  // PAST the link, so it's no longer the revealed one. No click-away needed.
-  const anchor = text(page, "n").locator("a[data-link]");
-  await expect(anchor).toHaveText("https://example.com");
-  await expect(anchor).toHaveAttribute("href", "https://example.com");
-  await expect(anchor).not.toHaveClass(/link-unfurling/);
-  // Source is the link plus the appended space.
-  await expect
-    .poll(() => readSource(page, "n"))
-    .toBe("[https://example.com](https://example.com) ");
+  for (const [id, plain, href] of [
+    ["plain", "https://example.com", "https://example.com"],
+    [
+      "parens",
+      "https://en.wikipedia.org/wiki/Foo_(bar)",
+      "https://en.wikipedia.org/wiki/Foo_%28bar%29",
+    ],
+  ] as const) {
+    await focusBullet(page, id);
+    const bullet = text(page, id);
+    await Promise.all([
+      page.waitForResponse("**/api/unfurl?**"),
+      pasteInto(bullet, { plain }),
+    ]);
+    // The trailing space puts the caret past the link. It folds without blur.
+    const anchor = bullet.locator("a[data-link]");
+    await expect(anchor).toHaveText(plain);
+    await expect(anchor).toHaveAttribute("href", href);
+    await expect(anchor).not.toHaveClass(/link-unfurling/);
+    await expect.poll(() => readSource(page, id)).toBe(`[${plain}](${href}) `);
+  }
 });
 
 test("pasting a URL over a selection wraps the selection as the label", async ({
