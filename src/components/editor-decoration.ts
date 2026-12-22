@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 
 import { echoedTextFor } from "../data/collection";
 import { getHistoryState } from "../data/history";
-import { selectionAfterTitleChange } from "../data/link-unfurl";
+import { selectionAfterTitleChange, titleChanges } from "../data/link-unfurl";
 import { getLiveNode } from "../data/live-nodes";
 import { deferLinkTitles } from "../plugins/links/unfurl";
 import { hasFoldingToken } from "../plugins/registry";
@@ -45,6 +45,39 @@ export function useInputDecoration(ref: RefObject<HTMLElement | null>) {
   };
 }
 
+const titleResizes = new WeakMap<HTMLElement, Animation>();
+
+function animateTitleChange(
+  el: HTMLElement,
+  from: number,
+  changes: ReturnType<typeof titleChanges>,
+) {
+  const timing = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+  const height = el.getBoundingClientRect().height;
+  if (height !== from) {
+    // The virtualizer moves following rows after ResizeObserver runs. Give
+    // it room before revealing new lines over the next bullet's caret.
+    const extra = Math.max(0, height - from);
+    const resize = el.animate(
+      [
+        { height: `${from}px`, clipPath: "inset(0)" },
+        { offset: 0.65, clipPath: `inset(0 0 ${extra * 0.65}px)` },
+        { height: `${height}px`, clipPath: "inset(0)" },
+      ],
+      timing,
+    );
+    titleResizes.set(el, resize);
+    resize.onfinish = resize.oncancel = () => {
+      if (titleResizes.get(el) === resize) titleResizes.delete(el);
+    };
+  }
+  const changed = new Set(changes.map(({ link }) => link.token));
+  for (const anchor of el.querySelectorAll<HTMLElement>("a[data-link]")) {
+    if (changed.has(anchor.dataset.src ?? ""))
+      anchor.animate({ opacity: [0.2, 1] }, timing);
+  }
+}
+
 /** Store-to-DOM reconciliation for rows and titles, not Quick-add's live draft. */
 export function useStoredTextDecoration({
   ref,
@@ -76,9 +109,19 @@ export function useStoredTextDecoration({
       return;
     }
     const range = focused ? getSelectionRange(el) : null;
-    const selection =
-      range && selectionAfterTitleChange(readSource(el), node.text, range);
+    const changes = titleChanges(
+      focused ? readSource(el) : (syncedRef.current ?? ""),
+      node.text,
+    );
+    const selection = range && selectionAfterTitleChange(changes, range);
+    const animate =
+      !focused &&
+      changes.length &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = animate ? el.getBoundingClientRect().height : 0;
+    titleResizes.get(el)?.cancel();
     decorate(el, node.text, selection?.end ?? null, selection ?? false);
+    if (from) animateTitleChange(el, from, changes);
     syncedRef.current = node.text;
   });
 }
@@ -99,6 +142,7 @@ export function useCaretReveal(
   return {
     focus(el: HTMLElement, text: string) {
       dispose.current?.();
+      titleResizes.get(el)?.cancel();
       const stop = watchCaretReveal(el, () => composing.current);
       const id = el.dataset.historyNodeId;
       const finish =

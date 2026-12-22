@@ -5,6 +5,7 @@ import {
   newUnfurlLinks,
   refreshLinks,
   selectionAfterTitleChange,
+  titleChanges,
   unfurlLinks,
 } from "./link-unfurl";
 
@@ -17,14 +18,14 @@ describe("new URL unfurling", () => {
       end: before.indexOf("!"),
       backward: true,
     };
-    expect(selectionAfterTitleChange(before, after, range)).toEqual({
+    expect(
+      selectionAfterTitleChange(titleChanges(before, after), range),
+    ).toEqual({
       start: after.indexOf("Start"),
       end: after.indexOf("!"),
       backward: true,
     });
-    expect(selectionAfterTitleChange(before, after + " more", range)).toEqual(
-      range,
-    );
+    expect(titleChanges(before, after + " more")).toEqual([]);
   });
 
   test("finds multiple prose URLs without swallowing sentence punctuation", () => {
