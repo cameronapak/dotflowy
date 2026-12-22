@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.2.1
+
+### Patch Changes
+
+- 11d7028: Images stay visible while you type. Expand or collapse an image smoothly in place, with less scrolling to keep it in view.
+
 ## 4.2.0
 
 ### Minor Changes
