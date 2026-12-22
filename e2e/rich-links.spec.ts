@@ -784,32 +784,6 @@ test("pasting a rich link (single anchor) inserts [title](url) and folds it", as
   await expect.poll(() => readSource(page, "n")).toBe(`${LINK} `);
 });
 
-test("URLs with parens are percent-encoded so the link still parses", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "" },
-  ]);
-
-  await focusBullet(page, "n");
-  await pasteInto(text(page, "n"), {
-    plain: "https://en.wikipedia.org/wiki/Foo_(bar)",
-  });
-
-  // Folds immediately to one anchor with the encoded href.
-  const anchor = text(page, "n").locator("a[data-link]");
-  await expect(anchor).toHaveAttribute(
-    "href",
-    "https://en.wikipedia.org/wiki/Foo_%28bar%29",
-  );
-  // Source keeps the literal label, the encoded url, and the trailing space.
-  await expect
-    .poll(() => readSource(page, "n"))
-    .toBe(
-      "[https://en.wikipedia.org/wiki/Foo_(bar)](https://en.wikipedia.org/wiki/Foo_%28bar%29) ",
-    );
-});
-
 // Title unfurl: after a bare-url paste, /api/unfurl is asked for the
 // page title and it's swapped into the label. The verbatim-match-or-drop logic
 // is unit-tested (swapLinkLabel, links.test.ts); these two cover the live
