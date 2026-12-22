@@ -289,13 +289,18 @@ the final auth request and Save as new bullet send `x-dotflowy-expected-account`
 The Worker rejects a changed session
 before invoking the action. This header never selects the account.
 
-Use disposable notes. Enrollment protects edits in the open tab but does not
-grant permission to keep a full copy. Open online first in a secure top-level
-browser with Web Locks. The default build does not publish `/offline-worker.js`.
-Choose **Settings → Account → Open offline in this browser** only on a private
-profile. Anyone using that unlocked profile can read the copy without a PIN.
-Only grant access after the static build installs and an account-checked full
-read commits. A previous automatic account marker never grants access.
+Open online first in a secure top-level browser with Web Locks. The default
+build does not publish `/offline-worker.js`. In recovery builds, a signed-in
+installed app (standalone, window controls overlay or iOS Home Screen) starts
+offline setup after the first successful recovery read. A browser tab requires
+**Settings → Account → Open offline in this browser**. Installation from a tab
+alone doesn't enable access. Either path grants access only after the static
+build installs and an account-checked full read commits. If setup fails, the
+switch stays off and the next online app launch retries.
+
+Anyone using the same unlocked storage profile can read the copy without a PIN.
+An explicit opt-out in Settings prevents automatic setup across launches and
+sign-outs in that profile until someone turns the switch back on.
 Turning the switch off revokes offline tabs and removes the base and incremental
 changes. It preserves the cursor, pending actions, drafts and up to 128 creation
 receipts (IDs and sequence only) for live tabs still waiting for an echo.
@@ -315,6 +320,11 @@ the account and queue generation. It verifies the trusted copy, authenticates
 through the recovery read, then delivers stored edits through the same guarded
 queue as an online launch. Its Effect socket wakes the editor for peer changes.
 Closing the page stops the worker. A lost reply leaves the sealed edit retryable.
+
+Opening the fallback or losing a socket immediately protects the write path.
+If the browser reports a connection, give it 1.5 seconds in the foreground to
+reconnect before showing Offline. A quiet check doesn't announce a sync.
+Confirmed offline events, pending edits and save failures don't wait for this timer.
 
 The editor keeps using that queue without navigating. It applies the committed
 device changes together, after composition and local saves finish. If a change

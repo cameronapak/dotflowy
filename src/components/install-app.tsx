@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { isBrowser } from "../env";
+import { isBrowser, isInstalledApp } from "../env";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -51,13 +51,7 @@ export function hasSeenInstallInvitation() {
 
 export function InstallProvider({ children }: { children: ReactNode }) {
   const [available, setAvailable] = useState(
-    () =>
-      isBrowser() &&
-      window.top === window &&
-      !window.matchMedia(
-        "(display-mode: standalone), (display-mode: window-controls-overlay)",
-      ).matches &&
-      !("standalone" in navigator && navigator.standalone),
+    () => isBrowser() && window.top === window && !isInstalledApp(),
   );
   const [open, setOpen] = useState(
     () =>

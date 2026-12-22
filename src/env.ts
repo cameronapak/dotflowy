@@ -13,7 +13,7 @@ type BrowserGlobals = {
   ResizeObserver?: unknown;
   HTMLElement?: unknown;
   customElements?: { define: unknown; get: unknown };
-  matchMedia?: unknown;
+  matchMedia?: (query: string) => { matches: boolean };
   btoa?: unknown;
 };
 
@@ -48,6 +48,16 @@ export function hasCustomElements(): boolean {
 
 export function hasMatchMedia(): boolean {
   return browserGlobals.matchMedia !== undefined;
+}
+
+export function isInstalledApp(): boolean {
+  return (
+    isBrowser() &&
+    (browserGlobals.matchMedia?.(
+      "(display-mode: standalone), (display-mode: window-controls-overlay)",
+    ).matches ||
+      ("standalone" in navigator && navigator.standalone === true))
+  );
 }
 
 export function hasBtoa(): boolean {

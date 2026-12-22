@@ -16,6 +16,8 @@ import {
   recoveryBuild,
   recoveryEnabled,
   setOfflineProfile,
+  setPreparingOffline,
+  shouldPrepareOffline,
 } from "./offline-shell";
 import {
   confirmDeviceSave,
@@ -64,7 +66,7 @@ function showOfflineStatus() {
 export function noteDeviceDisconnect() {
   disconnected = true;
   if (phase === "live") phase = "draining";
-  showOfflineStatus();
+  if (active?.timeline && phase !== "paused") setOfflineStatus("checking");
 }
 export function shouldQueueEdit() {
   return (
@@ -88,6 +90,13 @@ export function noteDeviceChange(message: ServerMessage) {
   // Even an empty resume must restart delivery after a silent network loss.
   const reconnecting = disconnected;
   disconnected = false;
+  if (
+    reconnecting &&
+    active?.timeline &&
+    phase !== "paused" &&
+    navigator.onLine
+  )
+    setOfflineStatus("reconnecting");
   scheduleRefresh?.(message.seq, snapshot || reconnecting);
 }
 
@@ -266,13 +275,13 @@ function watchOfflineReturn(session: Session, sync: typeof recoverySync) {
           case "changed":
             return schedule();
           case "reachable":
-            return setOfflineStatus("syncing");
+            return setOfflineStatus("reconnecting");
           case "unreachable":
             unreachable = true;
             return disconnected();
           case "disconnected":
             session.connected = false;
-            return showOfflineStatus();
+            return setOfflineStatus("checking");
           case "paused":
             close();
             setOfflineProfile();
@@ -371,9 +380,14 @@ export function watchEditorRecovery(
     // The queue opened before the outline mounted. Review can only publish
     // once its watcher exists.
     if (active?.userId !== userId) return stop;
+    setOfflineStatus("checking");
     const stopReturn = watchOfflineReturn(active, sync);
     const pending = Effect.runFork(
       reviewDrafts(active.queue).pipe(
+        Effect.map((rows) => {
+          if (navigator.onLine && rows?.some((row) => row.state === "pending"))
+            setOfflineStatus("syncing");
+        }),
         Effect.catch(() =>
           Effect.sync(() => {
             if (offlineDraftAccount() === userId && isOfflineTrusted(userId))
@@ -386,6 +400,7 @@ export function watchEditorRecovery(
     );
     return () => {
       stopReturn();
+      setOfflineStatus(null);
       Effect.runFork(Fiber.interrupt(pending));
       stop?.();
     };
@@ -580,8 +595,18 @@ function startSync(
       }
       const { timeline, seq } = snapshot;
       cachedSeq = seq;
+      // Only the first authenticated read starts setup. The editor and any
+      // pending deliveries must not wait for the static build to install.
+      if (!active.timeline && shouldPrepareOffline()) {
+        setPreparingOffline(true);
+        void changeOfflineTrust(userId, "automatic")
+          // Leave the switch off on failure. Settings can retry immediately,
+          // and the next online launch will try again.
+          .catch(() => false)
+          .finally(() => setPreparingOffline(false));
+      }
       active.timeline = timeline;
-      if (disconnected || !navigator.onLine) showOfflineStatus();
+      if (disconnected || !navigator.onLine) setOfflineStatus("checking");
     }
     // The first GET can win the race with the first socket frame, or see
     // a restore that the visible rows missed, even at the same sequence.
@@ -654,7 +679,7 @@ function startSync(
     )
       return;
     if (phase === "draining" && navigator.onLine && !disconnected)
-      setOfflineStatus("syncing");
+      setOfflineStatus("reconnecting");
     if (running) {
       // An IndexedDB append may finish just after the drain read an empty queue.
       again = true;
@@ -746,15 +771,21 @@ function startSync(
 
 // Installing static assets grants no access. Recheck the session after it
 // finishes, and never race sign-out or another tab changing this setting.
-export async function changeOfflineTrust(userId: string, enable: boolean) {
+export async function changeOfflineTrust(
+  userId: string,
+  enable: boolean | "automatic",
+) {
   const open = opening;
-  const current = () => open === opening && offlineDraftAccount() === userId;
+  const current = () =>
+    open === opening &&
+    offlineDraftAccount() === userId &&
+    (enable !== "automatic" || (phase !== "paused" && shouldPrepareOffline()));
   if (!open || !current() || !recoveryEnabled(userId)) return false;
   return navigator.locks.request(
     `dotflowy-offline:${userId}`,
     { ifAvailable: true },
     async (lock) => {
-      if (!lock) return false;
+      if (!lock || !current()) return false;
       // ServiceWorkerContainer.ready can wait indefinitely. A late install
       // may finish caching static assets but must never grant access.
       if (enable)
@@ -777,7 +808,7 @@ export async function changeOfflineTrust(userId: string, enable: boolean) {
               async (clear) => {
                 if (!clear) return "temporaryDraft" as const;
                 if (!current()) return false;
-                const revoked = setOfflineProfile();
+                const revoked = setOfflineProfile(undefined, true);
                 await Effect.runPromise(queue.forgetCopy());
                 return revoked;
               },
@@ -811,7 +842,6 @@ export const reopenOfflineEditor = Effect.fn("EditorRecovery.reopen")(
       reconnect: () => {},
       appending: 0,
     };
-    showOfflineStatus();
     return snapshot;
   },
 );
@@ -857,8 +887,12 @@ export function saveDisconnectedEdit(
   if (!session.appending) session.appendFailed = false;
   session.appending++;
   // A new edit is not covered by the previous “Synced” confirmation.
-  if (phase !== "paused")
-    setOfflineStatus(session.connected ? null : "pending");
+  if (phase !== "paused") {
+    if (session.connected) setOfflineStatus(null);
+    else if (!offlineUser && navigator.onLine && !disconnected)
+      setOfflineStatus("syncing");
+    else setOfflineStatus("pending");
+  }
   const save = () =>
     Effect.runPromise(
       session.queue

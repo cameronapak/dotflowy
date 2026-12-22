@@ -35,7 +35,9 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 Your outline is stored in a **per-user database** (a Cloudflare Durable Object with its own SQLite database) — one per account, keyed to your account alone. Account, waitlist, and subscription records live in Cloudflare D1. Cloudflare encrypts this data at rest and all traffic is encrypted in transit (TLS).
 
-**On your device.** Dotflowy automatically saves pending edits, recovery drafts and the information needed to check for conflicting changes in your browser when storage is available. If you turn on **Open offline in this browser** in Settings → Account, Dotflowy also saves a copy of your outline. Anyone with access to that browser profile can read local data. Only turn this on in a profile you trust.
+**On your device.** Dotflowy automatically saves pending edits, recovery drafts and the information needed to check for conflicting changes in your browser when storage is available.
+
+When you open the installed app online and signed in, Dotflowy also saves a copy of your outline for offline use by default. Opening Dotflowy in a regular browser tab doesn't turn this on. The app and browser may share storage. Anyone using the same unlocked browser profile can read the copy without signing in. On a shared device, turn off **Settings → Account → Open offline in this browser**. Dotflowy remembers that choice in this profile.
 
 Turning off offline access removes the outline copy while keeping pending edits. Signing out clears local recovery data for that account in that browser after you review any unsynced work. An expired session can leave drafts on the device until you sign back in. Clearing browser data can erase unsynced edits. We can't remotely clear a disconnected device.
 

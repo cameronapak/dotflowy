@@ -816,6 +816,110 @@ test("a fresh browser denied local storage can still save online without bypassi
   await expect(editor(fresh, "note")).toHaveText("Trail map draft");
 });
 
+// A final visibility assertion misses a warning that appeared for one frame.
+async function watchConnectionNotices(page: Page) {
+  await page.addInitScript(() => {
+    const notices = new Set<string>();
+    new MutationObserver(() => {
+      const status = document.querySelector("[data-offline-status]");
+      if (status) notices.add(status.querySelector("span")?.textContent ?? "");
+    }).observe(document, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    Object.assign(window, { notices });
+  });
+  return () =>
+    page.evaluate(() => {
+      const observed: Window & { notices?: Set<string> } = window;
+      return observed.notices && [...observed.notices];
+    });
+}
+
+test("an installed app prepares offline access once and respects turning it off", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  await signInNewAccount(context, "installed@worker-browser.test");
+  const seeded = await context.request.post(`${origin}/api/nodes`, {
+    data: { nodes: [createNode({ id: "plan", text: "Weekend trip" })] },
+  });
+  expect(seeded.status()).toBe(200);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+  });
+  const settings = `${origin}/settings#account`;
+  await page.goto(settings);
+  const trust = page.getByRole("switch", {
+    name: "Open offline in this browser",
+  });
+  await expect(trust).toBeChecked({ timeout: 15000 });
+  // A checked switch must mean a new document can actually open the copy.
+  await context.route(`${origin}/`, (route) =>
+    route.request().serviceWorker()
+      ? route.abort("internetdisconnected")
+      : route.continue(),
+  );
+  const offline = await context.newPage();
+  await context.setOffline(true);
+  await offline.goto(`${origin}/#home`);
+  await expect(editor(offline, "plan")).toHaveText("Weekend trip");
+  await offline.close();
+  await context.setOffline(false);
+  await context.unroute(`${origin}/`);
+  await trust.click();
+  await expect(trust).not.toBeChecked();
+  await expect(trust).toBeEnabled();
+  const snapshot = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/nodes",
+  );
+  await page.reload();
+  expect(await (await snapshot).finished()).toBeNull();
+  await expect(trust).toBeEnabled();
+  await expect(trust).not.toBeChecked();
+  await trust.click();
+  await expect(trust).toBeChecked();
+});
+
+test("a short socket interruption while online stays quiet", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  await signInNewAccount(context, "resume@worker-browser.test");
+  const nodes = `${origin}/api/nodes`;
+  const seeded = await context.request.post(nodes, {
+    data: { nodes: [createNode({ id: "plan", text: "Weekend trip" })] },
+  });
+  expect(seeded.status()).toBe(200);
+  const notices = await watchConnectionNotices(page);
+  let drop!: () => Promise<void>;
+  await page.routeWebSocket("**/api/sync*", (socket) => {
+    socket.connectToServer();
+    drop = () => socket.close();
+  });
+  const read = () =>
+    page.waitForResponse((r) => new URL(r.url()).pathname === "/api/nodes");
+  const initial = read();
+  await page.goto(`${origin}/#home`);
+  await expect(editor(page, "plan")).toHaveText("Weekend trip");
+  expect(await (await initial).finished()).toBeNull();
+  await drop();
+  const resumed = read();
+  const peer = await context.request.patch(nodes, {
+    data: {
+      clientId: "peer",
+      updates: [{ id: "plan", changes: { text: "Sunday trip" } }],
+    },
+  });
+  expect(peer.status()).toBe(200);
+  await expect(editor(page, "plan")).toHaveText("Sunday trip");
+  expect(await (await resumed).finished()).toBeNull();
+  expect(await notices()).toEqual([]);
+});
+
 test("a trusted cold offline launch reconnects without replacing the document or moving the caret", async ({
   page,
   context,
@@ -842,12 +946,24 @@ test("a trusted cold offline launch reconnects without replacing the document or
 
   // Chromium can leave the service worker online. Fail its network fetch,
   // not the navigation it answers with the installed fallback document.
-  await context.setOffline(true);
   await context.route(`${origin}/`, (route) =>
     route.request().serviceWorker()
       ? route.abort("internetdisconnected")
       : route.continue(),
   );
+  // One navigation fails while the authenticated sync endpoint still works.
+  await peerEdit("trip", "Saturday trip");
+  const transient = await context.newPage();
+  const notices = await watchConnectionNotices(transient);
+  await transient.goto(`${origin}/#home`);
+  await expect(
+    transient.locator('meta[name="dotflowy-offline-shell"]'),
+  ).toHaveCount(1);
+  await expect(editor(transient, "trip")).toHaveText("Saturday trip");
+  expect(await notices()).toEqual([]);
+  await transient.close();
+
+  await context.setOffline(true);
   const cold = await context.newPage();
   await cold.goto(`${origin}/#home`);
   await expect(cold.locator('meta[name="dotflowy-offline-shell"]')).toHaveCount(
@@ -857,7 +973,8 @@ test("a trusted cold offline launch reconnects without replacing the document or
   const pack = editor(cold, "pack");
   const trip = editor(cold, "trip");
   await pack.waitFor();
-  await expect(trip).toHaveText("Weekend trip");
+  await expect(trip).toHaveText("Saturday trip");
+  await expect(cold.locator("[data-offline-status]")).toContainText("Offline");
   await placeCaret(pack, 5);
   await cold.keyboard.insertText("red ");
   await expect(

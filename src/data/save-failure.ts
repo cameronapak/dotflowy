@@ -12,6 +12,8 @@ export class OfflineActionUnavailable extends Data.TaggedError(
 )<{}> {}
 
 type OfflineStatus =
+  | "checking"
+  | "reconnecting"
   | "offline"
   | "saved"
   | "failed"
@@ -44,7 +46,26 @@ export function confirmDeviceSave() {
   statusTimer = setTimeout(() => setOfflineStatus("saved"), 900);
 }
 
+// A suspended app can lose its socket without losing the network. Give the
+// first retry time to answer in the foreground. Writes and recovery controls
+// still treat the connection as unavailable from the moment it drops.
+function waitForConnection() {
+  clearTimeout(statusTimer);
+  if (document.hidden) return;
+  if (!navigator.onLine) return setOfflineStatus("offline");
+  statusTimer = setTimeout(() => setOfflineStatus("offline"), 1500);
+}
+
 export function setOfflineStatus(status: OfflineStatus | "live" | "pending") {
+  const quiet =
+    offlineStatus === "checking" || offlineStatus === "reconnecting";
+  if (status === "offline" && document.hidden) status = "checking";
+  if (status === "checking" && !document.hidden && !navigator.onLine)
+    status = "offline";
+  // Don't announce a routine handshake unless there was a visible outage
+  // or work to deliver. A queued edit explicitly requests "syncing".
+  if (status === "reconnecting" && offlineStatus && !quiet) status = "syncing";
+  if (status === "synced" && quiet) status = "live";
   // Routine refreshes shouldn't cut short the confirmation of a replay.
   if (status === "live") {
     if (offlineStatus === "synced") return;
@@ -54,10 +75,10 @@ export function setOfflineStatus(status: OfflineStatus | "live" | "pending") {
   if (status && releaseTemporary) status = "failed";
   // A repeated socket failure says nothing about the last local save.
   if (
-    status === "offline" &&
-    offlineStatus &&
-    offlineStatus !== "syncing" &&
-    offlineStatus !== "synced"
+    (status === "offline" || status === "checking") &&
+    (offlineStatus === "offline" ||
+      offlineStatus === "saved" ||
+      offlineStatus === "failed")
   )
     return;
   if (status === "pending") {
@@ -65,10 +86,15 @@ export function setOfflineStatus(status: OfflineStatus | "live" | "pending") {
     if (offlineStatus === "failed" || offlineStatus === "syncing") return;
     status = "offline";
   }
-  if (status === "synced" && status === offlineStatus) return;
-  clearTimeout(statusTimer);
   if (status === offlineStatus) return;
+  if (offlineStatus === "checking")
+    document.removeEventListener("visibilitychange", waitForConnection);
+  clearTimeout(statusTimer);
   offlineStatus = status;
+  if (status === "checking") {
+    document.addEventListener("visibilitychange", waitForConnection);
+    waitForConnection();
+  }
   if (status === "synced")
     statusTimer = setTimeout(() => setOfflineStatus(null), 2400);
   if (!status || status === "synced") toast.dismiss("offline-action");

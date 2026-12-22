@@ -22,7 +22,8 @@ import { SelectionStatus } from "./selection-mode";
 
 function OfflineStatus() {
   const status = useOfflineStatus();
-  if (!status) return null;
+  if (!status || status === "checking" || status === "reconnecting")
+    return null;
   const syncing = status === "syncing";
   const synced = status === "synced";
   const Icon = synced ? CircleCheckIcon : syncing ? RefreshIcon : CloudOffIcon;

@@ -123,6 +123,7 @@ import { useNodeCount } from "../data/node-count";
 import {
   isOfflineTrusted,
   isRecoverySession,
+  preparingOffline,
   subscribeOfflineProfile,
 } from "../data/offline-shell";
 import {
@@ -616,14 +617,16 @@ function PlanBilling({ state, subs, reload, plan }: Subscriptions) {
 // --- Sections ----------------------------------------------------------------
 
 function OfflineAccess({ userId }: { userId: string }) {
-  const enabled = useSyncExternalStore(
+  const profile = useSyncExternalStore(
     subscribeOfflineProfile,
-    () => isOfflineTrusted(userId),
+    () => (preparingOffline ? "enabling" : isOfflineTrusted(userId)),
     () => false,
   );
-  const [status, setStatus] = useState<
+  const enabled = profile === true;
+  const [manual, setStatus] = useState<
     "ready" | "enabling" | "removing" | "cleanupFailed" | "temporaryDraft"
   >("ready");
+  const status = profile === "enabling" ? profile : manual;
   async function change(on: boolean) {
     setStatus(on ? "enabling" : "removing");
     const ok = await changeOfflineTrust(userId, on).catch(() => false);
