@@ -94,11 +94,12 @@ function revealTitleChange(
   }
   const changed = new Set(changes.map(({ link }) => link.token));
   for (const anchor of el.querySelectorAll<HTMLElement>("a[data-link]")) {
-    if (changed.has(anchor.dataset.src ?? ""))
-      anchor.animate(
-        { opacity: [0.6, 1], filter: ["blur(1px)", "blur(0px)"] },
-        timing,
-      );
+    if (!changed.has(anchor.dataset.src ?? "")) continue;
+    anchor.animate({ opacity: [0.6, 1] }, timing);
+    anchor.animate(
+      { filter: ["blur(1px)", "blur(0px)"] },
+      extra ? { duration: timing.duration, easing: "ease-in-out" } : timing,
+    );
   }
 }
 
