@@ -875,6 +875,51 @@ test("a fetched title waits until the writer leaves the bullet", async ({
   await expect(page.locator(".node-text:focus")).toHaveText("Next");
 });
 
+test("a late wrapping title holds the caret in the next bullet still", async ({
+  page,
+}) => {
+  const title =
+    "How to plan a community garden with your neighbors and grow vegetables through the seasons, from the first seeds to the last harvest";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/unfurl?*", async (route) => {
+    await gate;
+    await route.fulfill({ json: { title } });
+  });
+  // A short outline has no natural scroll range to absorb the extra line.
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: "Read " },
+  ]);
+  await outlineRevealed(page);
+  await focusBullet(page, "n");
+  await page.keyboard.press("End");
+  await pasteInto(text(page, "n"), { plain: "https://example.test" });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Invite");
+  const line = page.locator(".node-text:focus");
+  await expect(line).toHaveText("Invite");
+  const height = () =>
+    text(page, "n").evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  const caretY = () => getSelection()!.getRangeAt(0).getBoundingClientRect().y;
+  const y = await page.evaluate(caretY);
+  release();
+  await expect(text(page, "n").locator("a[data-link]")).toHaveText(title);
+  const positions = await page.evaluate(async () => {
+    const samples = [];
+    for (let i = 0; i < 20; i++) {
+      await new Promise(requestAnimationFrame);
+      samples.push(getSelection()!.getRangeAt(0).getBoundingClientRect().y);
+    }
+    return samples;
+  });
+  expect(await height()).toBeGreaterThan(before);
+  for (const position of positions)
+    expect(Math.abs(position - y)).toBeLessThanOrEqual(1);
+});
+
 test("re-pasting a link's URL refreshes its stale title without a duplicate", async ({
   page,
 }) => {

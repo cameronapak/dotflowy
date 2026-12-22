@@ -47,17 +47,38 @@ export function useInputDecoration(ref: RefObject<HTMLElement | null>) {
 
 const titleResizes = new WeakMap<HTMLElement, Animation>();
 
-function animateTitleChange(
+function revealTitleChange(
   el: HTMLElement,
   from: number,
   changes: ReturnType<typeof titleChanges>,
 ) {
-  const timing = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
   const height = el.getBoundingClientRect().height;
+  const extra = Math.max(0, height - from);
+  const writer = document.activeElement;
+  if (
+    extra &&
+    writer?.matches(".node-text") &&
+    el.compareDocumentPosition(writer) & Node.DOCUMENT_POSITION_FOLLOWING
+  ) {
+    // The virtualizer already compensates for growth above the caret. On a
+    // short outline the browser clamps that scroll, so reserve just enough
+    // room alongside the outline region's 50vh bottom margin.
+    const scroller = el.closest<HTMLElement>(".outline-scroll");
+    const region = scroller?.firstElementChild;
+    if (region instanceof HTMLElement && scroller?.contains(writer)) {
+      const target = Math.ceil(scroller.scrollTop + extra);
+      if (
+        region.clientHeight < scroller.clientHeight &&
+        target > scroller.scrollHeight - scroller.clientHeight
+      )
+        region.style.minHeight = `calc(100% - 50vh + ${target}px)`;
+    }
+  }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const timing = { duration: 160, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
   if (height !== from) {
     // The virtualizer moves following rows after ResizeObserver runs. Give
     // it room before revealing new lines over the next bullet's caret.
-    const extra = Math.max(0, height - from);
     const resize = el.animate(
       [
         { height: `${from}px`, clipPath: "inset(0)" },
@@ -74,7 +95,10 @@ function animateTitleChange(
   const changed = new Set(changes.map(({ link }) => link.token));
   for (const anchor of el.querySelectorAll<HTMLElement>("a[data-link]")) {
     if (changed.has(anchor.dataset.src ?? ""))
-      anchor.animate({ opacity: [0.2, 1] }, timing);
+      anchor.animate(
+        { opacity: [0.6, 1], filter: ["blur(1px)", "blur(0px)"] },
+        timing,
+      );
   }
 }
 
@@ -114,14 +138,11 @@ export function useStoredTextDecoration({
       node.text,
     );
     const selection = range && selectionAfterTitleChange(changes, range);
-    const animate =
-      !focused &&
-      changes.length &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const from = animate ? el.getBoundingClientRect().height : 0;
+    const from =
+      !focused && changes.length ? el.getBoundingClientRect().height : 0;
     titleResizes.get(el)?.cancel();
     decorate(el, node.text, selection?.end ?? null, selection ?? false);
-    if (from) animateTitleChange(el, from, changes);
+    if (from) revealTitleChange(el, from, changes);
     syncedRef.current = node.text;
   });
 }
