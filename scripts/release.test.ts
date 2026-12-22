@@ -596,10 +596,11 @@ test("deployment builds validated main before atomic push, publishing, and deplo
   expect(report?.env?.RECEIPT).toBe(steps[7]?.env?.WRANGLER_OUTPUT_FILE_PATH);
   const checks = workflow.jobs.deploy.steps.slice(
     appDeployIndex + 2,
-    appDeployIndex + 4,
+    appDeployIndex + 5,
   );
   expect(checks.map((step) => step.name)).toEqual([
     "Check production release",
+    "Check deployed offline worker",
     "Check production live demo",
   ]);
   for (const check of checks) {
@@ -748,6 +749,10 @@ test("only the checked SHA labels Sentry and is promoted, including no-news retr
       join(dir, ".test-bin/bun"),
       `#!/bin/sh
 test "$*" = 'run build:cf' || exit 1
+if [ "$DOTFLOWY_OFFLINE_SHELL" = true ]; then
+  mkdir -p dist/client
+  echo '/* worker */' > dist/client/offline-worker.js
+fi
 printf '%s' "$SENTRY_RELEASE" > .test-bin/sentry-release
 `,
     );
@@ -766,9 +771,11 @@ printf '%s' "$SENTRY_RELEASE" > .test-bin/sentry-release
         ...env,
         GITHUB_SHA: "1111111111111111111111111111111111111111",
         SENTRY_RELEASE: "stale-inherited-release",
+        DOTFLOWY_OFFLINE_SHELL: "false",
       },
     );
     expect(build.code, build.err).toBe(0);
+    expect(existsSync(join(dir, "dist/client/offline-worker.js"))).toBe(true);
     expect(readFileSync(join(dir, ".test-bin/sentry-release"), "utf8")).toBe(
       sha,
     );

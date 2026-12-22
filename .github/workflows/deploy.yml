@@ -127,7 +127,10 @@ jobs:
           # and can even precede the selected base on a queued run or retry.
           SENTRY_RELEASE=$(git rev-parse HEAD)
           export SENTRY_RELEASE
-          bun run build:cf
+          # Keep delivery and sign-out compatible even while enrollment is paused.
+          # The Worker selects the account separately. This build enrolls nobody.
+          DOTFLOWY_OFFLINE_SHELL=true bun run build:cf
+          test -s dist/client/offline-worker.js
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           VITE_DOTFLOWY_SENTRY_DSN: ${{ vars.VITE_DOTFLOWY_SENTRY_DSN }}
@@ -302,6 +305,19 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 \
             https://app.dotflowy.com/api/auth-config -o /tmp/auth-config.json
           jq --exit-status 'type == "object" and has("signupOpen")' /tmp/auth-config.json
+      - name: Check deployed offline worker
+        run: |
+          # A missing script can return the SPA with 200. A stale script can
+          # still be JavaScript but reference chunks from the previous release.
+          for attempt in {1..6}; do
+            if mime=$(curl -fsS -o "$RUNNER_TEMP/offline-worker.js" -w '%{content_type}' https://app.dotflowy.com/offline-worker.js) &&
+              [[ "$mime" =~ ^(text|application)/javascript(;|$) ]] &&
+              cmp dist/client/offline-worker.js "$RUNNER_TEMP/offline-worker.js"; then
+              exit 0
+            fi
+            test "$attempt" -lt 6 || exit 1
+            sleep 5
+          done
       - name: Check production live demo
         run: |
           # The demo at dotflowy.com/try must show its outline, not sign-in.

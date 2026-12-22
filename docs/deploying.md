@@ -61,7 +61,14 @@ runs CI including the full browser suite, checks source changesets, then:
    then deploys the app Worker
    (`app.dotflowy.com`), using those builds.
 6. Checks the version in both public `changelog.json` assets, both homepages,
-   and the app's public auth configuration endpoint.
+   the app's public auth configuration, and the JavaScript type and exact bytes
+   of `/offline-worker.js`. A missing script can return the HTML shell with 200.
+
+The workflow builds with `DOTFLOWY_OFFLINE_SHELL=true` so later releases can
+deliver pending edits and clean up device copies on sign-out. This does not
+enroll an account or install a service worker. Keep the build compatible even
+when [pausing delivery](./architecture.md#recovery-foundations-disabled).
+Ordinary `bun run build:cf` builds still omit the offline worker.
 
 Only one production workflow runs at a time. It finishes the active deployment;
 intermediate waiting runs can be replaced by the newest run. The next run selects
