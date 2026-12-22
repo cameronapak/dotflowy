@@ -642,7 +642,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   });
   // Stable references (useCallback([]) inside the hook), safe to close over in
   // the memoized commands below.
-  const { startDrag, consumeClick } = drag;
+  const { startDrag, consumeClick, refreshDragRows } = drag;
 
   // The per-bullet command set. Recreating it each render would change a prop
   // on every memoized OutlineRow and re-render the whole tree on every
@@ -1367,6 +1367,10 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   useLayoutEffect(() => {
     rowIndexRef.current = rowIndex;
   }, [rowIndex]);
+  // Read the new virtual positions and filter together, after useSyncViewFilter.
+  useEffect(() => {
+    refreshDragRows(rowIndex);
+  }, [rowIndex, refreshDragRows]);
   // useLayoutEffect (not useEffect): the post-navigation focus/flash effects in
   // useZoomNavigation and FocusPass are passive and read this bridge via
   // scrollRowIntoView. The editor remounts per zoom view, so on a cross-zoom

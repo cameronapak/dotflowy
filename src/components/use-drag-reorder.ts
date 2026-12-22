@@ -468,6 +468,24 @@ export function useDragReorder(deps: DragDeps) {
     }
   }, []);
 
+  const refreshDragRows = useCallback(
+    (rowIndex: ReadonlyMap<string, number>) => {
+      const s = state.current;
+      if (!s) return;
+      if (!rowIndex.has(s.id)) {
+        consumed.current = true;
+        cleanup();
+        return;
+      }
+      if (!s.dragging) return;
+      s.rows = buildRows(s.id);
+      // Sync can move a gap under a stationary finger. Refresh the pending
+      // drop too, but never turn a pickup without movement into a drop.
+      if (s.raf !== null) project(s.lastX, s.lastY);
+    },
+    [buildRows, cleanup, project],
+  );
+
   // Auto-scroll loop: while the pointer sits inside the editor's edge band,
   // scroll vertically or horizontally, then re-project so off-screen drop
   // targets and depths become reachable. Outside the editor, leave scrolling
@@ -674,5 +692,5 @@ export function useDragReorder(deps: DragDeps) {
     };
   }, [cleanup, onTouch]);
 
-  return { startDrag, consumeClick };
+  return { startDrag, consumeClick, refreshDragRows };
 }
