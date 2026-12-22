@@ -67,19 +67,21 @@ export default defineConfig({
     {
       name: "quick-add-webkit",
       testMatch: "quick-add.spec.ts",
-      grep: /quick-add mobile FAB/,
+      grep: /quick-add on touch/,
+      use: { ...devices["iPhone 13"] },
+    },
+    {
+      // Playwright splits by count in project order. Keep the slower Day
+      // Stream and navigation journeys on opposite sides of the toolbar tests.
+      name: "day-stream-webkit",
+      testMatch: "day-stream.spec.ts",
+      grep: /day navigation on touch/,
       use: { ...devices["iPhone 13"] },
     },
     {
       name: "mobile-toolbar-webkit",
       testMatch: "mobile-actions-bar.spec.ts",
       grep: /mobile actions bar \(coarse pointer\)/,
-      use: { ...devices["iPhone 13"] },
-    },
-    {
-      name: "day-stream-webkit",
-      testMatch: "day-stream.spec.ts",
-      grep: /day navigation on touch/,
       use: { ...devices["iPhone 13"] },
     },
     {

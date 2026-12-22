@@ -16,6 +16,7 @@ import { $ } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import config from "../playwright.config";
 import { shardFiles } from "./e2e-shards";
 
 /** The lane scripts CI runs. Add a lane here and in `.github/workflows/ci.yml`. */
@@ -38,6 +39,13 @@ async function list(script: string, files: string[] = []): Promise<string[]> {
 const all = await list("test:e2e:app");
 const laneOf = new Map<string, string>();
 const problems: string[] = [];
+
+// A stale grep drops a whole project from both the full list and its lane.
+for (const project of config.projects ?? []) {
+  if (!all.some((test) => test.startsWith(`[${project.name}] › `))) {
+    problems.push(`no tests matched project ${project.name}`);
+  }
+}
 
 for (const lane of LANES) {
   for (const test of await list(lane)) {
