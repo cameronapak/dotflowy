@@ -72,6 +72,7 @@ import {
 import { useTree } from "../data/useTree";
 import { instanceIdForKey } from "../data/visible-order";
 import { useIsMobile } from "../hooks/use-mobile";
+import { ImageThumbnails } from "../plugins/images";
 import { markFor, SourceAppGlyph } from "../plugins/provenance/marks";
 import {
   usePluginChrome,
@@ -1679,6 +1680,7 @@ function ResultRow({
       onSelect={() => onSelect(node.id)}
       className="group"
     >
+      <ImageThumbnails text={node.text} compact />
       <div className="flex min-w-0 flex-col gap-0.5">
         <span
           className={cn(

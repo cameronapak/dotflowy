@@ -7,6 +7,14 @@ import { flattenInline } from "./inline-text";
 // Flatten must agree and NOT eat the asterisks.
 test.each([
   ["plain reading text", "plain reading text"],
+  [
+    'Trail![Sunrise](images/12345678-1234-1234-1234-123456789abc.png "thumbnail 720x405")',
+    "Trail Sunrise",
+  ],
+  [
+    '![](images/12345678-1234-1234-1234-123456789abc.jpg "60% 405x720")',
+    "Image",
+  ],
   ["run `bun test` first", "run bun test first"],
   ["`a` `b` `c`", "a b c"], // back-to-back runs
   ["a `stray tick", "a `stray tick"],

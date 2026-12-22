@@ -111,6 +111,14 @@ import { hasWindow } from "../env";
 import { useCoarsePointer } from "../hooks/use-coarse-pointer";
 import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
 import { useIsMobile } from "../hooks/use-mobile";
+import { ImageThumbnails, imagePreviewText } from "../plugins/images";
+import {
+  ImageUploads,
+  discardUploads,
+  hasUploads,
+  dragImages,
+  dropImages,
+} from "../plugins/images/upload";
 import {
   afterPaste,
   getCaptureDestination,
@@ -636,10 +644,11 @@ function SessionCaptureRow({
   const node = useNode(id);
   // A discarded capture (undo, or a later empty-clear) drops out of the list.
   if (!node) return null;
-  const text = node.text.trim() || "Untitled";
+  const text = imagePreviewText(node.text).trim() || "Untitled";
   return (
     <li className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted">
       <EnterIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
+      <ImageThumbnails text={node.text} compact />
       <span className="min-w-0 flex-1 truncate">{text}</span>
       <DestinationButton
         index={index}
@@ -735,7 +744,6 @@ function QuickAddOverlay({
   // live value at event time.
   const [dest, setDest] = useState<CaptureDestination>(getCaptureDestination);
   const destRef = useRef(dest);
-  destRef.current = dest;
   const defaultRef = useRef<CaptureDestination>(dest);
 
   // The current draft. Born LAZILY on the first keystroke: the typed
@@ -744,8 +752,10 @@ function QuickAddOverlay({
   // never blocks. The draft owns ALL state a born reads (text/target/intents),
   // so committing starts a fresh draft immediately while the previous born
   // finishes against its OWN object.
-  const draftRef = useRef<DraftState | null>(null);
-  draftRef.current ??= makeDraft(destRef.current.resolve);
+  const [currentDraft, setCurrentDraft] = useState(() =>
+    makeDraft(dest.resolve),
+  );
+  const draftRef = useRef(currentDraft);
   useEffect(() => {
     const previous = defaultRef.current;
     const next = getCaptureDestination();
@@ -782,6 +792,7 @@ function QuickAddOverlay({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (draftRef.current) discardUploads(draftRef.current.scope);
     };
   }, []);
 
@@ -982,7 +993,9 @@ function QuickAddOverlay({
   const resetDraft = useCallback(() => {
     const destination = getCaptureDestination();
     defaultRef.current = destination;
+    destRef.current = destination;
     draftRef.current = makeDraft(destination.resolve);
+    setCurrentDraft(draftRef.current);
     setDraftId(null);
     setDest(destination);
     editorRef.current?.clear();
@@ -996,6 +1009,10 @@ function QuickAddOverlay({
   // Enter discards and starts fresh.
   const commitAndNext = useCallback(() => {
     const d = draftRef.current!;
+    if (hasUploads(d.scope)) {
+      toast("Finish uploading or remove the image first.");
+      return;
+    }
     const text = editorRef.current?.readText() ?? "";
     d.text = text;
     const label = destRef.current.label;
@@ -1047,6 +1064,10 @@ function QuickAddOverlay({
   // NEW async path off the born, so it's exercised via the deferred-resolve seam.
   const commitAndClose = useCallback(() => {
     const d = draftRef.current!;
+    if (hasUploads(d.scope)) {
+      toast("Finish uploading or remove the image first.");
+      return;
+    }
     const text = editorRef.current?.readText() ?? "";
     d.text = text;
     if (text.trim() !== "") {
@@ -1083,7 +1104,11 @@ function QuickAddOverlay({
   // returns to the editor next frame, after Base UI settles the popover close.
   const retargetCurrent = useCallback(
     (target: PickTarget) => {
-      setDest({ label: target.label, resolve: async () => target.parentId });
+      destRef.current = {
+        label: target.label,
+        resolve: async () => target.parentId,
+      };
+      setDest(destRef.current);
       const d = draftRef.current!;
       d.resolveParent = async () => target.parentId;
       d.desiredParent = { value: target.parentId };
@@ -1148,6 +1173,7 @@ function QuickAddOverlay({
     (): PluginContext => ({
       tree: getTreeIndex(),
       mutations: commands,
+      draftScope: draftRef.current!.scope,
       appendToDraft: ((draft) => (suffix: string) => {
         if (!mountedRef.current || draftRef.current !== draft) return false;
         commitText(draft.text + suffix);
@@ -1280,7 +1306,11 @@ function QuickAddOverlay({
             space (the destination lives in the footer now). The editor is a
             contentEditable, so the InputGroup look is replicated on a plain
             container. */}
-          <div className="p-3">
+          <div
+            className="p-3"
+            onDragOver={dragImages}
+            onDrop={(e) => dropImages(e, node.id, getCtx, false)}
+          >
             <div className="flex min-h-11 items-center gap-2 rounded-2xl border border-input/30 bg-input/30 px-3 py-2 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
               <PlusIcon className="size-4 shrink-0 opacity-60" />
               <div className="min-w-0 flex-1">
@@ -1299,6 +1329,8 @@ function QuickAddOverlay({
                 />
               </div>
             </div>
+            <ImageThumbnails text={node.text} />
+            <ImageUploads scope={currentDraft.scope} getCtx={getCtx} />
           </div>
 
           {captures.length > 0 && (
@@ -1386,8 +1418,6 @@ export function QuickAdd() {
     () => true,
     () => false,
   );
-  const openRef = useRef(open);
-  openRef.current = open;
   const requestOpen = useCallback(() => {
     const show = () => {
       // iOS opens the keyboard only when focus stays inside the user's tap.
@@ -1428,7 +1458,7 @@ export function QuickAdd() {
       // dialog is already open (Cmd+K, a confirm dialog, or Quick-add itself).
       if (e.key !== "q" && e.key !== "Q") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (openRef.current) return;
+      if (open) return;
       // SAFETY: document.activeElement is an Element or null, elements here are HTMLElements
       const el = document.activeElement as HTMLElement | null;
       if (el?.isContentEditable) return;
@@ -1441,7 +1471,7 @@ export function QuickAdd() {
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [requestOpen]);
+  }, [open, requestOpen]);
 
   if (!mounted) return null;
   return (

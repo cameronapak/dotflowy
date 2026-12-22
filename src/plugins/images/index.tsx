@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
 
-import { IMAGE_PATTERN } from "../../data/images";
-import { firstUserId } from "../../data/outline-api";
+import { IMAGE_PATTERN, imageMarkdown } from "../../data/images";
+import { embedded, firstUserId } from "../../data/outline-api";
+import { isNodeLocked } from "../../data/tree";
+import { getTreeIndex, useIsLocked } from "../../data/tree-store";
 import {
   Button,
   Dialog,
@@ -17,23 +20,37 @@ import {
 } from "../kit";
 import { inlineTokenMatches } from "../registry";
 import { definePlugin, type SlotSpec } from "../types";
-import { attachImages } from "./upload";
+import { attachImages, ImageUploads } from "./upload";
 
 function ImagePreview({
   match,
-  edit,
+  nodeId,
+  onEdit,
 }: {
   match: RegExpMatchArray;
-  edit?: (replacement: string) => void;
+  nodeId: string;
+  onEdit: (replacement: string) => void;
 }) {
-  const [, alt = "", name, width = "60"] = match;
+  const edit = useIsLocked(nodeId) ? undefined : onEdit;
+  const [, alt = "", name = "", display = "60%", w, h] = match;
+  const thumbnail = display === "thumbnail";
+  const width = thumbnail ? "60" : display.slice(0, -1);
   const src = `/api/images/${name}`;
   const container = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [editor, setEditor] = useState<"alt" | "resize" | null>(null);
   const [dragWidth, setDragWidth] = useState<number>();
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<
+    "loading" | "ready" | "offline" | "unavailable"
+  >("loading");
+  const failed = state === "offline" || state === "unavailable";
+  useEffect(() => {
+    if (!failed) return;
+    const retry = () => setState("loading");
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failed]);
   const [description, setDescription] = useState(alt);
   const [size, setSize] = useState(width);
   function startEdit(mode: "alt" | "resize") {
@@ -45,14 +62,13 @@ function ImagePreview({
     setExpanded(false);
     preview.current?.focus({ preventScroll: true });
   }
-  function save(text: string, percent: string) {
-    edit?.(
-      `![${text}](images/${name}${percent === "60" ? "" : ` "${percent}%"`})`,
-    );
+  function save(text: string, mode: string) {
+    edit?.(imageMarkdown(name, text, mode, w, h));
   }
   return (
     <div
       ref={container}
+      data-image-expanded={expanded}
       className="group/image relative my-2 scroll-mb-4"
       onKeyDown={(e) => {
         if (
@@ -68,17 +84,30 @@ function ImagePreview({
       }}
     >
       <div
-        className="relative"
-        style={{ width: `${expanded || failed ? 100 : (dragWidth ?? width)}%` }}
+        className="relative max-w-full"
+        style={{
+          width:
+            expanded || failed
+              ? "100%"
+              : dragWidth !== undefined
+                ? `${dragWidth}%`
+                : thumbnail
+                  ? "96px"
+                  : display,
+        }}
       >
         <Button
           ref={preview}
           variant="ghost"
-          className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-start aria-expanded:cursor-zoom-out"
+          className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-start whitespace-normal aria-busy:bg-muted aria-expanded:cursor-zoom-out"
+          aria-busy={state === "loading"}
           aria-expanded={expanded}
-          aria-label={`${expanded ? "Collapse image" : "View image"}${alt ? `: ${alt}` : ""}`}
+          aria-label={`${failed ? "Retry image" : expanded ? "Collapse image" : "View image"}${alt ? `: ${alt}` : ""}`}
           onClick={() => {
-            if (failed) setFailed(false);
+            if (failed) {
+              setState("loading");
+              return;
+            }
             setExpanded(!expanded);
             if (!expanded)
               requestAnimationFrame(() =>
@@ -87,8 +116,11 @@ function ImagePreview({
           }}
         >
           {failed ? (
-            <span className="text-sm text-muted-foreground">
-              Image unavailable{alt && `: ${alt}`}
+            <span className="block min-h-11 rounded-xl bg-muted p-3 pe-12 text-sm wrap-anywhere text-muted-foreground">
+              {state === "offline"
+                ? "Offline. Reconnect to load this image."
+                : "Image unavailable."}{" "}
+              {alt} <span className="underline">Retry</span>
             </span>
           ) : (
             <img
@@ -97,8 +129,17 @@ function ImagePreview({
               decoding="async"
               draggable={false}
               alt={alt}
-              className="w-full object-contain"
-              onError={() => setFailed(true)}
+              width={w}
+              height={h}
+              className="max-h-[75dvh] w-full object-contain"
+              style={{
+                minHeight: !w && state === "loading" ? 64 : undefined,
+                opacity: state === "loading" ? 0 : 1,
+              }}
+              onLoad={() => setState("ready")}
+              onError={() =>
+                setState(navigator.onLine ? "unavailable" : "offline")
+              }
             />
           )}
         </Button>
@@ -127,15 +168,26 @@ function ImagePreview({
                 e.currentTarget.hasPointerCapture(e.pointerId) &&
                 dragWidth !== undefined
               )
-                save(alt, String(dragWidth));
+                save(alt, `${dragWidth}%`);
             }}
             onLostPointerCapture={() => setDragWidth(undefined)}
           >
             <span className="h-2/3 max-h-10 w-1.5 rounded-full bg-white shadow ring-1 ring-black/20" />
           </div>
         )}
-        {edit && !expanded && (
-          <div className="absolute inset-e-3 top-1 hidden opacity-0 group-focus-within/image:opacity-100 group-hover/image:opacity-100 has-aria-expanded:opacity-100 pointer-fine:block">
+        {dragWidth !== undefined && (
+          <output className="pointer-events-none absolute inset-s-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground">
+            {dragWidth}%
+          </output>
+        )}
+        {edit && !expanded && dragWidth === undefined && (
+          <div
+            className={
+              failed
+                ? "absolute inset-e-1 top-1"
+                : "absolute inset-e-3 top-1 hidden opacity-0 group-focus-within/image:opacity-100 group-hover/image:opacity-100 has-aria-expanded:opacity-100 pointer-fine:block"
+            }
+          >
             {options()}
           </div>
         )}
@@ -179,7 +231,7 @@ function ImagePreview({
               className="grid gap-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                save(description, size);
+                save(description, editor === "alt" ? display : `${size}%`);
                 setEditor(null);
                 if (editor === "resize") collapse();
               }}
@@ -242,6 +294,14 @@ function ImagePreview({
           <MoreIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent appearance="touch" align="end" className="w-44">
+          <DropdownMenuItem
+            onClick={() => {
+              save(alt, thumbnail ? "60%" : "thumbnail");
+              collapse();
+            }}
+          >
+            {thumbnail ? "Show inline" : "Show thumbnail"}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => startEdit("alt")}>
             Edit alt text
           </DropdownMenuItem>
@@ -258,38 +318,109 @@ function ImagePreview({
 }
 
 const image = new RegExp(`^${IMAGE_PATTERN}$`, "u");
-const render: SlotSpec["render"] = (node, getCtx) => {
-  if (!node.text.includes("](images/")) return null;
+function visibleImages(text: string) {
+  if (!text.includes("](images/") || embedded) return [];
   // The editor's token precedence shields examples in code and hidden spoilers.
-  return Array.from(inlineTokenMatches(node.text), (token) => {
+  return Array.from(inlineTokenMatches(text)).flatMap((token) => {
     const match = image.exec(token[0]);
-    if (!match) return null;
-    const start = token.index!;
-    return (
-      <ImagePreview
-        key={`${start}-${match[2]}`}
-        match={match}
-        edit={
-          node.locked
-            ? undefined
-            : (replacement) => {
-                const ctx = getCtx();
-                const text = ctx.tree.byId.get(node.id)?.text;
-                if (
-                  text?.startsWith(match[0], start) &&
-                  replacement !== match[0]
-                )
-                  ctx.mutations.onTextChange(
-                    node.id,
-                    text.slice(0, start) +
-                      replacement +
-                      text.slice(start + match[0].length),
-                  );
-              }
-        }
-      />
-    );
+    return match ? [{ match, start: token.index! }] : [];
   });
+}
+
+export function imagePreviewText(text: string) {
+  for (const { match, start } of visibleImages(text).reverse()) {
+    text =
+      text.slice(0, start) +
+      (match[1] || "Image") +
+      text.slice(start + match[0].length);
+  }
+  return text;
+}
+
+export function ImageThumbnails({
+  text,
+  compact = false,
+}: {
+  text: string;
+  compact?: boolean;
+}) {
+  const matches = visibleImages(text);
+  if (!matches.length) return null;
+  return (
+    <div className={compact ? "shrink-0" : "mt-2 flex flex-wrap gap-2"}>
+      {matches.slice(0, compact ? 1 : undefined).map(({ match, start }) => (
+        <img
+          key={`${start}-${match[2]}`}
+          src={`/api/images/${match[2]}`}
+          loading="lazy"
+          alt={compact ? "" : match[1]}
+          className={
+            compact
+              ? "size-8 rounded-md object-cover"
+              : "size-14 rounded-lg object-cover"
+          }
+          onError={(e) => {
+            e.currentTarget.hidden = true;
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+const render: SlotSpec["render"] = (node, getCtx) => {
+  const images = visibleImages(node.text);
+  return (
+    <>
+      {images.map(({ match, start }) => {
+        return (
+          <ImagePreview
+            key={`${start}-${match[2]}`}
+            match={match}
+            nodeId={node.id}
+            onEdit={(replacement) => {
+              const ctx = getCtx();
+              const text = ctx.tree.byId.get(node.id)?.text;
+              if (
+                !text?.startsWith(match[0], start) ||
+                replacement === match[0] ||
+                isNodeLocked(ctx.tree, node.id)
+              )
+                return;
+              const next =
+                text.slice(0, start) +
+                replacement +
+                text.slice(start + match[0].length);
+              ctx.mutations.onTextChange(node.id, next);
+              if (!replacement)
+                toast(
+                  "Image removed. Recover it in Settings → Data for 30 days.",
+                  {
+                    action: {
+                      label: "Undo",
+                      onClick: () => {
+                        const tree = getTreeIndex();
+                        if (
+                          tree.byId.get(node.id)?.text !== next ||
+                          isNodeLocked(tree, node.id)
+                        ) {
+                          toast(
+                            "The bullet changed. Restore the image in Settings → Data.",
+                          );
+                          return;
+                        }
+                        ctx.mutations.onTextChange(node.id, text);
+                      },
+                    },
+                  },
+                );
+            }}
+          />
+        );
+      })}
+      <ImageUploads scope={node.id} getCtx={getCtx} />
+    </>
+  );
 };
 
 export default definePlugin({

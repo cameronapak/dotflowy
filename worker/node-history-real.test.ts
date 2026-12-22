@@ -204,6 +204,14 @@ test("a restored snapshot keeps the original image through expiry, then releases
   await stub.restoreSnapshot(snapshot);
   await stub.writeBackup(name, start + 31 * day);
   expect(await bucket.head(key)).not.toBeNull();
+  await stub.patchNodes([
+    {
+      id: "a",
+      changes: {
+        text: `![Landscape](images/${upload.name} "thumbnail 720x405")`,
+      },
+    },
+  ]);
   expect(
     await stub.images({ kind: "purge", name: upload.name }, 50),
   ).toMatchObject({ status: 409 });

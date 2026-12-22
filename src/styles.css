@@ -1568,6 +1568,14 @@ h2 span.protection-indicator {
 .outline-row[data-faded="true"] {
   opacity: 0.4;
 }
+.outline-row[data-faded="true"]:has([data-image-expanded="true"]) {
+  opacity: 1;
+  & > :not(.row-body),
+  & > .row-body > :not(.node-body-slot),
+  & .node-body-slot > :not([data-image-expanded="true"]) {
+    opacity: 0.4;
+  }
+}
 
 /*
  * Tag-filter context dim. While a tag filter is active, a row that's only on
@@ -3468,8 +3476,12 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   display: none;
 }
 /* Keep the image atom available for caret navigation and in Quick add. */
-.row-body:has(> .node-body-slot img) .node-text:not(:focus) .image-token,
-.zoomed-title:has(+ [data-title-body] img) .node-text:not(:focus) .image-token {
+.row-body:has(> .node-body-slot [data-image-expanded])
+  .node-text:not(:focus)
+  .image-token,
+.zoomed-title:has(+ [data-title-body] [data-image-expanded])
+  .node-text:not(:focus)
+  .image-token {
   display: none;
 }
 .outline-canvas-viewport {

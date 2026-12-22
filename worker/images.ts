@@ -37,11 +37,21 @@ export function uploadRefusal(
     recent.length >= 15 ||
     recent.reduce((sum, item) => sum + item.size, size) > 50_000_000
   )
-    return "Too many uploads. Try again in a minute.";
+    return {
+      error: "Too many uploads. Try again in a minute.",
+      storageFull: false,
+    };
   if (usage.live + size > usage.limit)
-    return "Image storage is full. Remove an image before uploading another.";
+    return {
+      error: "Image storage is full. Remove an image before uploading another.",
+      storageFull: true,
+    };
   if (usage.live + usage.retained + size > 2 * usage.limit)
-    return "Recovery storage is full. Permanently delete removed images in Settings or wait for them to expire.";
+    return {
+      error:
+        "Recovery storage is full. Permanently delete removed images in Settings or wait for them to expire.",
+      storageFull: true,
+    };
   return null;
 }
 
@@ -103,8 +113,8 @@ export async function manageImages(
   const result = { limit, live, retained, removed: trash };
   if (action.kind === "upload") {
     const size = action.bytes.byteLength;
-    const error = uploadRefusal(result, size, recent);
-    if (error) return { error, status: 429 };
+    const refusal = uploadRefusal(result, size, recent);
+    if (refusal) return { ...refusal, status: 429 };
     recent.push({ at: now, size });
   }
   if (object || action.kind === "upload")
@@ -132,7 +142,7 @@ const privateHeaders = {
   "Content-Security-Policy": "default-src 'none'; sandbox",
 };
 
-export function rasterExtension(bytes: ArrayBuffer) {
+function rasterMetadata(bytes: ArrayBuffer) {
   const data = new Uint8Array(bytes);
   const header = String.fromCharCode(...data.subarray(0, 12));
   if (
@@ -145,7 +155,7 @@ export function rasterExtension(bytes: ArrayBuffer) {
   )
     return;
   try {
-    const { width, height, type } = imageSize(data);
+    const { width, height, type, orientation } = imageSize(data);
     if (
       width > 0 &&
       height > 0 &&
@@ -153,7 +163,9 @@ export function rasterExtension(bytes: ArrayBuffer) {
       type &&
       ["jpg", "png", "webp", "gif"].includes(type)
     )
-      return type;
+      return orientation && orientation >= 5 && orientation <= 8
+        ? { extension: type, width: height, height: width }
+        : { extension: type, width, height };
   } catch {
     return;
   }
@@ -213,6 +225,7 @@ export const handleImages = Effect.fn("Images.request")(function* (
     });
   }
   let action: ImageAction;
+  let dimensions: { width: number; height: number } | undefined;
   if (request.method === "GET" && !name) action = { kind: "usage" };
   else if (request.headers.get("origin") !== url.origin)
     return new Response(null, { status: 403 });
@@ -231,19 +244,25 @@ export const handleImages = Effect.fn("Images.request")(function* (
         { status: 413 },
       );
     const bytes = yield* Effect.promise(() => request.arrayBuffer());
-    const extension = bytes.byteLength === size && rasterExtension(bytes);
-    if (!extension)
+    const metadata = bytes.byteLength === size && rasterMetadata(bytes);
+    if (!metadata)
       return Response.json(
         { error: "Choose a JPEG, PNG, WebP or GIF up to 40 megapixels." },
         { status: 415 },
       );
-    action = { kind: "upload", bytes, extension };
+    dimensions = { width: metadata.width, height: metadata.height };
+    action = { kind: "upload", bytes, extension: metadata.extension };
   } else return new Response(null, { status: 404 });
   const result = yield* Effect.promise(
     async () => await stub.images(action, limit),
   );
-  return Response.json(result, {
-    headers: privateHeaders,
-    status: result && "error" in result ? result.status : 200,
-  });
+  return Response.json(
+    dimensions && result && "name" in result
+      ? { ...result, ...dimensions }
+      : result,
+    {
+      headers: privateHeaders,
+      status: result && "error" in result ? result.status : 200,
+    },
+  );
 });

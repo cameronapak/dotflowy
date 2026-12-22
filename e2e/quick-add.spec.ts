@@ -115,6 +115,58 @@ test("native formatting edits the capture, not the outline, and undoes separatel
   await expect(dialog(page)).toHaveCount(0);
 });
 
+test("a failed image keeps the remaining files in the same draft until retry", async ({
+  page,
+}) => {
+  await load(page);
+  await openQuickAdd(page);
+  const uploads: string[] = [];
+  await page.route("**/api/images", async (route) => {
+    uploads.push(route.request().postData() ?? "");
+    if (uploads.length === 1)
+      return route.fulfill({
+        status: 429,
+        json: { error: "Image storage is full.", storageFull: true },
+      });
+    return route.fulfill({
+      json: {
+        name: `00000000-1234-1234-1234-00000000000${uploads.length}.png`,
+        width: 16,
+        height: 16,
+        warning: false,
+      },
+    });
+  });
+  await page.route("**/api/images/*.png", (route) =>
+    route.fulfill({ path: "public/favicon-16.png" }),
+  );
+  await editor(page).evaluate((el) => {
+    const data = new DataTransfer();
+    for (const name of ["first", "second"])
+      data.items.add(new File([name], `${name}.png`, { type: "image/png" }));
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(
+    dialog(page).getByRole("button", { name: "Manage images" }),
+  ).toBeVisible();
+  await commitNext(page);
+  await type(page, "Trail");
+  await dialog(page).getByRole("button", { name: "Retry" }).click();
+  await expect(editor(page).locator("[data-src]")).toHaveCount(2);
+  expect(uploads).toEqual(["first", "first", "second"]);
+  await commitNext(page);
+  await expect(editor(page)).toHaveText("");
+  await expect(
+    rowWithText(page, "Trail").locator("[data-node-body] img"),
+  ).toHaveCount(2);
+});
+
 test("first-paste unfurl stays with its saved draft across a rapid next capture", async ({
   page,
 }) => {

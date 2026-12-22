@@ -6,7 +6,9 @@ Only reviewed code compiled into the bundle (Lane A) may draw on nodes, regardle
 
 For plugin controls, menus and inline marks, follow the [app design guide](../DESIGN.md).
 
-The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Quick add binds async insertions to the invoking draft and shows the atom until the outline opens. Only the signed-in browser can fetch the bytes. Keep image uploads out of text-only capture and embed routes.
+The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Its optional title stores the saved size and original dimensions (`"thumbnail 720x405"` or `"60% 720x405"`). Percentage-only titles still work. No title means 60% width. Expanding an image never changes its saved size.
+
+Quick add binds uploads and retries to the invoking draft and shows thumbnail previews. A failed upload pauses the queue until the user retries or removes it. Only the signed-in owner can fetch the bytes. Keep image uploads out of text-only capture and embed routes.
 
 For slash commands that defer work to a dialog or picker, call `ctx.onCommandApplied?.()` only after the choice takes effect. Opening, filtering or dismissing a picker does not count as learning a command. The caret menu handles text replacements itself.
 

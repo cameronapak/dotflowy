@@ -2244,9 +2244,14 @@ test("retained shards stay inert until authenticated account erasure, without af
   expect((await upload(new TextEncoder().encode("<svg/>"))).status).toBe(415);
   const response = await upload(png);
   expect(response.status).toBe(200);
-  const { name } = Schema.decodeUnknownSync(
-    Schema.Struct({ name: Schema.String }),
+  const { name, width, height } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      name: Schema.String,
+      width: Schema.Int,
+      height: Schema.Int,
+    }),
   )(await response.json());
+  expect([width, height]).toEqual([16, 16]);
   const url = `${endpoint}/${name}`;
   const privateFile = await mf.dispatchFetch(url, { headers });
   expect(privateFile.headers.get("cache-control")).toContain("no-store");

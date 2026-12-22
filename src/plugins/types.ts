@@ -168,6 +168,7 @@ export interface PluginContext {
   onCommandApplied?: () => void;
   /** Async insertions in Quick add must stay bound to the original draft. */
   appendToDraft?: (suffix: string) => boolean;
+  draftScope?: string;
   /** The live tree index (read-only use; mutate via `mutations`). */
   tree: TreeIndex;
   /** The promoted command set -- mutations + focus, already stable. */
