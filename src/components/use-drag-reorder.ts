@@ -286,6 +286,9 @@ export function useDragReorder(deps: DragDeps) {
     // A vertical drag from either edge of the touch target should keep
     // its depth. Use the center of the row's first indent, not the finger.
     if (s.pointerType === "touch") {
+      // Thumb drift during the hold counts toward neither travel nor depth.
+      s.startX = s.lastX;
+      s.startY = s.lastY;
       const row = depsRef.current.getRowEl(s.id);
       if (row)
         s.gripOffset =
@@ -646,9 +649,10 @@ export function useDragReorder(deps: DragDeps) {
     [],
   );
 
-  // True when the click that follows pointerup came from a real drag and should
-  // be swallowed (no zoom). Resets itself so the next genuine click zooms.
+  // A pickup owns the release, whether selection handles it on touchend
+  // or the bullet handles it on click. Some browsers deliver touchend first.
   const consumeClick = useCallback(() => {
+    if (state.current?.dragging) return true;
     if (consumed.current) {
       consumed.current = false;
       return true;

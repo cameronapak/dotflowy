@@ -766,7 +766,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // Node multi-selection: the while-selected keyboard handler + the
   // actions menu's ops. Installs window key/mouse listeners only while a
   // selection is active, and clears any stale selection on this view's mount.
-  const selection = useSelectionMode({ refs, pendingFocus });
+  const selection = useSelectionMode({ refs, pendingFocus }, consumeClick);
 
   // Touch swipe on a row selects it, or unselects it when selected.
   // Addressed by the SWIPED row's key, never the focused row.

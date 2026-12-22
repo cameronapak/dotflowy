@@ -119,6 +119,24 @@ test("swiping a row selects it, again unselects it, and nothing moves", async ({
   // Another row joins the run; swiping it again takes it back out.
   await swipe(page, cdp, "delta", 90);
   await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
+  // A lifted bullet is no longer a tap-to-add, even without a single move.
+  const anchor = page.locator('li[data-node-id="charlie"] .bullet');
+  const box = (await anchor.boundingBox())!;
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await expect(page.locator(".drag-pill")).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(page.locator(".drag-pill")).toHaveCount(0);
+  expect(await selected(page)).toEqual(["charlie", "delta"]);
+  await anchor.tap();
+  await expect.poll(() => selected(page)).toEqual(["charlie"]);
+  await page.locator('li[data-node-id="delta"] .bullet').tap();
+  await expect.poll(() => selected(page)).toEqual(["charlie", "delta"]);
   await swipe(page, cdp, "delta", 90);
   await expect.poll(() => selected(page)).toEqual(["charlie"]);
 

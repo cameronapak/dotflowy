@@ -262,12 +262,23 @@ test.describe("touch drag", () => {
         type: "touchStart",
         touchPoints: [{ x, y }],
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Drift before pickup must not count toward the first drop or indent.
+      if (ending === "same-spot") {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x + 9, y }],
+        });
+      }
+      await expect(page.locator(".drag-pill")).toBeVisible();
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{ x, y: ending === "same-spot" ? y + 6 : target.y }],
+        touchPoints: [
+          ending === "same-spot" ? { x: x + 10, y } : { x, y: target.y },
+        ],
       });
-      await expect(page.locator(".drag-pill")).toBeVisible();
+      if (ending === "same-spot")
+        await expect(page.locator(".drag-indicator")).not.toBeVisible();
+      else await expect(page.locator(".drag-indicator")).toBeVisible();
       if (ending === "second-finger") {
         await cdp.send("Input.dispatchTouchEvent", {
           type: "touchStart",
@@ -288,6 +299,9 @@ test.describe("touch drag", () => {
       await expect
         .poll(() => visibleOrder(page))
         .toEqual(flatList().map((n) => n.id));
+      await expect(page.locator('li[data-node-id="a2"]')).not.toHaveAttribute(
+        "data-parent-id",
+      );
       await expect(page.locator(".node-text:focus")).toHaveCount(0);
     }
     const gripX = box.x - 10;
@@ -306,7 +320,7 @@ test.describe("touch drag", () => {
     });
     await expect(page.locator(".drag-pill")).toHaveCSS(
       "font-family",
-      '"Redacted Script"',
+      '"Redacted Script", "Dotflowy Scribble"',
     );
     await expect(page.locator(".drag-indicator")).not.toBeVisible();
     for (let step = 1; step <= 6; step++) {

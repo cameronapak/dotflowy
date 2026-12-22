@@ -424,10 +424,12 @@ function makeSelectionOps({
 /**
  * Install the while-selected keyboard (only while a selection is active) and
  * expose the ops + the active flag. The window listeners read live selection
- * state, so the only effect dep is `active` (toggles the listeners) plus the
- * stable `ops`.
+ * state. Only `active` changes the listeners; ops and consumeClick are stable.
  */
-export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
+export function useSelectionMode(
+  { refs, pendingFocus }: SelectionModeArgs,
+  consumeClick: () => boolean,
+) {
   // refs is a stable useState Map and pendingFocus a stable ref -- so ops keeps
   // its identity and the listener effect below only re-subscribes when `active`
   // flips, never per render. (getCtx is only for the menu's plugin commands.)
@@ -660,6 +662,8 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
         ?.querySelector<HTMLElement>(".node-text")?.dataset.historyKey;
       if (!key || !selection) return;
       e.preventDefault();
+      // Even a stationary pickup has claimed this bullet's tap.
+      if (target?.closest(".bullet") && consumeClick()) return;
       if (touchSelection === selection) selectSpan(selection.anchorId, key);
     };
     window.addEventListener("keydown", onKey, true);
@@ -683,7 +687,7 @@ export function useSelectionMode({ refs, pendingFocus }: SelectionModeArgs) {
       window.removeEventListener("touchmove", onTouchMove, true);
       window.removeEventListener("touchend", onTouchEnd, true);
     };
-  }, [active, ops]);
+  }, [active, ops, consumeClick]);
 
   return { active, ops };
 }
