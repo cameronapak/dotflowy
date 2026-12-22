@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
 import { IMAGE_PATTERN, imageMarkdown } from "../../data/images";
 import { embedded, firstUserId } from "../../data/outline-api";
@@ -22,6 +23,9 @@ import { inlineTokenMatches } from "../registry";
 import { definePlugin, type SlotSpec } from "../types";
 import { attachImages, imageAccept, imageTarget, ImageUploads } from "./upload";
 
+const expansion =
+  "motion-safe:duration-[220ms] motion-safe:ease-[cubic-bezier(0.77,0,0.175,1)]";
+
 function ImagePreview({
   match,
   nodeId,
@@ -39,6 +43,28 @@ function ImagePreview({
   const container = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const row = container.current;
+    if (!expanded || !row) return;
+    // Follow the growing edge only during expansion. Later resizes and user
+    // scrolling must not pull the reader back to this image.
+    const reveal = () => {
+      row.scrollIntoView({ block: "nearest", behavior: "instant" });
+      if (
+        row
+          .getAnimations({ subtree: true })
+          .some(
+            (animation) =>
+              animation instanceof CSSTransition &&
+              (animation.transitionProperty === "width" ||
+                animation.transitionProperty === "grid-template-rows"),
+          )
+      )
+        frame = requestAnimationFrame(reveal);
+    };
+    let frame = requestAnimationFrame(reveal);
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
   const [editor, setEditor] = useState<"alt" | "resize" | null>(null);
   const [dragWidth, setDragWidth] = useState<number>();
   const [state, setState] = useState<
@@ -84,7 +110,11 @@ function ImagePreview({
       }}
     >
       <div
-        className="@container relative max-w-full"
+        className={cn(
+          "@container relative max-w-full",
+          dragWidth === undefined &&
+            !failed && ["motion-safe:transition-[width]", expansion],
+        )}
         style={{
           width:
             expanded || failed
@@ -109,10 +139,6 @@ function ImagePreview({
               return;
             }
             setExpanded(!expanded);
-            if (!expanded)
-              requestAnimationFrame(() =>
-                container.current?.scrollIntoView({ block: "nearest" }),
-              );
           }}
         >
           {failed ? (
@@ -146,7 +172,7 @@ function ImagePreview({
         {edit && !expanded && !failed && (
           <div
             aria-hidden="true"
-            className="absolute -inset-e-2 top-1/2 grid h-3/4 max-h-24 w-5 -translate-y-1/2 cursor-ew-resize touch-none place-items-center opacity-0 group-hover/image:opacity-100 active:opacity-100 pointer-coarse:hidden"
+            className="absolute -inset-e-2 top-1/2 grid h-3/4 max-h-24 w-5 -translate-y-1/2 cursor-ew-resize touch-none place-items-center opacity-0 transition-opacity duration-100 group-hover/image:opacity-100 active:opacity-100 pointer-coarse:hidden"
             onPointerDown={(e) => {
               if (e.button !== 0 || !e.isPrimary) return;
               e.preventDefault();
@@ -185,15 +211,29 @@ function ImagePreview({
             className={
               failed
                 ? "absolute inset-e-1 top-1"
-                : "absolute inset-e-3 top-1 hidden opacity-0 group-focus-within/image:opacity-100 group-hover/image:opacity-100 has-aria-expanded:opacity-100 pointer-fine:block"
+                : "absolute inset-e-3 top-1 hidden opacity-0 transition-opacity duration-100 group-focus-within/image:opacity-100 group-hover/image:opacity-100 has-aria-expanded:opacity-100 pointer-fine:block"
             }
           >
             {options()}
           </div>
         )}
       </div>
-      {expanded && (
-        <div className="flex flex-wrap items-center justify-end text-sm">
+      <div
+        inert={!expanded}
+        className={cn(
+          "grid motion-safe:transition-[grid-template-rows]",
+          expansion,
+          expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-h-0 flex-wrap items-center justify-end overflow-hidden text-sm transition-[opacity,visibility] duration-[120ms]",
+            expanded
+              ? "opacity-100 motion-safe:delay-100"
+              : "invisible opacity-0",
+          )}
+        >
           <span className="me-auto text-xs text-muted-foreground">
             Expanded
           </span>
@@ -215,7 +255,7 @@ function ImagePreview({
             <CloseIcon />
           </Button>
         </div>
-      )}
+      </div>
       {editor && edit && (
         <Dialog
           open
@@ -320,10 +360,16 @@ function ImagePreview({
 const image = new RegExp(`^${IMAGE_PATTERN}$`, "u");
 function visibleImages(text: string) {
   if (!text.includes("](images/") || embedded) return [];
+  // Typing shifts token offsets. Only repeated references to the same file need a tie-breaker.
+  const occurrences = new Map<string, number>();
   // The editor's token precedence shields examples in code and hidden spoilers.
   return Array.from(inlineTokenMatches(text)).flatMap((token) => {
     const match = image.exec(token[0]);
-    return match ? [{ match, start: token.index! }] : [];
+    if (!match) return [];
+    const name = match[2]!;
+    const occurrence = occurrences.get(name) ?? 0;
+    occurrences.set(name, occurrence + 1);
+    return [{ match, start: token.index!, key: `${name}-${occurrence}` }];
   });
 }
 
@@ -348,9 +394,9 @@ export function ImageThumbnails({
   if (!matches.length) return null;
   return (
     <div className={compact ? "shrink-0" : "mt-2 flex flex-wrap gap-2"}>
-      {matches.slice(0, compact ? 1 : undefined).map(({ match, start }) => (
+      {matches.slice(0, compact ? 1 : undefined).map(({ match, key }) => (
         <img
-          key={`${start}-${match[2]}`}
+          key={key}
           src={`/api/images/${match[2]}`}
           loading="lazy"
           alt={compact ? "" : match[1]}
@@ -372,10 +418,10 @@ const render: SlotSpec["render"] = (node, getCtx) => {
   const images = visibleImages(node.text);
   return (
     <>
-      {images.map(({ match, start }) => {
+      {images.map(({ match, start, key }) => {
         return (
           <ImagePreview
-            key={`${start}-${match[2]}`}
+            key={key}
             match={match}
             nodeId={node.id}
             onEdit={(replacement) => {

@@ -83,6 +83,20 @@ test("the mirror image picker follows current source text but not a replacement 
   await expect(text(page, "M")).toHaveText("Edited");
   await first.setFiles("public/favicon-16.png");
   await expect(text(page, "A")).toHaveText("EditedImage");
+
+  // Typing before the image must keep both decoded previews mounted.
+  const previews = page.locator(
+    'li button[aria-busy="false"] img[src^="/api/images/"]',
+  );
+  await expect(previews).toHaveCount(2);
+  const originals = await previews.elementHandles();
+  await text(page, "A").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("x");
+  await expect(text(page, "M")).toHaveText("xEditedImage");
+  for (const img of originals)
+    expect(await img.evaluate((el) => el.isConnected)).toBe(true);
+
   const second = await picker();
   await server.injectExternalChange([
     {
