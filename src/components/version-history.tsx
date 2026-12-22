@@ -227,7 +227,11 @@ export default function VersionHistory({
   useEffect(() => {
     if (restoring) return;
     const check = () => {
-      if (offline || versionHistoryAccount() !== account) ctx.openOverlay(null);
+      if (
+        (offline && offline !== "synced") ||
+        versionHistoryAccount() !== account
+      )
+        ctx.openOverlay(null);
     };
     check();
     window.addEventListener("offline", check);

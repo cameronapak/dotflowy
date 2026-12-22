@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Exit, Fiber } from "effect";
+import { Data, Duration, Effect, Exit, Fiber, Schedule } from "effect";
 import { toast } from "sonner";
 
 import type { recoverySync } from "./collection";
@@ -16,9 +16,11 @@ import {
   setOfflineProfile,
 } from "./offline-shell";
 import {
+  confirmDeviceSave,
   hasDraftWriter,
   keepDraft,
   offlineDraftAccount,
+  readDrafts,
   reloadAfterPause,
   resetDrafts,
   reviewDraftCleanup,
@@ -138,7 +140,131 @@ const reviewDrafts = Effect.fn("EditorRecovery.reviewDrafts")(function* (
   }
   showQueuedDrafts(texts, active.pendingText);
   showActions?.(actions);
+  return rows;
 });
+
+// The disconnected shell can never authenticate. Reopen the current route
+// only after the worker reaches Dotflowy and the writer has paused.
+function watchOfflineReturn(session: Session) {
+  const { userId } = session;
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  let composing = false;
+  let idleAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let navigating = false;
+  // If the probe worked but the navigation fell back to this shell again,
+  // wait for a new connection instead of entering a reload loop.
+  const attempt = "dotflowy:offline-reopen";
+  let retryBlocked = false;
+  try {
+    retryBlocked = Date.now() - Number(sessionStorage.getItem(attempt)) < 30000;
+    sessionStorage.removeItem(attempt);
+  } catch {
+    retryBlocked = true;
+  }
+  const safe = () =>
+    !retryBlocked &&
+    !navigating &&
+    !document.hidden &&
+    navigator.onLine &&
+    !composing &&
+    !session.appending &&
+    active === session &&
+    offlineDraftAccount() === userId &&
+    isOfflineTrusted(userId) &&
+    !readDrafts().some((draft) => draft.temporary) &&
+    !document.querySelector('[role="dialog"], [role="alertdialog"]');
+
+  function check() {
+    if (!safe()) return;
+    clearTimeout(timer);
+    const delay = idleAt - performance.now();
+    if (delay > 0) timer = setTimeout(check, delay);
+    else navigator.serviceWorker.controller?.postMessage("check-app");
+  }
+  function activity(event: Event) {
+    if (event.type === "compositionstart") composing = true;
+    if (event.type === "compositionend") composing = false;
+    idleAt = performance.now() + 2500;
+  }
+  for (const type of [
+    "input",
+    "keydown",
+    "pointerdown",
+    "compositionstart",
+    "compositionend",
+  ])
+    document.addEventListener(type, activity, options);
+  function retry() {
+    retryBlocked = false;
+    toast.dismiss(deviceNotice);
+    check();
+  }
+  function pause() {
+    retryBlocked = true;
+    toast.error("Couldn’t reconnect to Dotflowy", {
+      id: deviceNotice,
+      className: "recovery-notice",
+      duration: Infinity,
+      description: "Check your connection and try again.",
+      action: { label: "Retry", onClick: retry },
+    });
+  }
+  if (retryBlocked && navigator.onLine) pause();
+  session.reconnect = check;
+  window.addEventListener("online", retry, options);
+  window.addEventListener("pageshow", check, options);
+  document.addEventListener("visibilitychange", check, options);
+  navigator.serviceWorker.addEventListener(
+    "message",
+    (event) => {
+      if (
+        !event.source ||
+        event.source !== navigator.serviceWorker.controller ||
+        event.data !== "app-reachable" ||
+        !safe()
+      )
+        return;
+      if (performance.now() < idleAt) return check();
+      // Blurring a blank protected bullet can itself start a write.
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      if (!safe()) return;
+      navigating = true;
+      clearTimeout(timer);
+      try {
+        sessionStorage.setItem(attempt, String(Date.now()));
+      } catch {
+        // With session storage blocked, startup waits for an actual online event.
+      }
+      setOfflineStatus("syncing");
+      // Don't accept another keystroke while navigation is in flight.
+      document.body.inert = true;
+      timer = setTimeout(() => {
+        window.stop();
+        document.body.inert = false;
+        navigating = false;
+        showOfflineStatus();
+        pause();
+      }, 12000);
+      window.location.reload();
+    },
+    options,
+  );
+  // A suspended PWA can miss `online`, or see it before DNS recovers.
+  const poll = Effect.runFork(
+    Effect.sync(check).pipe(Effect.repeat(Schedule.spaced("15 seconds"))),
+  );
+  return () => {
+    events.abort();
+    session.reconnect = () => {};
+    clearTimeout(timer);
+    toast.dismiss(deviceNotice);
+    if (navigating) document.body.inert = false;
+    Effect.runFork(Fiber.interrupt(poll));
+  };
+}
 
 // Fresh tabs may have authenticated with the outgoing cookie. A remount
 // already owns its generation and possibly the only copy of a draft: wait
@@ -155,6 +281,7 @@ export function watchEditorRecovery(
     // A cold page has no delivery loop. Its queue was opened before the
     // outline mounted, but Review can only publish once the watcher exists.
     if (active?.userId !== userId) return stop;
+    const stopReturn = watchOfflineReturn(active);
     const pending = Effect.runFork(
       reviewDrafts(active.queue).pipe(
         Effect.catch(() =>
@@ -168,6 +295,7 @@ export function watchEditorRecovery(
       ),
     );
     return () => {
+      stopReturn();
       Effect.runFork(Fiber.interrupt(pending));
       stop?.();
     };
@@ -208,6 +336,7 @@ function startSync(userId: string, sync: typeof recoverySync) {
   let stopped = false;
   let again = false;
   let dirty = false;
+  let delivered = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cachedSeq = -1;
   const open = Effect.runSync(
@@ -271,7 +400,15 @@ function startSync(userId: string, sync: typeof recoverySync) {
     if (!active.timeline || dirty) {
       // A slow or failed startup read must not hide earlier refusals. This
       // grants review access only; appends still require a verified timeline.
-      if (!active.timeline) yield* reviewDrafts(queue);
+      if (!active.timeline) {
+        const rows = yield* reviewDrafts(queue);
+        if (
+          navigator.onLine &&
+          !disconnected &&
+          rows?.some((row) => row.state === "pending")
+        )
+          setOfflineStatus("syncing");
+      }
       if (stopped || !active) return;
       dirty = false;
       const snapshot = yield* queue.sync().pipe(
@@ -329,6 +466,7 @@ function startSync(userId: string, sync: typeof recoverySync) {
     ) {
       const result = yield* queue.deliverNext();
       if (result.status === "empty") break;
+      if (result.status === "acked") delivered = true;
       // The next delivery can stall or fail indefinitely. Its outcome must
       // never control access to an already refused edit.
       if (result.status === "draft") yield* reviewDrafts(queue);
@@ -359,7 +497,7 @@ function startSync(userId: string, sync: typeof recoverySync) {
       requestSnapshot();
       return;
     }
-    yield* reviewDrafts(queue);
+    const remaining = yield* reviewDrafts(queue);
     if (
       stopped ||
       active.timeline !== visibleTimeline ||
@@ -369,8 +507,10 @@ function startSync(userId: string, sync: typeof recoverySync) {
       again
     )
       return;
+    const synced = delivered && remaining?.length === 0 && !readDrafts().length;
+    setOfflineStatus(synced ? "synced" : "live");
+    delivered = false;
     phase = "live";
-    setOfflineStatus(null);
     toast.dismiss(deviceNotice);
   });
   function reconnect() {
@@ -382,6 +522,8 @@ function startSync(userId: string, sync: typeof recoverySync) {
       phase === "snapshot"
     )
       return;
+    if (phase === "draining" && navigator.onLine && !disconnected)
+      setOfflineStatus("syncing");
     if (running) {
       // An IndexedDB append may finish just after the drain read an empty queue.
       again = true;
@@ -435,6 +577,12 @@ function startSync(userId: string, sync: typeof recoverySync) {
       }
     });
   }
+  function resume() {
+    if (!document.hidden && navigator.onLine && phase === "draining")
+      reconnect();
+  }
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("pageshow", resume);
   window.addEventListener("offline", showOfflineStatus);
   window.addEventListener("online", reconnect);
   reconnect();
@@ -446,6 +594,8 @@ function startSync(userId: string, sync: typeof recoverySync) {
     opening = undefined;
     active = undefined;
     phase = "inactive";
+    document.removeEventListener("visibilitychange", resume);
+    window.removeEventListener("pageshow", resume);
     window.removeEventListener("offline", showOfflineStatus);
     window.removeEventListener("online", reconnect);
     if (running) Effect.runFork(Fiber.interrupt(running));
@@ -561,10 +711,12 @@ export function saveDisconnectedEdit(
   const text = changes.text ?? original.text;
   const inserts = action?.kind === "create" || action?.kind === "split";
   const { timeline, userId } = session;
-  if (phase === "live") phase = "draining";
+  // The first offline edit can land after the initial snapshot commits but
+  // before the first empty queue read would have made this editor live.
+  if (phase === "opening" || phase === "live") phase = "draining";
   if (!session.appending) session.appendFailed = false;
   session.appending++;
-  if (phase !== "paused") setOfflineStatus("offline", true);
+  if (phase !== "paused") setOfflineStatus("pending");
   const save = () =>
     Effect.runPromise(
       session.queue
@@ -644,7 +796,7 @@ export function saveDisconnectedEdit(
         phase !== "paused" &&
         (offlineUser || disconnected || !navigator.onLine)
       )
-        setOfflineStatus("saved");
+        confirmDeviceSave();
       if (navigator.onLine && !disconnected) session.reconnect();
     });
 }

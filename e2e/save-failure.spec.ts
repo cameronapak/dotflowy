@@ -36,12 +36,25 @@ test("offline typing survives blur and replays against the authenticated base", 
   page,
   context,
 }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem("dotflowy:local-text", "on"),
-  );
+  await page.addInitScript(() => {
+    if (localStorage.getItem("dotflowy:local-text")) return;
+    localStorage.setItem("dotflowy:local-text", "on");
+    // Lose connectivity while the first delivery check still waits on a peer.
+    void navigator.locks.request(
+      "dotflowy-delivery:test-user",
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("online", () => resolve(), { once: true });
+        }),
+    );
+  });
   const server = await seedOutline(page, STANDARD_TREE, { timeline });
   const nodes = STANDARD_TREE.map((n) => createNode(n));
   const sent: unknown[] = [];
+  let release!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route("**/api/nodes", async (route) => {
     const request = route.request();
     expect(request.headers()["x-dotflowy-account"]).toBe("test-user");
@@ -51,6 +64,7 @@ test("offline typing survives blur and replays against the authenticated base", 
     const value = { ...nodes[0]!, text: "Alpha offline" };
     nodes[0] = value;
     await server.injectExternalChange([{ op: "update", value }]);
+    await reply;
     return route.fulfill({ json: { seq: 1 } });
   });
   await openOffline(page);
@@ -59,8 +73,21 @@ test("offline typing survives blur and replays against the authenticated base", 
   await expect(status).not.toContainText("Saved on this device");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await caretAtEnd(page, "alpha");
-  await page.keyboard.type(" offline");
+  const announcements = await status.evaluateHandle((element) => {
+    const changes: string[] = [];
+    const observer = new MutationObserver(() =>
+      changes.push(element.textContent ?? ""),
+    );
+    observer.observe(element, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return changes;
+  });
+  await page.keyboard.type(" offline", { delay: 80 });
   await expect(status).toContainText("Saved on this device");
+  expect(await announcements.jsonValue()).toHaveLength(1);
   await expect(status).toContainText("automatically");
   // Writing normally fades navigation to zero opacity, which Playwright
   // still considers visible. Keep the offline message readable while typing.
@@ -90,7 +117,11 @@ test("offline typing survives blur and replays against the authenticated base", 
         }),
       }),
     ]);
-  await expect(status).toBeHidden();
+  const progress = page.locator("[data-offline-status]");
+  await expect(progress).toContainText("Syncing");
+  release();
+  await expect(progress).toContainText("Synced");
+  await expect(progress).toBeHidden();
   await page.reload();
   await expect(text(page, "alpha")).toHaveText("Alpha offline");
   expect(sent).toHaveLength(1);
@@ -197,7 +228,7 @@ test("typing survives an offline indent that finishes late and reconnects as one
   await expect(nested).toHaveText("Bring film");
   expect(sent).toEqual([]);
   await context.setOffline(false);
-  await expect(offlineStatus(page)).toBeHidden();
+  await expect(page.locator("[data-offline-status]")).toHaveText("Synced");
   expect(sent).toEqual([
     {
       kind: "create",
@@ -440,7 +471,8 @@ test("an empty reconnect cannot let a new task edit overtake the offline one", a
   await expect.poll(() => reading).toBe(true);
   await checkbox.click();
   await expect(checkbox).not.toBeChecked();
-  await expect(offlineStatus(page)).not.toContainText("Saved on this device");
+  const progress = page.locator("[data-offline-status]");
+  await expect(progress).toHaveText("Syncing…");
   release();
   await expect
     .poll(() => sent)
@@ -448,7 +480,7 @@ test("an empty reconnect cannot let a new task edit overtake the offline one", a
       expect.objectContaining({ expectedCompleted: false, completed: true }),
       expect.objectContaining({ expectedCompleted: true, completed: false }),
     ]);
-  await expect(offlineStatus(page)).toBeHidden();
+  await expect(progress).toHaveText("Synced");
   expect(task.completed).toBe(false);
   // The restore reuses the same cursor. An empty resume cannot prove the
   // old rows belong to the new timeline, even when the node ID matches.
@@ -477,11 +509,21 @@ for (const resolution of ["Discard", "Save as new bullet"]) {
     const server = await seedOutline(page, STANDARD_TREE, { timeline });
     const nodes = STANDARD_TREE.map((node) => createNode(node));
     let account: string | undefined;
-    await page.route("**/api/nodes", (route) => {
+    let refused = false;
+    let resume!: () => void;
+    const refresh = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route("**/api/nodes", async (route) => {
       const request = route.request();
-      if (request.method() === "GET")
+      if (request.method() === "GET") {
+        if (refused) await refresh;
         return route.fulfill({ json: { timeline, seq: 0, nodes } });
-      if (request.method() === "PATCH") return route.fulfill({ status: 409 });
+      }
+      if (request.method() === "PATCH") {
+        refused = true;
+        return route.fulfill({ status: 409 });
+      }
       account = request.headers()["x-dotflowy-expected-account"];
       return route.fallback();
     });
@@ -495,6 +537,13 @@ for (const resolution of ["Discard", "Save as new bullet"]) {
     const dialog = page.getByRole("dialog", { name: "Unsaved text" });
     await expect(dialog).toContainText("Alpha from phone");
     await expect(dialog).not.toContainText("only available in this tab");
+    // Review is available before the replacement snapshot permits live writes.
+    await expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
+    await expect(
+      dialog.getByRole("button", { name: "Save as new bullet" }),
+    ).toBeDisabled();
+    resume();
+    await expect(page.locator("[data-offline-status]")).toBeHidden();
     const count = () =>
       page.evaluate(
         () =>

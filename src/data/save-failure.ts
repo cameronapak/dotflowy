@@ -4,15 +4,22 @@ import { toast } from "sonner";
 
 import { isBrowser } from "../env";
 import { isNodesLimitError } from "./nodes-client-effect";
-import { offlineShell, recoveryBuild, recoveryEnabled } from "./offline-shell";
+import { recoveryBuild, recoveryEnabled } from "./offline-shell";
 import { createId } from "./tree";
 
 export class OfflineActionUnavailable extends Data.TaggedError(
   "OfflineActionUnavailable",
 )<{}> {}
 
-type OfflineStatus = "offline" | "saved" | "failed" | null;
+type OfflineStatus =
+  | "offline"
+  | "saved"
+  | "failed"
+  | "syncing"
+  | "synced"
+  | null;
 let offlineStatus: OfflineStatus = null;
+let statusTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -30,19 +37,41 @@ export function useOfflineStatus() {
   );
 }
 
-export function setOfflineStatus(status: OfflineStatus, pending = false) {
+// Delay only the announcement, never the write. The next keystroke must
+// withdraw even a scheduled confirmation before its own append starts.
+export function confirmDeviceSave() {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => setOfflineStatus("saved"), 900);
+}
+
+export function setOfflineStatus(status: OfflineStatus | "live" | "pending") {
+  // Routine refreshes shouldn't cut short the confirmation of a replay.
+  if (status === "live") {
+    if (offlineStatus === "synced") return;
+    status = null;
+  }
   // A later successful edit can't rescue a draft held only in this tab.
   if (status && releaseTemporary) status = "failed";
-  // Repeated socket failures say nothing about the last local write.
-  if (status === offlineStatus) return;
+  // A repeated socket failure says nothing about the last local save.
   if (
     status === "offline" &&
     offlineStatus &&
-    !(pending && offlineStatus === "saved")
+    offlineStatus !== "syncing" &&
+    offlineStatus !== "synced"
   )
     return;
+  if (status === "pending") {
+    clearTimeout(statusTimer);
+    if (offlineStatus === "failed" || offlineStatus === "syncing") return;
+    status = "offline";
+  }
+  if (status === "synced" && status === offlineStatus) return;
+  clearTimeout(statusTimer);
+  if (status === offlineStatus) return;
   offlineStatus = status;
-  if (!status) toast.dismiss("offline-action");
+  if (status === "synced")
+    statusTimer = setTimeout(() => setOfflineStatus(null), 2400);
+  if (!status || status === "synced") toast.dismiss("offline-action");
   for (const listener of listeners) listener();
 }
 
@@ -549,20 +578,21 @@ export function notifySaveFailed(cause: unknown): void {
   // No write was attempted. Keep the last save and any Review notice intact.
   if (cause instanceof OfflineActionUnavailable) {
     toast.info(
-      offlineStatus
+      offlineStatus && offlineStatus !== "syncing"
         ? "This action needs a connection"
         : "This action needs to wait for sync",
       {
         id: "offline-action",
         className: "recovery-notice",
-        description: offlineShell
-          ? "Reopen Dotflowy online and try again."
-          : "Try again after your outline syncs.",
+        description: "Try again after your outline syncs.",
       },
     );
     return;
   }
-  if (offlineStatus) setOfflineStatus("failed");
+  // A refused edit opens Review while the rest of the queue is syncing.
+  // It doesn't mean the connection dropped again.
+  if (offlineStatus && offlineStatus !== "syncing")
+    setOfflineStatus(offlineStatus === "synced" ? null : "failed");
   if (isNodesLimitError(cause)) return;
   if (review && drafts.size) {
     // Never let the transient rollback's close timer own a Review button.

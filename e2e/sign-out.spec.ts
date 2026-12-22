@@ -29,15 +29,23 @@ async function seedOffline(page: Page) {
   await page.addInitScript(() =>
     localStorage.setItem("dotflowy:local-text", "on"),
   );
-  await page.route("**/api/nodes", (route) =>
-    route.fulfill({
+  await page.route("**/api/nodes", (route) => {
+    // Match recoverySnapshot: an unchanged refresh must not invalidate a
+    // cleanup review by replacing the device snapshot during confirmation.
+    const headers = route.request().headers();
+    if (
+      headers["x-dotflowy-timeline"] === timeline &&
+      headers["x-dotflowy-since"] === "0"
+    )
+      return route.fulfill({ json: { timeline, seq: 0, changes: [] } });
+    return route.fulfill({
       json: {
         timeline,
         seq: 0,
         nodes: TREE.map((node) => createNode(node)),
       },
-    }),
-  );
+    });
+  });
 }
 
 async function load(page: Page, offline = false) {

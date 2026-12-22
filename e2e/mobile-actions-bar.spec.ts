@@ -4,6 +4,7 @@ import { createNode } from "../src/data/tree";
 import {
   mockKeyboardViewport,
   openSeededOutline,
+  outlineRevealed,
   placeCaret,
   seedOutline,
   STANDARD_TREE,
@@ -346,6 +347,7 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     const input = text(page, "row-20");
     await placeCaret(input, 5);
     await expect(bar(page)).toHaveCount(0);
+    await outlineRevealed(page);
     // Safari pans fixed elements before publishing the new offsetTop.
     await page.addStyleTag({
       content: "div:has(> [data-mobile-bar]) {transform: translateY(-300px)}",

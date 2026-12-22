@@ -311,8 +311,12 @@ build hash. Neither API data nor navigation responses enter the cache.
 Offline Home and node launches
 read the device copy without opening a socket. An absent or paused copy blocks
 the editor. The fallback document blocks API connections even when connectivity
-returns. Reopen online to authenticate and deliver. If neither store accepts an
-edit, copy the temporary draft before closing the tab. Losing the local account
+returns. While the editor is visible, the service worker checks the public app
+without cookies on reconnect, on resume and periodically in case a signal was
+missed. After a pause in typing, the editor reloads the same route to authenticate
+and deliver. It waits for composition, pending saves and open dialogs, and never
+auto-reloads over a temporary draft. If neither store accepts an edit, copy the
+temporary draft before closing the tab. Losing the local account
 marker locks an open offline tab without reloading it. Keep that tab open and
 restore trust from the same account in another tab to recover temporary words.
 Confirmed sign-out cleanup permanently retires that document, even on re-trust.

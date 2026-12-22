@@ -7,12 +7,11 @@ import {
   useState,
 } from "react";
 
-import { CloudOffIcon } from "@/lib/icons";
+import { CircleCheckIcon, CloudOffIcon, RefreshIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 import type { PluginContext } from "../plugins/types";
 
-import { offlineUser } from "../data/offline-shell";
 import { getOutlineScroller } from "../data/outline-scroll";
 import { useOfflineStatus } from "../data/save-failure";
 import { usePluginChrome } from "../plugins/registry";
@@ -23,26 +22,37 @@ import { SelectionStatus } from "./selection-mode";
 function OfflineStatus() {
   const status = useOfflineStatus();
   if (!status) return null;
+  const syncing = status === "syncing";
+  const synced = status === "synced";
+  const Icon = synced ? CircleCheckIcon : syncing ? RefreshIcon : CloudOffIcon;
+  const saving = "We’ll save edits on this device.";
   return (
     <div
       role="status"
       data-offline-status
       className="mx-auto flex max-w-180 flex-wrap items-start gap-x-2 px-6 py-2 text-sm leading-5 max-sm:px-4"
     >
-      <CloudOffIcon className="mt-0.5 size-4 shrink-0" />
-      <span className="font-medium">Offline</span>
-      {status !== "failed" && (
+      <Icon
+        className={cn(
+          "mt-0.5 size-4 shrink-0",
+          syncing && "motion-safe:animate-spin",
+        )}
+      />
+      <span className="font-medium">
+        {synced ? "Synced" : syncing ? "Syncing…" : "Offline"}
+      </span>
+      {(status === "offline" || status === "saved") && (
         <span className="flex min-w-0 flex-1 basis-48 flex-wrap gap-x-1 wrap-anywhere text-muted-foreground">
-          <span>
-            {status === "saved"
-              ? "Saved on this device."
-              : "We’ll save edits on this device."}
+          <span className="grid">
+            {/* Reserve the wider message so a pause never moves the caret. */}
+            <span aria-hidden className="invisible col-start-1 row-start-1">
+              {saving}
+            </span>
+            <span className="col-start-1 row-start-1">
+              {status === "saved" ? "Saved on this device." : saving}
+            </span>
           </span>
-          <span>
-            {offlineUser
-              ? "Reopen Dotflowy online to sync."
-              : "Sync resumes automatically."}
-          </span>
+          <span>Sync resumes automatically.</span>
         </span>
       )}
     </div>
@@ -78,7 +88,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     active: false,
     height: 0,
     carry: 0,
-    offline: false,
+    offlineHeight: 0,
   });
   const followBand = useCallback((latest?: { height?: string | number }) => {
     const band = bandRef.current;
@@ -135,9 +145,11 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
     // clipped the bottom border under overflow-hidden.
     const nextHeight = has ? shell.offsetHeight : 0;
     const anchor = anchorRows.current;
-    const offline = !!content.querySelector("[data-offline-status]");
-    if (offline !== anchor.offline) {
-      anchor.offline = offline;
+    const offlineHeight =
+      content.querySelector<HTMLElement>("[data-offline-status]")
+        ?.offsetHeight ?? 0;
+    if (offlineHeight !== anchor.offlineHeight) {
+      anchor.offlineHeight = offlineHeight;
       // Keep a scrolled passage still on disconnect/reconnect. At the top,
       // make room instead of scrolling the first bullet behind the notice.
       const scroller = getOutlineScroller();
@@ -145,7 +157,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
         const focused = scroller.querySelector(":focus");
         anchor.active =
           !focused ||
-          !offline ||
+          !offlineHeight ||
           focused.getBoundingClientRect().top >=
             scroller.getBoundingClientRect().top + nextHeight - anchor.height;
       }

@@ -12,7 +12,12 @@ import { capture } from "../data/history";
 import { flattenInline } from "../data/inline-text";
 import { insertSibling } from "../data/mutations";
 import { offlineUser } from "../data/offline-shell";
-import { type Draft, readDrafts, removeDraft } from "../data/save-failure";
+import {
+  type Draft,
+  readDrafts,
+  removeDraft,
+  useOfflineStatus,
+} from "../data/save-failure";
 import { redactSpoilers } from "../data/spoiler";
 import { runStructuralTracked } from "../data/structural";
 import { childrenOf, isNodeLocked, trueSourceOf } from "../data/tree";
@@ -176,7 +181,8 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ id: string; message: string }>();
-  const ready = useSyncReady();
+  const status = useOfflineStatus();
+  const ready = useSyncReady() && (!status || status === "synced");
   useEffect(
     () =>
       watchEditorRecovery(userId, recoverySync, () => {
@@ -307,7 +313,7 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
             <>
               You can copy pending text now.{" "}
               {offlineUser
-                ? "Reopen Dotflowy online to sync."
+                ? "Close this review to let Dotflowy sync when you’re online."
                 : "Sync resumes automatically."}
             </>
           ) : offlineUser ? (
