@@ -63,6 +63,39 @@ export function unfurlLinks(text: string, labeled = false): UnfurlLink[] {
   return links;
 }
 
+/** A late title can resize several copies of a link. Only shift the selection
+ * when the destinations and all intervening prose still match. */
+export function selectionAfterTitleChange(
+  before: string,
+  after: string,
+  range: { start: number; end: number; backward: boolean },
+) {
+  if (before === after || !after.includes("](")) return range;
+  const previous = unfurlLinks(before, true);
+  const current = unfurlLinks(after, true);
+  if (previous.length !== current.length) return range;
+  const mapped = { ...range };
+  let oldEnd = 0;
+  let newEnd = 0;
+  for (const [i, link] of current.entries()) {
+    const old = previous[i]!;
+    if (
+      old.url !== link.url ||
+      before.slice(oldEnd, old.start) !== after.slice(newEnd, link.start)
+    )
+      return range;
+    for (const edge of ["start", "end"] as const) {
+      if (range[edge] >= old.end)
+        mapped[edge] = range[edge] + link.end - old.end;
+      else if (range[edge] > old.start)
+        mapped[edge] = Math.min(link.start + range[edge] - old.start, link.end);
+    }
+    oldEnd = old.end;
+    newEnd = link.end;
+  }
+  return before.slice(oldEnd) === after.slice(newEnd) ? mapped : range;
+}
+
 /** Conservative on updates: a URL already present in the old source is never
  * backfilled, even if it is also pasted a second time. */
 export function newUnfurlLinks(before: string, text: string): UnfurlLink[] {

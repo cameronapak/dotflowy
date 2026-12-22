@@ -812,6 +812,8 @@ test("URLs with parens are percent-encoded so the link still parses", async ({
 test("pasting a bare URL fetches its title and swaps it into the label", async ({
   page,
 }) => {
+  const title =
+    "A much longer page title that arrives after the writer has moved on";
   // Hold the unfurl response until we release it, so we can observe the
   // in-flight spinner state before the title lands.
   let release: () => void = () => {};
@@ -824,7 +826,7 @@ test("pasting a bare URL fetches its title and swaps it into the label", async (
       await gate;
       await route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({ title: "Anthropic" }),
+        body: JSON.stringify({ title }),
       });
     },
   );
@@ -840,16 +842,17 @@ test("pasting a bare URL fetches its title and swaps it into the label", async (
   await expect(anchor).toHaveClass(/link-unfurling/);
   await expect(anchor).toHaveText("https://anthropic.com");
 
+  await page.keyboard.type("Discuss this tomorrow");
+  await page.keyboard.press("Control+ArrowLeft");
   release(); // let the title come back
 
-  // The label swaps to the fetched title, the spinner clears, and the source
-  // carries the new label (+ the trailing space).
-  const swapped = text(page, "n").locator("a[data-link]");
-  await expect(swapped).toHaveText("Anthropic");
-  await expect(swapped).not.toHaveClass(/link-unfurling/);
+  await expect(text(page, "n")).toContainText(title);
+  await page.keyboard.type("again ");
   await expect
     .poll(() => readSource(page, "n"))
-    .toBe("[Anthropic](https://anthropic.com) ");
+    .toBe(`[${title}](https://anthropic.com) Discuss this again tomorrow`);
+  await expect(anchor).toHaveText(title);
+  await expect(anchor).not.toHaveClass(/link-unfurling/);
 });
 
 test("re-pasting a link's URL refreshes its stale title without a duplicate", async ({

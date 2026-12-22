@@ -253,6 +253,8 @@ function sameDecoration(current: Node, next: Node): boolean {
   return true;
 }
 
+type SourceSelection = { start: number; end: number; backward: boolean };
+
 // Re-render `el` as formatted HTML, optionally keeping the selection put. A DOM
 // update can invalidate a (node, offset) selection, so we capture both endpoints
 // and direction in SOURCE offsets first and re-derive them against the new
@@ -266,9 +268,10 @@ export function decorate(
   el: HTMLElement,
   text: string,
   revealOffset: number | null,
-  preserveCaret: boolean,
+  preserveCaret: boolean | SourceSelection,
 ): void {
-  const selection = preserveCaret ? getSelectionRange(el) : null;
+  const selection =
+    preserveCaret === true ? getSelectionRange(el) : preserveCaret || null;
   const html = inlineMarkupElements(text, revealOffset, selection)
     .map(serializeEl)
     .join("");
@@ -321,9 +324,7 @@ export function getCaretOffset(el: HTMLElement): number {
 // `el`, `start <= end`, plus direction for selection restoration. Used by paste
 // and Enter to know what range they're replacing.
 // Returns null when there's no selection inside `el`.
-export function getSelectionRange(
-  el: HTMLElement,
-): { start: number; end: number; backward: boolean } | null {
+export function getSelectionRange(el: HTMLElement): SourceSelection | null {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);

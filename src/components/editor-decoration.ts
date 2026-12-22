@@ -2,12 +2,14 @@ import { useEffect, useRef, type RefObject } from "react";
 
 import { echoedTextFor } from "../data/collection";
 import { getHistoryState } from "../data/history";
+import { selectionAfterTitleChange } from "../data/link-unfurl";
 import { getLiveNode } from "../data/live-nodes";
 import { hasFoldingToken } from "../plugins/registry";
 import { keepsFocusedDom } from "./focused-repaint";
 import {
   decorate,
   getCaretOffset,
+  getSelectionRange,
   readSource,
   revealLinkAtCaret,
   useEditorFeatureDecoration,
@@ -72,7 +74,10 @@ export function useStoredTextDecoration({
     ) {
       return;
     }
-    decorate(el, node.text, focused ? getCaretOffset(el) : null, focused);
+    const range = focused ? getSelectionRange(el) : null;
+    const selection =
+      range && selectionAfterTitleChange(readSource(el), node.text, range);
+    decorate(el, node.text, selection?.end ?? null, selection ?? false);
     syncedRef.current = node.text;
   });
 }

@@ -4,10 +4,29 @@ import {
   applyUnfurlTitle,
   newUnfurlLinks,
   refreshLinks,
+  selectionAfterTitleChange,
   unfurlLinks,
 } from "./link-unfurl";
 
 describe("new URL unfurling", () => {
+  test("a backwards selection stays anchored across two title changes", () => {
+    const before = "https://a.test. Start [Long name](https://b.test) end!";
+    const after = "[Alpha](https://a.test). Start [B](https://b.test) end!";
+    const range = {
+      start: before.indexOf("Start"),
+      end: before.indexOf("!"),
+      backward: true,
+    };
+    expect(selectionAfterTitleChange(before, after, range)).toEqual({
+      start: after.indexOf("Start"),
+      end: after.indexOf("!"),
+      backward: true,
+    });
+    expect(selectionAfterTitleChange(before, after + " more", range)).toEqual(
+      range,
+    );
+  });
+
   test("finds multiple prose URLs without swallowing sentence punctuation", () => {
     const text = "Read https://example.com/a_(b), then (https://other.test/c).";
     expect(unfurlLinks(text).map((link) => link.url)).toEqual([
