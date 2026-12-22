@@ -200,6 +200,10 @@ function animateCards(
     ) {
       edge.translate = `${target.left - box.left - 10}px ${target.top - box.top}px`;
       edge.scale = "1.06";
+      if (card !== pill.lastElementChild) {
+        edge.rotate = "0deg";
+        edge.color = "var(--popover-foreground)";
+      }
     }
     const animation = card.animate([edge, { opacity: 1, offset: 0.28 }, {}], {
       direction: lifting ? "normal" : "reverse",

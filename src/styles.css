@@ -2697,12 +2697,16 @@ body > .drag-pill {
 .drag-card:not(:last-child) {
   position: absolute;
   inset: 0;
-  translate: 3px 4px;
+  transform-origin: 35% center;
+  translate: 4px 2px;
+  rotate: 6deg;
+  color: transparent;
   box-shadow: 0 2px 5px rgb(0 0 0 / 12%);
 }
 
 .drag-card:nth-last-child(3) {
-  translate: 6px 8px;
+  translate: 4px -2px;
+  rotate: -6deg;
 }
 
 .drag-card:last-child {
