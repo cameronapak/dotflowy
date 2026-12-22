@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.4.1
+
+### Patch Changes
+
+- 26f9e66: Installed apps now prepare your outline for offline use by default when you open them online. You can turn this off in Settings → Account. Brief connection checks no longer flash an Offline message when you reopen Dotflowy.
+
 ## 4.4.0
 
 ### Minor Changes
