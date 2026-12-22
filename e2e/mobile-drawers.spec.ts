@@ -66,23 +66,24 @@ async function setVisualViewport(
 
 async function settleSheet(page: Page) {
   await expect(sheetDialog(page)).toBeVisible();
+  // Wait for entry before a locator can scroll the moving sheet. Sample
+  // geometry and animation together, without backing off past a short slide.
   await expect
-    .poll(() =>
-      sheet(page).evaluate((el) => {
-        const rect = el.getBoundingClientRect();
-        const bottom = visualViewport!.height + visualViewport!.offsetTop;
-        return (
-          rect.top >= visualViewport!.offsetTop &&
-          Math.abs(rect.bottom - (bottom - 8)) < 0.5 &&
-          rect.height > 0
-        );
-      }),
+    .poll(
+      () =>
+        sheet(page).evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const bottom = visualViewport!.height + visualViewport!.offsetTop;
+          return (
+            rect.top >= visualViewport!.offsetTop &&
+            Math.abs(rect.bottom - (bottom - 8)) < 0.5 &&
+            rect.height > 0 &&
+            el.getAnimations().length === 0
+          );
+        }),
+      { intervals: [50] },
     )
     .toBe(true);
-  // Wait for entry rather than making a locator scroll an animating sheet.
-  await expect
-    .poll(() => sheet(page).evaluate((el) => el.getAnimations().length))
-    .toBe(0);
 }
 
 async function settleDrawer(page: Page) {

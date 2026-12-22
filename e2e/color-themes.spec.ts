@@ -194,11 +194,19 @@ async function contrastFailures(
       .getContext("2d", { willReadFrequently: true })!;
     const probe = document.createElement("span");
     document.body.append(probe);
+    // Ancestor layers repeat across chips and switches. Resolve each color
+    // once per measurement, never across themes, modes or hover states.
+    const colors = new Map<string, string>();
     const paint = (layers: string[]): Rgb => {
       ctx.clearRect(0, 0, 1, 1);
       for (const layer of layers) {
-        probe.style.color = layer;
-        ctx.fillStyle = getComputedStyle(probe).color;
+        let color = colors.get(layer);
+        if (!color) {
+          probe.style.color = layer;
+          color = getComputedStyle(probe).color;
+          colors.set(layer, color);
+        }
+        ctx.fillStyle = color;
         ctx.fillRect(0, 0, 1, 1);
       }
       const [r = 0, g = 0, b = 0] = ctx.getImageData(0, 0, 1, 1).data;

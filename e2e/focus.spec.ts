@@ -643,6 +643,7 @@ test("a focus sound starts with the session, follows pause, switches, stops, and
   // Two tabs, a PiP window, and a timed session share this one journey, like
   // the PiP reflection journey above; assertions keep their 5s budget.
   test.setTimeout(60_000);
+  await page.clock.install();
   // Record each focus sound loop so the test can tell what is sounding: the
   // looped buffer's length names the sound, its context's state says whether
   // audio is coming out. Focus sounds ask for a "playback" context; the
@@ -771,6 +772,8 @@ test("a focus sound starts with the session, follows pause, switches, stops, and
   const popup = await popupPromise;
   await popup.setViewportSize({ width: 300, height: 180 });
   const card = popup.getByRole("region", { name: "Focus card" });
+  // Run the 0.1-minute timer in both tabs and PiP; Web Audio stays real.
+  await page.clock.runFor(6_000);
   await expect(card).toContainText("Time is up", { timeout: 10_000 });
   await expect.poll(audio).toBe("suspended 1s");
   await card
