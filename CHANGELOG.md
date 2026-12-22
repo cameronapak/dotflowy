@@ -1,5 +1,13 @@
 # dotflowy
 
+## 4.1.2
+
+### Patch Changes
+
+- 32b0d38: Find keeps letters in order when you start typing immediately after choosing a filter.
+- aa6f229: Pasted links wait until you leave the bullet to show their titles, so your text and cursor stay put while you type.
+- 91d831a: Pressing Escape after pasting a URL keeps the caret after the link, so Enter creates a bullet below it.
+
 ## 4.1.1
 
 ### Patch Changes
