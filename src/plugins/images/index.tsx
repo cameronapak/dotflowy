@@ -84,7 +84,7 @@ function ImagePreview({
       }}
     >
       <div
-        className="relative max-w-full"
+        className="@container relative max-w-full"
         style={{
           width:
             expanded || failed
@@ -99,7 +99,7 @@ function ImagePreview({
         <Button
           ref={preview}
           variant="ghost"
-          className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-start whitespace-normal aria-busy:bg-muted aria-expanded:cursor-zoom-out"
+          className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-[min(5cqi,var(--radius-xl))] border-0 p-0 text-start whitespace-normal aria-busy:bg-muted aria-expanded:cursor-zoom-out"
           aria-busy={state === "loading"}
           aria-expanded={expanded}
           aria-label={`${failed ? "Retry image" : expanded ? "Collapse image" : "View image"}${alt ? `: ${alt}` : ""}`}
