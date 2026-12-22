@@ -1,8 +1,9 @@
 import type { Socket } from "effect/socket";
 
 import { createCollection } from "@tanstack/react-db";
-import { Cause, Duration, Effect, Fiber, Schema, Stream } from "effect";
+import { Cause, Duration, Effect, Equal, Fiber, Schema, Stream } from "effect";
 
+import type { localTextQueueFor } from "./local-text-queue";
 import type { ChangeOp, ServerMessage, SyncEvent } from "./realtime";
 import type { Node } from "./schema";
 
@@ -214,10 +215,17 @@ const localRows = new Map<string, Node>();
 // Read the live sync adapter's base, never an optimistic row, a PATCH
 // acknowledgement over an older frame, or the disposable offline shell.
 let serverRows: ReadonlyMap<string, Node> | undefined;
+type DeviceQueue = Effect.Success<ReturnType<typeof localTextQueueFor>>;
+type DeviceCopy = NonNullable<
+  Effect.Success<ReturnType<DeviceQueue["readCopy"]>>
+>;
+let applyDevice: ((copy: DeviceCopy, rewound: boolean) => boolean) | undefined;
 export const recoverySync = {
   refresh: resyncNodes,
   waitForSeq: waitForSeqStrictE,
   hasLocalRows: () => localRows.size > 0,
+  applyDevice: (copy: DeviceCopy, rewound: boolean) =>
+    applyDevice?.(copy, rewound),
   serverNode: (id: string) => serverRows?.get(id),
 };
 
@@ -546,7 +554,14 @@ export const nodesCollection = createCollection({
     // Updates carry only changed fields (a PATCH) OR a full row (an upsert);
     // partial merges both correctly.
     rowUpdateMode: "partial",
-    sync: ({ begin, write, commit, markReady, truncate, metadata }) => {
+    sync: ({
+      begin,
+      write,
+      commit: commitSync,
+      markReady,
+      truncate,
+      metadata,
+    }) => {
       // SPA / no-SSR: never open a socket during the `/` prerender. Mark ready so
       // any defensive server-side read resolves empty instead of hanging.
       if (!hasWindow()) {
@@ -554,6 +569,16 @@ export const nodesCollection = createCollection({
         return () => {};
       }
 
+      // A persisting mutation can be waiting for this very echo. Waiting for
+      // row visibility here would deadlock it. Cleanup cancels deferred rows.
+      function commit() {
+        const receipt = commitSync();
+        if (receipt !== true)
+          receipt.catch((error) => {
+            if (!(error instanceof Error && error.name === "AbortError"))
+              reportError(error);
+          });
+      }
       let ready = false;
       const ensureReady = () => {
         if (ready) return;
@@ -589,8 +614,80 @@ export const nodesCollection = createCollection({
         commit();
       };
       if (offlineUser) {
-        // The disposable shell never joins a live socket. Only a new page
-        // with a verified session can drain the account's pending actions.
+        // A refreshed copy replaces the local projection in one transaction.
+        // Don't advance the base of a subsequent edit past a deferred change.
+        applyDevice = ({ nodes, deleted, cursor, full }, rewound) => {
+          const previous = (id: string) =>
+            localRows.get(id) ?? syncedNodes.get(id);
+          // A refused local edit can have no corresponding server change.
+          // In that case restore the base, including removing new bullets.
+          for (const id of localRows.keys()) {
+            if (nodes.has(id) || deleted.has(id)) continue;
+            const base = !full && syncedNodes.get(id);
+            if (base) nodes.set(id, base);
+            else deleted.add(id);
+          }
+          if (full) {
+            for (const id of syncedNodes.keys())
+              if (!nodes.has(id)) deleted.add(id);
+          }
+          const focused = document.activeElement;
+          if (focused instanceof HTMLElement && focused.dataset.historyNodeId) {
+            const protectedIds = new Set([focused.dataset.historyNodeId]);
+            const instance =
+              focused.closest<HTMLElement>("li[data-node-id]")?.dataset.nodeId;
+            if (instance) protectedIds.add(instance);
+            // Virtualized rows are siblings in the DOM. Walk the visible
+            // tree, including both the mirror instance and its source.
+            for (const id of protectedIds) {
+              const before = previous(id);
+              if (before?.parentId) protectedIds.add(before.parentId);
+              if (!rewound && !nodes.has(id) && !deleted.has(id)) continue;
+              const after = nodes.get(id);
+              if (
+                !before ||
+                !after ||
+                rewound ||
+                before.parentId !== after.parentId ||
+                before.locked !== after.locked ||
+                before.collapsed !== after.collapsed ||
+                before.mirrorOf !== after.mirrorOf ||
+                before.completed !== after.completed ||
+                (id === focused.dataset.historyNodeId &&
+                  before.text !== after.text)
+              )
+                return false;
+            }
+          }
+          const changed = [...nodes.values()].filter(
+            (node) => !Equal.equals(previous(node.id), node),
+          );
+          const removed = [...deleted].filter((id) => previous(id));
+          if (
+            rewound ||
+            removed.length ||
+            changed.some((node) => {
+              const old = previous(node.id);
+              return !old || !sameAuthoring(old, node);
+            })
+          )
+            resetExternalHistory();
+          if (changed.length || removed.length) {
+            begin();
+            for (const key of removed) write({ type: "delete", key });
+            for (const value of changed)
+              write({
+                type: previous(value.id) ? "update" : "insert",
+                value,
+              });
+            commit();
+          }
+          for (const id of removed) syncedNodes.delete(id);
+          for (const node of nodes.values()) syncedNodes.set(node.id, node);
+          localRows.clear();
+          resetAppliedSeq(cursor.seq, rewound);
+          return true;
+        };
         const local = appRuntime.runFork(
           reopenOfflineEditor(offlineUser).pipe(
             Effect.orElseSucceed(() => null),
@@ -611,6 +708,7 @@ export const nodesCollection = createCollection({
           ),
         );
         return () => {
+          applyDevice = undefined;
           publishLocal = undefined;
           localRows.clear();
           appRuntime.runFork(Fiber.interrupt(local));

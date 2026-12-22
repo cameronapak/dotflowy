@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { isBrowser } from "../env";
 import { isNodesLimitError } from "./nodes-client-effect";
-import { recoveryBuild, recoveryEnabled } from "./offline-shell";
+import { offlineShell, recoveryBuild, recoveryEnabled } from "./offline-shell";
 import { createId } from "./tree";
 
 export class OfflineActionUnavailable extends Data.TaggedError(
@@ -577,6 +577,14 @@ export function deleteAccountDrafts() {
 export function notifySaveFailed(cause: unknown): void {
   // No write was attempted. Keep the last save and any Review notice intact.
   if (cause instanceof OfflineActionUnavailable) {
+    if (offlineShell) {
+      toast.info("This action isn’t available in this tab", {
+        id: "offline-action",
+        className: "recovery-notice",
+        description: "Open Dotflowy online in a new tab to try again.",
+      });
+      return;
+    }
     toast.info(
       offlineStatus && offlineStatus !== "syncing"
         ? "This action needs a connection"

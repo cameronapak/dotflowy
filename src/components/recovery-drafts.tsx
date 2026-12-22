@@ -56,7 +56,17 @@ export function RecoveryDialog({
     >
       <DialogContent
         ref={panel}
-        initialFocus={panel}
+        initialFocus={() => {
+          // Base UI has now remembered the trigger for Escape. Let Sonner
+          // finish restoring the editor before the dialog takes focus.
+          const trigger = document.activeElement;
+          if (
+            trigger instanceof HTMLElement &&
+            trigger.closest(".recovery-notice")
+          )
+            trigger.blur();
+          return panel.current;
+        }}
         className={className}
         data-recovery-review=""
         appearance="recovery"
@@ -309,20 +319,13 @@ export function RecoveryDrafts({ userId }: { userId: string }) {
           {pending || unconfirmed ? "Recovered text" : "Unsaved text"}
         </DialogTitle>
         <DialogDescription>
-          {pending ? (
-            <>
-              You can copy pending text now.{" "}
-              {offlineUser
-                ? "Close this review to let Dotflowy sync when you’re online."
-                : "Sync resumes automatically."}
-            </>
-          ) : offlineUser ? (
-            "Copy your text before closing or reloading this tab. Paste it into a new bullet when you’re back online."
-          ) : unconfirmed ? (
-            "Check your outline first, since your text may already be there. Saving a copy adds a bullet at the bottom of Home."
-          ) : (
-            "Save a copy at the bottom of Home without changing the original bullet."
-          )}
+          {pending
+            ? "You can copy pending text now. Sync resumes automatically."
+            : offlineUser
+              ? "Copy your text before closing or reloading this tab. Paste it into a new bullet to keep both versions."
+              : unconfirmed
+                ? "Check your outline first, since your text may already be there. Saving a copy adds a bullet at the bottom of Home."
+                : "Save a copy at the bottom of Home without changing the original bullet."}
         </DialogDescription>
       </DialogHeader>
       {drafts.map((draft) => (

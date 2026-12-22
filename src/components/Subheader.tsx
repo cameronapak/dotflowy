@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 import type { PluginContext } from "../plugins/types";
 
+import { offlineShell } from "../data/offline-shell";
 import { getOutlineScroller } from "../data/outline-scroll";
 import { useOfflineStatus } from "../data/save-failure";
 import { usePluginChrome } from "../plugins/registry";
@@ -149,12 +150,35 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
       content.querySelector<HTMLElement>("[data-offline-status]")
         ?.offsetHeight ?? 0;
     if (offlineHeight !== anchor.offlineHeight) {
+      const scroller = getOutlineScroller();
+      const band = bandRef.current;
+      const focused = scroller?.querySelector("[data-history-node-id]:focus");
+      // At the top there's no scroll range to absorb a shrinking notice.
+      // Hold its space until the writer leaves this bullet. Safari also needs
+      // to keep its keyboard pan for the rest of this editing session.
+      if (
+        offlineShell &&
+        band &&
+        focused &&
+        !scroller?.scrollTop &&
+        offlineHeight < anchor.offlineHeight &&
+        !band.hasAttribute("data-hold-offline-space")
+      ) {
+        band.setAttribute("data-hold-offline-space", "");
+        band.style.minHeight = `${anchor.height}px`;
+        focused.addEventListener(
+          "blur",
+          () => {
+            band.removeAttribute("data-hold-offline-space");
+            band.style.removeProperty("min-height");
+          },
+          { once: true },
+        );
+      }
       anchor.offlineHeight = offlineHeight;
       // Keep a scrolled passage still on disconnect/reconnect. At the top,
       // make room instead of scrolling the first bullet behind the notice.
-      const scroller = getOutlineScroller();
       if (scroller && scroller.scrollTop > 0) {
-        const focused = scroller.querySelector(":focus");
         anchor.active =
           !focused ||
           !offlineHeight ||

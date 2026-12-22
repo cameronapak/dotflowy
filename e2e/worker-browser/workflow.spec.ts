@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hashPassword } from "better-auth/crypto";
 import { Predicate, type Schema } from "effect";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
 import type { OutlineSnapshot } from "../../worker/backup";
@@ -594,6 +595,149 @@ test("a new account starts on Today and can choose Home for later launches", asy
     page.getByRole("button", { name: "Today's daily note" }),
   ).toBeVisible();
   await expect(page).toHaveURL(`${origin}/`);
+});
+
+test("a trusted cold offline launch reconnects without replacing the document or moving the caret", async ({
+  page,
+  context,
+}) => {
+  const { origin, db, recoveryUserId: id } = backend;
+  // Enrollment is pinned to one ID before the Worker starts. Seed only its
+  // verified credentials; the session and browser trust use the real gates.
+  const email = "offline@worker-browser.test";
+  const password = randomUUID();
+  const now = Date.now();
+  await db.batch([
+    db
+      .prepare(
+        'INSERT INTO "user" (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,?,?)',
+      )
+      .bind(id, "Offline test", email, now, now),
+    db
+      .prepare(
+        "INSERT INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES (?,?,'credential',?,?,?,?)",
+      )
+      .bind(randomUUID(), id, id, await hashPassword(password), now, now),
+  ]);
+  const signIn = await context.request.post(
+    `${origin}/api/auth/sign-in/email`,
+    {
+      headers: { origin },
+      data: { email, password },
+    },
+  );
+  expect(signIn.status()).toBe(200);
+  const nodes = `${origin}/api/nodes`;
+  const seeded = await context.request.post(nodes, {
+    data: {
+      nodes: [
+        createNode({ id: "pack", text: "Pack camera" }),
+        createNode({ id: "trip", text: "Weekend trip", prevSiblingId: "pack" }),
+      ],
+    },
+  });
+  expect(seeded.status()).toBe(200);
+  await page.goto(`${origin}/settings#account`);
+  const trust = page.getByRole("switch", {
+    name: "Open offline in this browser",
+  });
+  await trust.click();
+  await expect(trust).toBeChecked();
+  await page.close();
+
+  // Chromium can leave the service worker online. Fail its network fetch,
+  // not the navigation it answers with the installed fallback document.
+  await context.setOffline(true);
+  await context.route(`${origin}/`, (route) =>
+    route.request().serviceWorker()
+      ? route.abort("internetdisconnected")
+      : route.continue(),
+  );
+  const cold = await context.newPage();
+  await cold.goto(`${origin}/#home`);
+  await expect(cold.locator('meta[name="dotflowy-offline-shell"]')).toHaveCount(
+    1,
+  );
+  const opened = await cold.evaluate(() => performance.timeOrigin);
+  const pack = editor(cold, "pack");
+  const trip = editor(cold, "trip");
+  await pack.waitFor();
+  await expect(trip).toHaveText("Weekend trip");
+  await placeCaret(pack, 5);
+  await cold.keyboard.insertText("red ");
+  await expect(
+    cold.getByRole("status").filter({ hasText: "Saved on this device" }),
+  ).toBeVisible();
+
+  // The API client shares the session but not the browser's network outage.
+  async function peerEdit(nodeId: string, text: string) {
+    const peer = await context.request.patch(nodes, {
+      data: {
+        clientId: "peer",
+        updates: [{ id: nodeId, changes: { text } }],
+      },
+    });
+    expect(peer.status()).toBe(200);
+  }
+  await peerEdit("trip", "Sunday trip");
+  const stored = async () => {
+    const snapshot: OutlineSnapshot = await backend.control("inspect", id);
+    return snapshot.nodes.find((node) => node.id === "pack")?.text;
+  };
+  expect(await stored()).toBe("Pack camera");
+  const position = () =>
+    pack.evaluate((row) => row.getBoundingClientRect().top);
+  const top = await position();
+  await context.unroute(`${origin}/`);
+  await context.setOffline(false);
+  await expect.poll(stored).toBe("Pack red camera");
+  await expect(trip).toHaveText("Sunday trip");
+  const status = cold.locator("[data-offline-status]");
+  await expect(status).toHaveText("Synced");
+  expect(await position()).toBeCloseTo(top, 0);
+  expect(
+    await cold.evaluate(() => performance.timeOrigin),
+    "reconnect replaced the document",
+  ).toBe(opened);
+  await expect(pack).toBeFocused();
+  // Keep typing without refocusing or resetting the selection.
+  await cold.keyboard.insertText("film ");
+  await expect(pack).toHaveText("Pack red film camera");
+  // The first edit must clear the previous receipt before its timer expires.
+  await expect(status).toBeHidden({ timeout: 1000 });
+  await expect.poll(stored).toBe("Pack red film camera");
+  expect(await position()).toBeCloseTo(top, 0);
+  await peerEdit("trip", "Monday trip");
+  await expect(trip).toHaveText("Monday trip");
+  // Only the worker gets network access, even after the editor reconnects.
+  expect(
+    await cold.evaluate(() =>
+      fetch("/api/nodes").then(
+        () => true,
+        () => false,
+      ),
+    ),
+  ).toBe(false);
+
+  await context.setOffline(true);
+  await cold.keyboard.insertText("and ");
+  await expect(cold.getByText("Saved on this device.")).toBeVisible();
+  await peerEdit("pack", "Pack binoculars");
+  await context.setOffline(false);
+  const review = cold.getByRole("button", { name: "Review text" });
+  await expect(review).toBeVisible();
+  await cold.keyboard.insertText("spare ");
+  await expect(pack).toHaveText("Pack red film and spare camera");
+  await review.click();
+  await expect(cold.getByRole("dialog")).toContainText(
+    "Pack red film and spare camera",
+  );
+  await expect(cold.getByRole("dialog")).toBeFocused();
+  await expect(pack).toHaveText("Pack binoculars");
+  expect(await stored()).toBe("Pack binoculars");
+  await cold.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  expect(await cold.evaluate(() => performance.timeOrigin)).toBe(opened);
 });
 
 test("acknowledged splits survive missing echoes, resync, peer edits and reload", async ({

@@ -46,32 +46,6 @@ self.addEventListener("activate", (event) => {
 const editor =
   /^\/(?:(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|n_[\da-z]+_[\da-z]+)\/?)?$/i;
 
-// The fallback document has connect-src 'none'. Check only the public app,
-// never a caller-supplied URL, credentials, outline data or cached assets.
-self.addEventListener("message", (event) => {
-  if (event.data !== "check-app" || !event.source) return;
-  const url = new URL(event.source.url);
-  if (url.origin !== self.location.origin || !editor.test(url.pathname)) return;
-  event.waitUntil(
-    fetch("/", {
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    })
-      .then(async (response) => {
-        if (
-          response.ok &&
-          (await response.text()).includes('href="/manifest.webmanifest"')
-        )
-          event.source.postMessage("app-reachable");
-      })
-      .catch(() => {
-        // Still offline. Leave the editor open for the next check.
-      }),
-  );
-});
-
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -89,10 +63,10 @@ self.addEventListener("fetch", (event) => {
             headers: {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-store",
-              // A different account may own the cookies when connectivity
-              // returns. Only a fresh online document can talk to the API.
+              // A different account may own the cookies. The document has no
+              // API access. Only its dedicated sync worker can deliver edits.
               "Content-Security-Policy":
-                "connect-src 'none'; form-action 'none'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; img-src 'self' data: blob:; media-src 'none'",
+                "connect-src 'none'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; img-src 'self' data: blob:; media-src 'none'",
             },
           }),
       ),

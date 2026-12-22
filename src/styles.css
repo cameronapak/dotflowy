@@ -807,7 +807,7 @@ body:has([data-recovery-review]) .recovery-notice {
   /* Growing the header during a keyboard pan makes Safari scroll the page
      a second time and underreport the space above the keyboard. Keep the
      outline in the fixed viewport with its toolbar; rows still scroll inside. */
-  .outline-shell:has([data-offline-status]) {
+  .outline-shell:has([data-offline-status], [data-hold-offline-space]) {
     position: fixed;
     inset: 0;
   }
@@ -815,7 +815,8 @@ body:has([data-recovery-review]) .recovery-notice {
 
 /* Safari can pan past the entire toolbar to reveal the caret. Reserve only
    that much space above the notice so it never overlays a bullet. */
-.outline-chrome:has([data-offline-status]) > .outline-header {
+.outline-chrome:has([data-offline-status], [data-hold-offline-space])
+  > .outline-header {
   min-height: var(--keyboard-pan, 0px);
 }
 

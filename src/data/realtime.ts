@@ -91,8 +91,9 @@ const STABLE_AFTER = HELLO_TIMEOUT;
 class HelloTimeoutError extends Data.TaggedError("HelloTimeoutError")<{}> {}
 
 function syncUrl(): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${proto}//${window.location.host}${outlineApi}/sync`;
+  const { protocol, host } = globalThis.location ?? window.location;
+  const proto = protocol === "https:" ? "wss:" : "ws:";
+  const url = `${proto}//${host}${outlineApi}/sync`;
   const account = recoverySocketAccount();
   return account
     ? `${url}?expectedAccount=${encodeURIComponent(account)}`

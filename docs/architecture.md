@@ -130,9 +130,10 @@ cursor) are query collections over a generic `/api/kv` store (one `kv` table
 in the same DO, namespaced by collection), reconciling on tab focus — so a
 custom tag color or a daily note follows you across devices too.
 
-### Recovery foundations (disabled)
+### Recovery foundations
 
-The production editor still uses the write path above. For a disposable test,
+The pilot covers a single account. Other accounts use the write path above.
+For a disposable test,
 build with `DOTFLOWY_OFFLINE_SHELL=true bun run build:cf`. Pin `BETTER_AUTH_URL`
 to the exact HTTPS origin (HTTP loopback proxies are allowed in development).
 On the Worker, set `NODE_HISTORY_USER_ID` and `LOCAL_TEXT_USER_ID` to the same
@@ -311,11 +312,19 @@ build hash. Neither API data nor navigation responses enter the cache.
 Offline Home and node launches
 read the device copy without opening a socket. An absent or paused copy blocks
 the editor. The fallback document blocks API connections even when connectivity
-returns. While the editor is visible, the service worker checks the public app
-without cookies on reconnect, on resume and periodically in case a signal was
-missed. After a pause in typing, the editor reloads the same route to authenticate
-and deliver. It waits for composition, pending saves and open dialogs, and never
-auto-reloads over a temporary draft. If neither store accepts an edit, copy the
+returns. On reconnect, resume or a missed-signal check, the visible editor
+starts a [dedicated worker](../src/data/offline-sync.worker.ts). It accepts only
+the account and queue generation. It verifies the trusted copy, authenticates
+through the recovery read, then delivers stored edits through the same guarded
+queue as an online launch. Its Effect socket wakes the editor for peer changes.
+Closing the page stops the worker. A lost reply leaves the sealed edit retryable.
+
+The editor keeps using that queue without navigating. It applies the committed
+device changes together, after composition and local saves finish. If a change
+would replace the focused text or hide the bullet, it waits for blur before
+advancing the visible cursor. Conflicting text stays available in Review.
+Open a new online tab for actions outside the offline editor, such as Version
+history. If neither store accepts an edit, copy the
 temporary draft before closing the tab. Losing the local account
 marker locks an open offline tab without reloading it. Keep that tab open and
 restore trust from the same account in another tab to recover temporary words.

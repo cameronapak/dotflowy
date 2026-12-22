@@ -167,6 +167,7 @@ const Account = Schema.Struct({
   paused: Schema.Boolean,
   cursor: Schema.optional(Cursor),
   hasCopy: Schema.optional(Schema.Boolean),
+  baseSeq: Schema.optional(OutlineSeqSchema),
   changedCount: Schema.optional(OutlineSeqSchema),
   openReceipt: Schema.optional(UUID),
   settledCreates: Schema.optional(
@@ -295,7 +296,7 @@ function transact<A>(
 
 /** Construct explicitly for an authenticated account. No automatic drain. */
 export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
-  function* (userId: string, mayOpen?: () => boolean) {
+  function* (userId: string, mayOpen?: (copyGeneration?: string) => boolean) {
     // Reject identities that would change when normalized as a header value.
     const account = yield* Schema.decodeEffect(
       Schema.NonEmptyString.check(Schema.isPattern(/^[!-~]+$/)),
@@ -305,7 +306,7 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
     // site data) invalidates every existing handle, even after a new sign-in.
     const generation = yield* transact(account, (record) => {
       // Opening the database can finish after another tab's cleanup.
-      if (mayOpen && !mayOpen())
+      if (mayOpen && !mayOpen(record?.hasCopy ? record.generation : undefined))
         return new TextQueueUnavailable({ reason: "revoked" });
       if (record) return { value: record.generation };
       const value = crypto.randomUUID();
@@ -369,6 +370,7 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
         next: {
           ...record,
           hasCopy: false,
+          baseSeq: undefined,
           changedCount: undefined,
           revision: crypto.randomUUID(),
         },
@@ -515,6 +517,7 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
             hasCopy: true,
             cursor,
             settledCreates,
+            baseSeq: cursor.seq,
             changedCount: 0,
             revision: crypto.randomUUID(),
           },
@@ -522,27 +525,48 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
       });
     });
 
-    const reopen = Effect.fn("LocalTextQueue.reopen")(function* () {
-      const { read, changes, cursor, rows } = yield* active(
-        (record, store) => ({
+    // A mounted editor already has the base. Read only the compacted changes
+    // unless another tab replaced that base or the server changed timelines.
+    const readCopy = Effect.fn("LocalTextQueue.readCopy")(function* (
+      since?: typeof Cursor.Type,
+    ) {
+      const { read, changes, cursor, rows } = yield* active((record, store) => {
+        const incremental =
+          since &&
+          record.cursor?.timeline === since.timeline &&
+          record.baseSeq !== undefined &&
+          record.baseSeq <= since.seq &&
+          since.seq <= record.cursor.seq;
+        return {
           value: {
-            read: record.hasCopy ? store.get([account]) : undefined,
-            cursor: record.cursor,
+            read:
+              record.hasCopy && !incremental ? store.get([account]) : undefined,
+            cursor: record.hasCopy ? record.cursor : undefined,
             changes: store.getAll(changedKeys(account)),
             rows: record.rows,
           },
-        }),
-      );
-      if (!read || !cursor) return null;
+        };
+      });
+      if (!cursor) return null;
       // The transaction has completed, so all reads saw the same revision.
-      const base = yield* decodeSnapshot(read.result);
-      if (cursor.timeline !== base.timeline || cursor.seq < base.seq)
+      const base = read ? yield* decodeSnapshot(read.result) : undefined;
+      if (base && (cursor.timeline !== base.timeline || cursor.seq < base.seq))
         return yield* new TextQueueUnavailable({ reason: "staleSnapshot" });
-      const nodes = new Map(base.nodes.map((node) => [node.id, node]));
+      const nodes = new Map(base?.nodes.map((node) => [node.id, node]));
+      const deleted = new Set<string>();
       for (const op of yield* decodeChanges(changes.result)) {
-        if (op.op === "delete") nodes.delete(op.key);
-        else nodes.set(op.value.id, op.value);
+        if (op.op === "delete") {
+          nodes.delete(op.key);
+          deleted.add(op.key);
+        } else nodes.set(op.value.id, op.value);
       }
+      return { cursor, rows, nodes, deleted, full: !!base };
+    });
+
+    const reopen = Effect.fn("LocalTextQueue.reopen")(function* () {
+      const copy = yield* readCopy();
+      if (!copy) return null;
+      const { cursor, rows, nodes } = copy;
       let index = buildTreeIndex([...nodes.values()]);
       const pendingText = new Map<string, string>();
       for (const edit of rows) {
@@ -657,8 +681,23 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
             : siblings.some((row) => row.text === edit.expectedText));
         const next = [...rows];
         let value = edit;
-        if (diverged) value = { ...edit, state: "draft" };
-        else if (
+        if (diverged) {
+          // A cold editor can keep typing on a refused version until blur.
+          // Fold only this writer's unsent continuation, never a sealed
+          // refusal or a draft another tab could already be reviewing.
+          const last = rows.at(-1);
+          if (
+            last?.state === "draft" &&
+            !last.action &&
+            last.receipt.id === record.openReceipt &&
+            last.clientId === edit.clientId &&
+            last.timeline === edit.timeline &&
+            last.nodeId === edit.nodeId &&
+            last.text === edit.expectedText
+          )
+            next.pop();
+          value = { ...edit, state: "draft" };
+        } else if (
           tail &&
           tail.action?.kind !== "split" &&
           (!edit.action ||
@@ -745,7 +784,7 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
           value,
           next: {
             ...record,
-            openReceipt: diverged ? undefined : edit.receipt.id,
+            openReceipt: edit.receipt.id,
             rows: next,
             revision: crypto.randomUUID(),
           },
@@ -811,8 +850,10 @@ export const localTextQueueFor = Effect.fn("LocalTextQueue.forAccount")(
     });
 
     return {
+      generation,
       sync,
       forgetCopy,
+      readCopy,
       reopen,
       list,
       releaseDraft,

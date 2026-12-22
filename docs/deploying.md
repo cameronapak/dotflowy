@@ -67,8 +67,9 @@ runs CI including the full browser suite, checks source changesets, then:
 The workflow builds with `DOTFLOWY_OFFLINE_SHELL=true` so later releases can
 deliver pending edits and clean up device copies on sign-out. This does not
 enroll an account or install a service worker. Keep the build compatible even
-when [pausing delivery](./architecture.md#recovery-foundations-disabled).
-Ordinary `bun run build:cf` builds still omit the offline worker.
+when [pausing delivery](./architecture.md#recovery-foundations).
+Ordinary `bun run build:cf` builds omit `/offline-worker.js`. Vite may emit a
+fingerprinted sync worker asset, but the ordinary client never loads it.
 
 Only one production workflow runs at a time. It finishes the active deployment;
 intermediate waiting runs can be replaced by the newest run. The next run selects

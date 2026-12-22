@@ -20,12 +20,18 @@ export async function startBackend() {
   );
   // Override local Vite env files so test browsers never report errors.
   execFileSync("bun", ["run", "build:cf"], {
-    env: { ...buildEnv, VITE_SENTRY_DSN: "", VITE_DOTFLOWY_SENTRY_DSN: "" },
+    env: {
+      ...buildEnv,
+      DOTFLOWY_OFFLINE_SHELL: "true",
+      VITE_SENTRY_DSN: "",
+      VITE_DOTFLOWY_SENTRY_DSN: "",
+    },
     stdio: "inherit",
   });
   const directory = await mkdtemp(join(tmpdir(), "dotflowy-worker-browser-"));
   const scriptPath = join(directory, "worker.mjs");
   const key = randomUUID();
+  const recoveryUserId = randomUUID();
   let mf: Miniflare | undefined;
   try {
     await build({
@@ -112,6 +118,8 @@ export async function startBackend() {
                 type: "text",
                 value: "no-owner-in-this-fixture",
               },
+              NODE_HISTORY_USER_ID: { type: "text", value: recoveryUserId },
+              LOCAL_TEXT_USER_ID: { type: "text", value: recoveryUserId },
               FIXTURE_KEY: { type: "text", value: key },
             },
             exports: {
@@ -170,7 +178,7 @@ export async function startBackend() {
       ),
       lockfileSha256: hash(await readFile("bun.lock")),
       recipe:
-        "bun run build:cf (allowlisted environment, no Sentry token); esbuild test entry delegates to worker/index.ts",
+        "DOTFLOWY_OFFLINE_SHELL=true bun run build:cf (allowlisted environment, no Sentry token); esbuild test entry delegates to worker/index.ts",
       workerBundleSha256: hash(await readFile(scriptPath)),
       assets,
       runtime: {
@@ -192,6 +200,7 @@ export async function startBackend() {
     return {
       origin,
       db,
+      recoveryUserId,
       provenance,
       outbound,
       async control(path: "inspect", userId: string) {
