@@ -42,7 +42,7 @@ import {
   useInputDecoration,
   useStoredTextDecoration,
 } from "./editor-decoration";
-import { flashRow } from "./flash-node";
+import { flashRow, type PendingFlash } from "./flash-node";
 import {
   decorate,
   getCaretOffset,
@@ -141,7 +141,7 @@ export interface OutlineRowProps {
   // Focus plumbing, claimed on mount. Stable refs (from useOutlineFocus).
   pendingFocus: RefObject<string | null>;
   pendingFocusAtStart: RefObject<boolean>;
-  pendingFlash: RefObject<string | null>;
+  pendingFlash: RefObject<PendingFlash | null>;
   // Virtualizer wiring. The row IS the positioned + measured element (so the
   // `li[data-node-id]` the e2e selectors and CSS expect stays an <li> directly
   // under the list <ul>). start/scrollMargin change on scroll -> the row
@@ -379,8 +379,8 @@ function RowChrome({
       pendingFocus.current = null;
       pendingFocusAtStart.current = false;
     }
-    if (pendingFlash.current === rowKey) {
-      flashRow(el.closest(".outline-row"));
+    if (pendingFlash.current?.key === rowKey) {
+      flashRow(el.closest(".outline-row"), pendingFlash.current.dropped);
       pendingFlash.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

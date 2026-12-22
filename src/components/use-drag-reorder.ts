@@ -139,6 +139,7 @@ interface DragState {
   startY: number;
   pointerId: number;
   pointerType: string;
+  bullet: Element;
   holdTimer: number | null;
   gripOffset: number;
   dragging: boolean;
@@ -166,8 +167,34 @@ function positionPill(s: DragState) {
   if (!s.pill) return;
   const top =
     s.pointerType === "touch" ? Math.max(8, s.lastY - 72) : s.lastY + 12;
-  s.pill.style.left = `${s.lastX + 12}px`;
-  s.pill.style.top = `${top}px`;
+  // Keep tracking independent of the pickup's scale and vertical offset.
+  s.pill.style.transform = `translate3d(${s.lastX + 12}px, ${top}px, 0)`;
+}
+
+const DRAG_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
+
+function releasePill(pill: HTMLElement, source: Element | null) {
+  const end: Keyframe = { opacity: 0 };
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    end.scale = "0.95";
+    const target = source?.getBoundingClientRect();
+    if (
+      target &&
+      target.bottom > 0 &&
+      target.top < window.innerHeight &&
+      target.right > 0 &&
+      target.left < window.innerWidth
+    ) {
+      const from = pill.getBoundingClientRect();
+      end.translate = `${target.right - from.left}px ${target.top - from.top}px`;
+    }
+  }
+  const exit = pill.animate([end], {
+    duration: end.translate ? 160 : 100,
+    easing: end.translate ? "ease-in-out" : DRAG_EASING,
+    fill: "forwards",
+  });
+  exit.onfinish = exit.oncancel = () => pill.remove();
 }
 
 export function useDragReorder(deps: DragDeps) {
@@ -180,24 +207,30 @@ export function useDragReorder(deps: DragDeps) {
   // Set on a real drag so the dot's click (which follows pointerup) skips zoom.
   const consumed = useRef(false);
 
-  const cleanup = useCallback(() => {
-    const s = state.current;
-    if (!s) return;
-    s.unsubscribeSelection?.();
-    if (s.holdTimer != null) clearTimeout(s.holdTimer);
-    if (s.raf != null) cancelAnimationFrame(s.raf);
-    s.external?.element.removeAttribute("data-external-drop-active");
-    s.indicator?.remove();
-    s.pill?.remove();
-    for (const key of s.sourceKeys) {
-      depsRef.current.getRowEl(key)?.classList.remove("drag-source");
-    }
-    document.body.classList.remove("dragging-active");
-    document.removeEventListener("pointermove", s.moveHandler);
-    document.removeEventListener("pointerup", s.upHandler);
-    document.removeEventListener("pointercancel", s.cancelHandler);
-    state.current = null;
-  }, []);
+  const cleanup = useCallback(
+    (outcome: "cancel" | "drop" | "unmount" = "cancel") => {
+      const s = state.current;
+      if (!s) return;
+      s.unsubscribeSelection?.();
+      s.bullet.removeAttribute("data-drag-press");
+      if (s.holdTimer != null) clearTimeout(s.holdTimer);
+      if (s.raf != null) cancelAnimationFrame(s.raf);
+      s.external?.element.removeAttribute("data-external-drop-active");
+      s.indicator?.remove();
+      if (s.pill && s.pointerType === "touch" && outcome !== "unmount") {
+        releasePill(s.pill, outcome === "cancel" ? s.bullet : null);
+      } else s.pill?.remove();
+      for (const key of s.sourceKeys) {
+        depsRef.current.getRowEl(key)?.classList.remove("drag-source");
+      }
+      document.body.classList.remove("dragging-active", "dragging-touch");
+      document.removeEventListener("pointermove", s.moveHandler);
+      document.removeEventListener("pointerup", s.upHandler);
+      document.removeEventListener("pointercancel", s.cancelHandler);
+      state.current = null;
+    },
+    [],
+  );
 
   // Build the visible, ordered rows (matching what's rendered), with depth,
   // excluding the grabbed row and everything under it (can't drop into self).
@@ -309,6 +342,14 @@ export function useDragReorder(deps: DragDeps) {
     document.body.appendChild(pill);
     s.pill = pill;
     positionPill(s);
+    if (s.pointerType === "touch") {
+      const start: Keyframe = { opacity: 0, offset: 0 };
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        start.translate = "0 8px";
+        start.scale = "0.95";
+      }
+      pill.animate([start, {}], { duration: 150, easing: DRAG_EASING });
+    }
 
     const indicator = document.createElement("div");
     indicator.className = "drag-indicator";
@@ -317,6 +358,8 @@ export function useDragReorder(deps: DragDeps) {
     s.indicator = indicator;
 
     document.body.classList.add("dragging-active");
+    if (s.pointerType === "touch")
+      document.body.classList.add("dragging-touch");
   }, [buildRows]);
 
   // Resolve the pointer position to a drop gap + target depth, position the
@@ -580,7 +623,7 @@ export function useDragReorder(deps: DragDeps) {
       const nodeIds = s.nodeIds;
       const grabbedKey = s.id;
       const pointerType = s.pointerType;
-      cleanup();
+      cleanup(external || pending ? "drop" : "cancel");
       if (external) {
         external.spec.onDrop(
           external.element,
@@ -627,6 +670,7 @@ export function useDragReorder(deps: DragDeps) {
         startY: e.clientY,
         pointerId: e.pointerId,
         pointerType: e.pointerType,
+        bullet: e.currentTarget,
         holdTimer: null,
         gripOffset: 0,
         dragging: false,
@@ -646,6 +690,8 @@ export function useDragReorder(deps: DragDeps) {
       // A new selection invalidates both the pending gap and external drops.
       // Mouse presses can themselves clear selection through mousedown.
       if (e.pointerType === "touch") {
+        // Touch browsers may defer :active until they recognize a tap.
+        e.currentTarget.setAttribute("data-drag-press", "");
         const selection = getSelectionState();
         state.current.unsubscribeSelection = subscribeSelection(() => {
           if (getSelectionState() === selection) return;
@@ -688,7 +734,7 @@ export function useDragReorder(deps: DragDeps) {
       document.removeEventListener("touchmove", onTouch);
       document.removeEventListener("touchstart", onTouch);
       // Also tear down an in-flight drag on route change or editor unmount.
-      cleanup();
+      cleanup("unmount");
     };
   }, [cleanup, onTouch]);
 

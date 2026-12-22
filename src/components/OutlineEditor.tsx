@@ -200,7 +200,11 @@ import {
   useStoredTextDecoration,
 } from "./editor-decoration";
 import { EditorTips } from "./editor-tips";
-import { consumeFlashAfterNav, flashRow } from "./flash-node";
+import {
+  consumeFlashAfterNav,
+  flashRow,
+  type PendingFlash,
+} from "./flash-node";
 import { Header } from "./Header";
 import { captureTextHistory, runHistoryRestore } from "./history-restore";
 import { exposeHotkeyManagerForDev } from "./hotkey-devtools";
@@ -620,7 +624,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           // not the device's primary pointer (hybrids can use either).
           if (pointerType !== "touch") pendingFocus.current = key;
           // Tint the row it landed on so the eye can find what just moved.
-          pendingFlash.current = key;
+          pendingFlash.current = { key, dropped: pointerType === "touch" };
           // Vanish disclosure (issue #244): a drop that lands the node outside
           // the active filter's visible set (e.g. a match-descendant dragged
           // under a non-matching context ancestor, or into a collapsed match)
@@ -2589,7 +2593,7 @@ interface OutlineFocus {
   pendingFocusAtStart: RefObject<boolean>;
   /** Like pendingFocus, but pulses the row's background to mark a just-moved
    *  node (set after a drag/keyboard move). */
-  pendingFlash: RefObject<string | null>;
+  pendingFlash: RefObject<PendingFlash | null>;
   /** The focused row's key, reverse-looked-up from the registry (stable). */
   findFocusedId: () => string | null;
 }
@@ -2622,7 +2626,7 @@ function useOutlineFocus(): OutlineFocus {
 
   const pendingFocus = useRef<string | null>(null);
   const pendingFocusAtStart = useRef(false);
-  const pendingFlash = useRef<string | null>(null);
+  const pendingFlash = useRef<PendingFlash | null>(null);
 
   // The post-mutation focus/flash pass lives in <FocusPass> (rendered by the
   // editor), not here. It must run after EVERY tree change -- including a nested
@@ -2707,7 +2711,7 @@ function FocusPass({
   refs: Map<string, HTMLSpanElement | null>;
   pendingFocus: RefObject<string | null>;
   pendingFocusAtStart: RefObject<boolean>;
-  pendingFlash: RefObject<string | null>;
+  pendingFlash: RefObject<PendingFlash | null>;
 }) {
   const index = useTreeIndex();
   useEffect(() => {
@@ -2736,13 +2740,13 @@ function FocusPass({
         clearPendingCaretOffset();
       }
     }
-    const flid = pendingFlash.current;
-    if (flid) {
-      const el = refs.get(flid);
+    const flash = pendingFlash.current;
+    if (flash) {
+      const el = refs.get(flash.key);
       if (el) {
-        flashRow(el.closest(".outline-row"));
+        flashRow(el.closest(".outline-row"), flash.dropped);
         pendingFlash.current = null;
-      } else if (!scrollRowIntoView(flid)) {
+      } else if (!scrollRowIntoView(flash.key)) {
         pendingFlash.current = null;
       }
     }
@@ -2759,7 +2763,7 @@ interface ZoomNavigationArgs {
   // Focus plumbing, for landing focus on a post-nav row that's off-screen in the
   // windowed list (the row claims pendingFocus/pendingFlash on its mount).
   pendingFocus: RefObject<string | null>;
-  pendingFlash: RefObject<string | null>;
+  pendingFlash: RefObject<PendingFlash | null>;
 }
 
 // A zoom root shows its children even when its own saved row is collapsed.
@@ -2934,7 +2938,7 @@ function useZoomNavigation({
       // Windowed + off-screen: scroll in, claim focus + flash on mount.
       if (scrollRowIntoView(flashId)) {
         pendingFocus.current = flashId;
-        pendingFlash.current = flashId;
+        pendingFlash.current = { key: flashId };
       }
       return;
     }
@@ -3078,7 +3082,7 @@ interface NodeCommandsArgs {
   refs: Map<string, HTMLSpanElement | null>;
   pendingFocus: RefObject<string | null>;
   pendingFocusAtStart: RefObject<boolean>;
-  pendingFlash: RefObject<string | null>;
+  pendingFlash: RefObject<PendingFlash | null>;
   /** Reverse-lookup of the focused row's key (stable). Caret nav walks from this
    *  so it addresses the right instance inside a mirror. */
   findFocusedId: () => string | null;
@@ -3330,7 +3334,7 @@ function useNodeCommands({
             learn("nest");
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
-            pendingFlash.current = key;
+            pendingFlash.current = { key };
             retainFilterKey(key);
           }
         },
@@ -3357,7 +3361,7 @@ function useNodeCommands({
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
-            pendingFlash.current = key;
+            pendingFlash.current = { key };
             retainFilterKey(key);
           }
         },
@@ -3386,7 +3390,7 @@ function useNodeCommands({
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
-            pendingFlash.current = key;
+            pendingFlash.current = { key };
             retainFilterKey(key);
             // Spotlight: a move-up reuses the DOM span, so focus
             // never leaves and the focusin centering never fires. Center the
@@ -3416,7 +3420,7 @@ function useNodeCommands({
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
-            pendingFlash.current = key;
+            pendingFlash.current = { key };
             retainFilterKey(key);
             // Mirror of onMoveUp: focusin usually covers a move-down (the row
             // remounts), but explicit centering keeps the two symmetric.
@@ -3436,7 +3440,7 @@ function useNodeCommands({
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
             pendingFocus.current = key;
-            pendingFlash.current = key;
+            pendingFlash.current = { key };
             centerAfterMutation(() => refs.get(key) ?? null);
           }
         },

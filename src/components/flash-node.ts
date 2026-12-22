@@ -14,6 +14,8 @@
 
 let pendingAfterNav: string | null = null;
 
+export type PendingFlash = { key: string; dropped?: boolean };
+
 /** Ask the next-mounted editor to focus + flash `id`. Consumed once. */
 export function requestFlashAfterNav(id: string) {
   pendingAfterNav = id;
@@ -27,15 +29,16 @@ export function consumeFlashAfterNav(): string | null {
 }
 
 /** Pulse a row's background, restarting the animation if it's mid-flight. */
-export function flashRow(row: Element | null) {
+export function flashRow(row: Element | null, dropped = false) {
   if (!(row instanceof HTMLElement)) return;
-  row.classList.remove("node-acted");
+  row.classList.remove("node-acted", "node-dropped");
   // Force a reflow so re-adding the class restarts the animation from the top.
   void row.offsetWidth;
   row.classList.add("node-acted");
+  if (dropped) row.classList.add("node-dropped");
   row.addEventListener(
     "animationend",
-    () => row.classList.remove("node-acted"),
+    () => row.classList.remove("node-acted", "node-dropped"),
     { once: true },
   );
 }
