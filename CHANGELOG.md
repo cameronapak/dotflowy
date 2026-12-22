@@ -1,5 +1,12 @@
 # dotflowy
 
+## 4.1.1
+
+### Patch Changes
+
+- b92de51: The last slide stays on screen when you press Right, press Page Down, or swipe forward. Use Finish, Exit, or Escape to end the presentation.
+- 8a898a0: The floating Focus card now closes when your session expires so your note doesn’t stay visible on the sign-in screen.
+
 ## 4.1.0
 
 ### Minor Changes
