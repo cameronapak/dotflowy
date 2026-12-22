@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.1.0
+
+### Minor Changes
+
+- de92680: Links to tasks now show a checkbox in the outline. Check it to complete or reopen the task, or click the label to open it.
+
 ## 4.0.2
 
 ### Patch Changes
