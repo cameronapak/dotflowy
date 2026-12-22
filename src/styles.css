@@ -3467,6 +3467,11 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
 .node-body-slot:empty {
   display: none;
 }
+/* Keep the image atom available for caret navigation and in Quick add. */
+.row-body:has(> .node-body-slot img) .node-text:not(:focus) .image-token,
+.zoomed-title:has(+ [data-title-body] img) .node-text:not(:focus) .image-token {
+  display: none;
+}
 .outline-canvas-viewport {
   /* Row widths depend on this viewport, not on deeper children widening the
      canvas. Inline containment leaves the editor's vertical sizing intact. */

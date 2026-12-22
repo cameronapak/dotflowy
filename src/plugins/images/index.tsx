@@ -1,10 +1,20 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { ImageIcon } from "@/lib/icons";
+import { CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
 
 import { IMAGE_PATTERN } from "../../data/images";
 import { firstUserId } from "../../data/outline-api";
-import { Button, Dialog, DialogContent, DialogTitle, Input } from "../kit";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Input,
+} from "../kit";
 import { inlineTokenMatches } from "../registry";
 import { definePlugin, type SlotSpec } from "../types";
 import { attachImages } from "./upload";
@@ -16,59 +26,165 @@ function ImagePreview({
   match: RegExpMatchArray;
   edit?: (replacement: string) => void;
 }) {
-  const [, alt, name, width = "60"] = match;
+  const [, alt = "", name, width = "60"] = match;
   const src = `/api/images/${name}`;
-  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [editor, setEditor] = useState<"alt" | "resize" | null>(null);
+  const [dragWidth, setDragWidth] = useState<number>();
   const [failed, setFailed] = useState(false);
   const [description, setDescription] = useState(alt);
   const [size, setSize] = useState(width);
+  function startEdit(mode: "alt" | "resize") {
+    setDescription(alt);
+    setSize(width);
+    setEditor(mode);
+  }
+  function collapse() {
+    setExpanded(false);
+    preview.current?.focus({ preventScroll: true });
+  }
+  function save(text: string, percent: string) {
+    edit?.(
+      `![${text}](images/${name}${percent === "60" ? "" : ` "${percent}%"`})`,
+    );
+  }
   return (
-    <>
-      <Button
-        variant="ghost"
-        className="my-2 block h-auto max-w-full cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-start"
-        style={{ width: `${width}%` }}
-        aria-label={`View image${alt ? `: ${alt}` : ""}`}
-        onClick={() => {
-          setSize(width);
-          setDescription(alt);
-          setOpen(true);
-        }}
+    <div
+      ref={container}
+      className="group/image relative my-2 scroll-mb-4"
+      onKeyDown={(e) => {
+        if (
+          expanded &&
+          e.key === "Escape" &&
+          !editor &&
+          e.target instanceof Node &&
+          e.currentTarget.contains(e.target)
+        ) {
+          e.stopPropagation();
+          collapse();
+        }
+      }}
+    >
+      <div
+        className="relative"
+        style={{ width: `${expanded || failed ? 100 : (dragWidth ?? width)}%` }}
       >
-        {failed ? (
-          <span className="text-sm text-muted-foreground">
-            Image unavailable{alt && `: ${alt}`}
-          </span>
-        ) : (
-          <img
-            src={src}
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            alt={alt}
-            className="w-full object-contain"
-            onError={() => setFailed(true)}
-          />
-        )}
-      </Button>
-      {open && (
-        <Dialog open onOpenChange={setOpen}>
-          <DialogContent
-            appearance="fullscreen"
-            className="md:h-[92dvh] md:max-w-[94vw]"
-            onClick={(e) => e.stopPropagation()}
+        <Button
+          ref={preview}
+          variant="ghost"
+          className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-xl border-0 p-0 text-start aria-expanded:cursor-zoom-out"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "Collapse image" : "View image"}${alt ? `: ${alt}` : ""}`}
+          onClick={() => {
+            if (failed) setFailed(false);
+            setExpanded(!expanded);
+            if (!expanded)
+              requestAnimationFrame(() =>
+                container.current?.scrollIntoView({ block: "nearest" }),
+              );
+          }}
+        >
+          {failed ? (
+            <span className="text-sm text-muted-foreground">
+              Image unavailable{alt && `: ${alt}`}
+            </span>
+          ) : (
+            <img
+              src={src}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              alt={alt}
+              className="w-full object-contain"
+              onError={() => setFailed(true)}
+            />
+          )}
+        </Button>
+        {edit && !expanded && !failed && (
+          <div
+            aria-hidden="true"
+            className="absolute -inset-e-2 top-1/2 grid h-3/4 max-h-24 w-5 -translate-y-1/2 cursor-ew-resize touch-none place-items-center opacity-0 group-hover/image:opacity-100 active:opacity-100 pointer-coarse:hidden"
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const row = container.current;
+              if (!row) return;
+              const bounds = row.getBoundingClientRect();
+              const pixels = row.matches(":dir(rtl)")
+                ? bounds.right - e.clientX
+                : e.clientX - bounds.left;
+              const percent = Math.round((pixels / bounds.width) * 20) * 5;
+              setDragWidth(Math.max(10, Math.min(100, percent)));
+            }}
+            onPointerUp={(e) => {
+              if (
+                e.currentTarget.hasPointerCapture(e.pointerId) &&
+                dragWidth !== undefined
+              )
+                save(alt, String(dragWidth));
+            }}
+            onLostPointerCapture={() => setDragWidth(undefined)}
           >
-            <DialogTitle>Image</DialogTitle>
-            <div className="flex min-h-32 flex-1 justify-center overflow-auto rounded-xl bg-muted/50">
-              <img
-                className="min-h-0 max-w-full object-contain"
-                alt={alt}
-                src={src}
-                onLoad={() => setFailed(false)}
-              />
-            </div>
-            {edit && (
-              <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
+            <span className="h-2/3 max-h-10 w-1.5 rounded-full bg-white shadow ring-1 ring-black/20" />
+          </div>
+        )}
+        {edit && !expanded && (
+          <div className="absolute inset-e-3 top-1 hidden opacity-0 group-focus-within/image:opacity-100 group-hover/image:opacity-100 has-aria-expanded:opacity-100 pointer-fine:block">
+            {options()}
+          </div>
+        )}
+      </div>
+      {expanded && (
+        <div className="flex flex-wrap items-center justify-end text-sm">
+          <span className="me-auto text-xs text-muted-foreground">
+            Expanded
+          </span>
+          <a
+            className="inline-flex min-h-11 items-center px-2 hover:underline"
+            href={`${src}?download`}
+            download
+          >
+            Download original
+          </a>
+          {edit && options()}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11"
+            aria-label="Close image"
+            onClick={collapse}
+          >
+            <CloseIcon />
+          </Button>
+        </div>
+      )}
+      {editor && edit && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditor(null);
+          }}
+        >
+          <DialogContent appearance="spacious" finalFocus={preview}>
+            <DialogTitle>
+              {editor === "alt" ? "Edit alt text" : "Resize image"}
+            </DialogTitle>
+            <form
+              className="grid gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save(description, size);
+                setEditor(null);
+                if (editor === "resize") collapse();
+              }}
+            >
+              {editor === "alt" ? (
                 <label className="grid gap-2 text-sm font-medium">
                   Alt text
                   <Input
@@ -80,6 +196,7 @@ function ImagePreview({
                     }
                   />
                 </label>
+              ) : (
                 <label className="grid gap-2 text-sm font-medium">
                   Outline width · {size}%
                   <input
@@ -92,45 +209,52 @@ function ImagePreview({
                     onChange={(e) => setSize(e.target.value)}
                   />
                 </label>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                className="text-sm underline underline-offset-4"
-                href={`${src}?download`}
-                download
-              >
-                Download original
-              </a>
-              <div className="ms-auto flex gap-2">
-                {edit && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      edit("");
-                      setOpen(false);
-                    }}
-                  >
-                    Remove
-                  </Button>
-                )}
+              )}
+              <div className="flex justify-end gap-2">
                 <Button
-                  onClick={() => {
-                    edit?.(
-                      `![${description}](images/${name}${size === "60" ? "" : ` "${size}%"`})`,
-                    );
-                    setOpen(false);
-                  }}
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setEditor(null)}
                 >
-                  Done
+                  Cancel
                 </Button>
+                <Button type="submit">Done</Button>
               </div>
-            </div>
+            </form>
           </DialogContent>
         </Dialog>
       )}
-    </>
+    </div>
   );
+  function options() {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="Image options"
+          render={
+            <Button
+              variant={expanded ? "ghost" : "outline"}
+              size="icon"
+              className={expanded ? "size-11" : "size-8 shadow-sm"}
+            />
+          }
+        >
+          <MoreIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent appearance="touch" align="end" className="w-44">
+          <DropdownMenuItem onClick={() => startEdit("alt")}>
+            Edit alt text
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => startEdit("resize")}>
+            Resize
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onClick={() => edit?.("")}>
+            Remove
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 }
 
 const image = new RegExp(`^${IMAGE_PATTERN}$`, "u");
@@ -143,7 +267,7 @@ const render: SlotSpec["render"] = (node, getCtx) => {
     const start = token.index!;
     return (
       <ImagePreview
-        key={`${start}-${match[0]}`}
+        key={`${start}-${match[2]}`}
         match={match}
         edit={
           node.locked
@@ -179,7 +303,8 @@ export default definePlugin({
       render: (token) => ({
         tag: "span",
         attrs: {
-          class: "mx-1 rounded bg-muted px-1.5 text-sm text-muted-foreground",
+          class:
+            "image-token mx-1 rounded bg-muted px-1.5 text-sm text-muted-foreground",
           contenteditable: "false",
           "data-src": token,
           "data-src-len": token.length,
