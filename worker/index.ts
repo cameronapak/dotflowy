@@ -1562,7 +1562,9 @@ function handleApiRequest(
       url.pathname.startsWith("/api/images/")
     ) {
       const managing =
-        request.method !== "GET" || url.pathname === "/api/images";
+        request.method !== "GET" ||
+        url.pathname === "/api/images" ||
+        url.pathname === "/api/images/";
       if (
         (managing &&
           request.headers.get("x-dotflowy-expected-account") !==

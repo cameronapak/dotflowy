@@ -152,6 +152,7 @@ test("an inherited lock blocks image retries and the image command", async ({
   await text(page, "child").evaluate((el) => {
     const data = new DataTransfer();
     data.items.add(new File(["photo"], "photo.png", { type: "image/png" }));
+    data.items.add(new File(["next"], "next.png", { type: "image/png" }));
     el.dispatchEvent(
       new ClipboardEvent("paste", {
         clipboardData: data,
@@ -166,6 +167,11 @@ test("an inherited lock blocks image retries and the image command", async ({
   await page.keyboard.type(" /lock");
   await page.getByRole("option", { name: /^Lock/ }).click();
   await expect(text(page, "child")).toHaveAttribute("aria-readonly", "true");
+  await expect(retry).toBeDisabled();
+  await row(page, "child")
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(row(page, "child").getByText("next.png")).toBeVisible();
   await expect(retry).toBeDisabled();
   await text(page, "child").click();
   await page.keyboard.press("ControlOrMeta+k");

@@ -283,6 +283,7 @@ interface Env {
 export class UserOutlineDO extends DurableObject<Env> {
   private sql: SqlStorage;
   private backupQueue = new OutlineBackupQueue();
+  private deletingImages = new Set<string>();
   private timeline?: string;
   private restoring = false;
   private readonly historyEnabled: boolean;
@@ -2501,6 +2502,10 @@ export class UserOutlineDO extends DurableObject<Env> {
   // transaction as the edit, until R2 acknowledges a fresh recovery window.
   private markImages(text: string, seq: number) {
     for (const match of imageTokens(text)) {
+      // Timeline-free edits can arrive while R2 deletion is awaiting I/O.
+      // Roll back the whole edit rather than acknowledging a broken reference.
+      if (this.deletingImages.has(match[2]!))
+        throw new Error("Image deletion in progress");
       this.sql.exec(
         "INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
         `image:${match[2]}`,
@@ -2525,6 +2530,7 @@ export class UserOutlineDO extends DurableObject<Env> {
     return {
       liveNames: names,
       seen,
+      deleting: this.deletingImages,
       acknowledge: () => {
         // Preserve writes that landed while R2 was saving the ledger.
         if (seen.size)

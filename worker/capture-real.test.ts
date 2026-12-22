@@ -2274,6 +2274,9 @@ test("retained shards stay inert until authenticated account erasure, without af
   const changed = await readFile("public/favicon-32.png");
   expect((await upload(changed, uploadId)).status).toBe(409);
   const usage = await mf.dispatchFetch(endpoint, { headers });
+  expect(
+    (await mf.dispatchFetch(`${endpoint}/`, { headers: { cookie } })).status,
+  ).toBe(412);
   expect(await usage.json()).toMatchObject({
     live: png.byteLength,
     retained: 0,

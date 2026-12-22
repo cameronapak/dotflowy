@@ -17,6 +17,7 @@ const DAY = 86_400_000;
 const namePattern = new RegExp(`^${IMAGE_NAME}$`);
 const Ledger = Schema.Struct({
   removed: Schema.Record(Schema.String, Schema.Number),
+  renewed: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   recent: Schema.Array(
     Schema.Struct({ at: Schema.Number, size: Schema.Number }),
   ),
@@ -65,6 +66,7 @@ export async function manageImages(
   references: () => {
     liveNames: Set<string>;
     seen: Set<string>;
+    deleting: Set<string>;
     acknowledge: () => void;
   },
   action: Exclude<ImageAction, { kind: "restore" }>,
@@ -95,7 +97,8 @@ export async function manageImages(
     action.kind === "upload"
       ? files.find((file) => file.customMetadata?.attempt === action.attemptId)
       : undefined;
-  const { liveNames, seen, acknowledge } = references();
+  const { liveNames, seen, deleting, acknowledge } = references();
+  const renewed: Record<string, number> = {};
   const removed: Record<string, number> = {};
   const expired: string[] = [];
   let live = 0,
@@ -104,7 +107,14 @@ export async function manageImages(
   for (const file of files) {
     const name = file.key.slice(prefix.length);
     // Reserve space while the browser commits the ordinary text edit.
-    if (liveNames.has(name) || now - file.uploaded.getTime() < 60_000) {
+    const retryAt = state.renewed?.[name];
+    if (retryAt !== undefined && retryAt > now - 60_000)
+      renewed[name] = retryAt;
+    if (
+      liveNames.has(name) ||
+      renewed[name] !== undefined ||
+      now - file.uploaded.getTime() < 60_000
+    ) {
       live += file.size;
       continue;
     }
@@ -122,8 +132,15 @@ export async function manageImages(
   }
   if (action.kind === "purge" && !expired.length)
     return { error: "This image is in use or already deleted.", status: 409 };
-  for (let i = 0; i < expired.length; i += 1000)
-    await bucket.delete(expired.slice(i, i + 1000));
+  if (expired.length) {
+    for (const key of expired) deleting.add(key.slice(prefix.length));
+    try {
+      for (let i = 0; i < expired.length; i += 1000)
+        await bucket.delete(expired.slice(i, i + 1000));
+    } finally {
+      deleting.clear();
+    }
+  }
   const result = { limit, live, retained, removed: trash };
   let metadata;
   if (action.kind === "upload") {
@@ -136,10 +153,13 @@ export async function manageImages(
           error: "This upload ID was already used for a different image.",
           status: 409,
         };
-      return {
-        name: prior.key.slice(prefix.length),
-        warning: live >= limit * 0.8,
-      };
+      const name = prior.key.slice(prefix.length);
+      if (removed[name] !== undefined) live += prior.size;
+      delete removed[name];
+      renewed[name] = now;
+      await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
+      acknowledge();
+      return { name, warning: live >= limit * 0.8 };
     }
     metadata = { attempt: action.attemptId, fingerprint };
     const refusal = uploadRefusal(result, size, recent);
@@ -147,7 +167,7 @@ export async function manageImages(
     recent.push({ at: now, size });
   }
   if (object || action.kind === "upload") {
-    await bucket.put(stateKey, JSON.stringify({ recent, removed }));
+    await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
     acknowledge();
   }
   if (action.kind !== "upload") return result;

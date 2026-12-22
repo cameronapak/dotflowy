@@ -320,8 +320,14 @@ function runUploads(scope: string, ctx: PluginContext) {
     }).pipe(
       Effect.catch((message) =>
         Effect.sync(() => {
-          discardUploads(scope);
-          toast.error(message);
+          // A mirror can disappear while its source still has waiting files.
+          const [item, ...waiting] = queues.get(scope) ?? [];
+          if (item)
+            publish(scope, [
+              { ...item, failure: { error: message } },
+              ...waiting,
+            ]);
+          else toast.error(message);
         }),
       ),
     ),

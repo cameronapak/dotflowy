@@ -28,6 +28,23 @@ async function outline(
       contents: `import { UserOutlineDO } from './worker/outline-do';
         import { readNodeHistory } from './worker/node-history';
         export class Fixture extends UserOutlineDO {
+          async imagesAt(action, now) {
+            const clock = Date.now;
+            Date.now = () => now;
+            try { return await this.images(action, 50) }
+            finally { Date.now = clock }
+          }
+          async raceExpiry(name, now, text) {
+            const bucket = this.env.IMAGES;
+            const remove = bucket.delete.bind(bucket);
+            let result;
+            bucket.delete = async keys => {
+              result = this.tryPatch([{id:'a',changes:{text}}]);
+              await remove(keys);
+            };
+            try { await this.writeBackup(name, now); return result }
+            finally { bucket.delete = remove }
+          }
           historyDeadline() { return this.ctx.storage.getAlarm() }
           expire() { return this.alarm() }
           historyPage(id, cursor, now = Date.now()) {
@@ -137,6 +154,15 @@ async function outline(
   // SAFETY: Miniflare doesn't infer the RPC methods of our bundled subclass.
   const stub = proxy as typeof proxy &
     DurableObjectStub<UserOutlineDO> & {
+      imagesAt(
+        action: Parameters<UserOutlineDO["images"]>[0],
+        now: number,
+      ): ReturnType<UserOutlineDO["images"]>;
+      raceExpiry(
+        name: string,
+        now: number,
+        text: string,
+      ): Promise<string | number>;
       historyDeadline(): Promise<number | null>;
       expire(): Promise<void>;
       historyPage(
@@ -227,24 +253,36 @@ test("a restored snapshot keeps the original image through expiry, then releases
   await stub.patchNodes([{ id: "a", changes: { text: "gone" } }]);
   await stub.writeBackup(name, start + 62 * day);
   expect(await bucket.head(key)).not.toBeNull();
-  await stub.writeBackup(name, start + 92 * day);
+  expect(await stub.raceExpiry(name, start + 92 * day, text)).toContain(
+    "Image deletion",
+  );
+  expect((await stub.getNodes()).find((n) => n.id === "a")?.text).toBe("gone");
   expect(await bucket.head(key)).toBeNull();
 });
 
 test("image recovery checks the original and Home limit under the purge queue", async () => {
   const { stub } = await outline();
-  const upload = await stub.images(
-    {
-      kind: "upload",
-      bytes: new ArrayBuffer(12),
-      extension: "png",
-      attemptId: crypto.randomUUID(),
-    },
-    50,
-  );
+  const attempt = {
+    kind: "upload" as const,
+    bytes: new ArrayBuffer(12),
+    extension: "png",
+    attemptId: crypto.randomUUID(),
+  };
+  const upload = await stub.images(attempt, 50);
   if (!upload || !("name" in upload) || !upload.name)
     throw new Error("Upload refused");
   const name = upload.name;
+  const later = Date.now() + 120_000;
+  expect(await stub.imagesAt({ kind: "usage" }, later)).toMatchObject({
+    retained: 12,
+  });
+  expect(await stub.imagesAt(attempt, later)).toMatchObject({ name });
+  expect(
+    await stub.imagesAt({ kind: "purge", name }, later + 1000),
+  ).toMatchObject({ status: 409 });
+  expect(await stub.imagesAt({ kind: "usage" }, later + 61_000)).toMatchObject({
+    retained: 12,
+  });
   const restore = (nodeLimit: number) =>
     stub.images({ kind: "restore", name, nodeLimit }, 50);
   expect(await restore(2)).toMatchObject({ status: 403 });
