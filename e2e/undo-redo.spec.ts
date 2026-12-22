@@ -296,7 +296,7 @@ for (const timing of ["before", "after"]) {
     );
     await page.keyboard.type("B");
     await expect(
-      page.getByText("Couldn’t save your changes", { exact: true }),
+      page.getByText("Couldn’t sync your changes", { exact: true }),
     ).toBeVisible();
     if (timing === "before") server.sendSnapshot(peer);
     await expect(page.locator('li[data-node-id="alpha-1"]')).toHaveCount(0);

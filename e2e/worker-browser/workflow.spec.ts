@@ -877,9 +877,10 @@ test("an installed app prepares offline access once and respects turning it off"
   await context.setOffline(true);
   // iOS can still report a network when the origin is unreachable. A fast
   // failed check should put the notice above the rows on their first paint.
-  // Hold the page's timers so the real worker can answer even on slow CI.
-  await offline.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  await offline.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+  // Hold timers so the real worker can answer even on slow CI. The clock
+  // also controls Settings, including its session check on the next reload.
+  await context.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await context.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
   await offline.addInitScript(() => {
     Object.defineProperty(navigator, "onLine", { value: true });
     const observer = new MutationObserver(() => {
@@ -901,6 +902,7 @@ test("an installed app prepares offline access once and respects turning it off"
     ),
   ).toBe(0);
   await offline.close();
+  await context.clock.resume();
   await context.setOffline(false);
   await context.unroute(`${origin}/`);
   await trust.click();
