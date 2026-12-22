@@ -162,6 +162,43 @@ async function openRecoveryReady(page: Page) {
     .toBe(true);
 }
 
+test("a refresh interrupted after an offline save keeps its confirmation", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("dotflowy:local-text", "on"),
+  );
+  const nodes = STANDARD_TREE.map((node) => createNode(node));
+  const server = await seedOutline(page, nodes, { timeline });
+  await page.route("**/api/nodes", (route) =>
+    route.fulfill({ json: { timeline, seq: 0, nodes } }),
+  );
+  await openRecoveryReady(page);
+  // A snapshot refresh can still be in flight when the network drops.
+  let interrupt!: () => void;
+  const held = new Promise<void>((resolve) => {
+    interrupt = resolve;
+  });
+  await page.route("**/api/nodes", async (route) => {
+    await held;
+    await route.abort("internetdisconnected");
+  });
+  const refresh = page.waitForRequest("**/api/nodes");
+  server.sendSnapshot();
+  const request = await refresh;
+  await context.setOffline(true);
+  await caretAtEnd(page, "alpha");
+  await page.keyboard.insertText(" offline");
+  await expect(offlineStatus(page)).toContainText("Saved on this device");
+  const failed = page.waitForEvent("requestfailed", (r) => r === request);
+  interrupt();
+  await failed;
+  await text(page, "bravo").click();
+  await expect(offlineStatus(page)).toContainText("Saved on this device");
+  await expect(page.getByText("Couldn’t sync this device")).toBeHidden();
+});
+
 test("typing survives an offline indent that finishes late and reconnects as one creation", async ({
   page,
   context,

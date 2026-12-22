@@ -665,6 +665,15 @@ function startSync(
         Effect.catch((error) =>
           Effect.sync(() => {
             if (stopped || opening !== open) return;
+            // A refresh can outlive the connection and finish after a local
+            // save. Losing the network doesn't invalidate that confirmation.
+            if (
+              active?.timeline &&
+              (disconnected || !navigator.onLine) &&
+              (error._tag === "NodesTransportError" ||
+                error._tag === "NodesTimeoutError")
+            )
+              return showOfflineStatus();
             setOfflineStatus(null);
             if (
               (error._tag === "NodesResponseError" &&
