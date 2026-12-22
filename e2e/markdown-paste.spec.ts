@@ -62,7 +62,7 @@ const one: SeedNode[] = [
   { id: "n", parentId: null, prevSiblingId: null, text: "" },
 ];
 
-test("a multi-line paste becomes a tree, not one mashed line", async ({
+test("a multi-line paste builds a tree that one Undo removes", async ({
   page,
 }) => {
   await load(page, one);
@@ -72,6 +72,9 @@ test("a multi-line paste becomes a tree, not one mashed line", async ({
   await expect
     .poll(() => rows(page))
     .toEqual(["0:alpha", "1:bravo", "2:charlie", "0:delta"]);
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => rows(page)).toEqual(["0:"]);
 });
 
 test("task markers land as real checkboxes", async ({ page }) => {
@@ -100,16 +103,6 @@ test("head stays, tail welds onto the last inserted node, caret at the seam", as
   // The caret sits at the seam -- typing lands between "two" and "END".
   await page.keyboard.type("X");
   await expect.poll(() => rows(page)).toEqual(["0:keepone", "1:twoXEND"]);
-});
-
-test("one Cmd+Z removes the whole paste", async ({ page }) => {
-  await load(page, one);
-  await caretAt(page, "n", 0);
-  await pasteInto(text(page, "n"), "alpha\n  bravo\n    charlie\ndelta");
-  await expect.poll(() => rows(page)).toHaveLength(4);
-
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(() => rows(page)).toEqual(["0:"]);
 });
 
 test("sliced paste batches notifications, restores exact rows, and rolls back a failed paste", async ({
@@ -211,38 +204,33 @@ test("a single-line paste is untouched (the links plugin still wraps a URL)", as
   await expect.poll(() => rows(page)).toHaveLength(1);
 });
 
-// With hide-completed on, pasted `- [x]` lines arrive hidden -- exactly what
-// as-if-typed prescribes (completing a bullet hides it today). The paste must
-// not clear the transform; it discloses instead, because a paste that changes
-// nothing on screen is the one silent outcome.
-test("bullets hidden by hide-completed still land, and say so", async ({
+test("hide-completed: disclose hidden inserts or focus the last visible insert", async ({
   page,
 }) => {
   await page.addInitScript(() =>
     window.localStorage.setItem("dotflowy:show-completed", "false"),
   );
-  await load(page, one);
+  await load(page, [
+    ...one,
+    { id: "next", parentId: null, prevSiblingId: "n", text: "" },
+  ]);
+
+  // The first line edits the anchor; the only new bullet is hidden.
   await caretAt(page, "n", 0);
   await pasteInto(text(page, "n"), "alpha\n- [x] done");
-
-  await expect.poll(() => rows(page)).toEqual(["0:alpha"]);
+  await expect.poll(() => rows(page)).toEqual(["0:alpha", "0:"]);
   await expect(page.getByText("hidden by the current view")).toBeVisible();
-});
-
-test("focus falls back to the last VISIBLE inserted bullet", async ({
-  page,
-}) => {
-  await page.addInitScript(() =>
-    window.localStorage.setItem("dotflowy:show-completed", "false"),
-  );
-  await load(page, one);
-  await caretAt(page, "n", 0);
-  await pasteInto(text(page, "n"), "alpha\nbravo\n- [x] done");
 
   // The seam ("done") is hidden, so the caret walks back to "bravo".
-  await expect.poll(() => rows(page)).toEqual(["0:alpha", "0:bravo"]);
+  await caretAt(page, "next", 0);
+  await pasteInto(text(page, "next"), "alpha\nbravo\n- [x] done");
+  await expect
+    .poll(() => rows(page))
+    .toEqual(["0:alpha", "0:alpha", "0:bravo"]);
   await page.keyboard.type("!");
-  await expect.poll(() => rows(page)).toEqual(["0:alpha", "0:bravo!"]);
+  await expect
+    .poll(() => rows(page))
+    .toEqual(["0:alpha", "0:alpha", "0:bravo!"]);
 });
 
 test("remaining roots become the title's prepended children", async ({
