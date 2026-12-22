@@ -2,29 +2,17 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   applyFilter,
+  FILTER_TREE,
   filterPill,
   findInput,
   openSeededOutline,
   seedOutline,
-  type SeedNode,
 } from "./fixtures";
 
 // Saved filter queries in Find: the applied
 // filter's pill pins the current `?q=` string to a synced side-collection.
 // Find lists saved filters (the desktop rail's Saved section, the phone list),
 // where a row fills Find, the pencil renames inline, and the X deletes.
-
-const TREE: SeedNode[] = [
-  {
-    id: "milk",
-    parentId: null,
-    prevSiblingId: null,
-    text: "Buy milk #work",
-    isTask: true,
-  },
-  { id: "mom", parentId: null, prevSiblingId: "milk", text: "Call mom" },
-  { id: "ship", parentId: null, prevSiblingId: "mom", text: "Ship it #work" },
-];
 
 const row = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"]`);
@@ -34,7 +22,7 @@ const saved = (page: Page) =>
   });
 
 async function load(page: Page) {
-  await seedOutline(page, TREE);
+  await seedOutline(page, FILTER_TREE);
   await openSeededOutline(page, { anchorId: "milk" });
 }
 

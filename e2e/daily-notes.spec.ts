@@ -384,24 +384,31 @@ test("an existing Daily container shows its lock on first load, before any zoom"
   await expect(container.locator(".protection-indicator")).toBeVisible();
 });
 
-test("blanking the protected Daily container restores its name and explains on blur", async ({
-  page,
-}) => {
+async function createDailyContainer(page: Page) {
   await load(page);
-
   await todayButton(page).click();
   await expect(page).toHaveURL(/\/[^/]+$/);
   await goHome(page);
 
-  // The container's id is a UUID; capture it so we can target the row even
-  // while its text is momentarily empty.
+  // Keep targeting the same row even while its text is empty.
   const containerId = await rowWithText(page, "Daily").evaluate(
     (el) => el.closest("li[data-node-id]")?.getAttribute("data-node-id") ?? "",
   );
   expect(containerId).not.toBe("");
-  const containerText = page.locator(
-    `li[data-node-id="${containerId}"] > .outline-row .node-text`,
-  );
+  const li = page.locator(`li[data-node-id="${containerId}"]`);
+  const containerRow = li.locator(":scope > .outline-row");
+  return {
+    containerId,
+    li,
+    containerRow,
+    containerText: containerRow.locator(".node-text"),
+  };
+}
+
+test("blanking the protected Daily container restores its name and explains on blur", async ({
+  page,
+}) => {
+  const { containerText } = await createDailyContainer(page);
 
   // Select the whole word and delete it through the real input path (selecting
   // the contents directly -- arrow/select-all keys are unreliable in macOS
@@ -436,22 +443,11 @@ test("Enter at the start of the protected Daily container never blanks it", asyn
   // visibly blanked until its row blurred and the heal fired. The insert-above
   // arm writes nothing to it at all. A noncollapsed selection starting at zero
   // would blank the original node instead and must respect its protection.
-  await load(page);
-
-  await todayButton(page).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
-
-  // The container's id is a UUID; capture it so the row can be targeted by id
-  // rather than by the text this test is asserting about.
-  const containerId = await rowWithText(page, "Daily").evaluate(
-    (el) => el.closest("li[data-node-id]")?.getAttribute("data-node-id") ?? "",
-  );
-  expect(containerId).not.toBe("");
-  const containerRow = page.locator(`li[data-node-id="${containerId}"]`);
-  const containerText = page.locator(
-    `li[data-node-id="${containerId}"] > .outline-row .node-text`,
-  );
+  const {
+    containerId,
+    li: containerRow,
+    containerText,
+  } = await createDailyContainer(page);
 
   await caretAtStart(containerText);
   await page.keyboard.press("Enter");
@@ -495,22 +491,10 @@ test("Enter at the start of the protected Daily container never blanks it", asyn
 test("the protected Daily container can't be turned into a to-do", async ({
   page,
 }) => {
-  await load(page);
-
-  await todayButton(page).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
-
-  const containerId = await rowWithText(page, "Daily").evaluate(
-    (el) => el.closest("li[data-node-id]")?.getAttribute("data-node-id") ?? "",
-  );
-  expect(containerId).not.toBe("");
-  const containerRow = page.locator(
-    `li[data-node-id="${containerId}"] > .outline-row`,
-  );
+  const { containerRow, containerText } = await createDailyContainer(page);
 
   // Run /todo on the container (the conversion the daily plugin forbids).
-  await containerRow.locator(".node-text").click();
+  await containerText.click();
   await page.keyboard.type(" /todo");
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.getByRole("option", { name: /Turn into a To-do/i }).click();
@@ -523,20 +507,7 @@ test("the protected Daily container can't be turned into a to-do", async ({
 });
 
 test("the protected Daily container can't be completed", async ({ page }) => {
-  await load(page);
-
-  await todayButton(page).click();
-  await expect(page).toHaveURL(/\/[^/]+$/);
-  await goHome(page);
-
-  const containerId = await rowWithText(page, "Daily").evaluate(
-    (el) => el.closest("li[data-node-id]")?.getAttribute("data-node-id") ?? "",
-  );
-  expect(containerId).not.toBe("");
-  const containerRow = page.locator(
-    `li[data-node-id="${containerId}"] > .outline-row`,
-  );
-  const containerText = containerRow.locator(".node-text");
+  const { containerRow, containerText } = await createDailyContainer(page);
 
   // Mod+Enter (the completion hotkey, Seam D) on the container: completing it
   // would strike through every day note under it, so the daily plugin forbids

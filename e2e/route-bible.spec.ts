@@ -4,6 +4,7 @@ import {
   openSeededOutline,
   placeCaret,
   seedOutline,
+  text,
   type SeedNode,
 } from "./fixtures";
 
@@ -13,9 +14,6 @@ import {
 // reference chips and a non-reference falls through to plain text. Unlike a rich
 // link the chip does NOT fold/reveal -- its text equals its source whether
 // focused or not.
-
-const text = (page: Page, id: string) =>
-  page.locator(`li[data-node-id="${id}"] > .outline-row .node-text`);
 
 // The chip is the `<dotflowy-widget>` atom carrying data-bible-ref.
 const chip = (page: Page, id: string) =>
@@ -46,6 +44,10 @@ async function load(page: Page, tree: SeedNode[]) {
   await openSeededOutline(page, { anchorId: tree[0]!.id });
 }
 
+function loadNote(page: Page, text: string) {
+  return load(page, [{ id: "n", parentId: null, prevSiblingId: null, text }]);
+}
+
 const opened = (page: Page) =>
   page.evaluate(() => {
     // SAFETY: load's init script populates this field before the app runs.
@@ -63,10 +65,6 @@ const activeNodeId = (page: Page) =>
         ?.closest<HTMLElement>("[data-node-id]")
         ?.getAttribute("data-node-id") ?? null,
   );
-
-async function caretAtSource(page: Page, id: string, target: number) {
-  await placeCaret(text(page, id), target);
-}
 
 const passagePopover = (page: Page) =>
   page.locator("[data-bible-passage-popover]");
@@ -149,9 +147,7 @@ test("verse, chapter and multiple references chip independently; non-references 
 test("clicking a chip opens its route.bible URL in a new tab", async ({
   page,
 }) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "1 Cor 13:4-7" },
-  ]);
+  await loadNote(page, "1 Cor 13:4-7");
 
   await chip(page, "n").click();
 
@@ -168,9 +164,7 @@ test("clicking a chip opens its route.bible URL in a new tab", async ({
 });
 
 test("holding a chip opens the passage editor", async ({ page }) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "1 Cor 13:4-7" },
-  ]);
+  await loadNote(page, "1 Cor 13:4-7");
 
   const box = await chip(page, "n").boundingBox();
   expect(box).not.toBeNull();
@@ -190,14 +184,7 @@ test("holding a chip opens the passage editor", async ({ page }) => {
 test("the passage editor rewrites a chip through parsed input", async ({
   page,
 }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "Read John 3:16 today",
-    },
-  ]);
+  await loadNote(page, "Read John 3:16 today");
 
   await chip(page, "n").click({ button: "right" });
   const input = page.getByRole("combobox", { name: "Passage" });
@@ -240,14 +227,7 @@ test("the passage editor rewrites a chip through parsed input", async ({
 });
 
 test("closing the passage editor refocuses the node", async ({ page }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "Read John 3:16 today",
-    },
-  ]);
+  await loadNote(page, "Read John 3:16 today");
 
   await chip(page, "n").click({ button: "right" });
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -258,14 +238,7 @@ test("closing the passage editor refocuses the node", async ({ page }) => {
 test("the passage autocomplete supports keyboard selection", async ({
   page,
 }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "Read John 3:16 today",
-    },
-  ]);
+  await loadNote(page, "Read John 3:16 today");
 
   await chip(page, "n").click({ button: "right" });
   const input = page.getByRole("combobox", { name: "Passage" });
@@ -276,16 +249,9 @@ test("the passage autocomplete supports keyboard selection", async ({
 });
 
 test("Space on a hovered chip opens the passage editor", async ({ page }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "See John 3:16 now",
-    },
-  ]);
+  await loadNote(page, "See John 3:16 now");
 
-  await caretAtSource(page, "n", 0);
+  await placeCaret(text(page, "n"), 0);
   const box = await chip(page, "n").boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
@@ -299,16 +265,9 @@ test("Space on a hovered chip opens the passage editor", async ({ page }) => {
 });
 
 test("Left/Right can select a chip and Enter opens it", async ({ page }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "See John 3:16 now",
-    },
-  ]);
+  await loadNote(page, "See John 3:16 now");
 
-  await caretAtSource(page, "n", "See ".length);
+  await placeCaret(text(page, "n"), "See ".length);
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => selectedBibleRef(page)).toBe("John 3:16");
   await expect(chip(page, "n")).toHaveAttribute("data-atom-selected", "true");
@@ -329,16 +288,9 @@ test("Left/Right can select a chip and Enter opens it", async ({ page }) => {
 test("Mod+Enter after a chip opens and focuses its route.bible URL", async ({
   page,
 }) => {
-  await load(page, [
-    {
-      id: "n",
-      parentId: null,
-      prevSiblingId: null,
-      text: "See John 3:16 now",
-    },
-  ]);
+  await loadNote(page, "See John 3:16 now");
 
-  await caretAtSource(page, "n", "See John 3:16".length);
+  await placeCaret(text(page, "n"), "See John 3:16".length);
   await page.keyboard.press("ControlOrMeta+Enter");
 
   expect(await opened(page)).toEqual([

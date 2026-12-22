@@ -714,3 +714,39 @@ export const STANDARD_TREE: SeedNode[] = [
     text: "Alpha two",
   },
 ];
+
+export const FILTER_TREE: SeedNode[] = [
+  {
+    id: "milk",
+    parentId: null,
+    prevSiblingId: null,
+    text: "Buy milk #work",
+    isTask: true,
+  },
+  { id: "mom", parentId: null, prevSiblingId: "milk", text: "Call mom" },
+  { id: "ship", parentId: null, prevSiblingId: "mom", text: "Ship it #work" },
+];
+
+// A move silently skips orphaned siblings. Check reachability independently
+// of the app's repair logic, including under nested parents.
+export function chainsAreClean(nodes: SeedNode[]): boolean {
+  const byParent = new Map<string | null, SeedNode[]>();
+  for (const n of nodes) {
+    if (!byParent.has(n.parentId)) byParent.set(n.parentId, []);
+    byParent.get(n.parentId)!.push(n);
+  }
+  for (const kids of byParent.values()) {
+    const byPrev = new Map<string | null, SeedNode>();
+    for (const k of kids) byPrev.set(k.prevSiblingId, k);
+    const reached = new Set<string>();
+    let cur: string | null = null;
+    for (let i = 0; i < kids.length + 1; i++) {
+      const next = byPrev.get(cur);
+      if (!next || reached.has(next.id)) break;
+      reached.add(next.id);
+      cur = next.id;
+    }
+    if (reached.size !== kids.length) return false;
+  }
+  return true;
+}

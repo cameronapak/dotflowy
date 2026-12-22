@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 import { NodesPostBody } from "../worker/wire";
 import {
+  chainsAreClean,
   openSeededOutline,
   placeCaret,
   seedOutline,
@@ -48,30 +49,6 @@ function captureNodesWrites(page: Page): NodesWrite[] {
 // Home/End/arrows are unreliable in macOS Chromium contentEditable).
 async function caretAtEnd(page: Page, id: string) {
   await placeCaret(text(page, id), "end");
-}
-
-// True iff every parent's children form one clean prevSiblingId linked list (the
-// invariant a move relies on). Same shape as sibling-chain-repair.spec.ts.
-function chainsAreClean(nodes: SeedNode[]): boolean {
-  const byParent = new Map<string | null, SeedNode[]>();
-  for (const n of nodes) {
-    if (!byParent.has(n.parentId)) byParent.set(n.parentId, []);
-    byParent.get(n.parentId)!.push(n);
-  }
-  for (const kids of byParent.values()) {
-    const byPrev = new Map<string | null, SeedNode>();
-    for (const k of kids) byPrev.set(k.prevSiblingId, k);
-    const reached = new Set<string>();
-    let cur: string | null = null;
-    for (let i = 0; i < kids.length + 1; i++) {
-      const next = byPrev.get(cur);
-      if (!next || reached.has(next.id)) break;
-      reached.add(next.id);
-      cur = next.id;
-    }
-    if (reached.size !== kids.length) return false;
-  }
-  return true;
 }
 
 /** Replay captured batch writes over the seed to get the persisted node set. */

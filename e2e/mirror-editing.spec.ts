@@ -24,19 +24,27 @@ import {
 // So a1/a2 each render TWICE: once under the real source A (document order first =
 // nth(0)) and once windowed under the mirror M (nth(1)). Text is space-free so
 // `toHaveText` (which normalizes whitespace) compares exactly.
-const MIRROR_TREE: SeedNode[] = [
+const ROOTS: SeedNode[] = [
   { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
   { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
+];
+const SOURCE_CHILDREN: SeedNode[] = [
   { id: "a1", parentId: "A", prevSiblingId: null, text: "childone" },
   { id: "a2", parentId: "A", prevSiblingId: "a1", text: "childtwo" },
-  {
-    id: "M",
-    parentId: "P",
-    prevSiblingId: null,
-    text: "placeholder",
-    mirrorOf: "A",
-  },
 ];
+const MIRROR: SeedNode = {
+  id: "M",
+  parentId: "P",
+  prevSiblingId: null,
+  text: "ph",
+  mirrorOf: "A",
+};
+const MIRROR_TREE: SeedNode[] = [
+  ...ROOTS,
+  ...SOURCE_CHILDREN,
+  { ...MIRROR, text: "placeholder" },
+];
+const SINGLE_CHILD_TREE: SeedNode[] = [...ROOTS, SOURCE_CHILDREN[0]!, MIRROR];
 
 const focused = (page: Page) => page.locator(".node-text:focus");
 
@@ -153,8 +161,7 @@ function watchChainErrors(page: Page): string[] {
 test("Enter-split inside a mirror splits the source and lands focus under the mirror", async ({
   page,
 }) => {
-  await seedOutline(page, MIRROR_TREE);
-  await openSeededOutline(page, { anchorId: "A" });
+  await load(page, MIRROR_TREE);
   await expect(text(page, "a1")).toHaveCount(2);
 
   // Split the WINDOWED copy of a1 (under M) at "child|one". The split edits the
@@ -332,20 +339,10 @@ test("Tab on a node whose PREV SIBLING is a mirror parents it into the SOURCE, n
 
   // X sits directly after the mirror M under P, so X's prev sibling IS the
   // mirror instance -- the exact trigger.
-  const tree: SeedNode[] = [
-    { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
-    { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
-    { id: "a1", parentId: "A", prevSiblingId: null, text: "childone" },
-    {
-      id: "M",
-      parentId: "P",
-      prevSiblingId: null,
-      text: "ph",
-      mirrorOf: "A",
-    },
+  await load(page, [
+    ...SINGLE_CHILD_TREE,
     { id: "X", parentId: "P", prevSiblingId: "M", text: "extranode" },
-  ];
-  await load(page, tree);
+  ]);
   await expect(page.locator('li[data-node-id="X"]')).toHaveCount(1);
 
   // Tab X. It must parent into A (M's source), NOT the instance id.
@@ -381,21 +378,11 @@ test("edge reparent (Cmd+Shift+Up) into a mirror UNCLE lands in the source, not 
 
   // Q's prev sibling is the mirror M; X is Q's FIRST child, so Cmd+Shift+Up on X
   // hits the edge and reparents into the uncle M -> its source A.
-  const tree: SeedNode[] = [
-    { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
-    { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
-    { id: "a1", parentId: "A", prevSiblingId: null, text: "childone" },
-    {
-      id: "M",
-      parentId: "P",
-      prevSiblingId: null,
-      text: "ph",
-      mirrorOf: "A",
-    },
+  await load(page, [
+    ...SINGLE_CHILD_TREE,
     { id: "Q", parentId: "P", prevSiblingId: "M", text: "queue" },
     { id: "X", parentId: "Q", prevSiblingId: null, text: "extranode" },
-  ];
-  await load(page, tree);
+  ]);
   await expect(page.locator('li[data-node-id="X"]')).toHaveCount(1);
 
   await text(page, "X").click();
@@ -426,21 +413,11 @@ test("multi-select Tab under a mirror indents the whole run into the source (ind
 
   // X, Y are a contiguous run under P whose prev sibling (the node before the
   // run) is the mirror M.
-  const tree: SeedNode[] = [
-    { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
-    { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
-    { id: "a1", parentId: "A", prevSiblingId: null, text: "childone" },
-    {
-      id: "M",
-      parentId: "P",
-      prevSiblingId: null,
-      text: "ph",
-      mirrorOf: "A",
-    },
+  await load(page, [
+    ...SINGLE_CHILD_TREE,
     { id: "X", parentId: "P", prevSiblingId: "M", text: "extraone" },
     { id: "Y", parentId: "P", prevSiblingId: "X", text: "extratwo" },
-  ];
-  await load(page, tree);
+  ]);
   await expect(page.locator('li[data-node-id="X"]')).toHaveCount(1);
   await expect(page.locator('li[data-node-id="Y"]')).toHaveCount(1);
 
@@ -495,19 +472,11 @@ test("Tab on a node whose prev sibling is a mirror OF ITSELF is a safe no-op (cy
   const chainErrors = watchChainErrors(page);
 
   // M mirrors X and sits directly before it, so X's prev sibling resolves to X.
-  const tree: SeedNode[] = [
-    { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
-    { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
-    {
-      id: "M",
-      parentId: "P",
-      prevSiblingId: null,
-      text: "ph",
-      mirrorOf: "X",
-    },
+  await load(page, [
+    ...ROOTS,
+    { ...MIRROR, mirrorOf: "X" },
     { id: "X", parentId: "P", prevSiblingId: "M", text: "targetnode" },
-  ];
-  await load(page, tree);
+  ]);
   await expect(page.locator('li[data-node-id="X"]')).toHaveCount(1);
 
   await text(page, "X").click();
@@ -702,21 +671,12 @@ test("dragging a windowed child inside a mirror reorders the SOURCE in every ins
   // grabbed a1 past every row puts it after a2/a3 -- no longer first -- which
   // survives the virtualizer's estimate-vs-measured geometry offset (the reason
   // a precise gap can't be aimed from a synthetic-pointer test).
-  const tree: SeedNode[] = [
-    { id: "A", parentId: null, prevSiblingId: null, text: "alphasource" },
-    { id: "P", parentId: null, prevSiblingId: "A", text: "project" },
-    { id: "a1", parentId: "A", prevSiblingId: null, text: "childone" },
-    { id: "a2", parentId: "A", prevSiblingId: "a1", text: "childtwo" },
+  await load(page, [
+    ...ROOTS,
+    ...SOURCE_CHILDREN,
     { id: "a3", parentId: "A", prevSiblingId: "a2", text: "childthree" },
-    {
-      id: "M",
-      parentId: "P",
-      prevSiblingId: null,
-      text: "ph",
-      mirrorOf: "A",
-    },
-  ];
-  await load(page, tree);
+    MIRROR,
+  ]);
   await expect(text(page, "a1")).toHaveCount(2);
   await expect
     .poll(() => nodeOrder(page))

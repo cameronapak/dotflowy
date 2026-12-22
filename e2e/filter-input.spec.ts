@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   applyFilter,
+  FILTER_TREE as TREE,
   filterPill,
   findInput,
   openSeededOutline,
@@ -14,23 +15,6 @@ import {
 // opens it on the current node, Shift+Enter or Show in outline writes `?q=`,
 // and a subheader pill keeps the applied query visible while you edit the live
 // outline. The pill reopens Find prefilled; its X clears the filter.
-
-const TREE: SeedNode[] = [
-  {
-    id: "milk",
-    parentId: null,
-    prevSiblingId: null,
-    text: "Buy milk #work",
-    isTask: true,
-  },
-  { id: "mom", parentId: null, prevSiblingId: "milk", text: "Call mom" },
-  {
-    id: "ship",
-    parentId: null,
-    prevSiblingId: "mom",
-    text: "Ship it #work",
-  },
-];
 
 const row = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"]`);

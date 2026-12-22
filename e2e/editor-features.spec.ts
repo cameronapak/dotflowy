@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { localDateKey } from "../src/data/date-links";
 import { placeCaret, seedOutline, type SeedNode } from "./fixtures";
@@ -12,12 +12,58 @@ const TREE: SeedNode[] = [
   },
 ];
 
+function mockNoSubscriptions(page: Page) {
+  return page.route("**/api/auth/subscription/list", (route) =>
+    route.fulfill({ json: [] }),
+  );
+}
+
+const isAccountPrefs = (url: URL) =>
+  url.pathname === "/api/kv" &&
+  url.searchParams.get("collection") === "account-prefs";
+
+function setRemoteFeaturesAndFocus(
+  page: Page,
+  features: ("bible" | "daily")[],
+  enabled: boolean,
+) {
+  return page.evaluate(
+    async ({ features, enabled }) => {
+      await fetch("/api/kv?collection=account-prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rows: features.map((feature) => {
+            const key = `editor-feature:${feature}`;
+            return { key, value: { key, enabled } };
+          }),
+        }),
+      });
+      window.dispatchEvent(new Event("focus"));
+    },
+    { features, enabled },
+  );
+}
+
+function recordNodeAndDailyIndexWrites(page: Page) {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() !== "GET" &&
+      (url.pathname === "/api/nodes" ||
+        (url.pathname === "/api/kv" &&
+          url.searchParams.get("collection") === "daily-index"))
+    )
+      writes.push(request.url());
+  });
+  return writes;
+}
+
 test("Cmd+K plugin settings stay reachable when disabled and share Settings preferences", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   await expect(
@@ -81,9 +127,7 @@ test("Cmd+K plugin settings stay reachable when disabled and share Settings pref
 test("feature switches default on and save independently across reloads", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/settings");
   await expect(
@@ -127,9 +171,7 @@ for (const enabled of [undefined, true, false]) {
               value: { key: "daily:day-stream", enabled },
             },
           ];
-    await page.route("**/api/auth/subscription/list", (route) =>
-      route.fulfill({ json: [] }),
-    );
+    await mockNoSubscriptions(page);
     await seedOutline(page, TREE, { kv: { "account-prefs": stored } });
     await page.goto("/settings#experiments");
     const stream = page.getByRole("switch", {
@@ -211,9 +253,7 @@ test("old stream links and calendar navigation stay single-day with a saved opt-
 test("Week start remains available while Daily is off and activates after migration", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let weekStart: "sunday" | "monday" = "monday";
   let release!: () => void;
@@ -224,19 +264,15 @@ test("Week start remains available while Daily is off and activates after migrat
   const seen = new Promise<void>((resolve) => {
     markSeen = resolve;
   });
-  await page.route(
-    (url) =>
-      url.pathname === "/api/kv" &&
-      url.searchParams.get("collection") === "account-prefs",
-    (route) =>
-      route.request().method() === "GET"
-        ? route.fulfill({
-            json: [
-              { key: "editor-feature:daily", enabled: false },
-              { key: "daily:week-start", weekStart },
-            ],
-          })
-        : route.fallback(),
+  await page.route(isAccountPrefs, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          json: [
+            { key: "editor-feature:daily", enabled: false },
+            { key: "daily:week-start", weekStart },
+          ],
+        })
+      : route.fallback(),
   );
   await page.route("**/api/daily/week-start", async (route) => {
     // SAFETY: this test intercepts only the app's schema-validated week-start
@@ -310,9 +346,7 @@ test("Week start remains available while Daily is off and activates after migrat
 test("disabled features leave source text intact in rows, titles, and quick-add", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE, {
     kv: {
       "account-prefs": [
@@ -380,9 +414,7 @@ test("disabled features leave source text intact in rows, titles, and quick-add"
 test("today waits for account preferences and creates nothing when Daily is off", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let release!: () => void;
   let intercepted!: () => void;
@@ -392,29 +424,14 @@ test("today waits for account preferences and creates nothing when Daily is off"
   const held = new Promise<void>((resolve) => {
     intercepted = resolve;
   });
-  await page.route(
-    (url) =>
-      url.pathname === "/api/kv" &&
-      url.searchParams.get("collection") === "account-prefs",
-    async (route) => {
-      intercepted();
-      await gate;
-      await route.fulfill({
-        json: [{ key: "editor-feature:daily", enabled: false }],
-      });
-    },
-  );
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (
-      request.method() !== "GET" &&
-      (url.pathname === "/api/nodes" ||
-        (url.pathname === "/api/kv" &&
-          url.searchParams.get("collection") === "daily-index"))
-    )
-      writes.push(request.url());
+  await page.route(isAccountPrefs, async (route) => {
+    intercepted();
+    await gate;
+    await route.fulfill({
+      json: [{ key: "editor-feature:daily", enabled: false }],
+    });
   });
+  const writes = recordNodeAndDailyIndexWrites(page);
   await page.goto("/today");
   await held;
   await expect(page).toHaveURL(/\/today$/);
@@ -433,9 +450,7 @@ test("today waits for account preferences and creates nothing when Daily is off"
 test("focus refresh changes decoration in place and preserves local text and caret", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/reflection");
   const title = page.locator(".zoomed-title-text");
@@ -445,22 +460,7 @@ test("focus refresh changes decoration in place and preserves local text and car
   await expect(title.locator("[data-date-link]")).toHaveCount(1);
   await placeCaret(title, "start");
   await page.keyboard.type("X");
-  const setRemote = async (enabled: boolean) => {
-    await page.evaluate(async (on) => {
-      await fetch("/api/kv?collection=account-prefs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          rows: ["bible", "daily"].map((feature) => ({
-            key: `editor-feature:${feature}`,
-            value: { key: `editor-feature:${feature}`, enabled: on },
-          })),
-        }),
-      });
-      window.dispatchEvent(new Event("focus"));
-    }, enabled);
-  };
-  await setRemote(false);
+  await setRemoteFeaturesAndFocus(page, ["bible", "daily"], false);
   await expect(title).toHaveText("XRead John 3:16 and [[2030-04-12]]");
   await expect(title.locator("[data-bible-ref], [data-date-link]")).toHaveCount(
     0,
@@ -483,7 +483,7 @@ test("focus refresh changes decoration in place and preserves local text and car
   await expect(
     page.getByRole("button", { name: "Today's daily note" }),
   ).toHaveCount(0);
-  await setRemote(true);
+  await setRemoteFeaturesAndFocus(page, ["bible", "daily"], true);
   await expect(title.locator("[data-bible-ref]")).toHaveCount(1);
   await expect(title.locator("[data-date-link]")).toHaveCount(1);
   await expect(
@@ -491,16 +491,14 @@ test("focus refresh changes decoration in place and preserves local text and car
   ).toBeVisible();
   await title.fill("[[today");
   await expect(page.getByRole("listbox")).toBeVisible();
-  await setRemote(false);
+  await setRemoteFeaturesAndFocus(page, ["bible", "daily"], false);
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });
 
 test("remote Bible disable dismisses an open passage editor without changing the note", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   const row = page.locator('li[data-node-id="reflection"] .node-text');
@@ -511,21 +509,7 @@ test("remote Bible disable dismisses an open passage editor without changing the
   await expect(dialog).toBeVisible();
   await dialog.getByRole("combobox", { name: "Passage" }).fill("Romans 8:1");
   for (const enabled of [false, true]) {
-    await page.evaluate(async (on) => {
-      await fetch("/api/kv?collection=account-prefs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          rows: [
-            {
-              key: "editor-feature:bible",
-              value: { key: "editor-feature:bible", enabled: on },
-            },
-          ],
-        }),
-      });
-      window.dispatchEvent(new Event("focus"));
-    }, enabled);
+    await setRemoteFeaturesAndFocus(page, ["bible"], enabled);
     await expect(chip).toHaveCount(enabled ? 1 : 0);
     await expect(dialog).toHaveCount(0);
     await expect(row).toContainText("John 3:16");
@@ -537,9 +521,7 @@ test("remote Bible disable dismisses an open passage editor without changing the
 test("Daily off removes daily slash commands, date suggestions, and command-center navigation", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE, {
     kv: {
       "account-prefs": [
@@ -588,18 +570,12 @@ test("Daily off removes daily slash commands, date suggestions, and command-cent
 test("a failed save restores the previous switch and does not change the other feature", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
-  await page.route(
-    (url) =>
-      url.pathname === "/api/kv" &&
-      url.searchParams.get("collection") === "account-prefs",
-    (route) =>
-      route.request().method() === "POST"
-        ? route.fulfill({ status: 400, json: { error: "Rejected save" } })
-        : route.fallback(),
+  await page.route(isAccountPrefs, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 400, json: { error: "Rejected save" } })
+      : route.fallback(),
   );
   await page.goto("/settings");
   const bible = page.getByRole("switch", { name: "Bible references" });
@@ -626,21 +602,15 @@ test("malformed preferences keep switches unavailable until a successful retry",
   await page.route("**/api/keys", (route) =>
     route.fulfill({ json: { keys: [] } }),
   );
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let invalid = true;
-  await page.route(
-    (url) =>
-      url.pathname === "/api/kv" &&
-      url.searchParams.get("collection") === "account-prefs",
-    (route) =>
-      route.fulfill({
-        json: [
-          { key: "editor-feature:daily", enabled: invalid ? "false" : false },
-        ],
-      }),
+  await page.route(isAccountPrefs, (route) =>
+    route.fulfill({
+      json: [
+        { key: "editor-feature:daily", enabled: invalid ? "false" : false },
+      ],
+    }),
   );
   await page.goto("/settings");
   const daily = page.getByRole("switch", { name: "Daily notes" });
@@ -665,25 +635,18 @@ test("malformed preferences keep switches unavailable until a successful retry",
 test("quick-add waits for preferences before choosing a default destination", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(
-    (url) =>
-      url.pathname === "/api/kv" &&
-      url.searchParams.get("collection") === "account-prefs",
-    async (route) => {
-      await gate;
-      await route.fulfill({
-        json: [{ key: "editor-feature:daily", enabled: false }],
-      });
-    },
-  );
+  await page.route(isAccountPrefs, async (route) => {
+    await gate;
+    await route.fulfill({
+      json: [{ key: "editor-feature:daily", enabled: false }],
+    });
+  });
   await page.goto("/");
   await expect(
     page.locator('li[data-node-id="reflection"] .node-text'),
@@ -716,9 +679,7 @@ test("quick-add waits for preferences before choosing a default destination", as
 test("Daily off preserves every scaffold deletion guard and existing note access", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   const scaffold = [
     { id: "container", parentId: null, prevSiblingId: null, text: "Daily" },
     { id: "year", parentId: "container", prevSiblingId: null, text: "2026" },
@@ -779,9 +740,7 @@ test("Daily off preserves every scaffold deletion guard and existing note access
 test("a focus change updates an untouched quick-add destination without creating notes", async ({
   page,
 }) => {
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
+  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   await expect(
@@ -790,32 +749,8 @@ test("a focus change updates an untouched quick-add destination without creating
   await page.keyboard.press("q");
   const destination = page.locator("[data-quick-add-dest]");
   await expect(destination).toHaveAttribute("data-quick-add-dest", "Today");
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (
-      request.method() !== "GET" &&
-      (url.pathname === "/api/nodes" ||
-        (url.pathname === "/api/kv" &&
-          url.searchParams.get("collection") === "daily-index"))
-    )
-      writes.push(request.url());
-  });
-  await page.evaluate(async () => {
-    await fetch("/api/kv?collection=account-prefs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        rows: [
-          {
-            key: "editor-feature:daily",
-            value: { key: "editor-feature:daily", enabled: false },
-          },
-        ],
-      }),
-    });
-    window.dispatchEvent(new Event("focus"));
-  });
+  const writes = recordNodeAndDailyIndexWrites(page);
+  await setRemoteFeaturesAndFocus(page, ["daily"], false);
   await expect(destination).toHaveAttribute("data-quick-add-dest", "Top level");
   expect(writes).toEqual([]);
   const saved = page.waitForRequest(
@@ -836,9 +771,7 @@ for (const surface of ["Move", "Quick add"] as const) {
   test(`${surface} refreshes Daily aliases without losing access to ordinary note titles`, async ({
     page,
   }) => {
-    await page.route("**/api/auth/subscription/list", (route) =>
-      route.fulfill({ json: [] }),
-    );
+    await mockNoSubscriptions(page);
     const key = localDateKey();
     await seedOutline(
       page,
@@ -874,21 +807,7 @@ for (const surface of ["Move", "Quick add"] as const) {
     await query.fill("today");
     const note = page.getByRole("option", { name: /Planning record/ });
     await expect(note).toBeVisible();
-    await page.evaluate(async () => {
-      await fetch("/api/kv?collection=account-prefs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          rows: [
-            {
-              key: "editor-feature:daily",
-              value: { key: "editor-feature:daily", enabled: false },
-            },
-          ],
-        }),
-      });
-      window.dispatchEvent(new Event("focus"));
-    });
+    await setRemoteFeaturesAndFocus(page, ["daily"], false);
     await expect(note).toHaveCount(0);
     await query.fill("Planning record");
     await expect(note).toBeVisible();
