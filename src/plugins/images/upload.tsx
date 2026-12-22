@@ -282,6 +282,13 @@ function runUploads(scope: string, ctx: PluginContext) {
             toast("Quick add closed. Recover the image in Settings → Data.");
           return;
         }
+        if (!ctx.draftScope && !getTreeIndex().byId.has(scope)) {
+          discardUploads(scope);
+          toast.error(
+            "Bullet deleted. Uploads stopped. Check Settings → Data for uploaded images.",
+          );
+          return;
+        }
         if (result._tag === "Failure") {
           publish(scope, [
             { ...item, failure: result.failure },

@@ -96,6 +96,19 @@ test("the mirror image picker follows current source text but not a replacement 
     page.locator("[data-sonner-toast]", { hasText: "bullet changed" }),
   ).toBeVisible();
   expect(sends).toBe(1);
+
+  // The detached mirror is now a standalone bullet. If it disappears during
+  // upload, no queue UI remains to explain where the original went.
+  const third = await picker();
+  await page.route("**/api/images", async (route) => {
+    await server.injectExternalChange([{ op: "delete", key: "M" }]);
+    await expect(text(page, "M")).toHaveCount(0);
+    await route.fallback();
+  });
+  await third.setFiles("public/favicon-16.png");
+  await expect(
+    page.locator("[data-sonner-toast]", { hasText: "Settings → Data" }),
+  ).toBeVisible();
 });
 
 test("a mirror windows its source's text and children", async ({ page }) => {

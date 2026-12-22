@@ -110,15 +110,17 @@ export async function manageImages(
     const retryAt = state.renewed?.[name];
     if (retryAt !== undefined && retryAt > now - 60_000)
       renewed[name] = retryAt;
-    if (
-      liveNames.has(name) ||
-      renewed[name] !== undefined ||
-      now - file.uploaded.getTime() < 60_000
-    ) {
+    if (liveNames.has(name) || now - file.uploaded.getTime() < 60_000) {
       live += file.size;
       continue;
     }
     const since = seen.has(name) ? now : (state.removed[name] ?? now);
+    // A retry reserves the file, but only an actual attachment resets its age.
+    if (renewed[name] !== undefined) {
+      removed[name] = since;
+      live += file.size;
+      continue;
+    }
     if (
       (action.kind === "purge" && action.name === name) ||
       (action.kind === "sweep" && now - since >= 30 * DAY)
@@ -154,8 +156,8 @@ export async function manageImages(
           status: 409,
         };
       const name = prior.key.slice(prefix.length);
-      if (removed[name] !== undefined) live += prior.size;
-      delete removed[name];
+      if (removed[name] !== undefined && renewed[name] === undefined)
+        live += prior.size;
       renewed[name] = now;
       await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
       acknowledge();

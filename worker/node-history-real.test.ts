@@ -276,12 +276,19 @@ test("image recovery checks the original and Home limit under the purge queue", 
   expect(await stub.imagesAt({ kind: "usage" }, later)).toMatchObject({
     retained: 12,
   });
-  expect(await stub.imagesAt(attempt, later)).toMatchObject({ name });
+  const retryAt = later + 29 * 86_400_000;
+  expect(await stub.imagesAt(attempt, retryAt)).toMatchObject({ name });
   expect(
-    await stub.imagesAt({ kind: "purge", name }, later + 1000),
+    await stub.imagesAt({ kind: "purge", name }, retryAt + 1000),
   ).toMatchObject({ status: 409 });
-  expect(await stub.imagesAt({ kind: "usage" }, later + 61_000)).toMatchObject({
+  expect(await stub.imagesAt({ kind: "usage" }, retryAt + 2000)).toMatchObject({
+    retained: 0,
+  });
+  expect(
+    await stub.imagesAt({ kind: "usage" }, retryAt + 61_000),
+  ).toMatchObject({
     retained: 12,
+    removed: [{ name, since: later }],
   });
   const restore = (nodeLimit: number) =>
     stub.images({ kind: "restore", name, nodeLimit }, 50);
