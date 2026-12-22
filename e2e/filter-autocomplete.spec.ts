@@ -127,6 +127,7 @@ test("Find prioritizes used sources and quotes custom app names", async ({
 test("Command K filters lead to app, service, type, link and domain searches", async ({
   page,
 }) => {
+  await page.clock.install();
   await seedOutline(
     page,
     [
@@ -177,8 +178,13 @@ test("Command K filters lead to app, service, type, link and domain searches", a
     .getByRole("group", { name: "Source link", exact: true })
     .getByRole("button", { name: "Yes" })
     .click();
+  // Type the first letter before the filter's next paint can move the caret.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   await button("Link domain").click();
-  await find.pressSequentially("example.com");
+  await find.pressSequentially("e");
+  await page.clock.runFor(16);
+  await page.clock.resume();
+  await find.pressSequentially("xample.com");
   await expect(find).toHaveValue(
     "Invoice from:muse source:gmail is:agent has:source-link site:example.com",
   );

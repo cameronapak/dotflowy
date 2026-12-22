@@ -362,6 +362,8 @@ test.describe("day navigation on touch", () => {
       await seated();
 
       await dismissKeyboard(page);
+      // A tap can scroll the pill into the still-collapsed, 1px week strip.
+      await expect(pill(page, PREV)).toBeInViewport({ ratio: 1 });
       await pill(page, PREV).tap();
       await expect(section(page, PREV, "title")).toBeInViewport();
       await controller.injectExternalChange([
@@ -488,6 +490,7 @@ test.describe("day navigation on touch", () => {
         .toBe("Entry 79 appended");
       await last.evaluate((el) => el.blur());
       await dismissKeyboard(page);
+      await expect(pill(page, PREV)).toBeInViewport({ ratio: 1 });
       await pill(page, PREV).tap();
       await expect(page).toHaveURL(/day=2030-06-11/);
       // The node snapshot can beat daily-index on a cold direct focus=last

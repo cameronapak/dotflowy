@@ -541,8 +541,11 @@ function SwitcherDialog({
     if (mobile && /(?:^|\s)-?(?:#|[a-z]+:)$/i.test(next)) setFiltersOpen(false);
     changeQuery(next);
     requestAnimationFrame(() => {
-      inputRef.current?.focus({ preventScroll: true });
-      inputRef.current?.setSelectionRange(next.length, next.length);
+      const input = inputRef.current;
+      // Typing can overtake this frame. Don't move behind the new letters.
+      if (input?.value !== next) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(next.length, next.length);
     });
   }
 
