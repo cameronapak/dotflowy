@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 
@@ -12,16 +12,8 @@ import {
   type NodeHistoryPage,
 } from "./node-history";
 
-let mf: Miniflare;
-afterEach(async () => {
-  await mf.dispose();
-});
-
-async function outline(
-  enrollment?: "account" | "owner" | "other" | "mismatch",
-) {
-  const userId = crypto.randomUUID();
-  const name = enrollment === "owner" ? "default" : userId;
+let fixtureSource: string;
+beforeAll(async () => {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -95,6 +87,19 @@ async function outline(
     external: ["cloudflare:*", "node:*"],
     target: "es2022",
   });
+  fixtureSource = outputFiles[0]!.text;
+});
+
+let mf: Miniflare;
+afterEach(async () => {
+  await mf.dispose();
+});
+
+async function outline(
+  enrollment?: "account" | "owner" | "other" | "mismatch",
+) {
+  const userId = crypto.randomUUID();
+  const name = enrollment === "owner" ? "default" : userId;
   const env = {
     USER_OUTLINE: {
       type: "durable-object",
@@ -117,7 +122,7 @@ async function outline(
             mainModule: "worker.mjs",
             modulesRoot: process.cwd(),
             modules: {
-              "worker.mjs": { type: "esm", contents: outputFiles[0]!.text },
+              "worker.mjs": { type: "esm", contents: fixtureSource },
             },
           },
           env:
