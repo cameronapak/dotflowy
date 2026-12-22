@@ -6,7 +6,9 @@ Only reviewed code compiled into the bundle (Lane A) may draw on nodes, regardle
 
 For plugin controls, menus and inline marks, follow the [app design guide](../DESIGN.md).
 
-The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Its optional title stores the saved size and original dimensions (`"thumbnail 720x405"` or `"60% 720x405"`). Percentage-only titles still work. No title means 60% width. Expanding an image never changes its saved size.
+The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Its optional title stores the saved size and uploaded dimensions (`"thumbnail 720x405"` or `"60% 720x405"`). Percentage-only titles still work. No title means 60% width. Expanding an image never changes its saved size.
+
+The browser optimizes static, opaque JPEGs and PNGs within the upload limits. It caps the long edge at 2,560 pixels, tries WebP at quality 0.8 and falls back to JPEG at 0.85 if WebP is unavailable. It keeps the input unless the result saves at least 20%. Each queued upload reuses the same bytes on retry because the server binds the upload ID to their fingerprint. Downloads and ZIP exports use the stored file.
 
 Quick add binds uploads and retries to the invoking draft and shows thumbnail previews. A failed upload pauses the queue until the user retries or removes it. Only the signed-in owner can fetch the bytes. Keep image uploads out of text-only capture and embed routes.
 

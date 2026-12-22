@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { imageSize } from "image-size";
 
 import {
   holdDailyClaims,
@@ -158,11 +159,11 @@ test("a failed image keeps the remaining files in the same draft until retry", a
 }) => {
   await load(page);
   await openQuickAdd(page);
-  const uploads: string[] = [];
+  const uploads: Buffer[] = [];
   const ids: (string | null)[] = [];
   await page.route("**/api/images", async (route) => {
     ids.push(await route.request().headerValue("x-dotflowy-upload-id"));
-    uploads.push(route.request().postData() ?? "");
+    uploads.push(route.request().postDataBuffer()!);
     if (uploads.length === 1)
       return route.fulfill({
         status: 429,
@@ -180,10 +181,19 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   await page.route("**/api/images/*.png", (route) =>
     route.fulfill({ path: "public/favicon-16.png" }),
   );
-  await editor(page).evaluate((el) => {
+  const transparent = await editor(page).evaluate(async (el) => {
     const data = new DataTransfer();
-    for (const name of ["first", "second"])
-      data.items.add(new File([name], `${name}.png`, { type: "image/png" }));
+    const canvas = document.createElement("canvas");
+    canvas.width = 3200;
+    canvas.height = 800;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillRect(0, 0, 3200, 800);
+    const png = () =>
+      new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    data.items.add(new File([await png()], "first.png", { type: "image/png" }));
+    ctx.clearRect(3199, 799, 1, 1);
+    const second = await png();
+    data.items.add(new File([second], "second.png", { type: "image/png" }));
     el.dispatchEvent(
       new ClipboardEvent("paste", {
         clipboardData: data,
@@ -191,6 +201,7 @@ test("a failed image keeps the remaining files in the same draft until retry", a
         cancelable: true,
       }),
     );
+    return Array.from(new Uint8Array(await second.arrayBuffer()));
   });
   await expect(
     dialog(page).getByRole("button", { name: "Manage images" }),
@@ -209,9 +220,28 @@ test("a failed image keeps the remaining files in the same draft until retry", a
     expect.stringMatching(/discard/i),
     expect.stringMatching(/discard/i),
   ]);
+  // Simulate an encoder falling back to PNG for WebP. Re-encoding the first
+  // image would now produce JPEG, and would lose the second image's alpha.
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      encode.call(
+        this,
+        callback,
+        type === "image/webp" ? "image/png" : type,
+        quality,
+      );
+    };
+  });
   await dialog(page).getByRole("button", { name: "Retry" }).click();
   await expect(editor(page).locator("[data-src]")).toHaveCount(2);
-  expect(uploads).toEqual(["first", "first", "second"]);
+  expect(imageSize(uploads[0]!)).toMatchObject({
+    type: "webp",
+    width: 2560,
+    height: 640,
+  });
+  expect(uploads[1]?.equals(uploads[0]!)).toBe(true);
+  expect(uploads[2]?.equals(Buffer.from(transparent))).toBe(true);
   for (const id of ids)
     expect(id).toMatch(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
   expect(ids[0]).toBe(ids[1]);

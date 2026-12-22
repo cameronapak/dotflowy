@@ -12,6 +12,7 @@ import { isNodeLocked, trueSourceOf } from "../../data/tree";
 import { getTreeIndex, subscribeTree } from "../../data/tree-store";
 import { instanceIdForKey } from "../../data/visible-order";
 import { Button } from "../kit";
+import { compressImage } from "./compress";
 import { ImageStorage } from "./settings";
 
 const Upload = Schema.Struct({
@@ -31,6 +32,7 @@ export const isImage = (file: File) => imageTypes.includes(file.type);
 
 const upload = Effect.fn("Images.upload")(function* ({
   file,
+  payload,
   uploadId,
 }: Pending) {
   if (file.size > IMAGE_BYTES)
@@ -39,7 +41,7 @@ const upload = Effect.fn("Images.upload")(function* ({
     try: (signal) =>
       fetch("/api/images", {
         method: "POST",
-        body: file,
+        body: payload ?? file,
         signal,
         headers: {
           "x-dotflowy-expected-account": firstUserId ?? "",
@@ -112,6 +114,7 @@ export function imageTarget(
 
 type Pending = {
   file: File;
+  payload?: Blob;
   uploadId: string;
   current: () => boolean;
   failure?: typeof Refusal.Type;
@@ -186,10 +189,10 @@ function UploadQueue({
     () => item?.current() ?? false,
   );
   if (!item) return null;
-  const { file, failure, uploadId, current } = item;
+  const { file, failure, uploadId, current, payload } = item;
   function advance(retry: boolean) {
     if (queues.get(scope) !== items || (retry && !current())) return;
-    const next = retry ? [{ file, uploadId, current }, ...rest] : rest;
+    const next = retry ? [{ file, uploadId, current, payload }, ...rest] : rest;
     publish(scope, next);
     if (next.length) runUploads(scope, getCtx());
   }
@@ -271,6 +274,13 @@ function runUploads(scope: string, ctx: PluginContext) {
       while (hasUploads(scope)) {
         const item = queues.get(scope)?.[0];
         if (!item) return;
+        // A retry must send the exact bytes fingerprinted for this upload ID.
+        if (!item.payload && item.current()) {
+          item.payload = yield* Effect.tryPromise(() =>
+            compressImage(item.file),
+          ).pipe(Effect.orElseSucceed(() => item.file));
+          if (queues.get(scope)?.[0] !== item) return;
+        }
         if (!item.current())
           return yield* Effect.fail(
             "The bullet changed or is locked. Upload stopped.",

@@ -17,7 +17,7 @@ Dotflowy is operated by **FAITH TOOLS SOFTWARE SOLUTIONS, LLC**, an Oklahoma lim
 
 **Your notes.** We store your outline to display it, sync your edits across devices and help you recover earlier versions.
 
-**Images.** When you attach an image, we store the original in private Cloudflare R2 storage. Originals can contain location and camera information. Only your signed-in account can download them through the app. Agents and embedded outlines can see the reference and alt text in your notes, but cannot fetch the image through their connections. Settings → Data lets you download a ZIP with your synced Markdown outline and its images.
+**Images.** Your browser may resize and compress JPEGs and PNGs before upload. When it does, we receive and store only the optimized copy. Compression can remove metadata, but images may still contain location and camera information. We store images in private Cloudflare R2 storage. Only your signed-in account can download them through the app. Agents and embedded outlines can see the reference and alt text in your notes, but cannot fetch the image through their connections. Individual downloads and the Markdown ZIP in Settings → Data include the images as stored.
 
 **Billing data.** Handled by Stripe. We store your subscription status and plan; Stripe holds your card details. We never see your card number.
 
@@ -86,7 +86,7 @@ Your outline database has an automatic **30-day point-in-time recovery window** 
 
 **Version history.** We keep changes to bullets, including deleted text, for 30 days in your outline database. After that, they expire and are scheduled for removal. You can compare and restore earlier text on eligible plain bullets. Restoring creates a new edit. History is separate from your outline exports and daily backups.
 
-After we detect that the last reference to an image is gone, we keep the original for recovery for 30 days, then delete it during the next successful daily cleanup. This also covers uploads interrupted before the note was saved. You can restore a removed image to Home or delete it permanently in Settings → Data. Permanent deletion leaves a missing image if you later restore an old note. Deleting your account removes all your original images, including those awaiting cleanup.
+After we detect that the last reference to an image is gone, we keep the stored image for recovery for 30 days, then delete it during the next successful daily cleanup. This also covers uploads interrupted before the note was saved. You can restore a removed image to Home or delete it permanently in Settings → Data. Permanent deletion leaves a missing image if you later restore an old note. Deleting your account removes all your images, including those awaiting cleanup.
 
 You can **delete your account yourself, in the app**. Deletion removes your account record, your entire outline, and its daily backups. Deleted outline data can persist in the point-in-time recovery window for up to 30 days. To be removed from the waitlist, email us and we'll delete your address.
 

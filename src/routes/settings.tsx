@@ -958,7 +958,7 @@ function DataSection() {
             <SettingRow
               icon={<DownloadIcon />}
               title="Export with images"
-              description="Download your synced outline as Markdown with original images in a ZIP file."
+              description="Download your synced outline as Markdown in a ZIP file. It includes images as saved in Dotflowy, which may be smaller than the originals."
               action={
                 <Button
                   variant="outline"

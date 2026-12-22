@@ -108,8 +108,10 @@ export function ImageStorage() {
         >
           <DialogTitle>Image storage</DialogTitle>
           <DialogDescription>
-            JPEG, PNG, WebP and GIF up to 10 MB each. Originals can contain
-            location data. Only your signed-in account can download them.
+            JPEG, PNG, WebP and GIF up to 10 MB each. Your browser may compress
+            JPEGs and PNGs before upload. Dotflowy saves only the uploaded
+            version. Images can contain location data. Only your signed-in
+            account can download them.
           </DialogDescription>
           {failed && (
             <div role="alert">
@@ -150,8 +152,8 @@ export function ImageStorage() {
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   Restore to Home within 30 days. Recent removals may take a
-                  minute to appear. Uploads pause if originals and removed
-                  images together reach {amount(usage.limit * 2)}.
+                  minute to appear. Uploads pause if active and removed images
+                  together reach {amount(usage.limit * 2)}.
                 </p>
               </div>
               {usage.removed.map(({ name, size, since }) => (

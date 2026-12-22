@@ -242,7 +242,7 @@ function ImagePreview({
             href={`${src}?download`}
             download
           >
-            Download original
+            Download image
           </a>
           {edit && options()}
           <Button
