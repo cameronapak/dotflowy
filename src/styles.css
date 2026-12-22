@@ -2739,7 +2739,7 @@ body > .drag-pill {
    itself is the depth feedback. A dot at the left marks the insertion point. */
 .drag-indicator {
   @apply fixed h-1.5 w-full rounded-full;
-  z-index: 50;
+  z-index: 49; /* Below the floating .drag-pill. */
   pointer-events: none;
   margin-top: -2px;
   background: var(--primary);
