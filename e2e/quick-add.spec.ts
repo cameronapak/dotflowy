@@ -115,13 +115,53 @@ test("native formatting edits the capture, not the outline, and undoes separatel
   await expect(dialog(page)).toHaveCount(0);
 });
 
+test("unsupported files never upload or swallow clipboard text", async ({
+  page,
+}) => {
+  await load(page);
+  await openQuickAdd(page);
+  let sent = false;
+  await page.route("**/api/images", (route) => {
+    sent = true;
+    return route.abort();
+  });
+  await editor(page).evaluate((el) => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(["private"], "notes.pdf", { type: "application/pdf" }),
+    );
+    data.setData("text/plain", "Keep this");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    el.dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(editor(page)).toHaveText("Keep this");
+  await expect(toastByText(page, "JPEG").first()).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  expect(sent).toBe(false);
+});
+
 test("a failed image keeps the remaining files in the same draft until retry", async ({
   page,
 }) => {
   await load(page);
   await openQuickAdd(page);
   const uploads: string[] = [];
+  const ids: (string | null)[] = [];
   await page.route("**/api/images", async (route) => {
+    ids.push(await route.request().headerValue("x-dotflowy-upload-id"));
     uploads.push(route.request().postData() ?? "");
     if (uploads.length === 1)
       return route.fulfill({
@@ -157,9 +197,25 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   ).toBeVisible();
   await commitNext(page);
   await type(page, "Trail");
+  const prompts: string[] = [];
+  page.on("dialog", async (prompt) => {
+    prompts.push(prompt.message());
+    await prompt.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await expect(editor(page)).toHaveText("Trail");
+  expect(prompts).toEqual([
+    expect.stringMatching(/discard/i),
+    expect.stringMatching(/discard/i),
+  ]);
   await dialog(page).getByRole("button", { name: "Retry" }).click();
   await expect(editor(page).locator("[data-src]")).toHaveCount(2);
   expect(uploads).toEqual(["first", "first", "second"]);
+  for (const id of ids)
+    expect(id).toMatch(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+  expect(ids[0]).toBe(ids[1]);
+  expect(ids[2]).not.toBe(ids[0]);
   await commitNext(page);
   await expect(editor(page)).toHaveText("");
   await expect(

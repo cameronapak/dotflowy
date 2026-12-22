@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  findInput,
   openSeededOutline,
   seedOutline,
   text,
+  type ApiNode,
   type SeedNode,
 } from "./fixtures";
 
@@ -39,6 +41,62 @@ async function load(page: Page, tree: SeedNode[]) {
   await seedOutline(page, tree);
   await openSeededOutline(page, { anchorId: "A" });
 }
+
+test("the mirror image picker follows current source text but not a replacement target", async ({
+  page,
+}) => {
+  const server = await seedOutline(page, MIRROR_TREE);
+  await openSeededOutline(page, { anchorId: "A" });
+  const nodes: ApiNode[] = await page.evaluate(() =>
+    fetch("/api/nodes").then((r) => r.json()),
+  );
+  const picker = async () => {
+    await text(page, "M").click();
+    await page.keyboard.press("ControlOrMeta+k");
+    await findInput(page).fill("Image");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("option", { name: /^Image/ }).click();
+    return chooser;
+  };
+  let sends = 0;
+  await page.route("**/api/images", (route) => {
+    sends++;
+    return route.fulfill({
+      json: {
+        name: "00000000-1234-1234-1234-000000000001.png",
+        width: 16,
+        height: 16,
+        warning: false,
+      },
+    });
+  });
+  await page.route("**/api/images/*.png", (route) =>
+    route.fulfill({ path: "public/favicon-16.png" }),
+  );
+  const first = await picker();
+  await server.injectExternalChange([
+    {
+      op: "update",
+      value: { ...nodes.find((n) => n.id === "A")!, text: "Edited" },
+    },
+  ]);
+  await expect(text(page, "M")).toHaveText("Edited");
+  await first.setFiles("public/favicon-16.png");
+  await expect(text(page, "A")).toHaveText("EditedImage");
+  const second = await picker();
+  await server.injectExternalChange([
+    {
+      op: "update",
+      value: { ...nodes.find((n) => n.id === "M")!, mirrorOf: null },
+    },
+  ]);
+  await expect(text(page, "M")).toHaveText("mirror placeholder");
+  await second.setFiles("public/favicon-16.png");
+  await expect(
+    page.locator("[data-sonner-toast]", { hasText: "bullet changed" }),
+  ).toBeVisible();
+  expect(sends).toBe(1);
+});
 
 test("a mirror windows its source's text and children", async ({ page }) => {
   await load(page, MIRROR_TREE);

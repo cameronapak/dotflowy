@@ -2,14 +2,10 @@ import { Effect, Schema } from "effect";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { isSyncReady } from "../../data/collection";
+import { isSyncReady, waitForSeqStrictE } from "../../data/collection";
 import { ImageUsage } from "../../data/images";
-import { appendChild } from "../../data/mutations";
 import { firstUserId } from "../../data/outline-api";
 import { appRuntime } from "../../data/runtime";
-import { runStructuralTracked } from "../../data/structural";
-import { childrenOf } from "../../data/tree";
-import { getTreeIndex } from "../../data/tree-store";
 import {
   Button,
   Dialog,
@@ -38,6 +34,21 @@ const readUsage = Effect.fn("Images.storage")(function* (purge?: string) {
   );
 });
 
+const restoreImage = Effect.fn("Images.restore")(function* (name: string) {
+  const response = yield* Effect.tryPromise((signal) =>
+    fetch(`/api/images/${name}`, {
+      method: "POST",
+      headers: { "x-dotflowy-expected-account": firstUserId ?? "" },
+      signal,
+    }),
+  );
+  if (!response.ok) return yield* Effect.fail(response.status);
+  const { seq } = yield* Schema.decodeUnknownEffect(
+    Schema.Struct({ restored: Schema.Literal(true), seq: Schema.Int }),
+  )(yield* Effect.tryPromise(() => response.json()));
+  yield* waitForSeqStrictE(seq);
+});
+
 export function ImageStorage() {
   const [open, setOpen] = useState(false);
   const [usage, setUsage] = useState<ImageUsage>();
@@ -59,22 +70,23 @@ export function ImageStorage() {
       toast.error("Wait for your outline to sync, then try again.");
       return;
     }
-    const last = childrenOf(getTreeIndex(), null).at(-1);
     setBusy(true);
-    const { persisted } = runStructuralTracked(() =>
-      appendChild(null, last?.id ?? null, `![](images/${name})`),
-    );
-    void persisted.then(
-      () => {
-        toast.success("Image restored at the bottom of Home.");
-        refresh();
-      },
-      () => {
-        setBusy(false);
-        toast.error(
-          "Couldn’t confirm the restore. Check Home before trying again.",
-        );
-      },
+    appRuntime.runFork(
+      restoreImage(name).pipe(
+        Effect.match({
+          onSuccess: () =>
+            toast.success("Image restored at the bottom of Home."),
+          onFailure: (reason) =>
+            toast.error(
+              reason === 409
+                ? "Image already restored or no longer available."
+                : reason === 403
+                  ? "You’ve reached your bullet limit. Make space before restoring this image."
+                  : "Couldn’t confirm the restore. Check Home before trying again.",
+            ),
+        }),
+        Effect.andThen(() => Effect.sync(() => refresh())),
+      ),
     );
   }
   return (

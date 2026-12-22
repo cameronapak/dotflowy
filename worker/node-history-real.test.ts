@@ -188,7 +188,12 @@ test("a restored snapshot keeps the original image through expiry, then releases
   const day = 86_400_000;
   const start = Date.now() + day;
   const upload = await stub.images(
-    { kind: "upload", bytes: new ArrayBuffer(50), extension: "png" },
+    {
+      kind: "upload",
+      bytes: new ArrayBuffer(50),
+      extension: "png",
+      attemptId: crypto.randomUUID(),
+    },
     50,
   );
   if (!upload || !("name" in upload) || !upload.name)
@@ -217,8 +222,49 @@ test("a restored snapshot keeps the original image through expiry, then releases
   ).toMatchObject({ status: 409 });
   await stub.patchNodes([{ id: "a", changes: { text: "removed again" } }]);
   await stub.writeBackup(name, start + 32 * day);
+  // No image operation observes this reattachment before the second removal.
+  await stub.patchNodes([{ id: "a", changes: { text } }]);
+  await stub.patchNodes([{ id: "a", changes: { text: "gone" } }]);
   await stub.writeBackup(name, start + 62 * day);
+  expect(await bucket.head(key)).not.toBeNull();
+  await stub.writeBackup(name, start + 92 * day);
   expect(await bucket.head(key)).toBeNull();
+});
+
+test("image recovery checks the original and Home limit under the purge queue", async () => {
+  const { stub } = await outline();
+  const upload = await stub.images(
+    {
+      kind: "upload",
+      bytes: new ArrayBuffer(12),
+      extension: "png",
+      attemptId: crypto.randomUUID(),
+    },
+    50,
+  );
+  if (!upload || !("name" in upload) || !upload.name)
+    throw new Error("Upload refused");
+  const name = upload.name;
+  const restore = (nodeLimit: number) =>
+    stub.images({ kind: "restore", name, nodeLimit }, 50);
+  expect(await restore(2)).toMatchObject({ status: 403 });
+  expect(await restore(3)).toMatchObject({ restored: true });
+  const home = await stub.getNodes();
+  expect(home).toHaveLength(3);
+  expect(
+    home.find((n) => n.text === `![](images/${name})`)?.prevSiblingId,
+  ).toBe("b");
+  expect(await stub.images({ kind: "purge", name }, 50)).toMatchObject({
+    status: 409,
+  });
+  expect(await restore(4)).toMatchObject({ status: 409 });
+  expect(
+    await stub.images(
+      { kind: "restore", name: `${crypto.randomUUID()}.png`, nodeLimit: null },
+      50,
+    ),
+  ).toMatchObject({ status: 409 });
+  expect(await stub.getNodes()).toEqual(home);
 });
 const fault = `INSERT INTO node_history (seq,opIndex,nodeId,recordedAt,side,text,channel,
   isTask,completed,collapsed,locked,createdAt,updatedAt)

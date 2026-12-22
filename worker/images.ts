@@ -1,6 +1,5 @@
 import { makeZip } from "client-zip";
 import { Effect, Schema } from "effect";
-import { imageSize } from "image-size";
 
 import type { UserOutlineDO } from "./outline-do";
 
@@ -12,6 +11,7 @@ import {
 } from "../src/data/images";
 import { outlineToMarkdown } from "../src/data/markdown";
 import { buildTreeIndex, childrenOf } from "../src/data/tree";
+import { rasterMetadata } from "./raster";
 
 const DAY = 86_400_000;
 const namePattern = new RegExp(`^${IMAGE_NAME}$`);
@@ -23,7 +23,8 @@ const Ledger = Schema.Struct({
 });
 
 export type ImageAction =
-  | { kind: "upload"; bytes: ArrayBuffer; extension: string }
+  | { kind: "upload"; bytes: ArrayBuffer; extension: string; attemptId: string }
+  | { kind: "restore"; name: string; nodeLimit: number | null }
   | { kind: "purge"; name: string }
   | { kind: "usage" }
   | { kind: "sweep" };
@@ -61,8 +62,12 @@ export function uploadRefusal(
 export async function manageImages(
   bucket: R2Bucket,
   scope: string,
-  references: () => Set<string>,
-  action: ImageAction,
+  references: () => {
+    liveNames: Set<string>;
+    seen: Set<string>;
+    acknowledge: () => void;
+  },
+  action: Exclude<ImageAction, { kind: "restore" }>,
   limit: number,
   now: number,
 ) {
@@ -77,11 +82,20 @@ export async function manageImages(
   const files = [];
   let cursor: string | undefined;
   do {
-    const page: R2Objects = await bucket.list({ prefix, cursor });
+    const page: R2Objects = await bucket.list({
+      prefix,
+      cursor,
+      include: action.kind === "upload" ? ["customMetadata"] : [],
+    });
     files.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  const refs = references();
+  // The receipt travels with the original, even if its HTTP reply never arrives.
+  const prior =
+    action.kind === "upload"
+      ? files.find((file) => file.customMetadata?.attempt === action.attemptId)
+      : undefined;
+  const { liveNames, seen, acknowledge } = references();
   const removed: Record<string, number> = {};
   const expired: string[] = [];
   let live = 0,
@@ -90,11 +104,11 @@ export async function manageImages(
   for (const file of files) {
     const name = file.key.slice(prefix.length);
     // Reserve space while the browser commits the ordinary text edit.
-    if (refs.has(name) || now - file.uploaded.getTime() < 60_000) {
+    if (liveNames.has(name) || now - file.uploaded.getTime() < 60_000) {
       live += file.size;
       continue;
     }
-    const since = state.removed[name] ?? now;
+    const since = seen.has(name) ? now : (state.removed[name] ?? now);
     if (
       (action.kind === "purge" && action.name === name) ||
       (action.kind === "sweep" && now - since >= 30 * DAY)
@@ -111,17 +125,34 @@ export async function manageImages(
   for (let i = 0; i < expired.length; i += 1000)
     await bucket.delete(expired.slice(i, i + 1000));
   const result = { limit, live, retained, removed: trash };
+  let metadata;
   if (action.kind === "upload") {
     const size = action.bytes.byteLength;
+    const digest = await crypto.subtle.digest("SHA-256", action.bytes);
+    const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    if (prior) {
+      if (prior.customMetadata?.fingerprint !== fingerprint)
+        return {
+          error: "This upload ID was already used for a different image.",
+          status: 409,
+        };
+      return {
+        name: prior.key.slice(prefix.length),
+        warning: live >= limit * 0.8,
+      };
+    }
+    metadata = { attempt: action.attemptId, fingerprint };
     const refusal = uploadRefusal(result, size, recent);
     if (refusal) return { ...refusal, status: 429 };
     recent.push({ at: now, size });
   }
-  if (object || action.kind === "upload")
+  if (object || action.kind === "upload") {
     await bucket.put(stateKey, JSON.stringify({ recent, removed }));
+    acknowledge();
+  }
   if (action.kind !== "upload") return result;
   const name = `${crypto.randomUUID()}.${action.extension}`;
-  await bucket.put(prefix + name, action.bytes);
+  await bucket.put(prefix + name, action.bytes, { customMetadata: metadata });
   return { name, warning: live + action.bytes.byteLength >= limit * 0.8 };
 }
 
@@ -142,41 +173,13 @@ const privateHeaders = {
   "Content-Security-Policy": "default-src 'none'; sandbox",
 };
 
-function rasterMetadata(bytes: ArrayBuffer) {
-  const data = new Uint8Array(bytes);
-  const header = String.fromCharCode(...data.subarray(0, 12));
-  if (
-    !(
-      header.startsWith("\xff\xd8\xff") ||
-      header.startsWith("\x89PNG\r\n\x1a\n") ||
-      /^GIF8[79]a/.test(header) ||
-      (header.startsWith("RIFF") && header.slice(8) === "WEBP")
-    )
-  )
-    return;
-  try {
-    const { width, height, type, orientation } = imageSize(data);
-    if (
-      width > 0 &&
-      height > 0 &&
-      width * height <= 40_000_000 &&
-      type &&
-      ["jpg", "png", "webp", "gif"].includes(type)
-    )
-      return orientation && orientation >= 5 && orientation <= 8
-        ? { extension: type, width: height, height: width }
-        : { extension: type, width, height };
-  } catch {
-    return;
-  }
-}
-
 export const handleImages = Effect.fn("Images.request")(function* (
   request: Request,
   url: URL,
   stub: DurableObjectStub<UserOutlineDO>,
   bucket: R2Bucket,
   limit: number,
+  nodeLimit: number | null,
 ) {
   const name = url.pathname.slice("/api/images/".length);
   const key = `${stub.id.toString()}/`;
@@ -231,7 +234,15 @@ export const handleImages = Effect.fn("Images.request")(function* (
     return new Response(null, { status: 403 });
   else if (request.method === "DELETE" && namePattern.test(name))
     action = { kind: "purge", name };
+  else if (request.method === "POST" && namePattern.test(name))
+    action = { kind: "restore", name, nodeLimit };
   else if (request.method === "POST" && !name) {
+    const attemptId = request.headers.get("x-dotflowy-upload-id");
+    if (
+      !attemptId ||
+      !Schema.is(Schema.String.check(Schema.isUUID()))(attemptId)
+    )
+      return Response.json({ error: "Invalid upload ID." }, { status: 400 });
     const size = Number(request.headers.get("content-length"));
     if (
       !Number.isSafeInteger(size) ||
@@ -251,7 +262,12 @@ export const handleImages = Effect.fn("Images.request")(function* (
         { status: 415 },
       );
     dimensions = { width: metadata.width, height: metadata.height };
-    action = { kind: "upload", bytes, extension: metadata.extension };
+    action = {
+      kind: "upload",
+      bytes,
+      extension: metadata.extension,
+      attemptId,
+    };
   } else return new Response(null, { status: 404 });
   const result = yield* Effect.promise(
     async () => await stub.images(action, limit),

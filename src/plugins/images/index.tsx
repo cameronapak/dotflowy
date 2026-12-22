@@ -20,7 +20,7 @@ import {
 } from "../kit";
 import { inlineTokenMatches } from "../registry";
 import { definePlugin, type SlotSpec } from "../types";
-import { attachImages, ImageUploads } from "./upload";
+import { attachImages, imageAccept, imageTarget, ImageUploads } from "./upload";
 
 function ImagePreview({
   match,
@@ -451,15 +451,20 @@ export default definePlugin({
       description: "Add an image up to 10 MB",
       keywords: ["image", "photo", "upload", "picture"],
       icon: ImageIcon,
-      available: (node) =>
-        !!firstUserId && !node.locked && node.kind !== "embed",
-      run: (id, ctx) => {
+      available: (node, ctx) =>
+        !!firstUserId &&
+        !node.locked &&
+        node.kind !== "embed" &&
+        !isNodeLocked(ctx?.tree ?? getTreeIndex(), node.id),
+      run: (id, ctx, rowKey) => {
+        const target = imageTarget(id, ctx, rowKey);
+        if (!target.current()) return;
         const input = document.createElement("input");
         input.type = "file";
-        input.accept = "image/jpeg,image/png,image/webp,image/gif";
+        input.accept = imageAccept;
         input.multiple = true;
         input.onchange = () =>
-          attachImages(id, ctx, Array.from(input.files ?? []));
+          attachImages(target, ctx, Array.from(input.files ?? []));
         input.click();
       },
     },

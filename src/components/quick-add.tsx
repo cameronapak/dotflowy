@@ -102,6 +102,7 @@ import {
   childrenOf,
   createId,
   createNode,
+  isNodeLocked,
   type Node,
   type TreeIndex,
 } from "../data/tree";
@@ -113,6 +114,7 @@ import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
 import { useIsMobile } from "../hooks/use-mobile";
 import { ImageThumbnails, imagePreviewText } from "../plugins/images";
 import {
+  type ImageContext,
   ImageUploads,
   discardUploads,
   hasUploads,
@@ -353,7 +355,14 @@ const MiniNodeEditor = forwardRef<
     [
       { hotkey: "Enter", callback: () => onCommit() },
       { hotkey: "Mod+Enter", callback: () => onCommitNext() },
-      { hotkey: "Escape", callback: () => onEscape() },
+      {
+        hotkey: "Escape",
+        callback: (event) => {
+          // Don't ask twice via the dialog's document listener on cancel.
+          event.stopPropagation();
+          onEscape();
+        },
+      },
       ...keymapSpecs
         .filter((k) => k.hotkey !== "Mod+Enter")
         .map((k) => ({
@@ -1044,6 +1053,13 @@ function QuickAddOverlay({
     // (mountedRef gates the setState, not the create). The session list is
     // ephemeral -- it clears on close.
     const d = draftRef.current!;
+    if (
+      hasUploads(d.scope) &&
+      !window.confirm(
+        "Discard pending image uploads? Your text will still be saved.",
+      )
+    )
+      return;
     if (!d.id && d.text.trim() !== "") void startBorn(d);
     discardDraftIfEmpty(d);
     finishDraft(d);
@@ -1169,17 +1185,37 @@ function QuickAddOverlay({
     };
   }, [commitText, runNodeIntent]);
 
-  const getCtx = useCallback(
-    (): PluginContext => ({
+  const getCtx = useCallback((): ImageContext => {
+    const draft = draftRef.current!;
+    const canUploadDraft = () => {
+      if (!mountedRef.current || draftRef.current !== draft) return false;
+      const tree = getTreeIndex();
+      if (!draft.id) {
+        const parent = draft.desiredParent?.value;
+        return !parent || !isNodeLocked(tree, parent);
+      }
+      const node = tree.byId.get(draft.id);
+      return (
+        !!node &&
+        !node.mirrorOf &&
+        node.kind !== "embed" &&
+        !isNodeLocked(tree, draft.id)
+      );
+    };
+    return {
       tree: getTreeIndex(),
       mutations: commands,
-      draftScope: draftRef.current!.scope,
-      appendToDraft: ((draft) => (suffix: string) => {
-        if (!mountedRef.current || draftRef.current !== draft) return false;
-        commitText(draft.text + suffix);
+      draftScope: draft.scope,
+      canUploadDraft,
+      appendToDraft: (suffix) => {
+        if (!canUploadDraft()) return false;
+        const text = draft.id
+          ? getTreeIndex().byId.get(draft.id)!.text
+          : draft.text;
+        commitText(text + suffix);
         editorRef.current?.restore(draft.text);
         return true;
-      })(draftRef.current!),
+      },
       nav: { zoom: () => {}, open: () => {} },
       openOverlay: (next) => {
         setOverlay(next);
@@ -1202,9 +1238,8 @@ function QuickAddOverlay({
           ),
         );
       },
-    }),
-    [commands, editorRef, commitText],
-  );
+    };
+  }, [commands, editorRef, commitText]);
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {
     const draft = draftRef.current!;

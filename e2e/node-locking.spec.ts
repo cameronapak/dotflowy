@@ -139,6 +139,41 @@ test("locking a node makes its subtree read-only while view state stays mutable"
   await cdp.detach();
 });
 
+test("an inherited lock blocks image retries and the image command", async ({
+  page,
+}) => {
+  await seedOutline(page, TREE);
+  await openSeededOutline(page, { anchorId: "root" });
+  let sends = 0;
+  await page.route("**/api/images", (route) => {
+    sends++;
+    return route.fulfill({ status: 503, json: { error: "Interrupted" } });
+  });
+  await text(page, "child").evaluate((el) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["photo"], "photo.png", { type: "image/png" }));
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  const retry = row(page, "child").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await placeCaret(text(page, "root"), "end");
+  await page.keyboard.type(" /lock");
+  await page.getByRole("option", { name: /^Lock/ }).click();
+  await expect(text(page, "child")).toHaveAttribute("aria-readonly", "true");
+  await expect(retry).toBeDisabled();
+  await text(page, "child").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Image");
+  await expect(page.getByRole("option", { name: /^Image/ })).toHaveCount(0);
+  expect(sends).toBe(1);
+});
+
 test("a persisted lock remains focusable and exposes both unlock palettes", async ({
   page,
 }) => {

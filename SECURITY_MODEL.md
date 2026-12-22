@@ -20,6 +20,8 @@ ChatGPT can frame only `/embed` and its outline routes. A single-use OAuth ticke
 
 Build permissions from server-owned facts using the billing user ID, not the resolved storage ID. Check permissions at execution even when discovery hides an operation. Node locks, limits and redaction still apply independently.
 
+Private images live under the signed-in outline's Durable Object ID in R2. Bind management requests and streamed ZIP exports to the tab's initiating account as well as the current session. Check the origin on writes. Upload IDs identify retries within one account, never authorize reads. Treat original bytes as untrusted even after format validation: serve only the supported raster types with no sniffing, a sandbox policy and private, no-store caching.
+
 Only reviewed, bundled plugins can render in the outline. An unreviewed integration belongs in an isolated panel, even if its author also ships a trusted plugin. The [owner-only feedback widget](./docs/feedback-widget.md) runs in the host document and must never load for other accounts.
 
 Feedback from the app, MCP, and CLI lives in private D1 storage, not the outline DO. Agents can read only their authenticated account's submissions; cross-account inbox access requires the existing Dotflowy admin policy on both tool discovery and direct calls. MCP output excludes customer identity fields, diagnostics, and staff correspondence.

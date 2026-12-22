@@ -2234,15 +2234,31 @@ test("retained shards stay inert until authenticated account erasure, without af
     "x-dotflowy-expected-account": userId,
   };
   const png = await readFile("public/favicon-16.png");
-  const upload = (body: Uint8Array, origin = headers.origin) =>
+  const upload = (
+    body: Uint8Array,
+    id: string | null,
+    origin = headers.origin,
+  ) =>
     mf.dispatchFetch(endpoint, {
       method: "POST",
-      headers: { ...headers, origin, "content-type": "image/png" },
+      headers: {
+        ...headers,
+        origin,
+        "content-type": "image/png",
+        ...(id && { "x-dotflowy-upload-id": id }),
+      },
       body,
     });
-  expect((await upload(png, "https://example.org")).status).toBe(403);
-  expect((await upload(new TextEncoder().encode("<svg/>"))).status).toBe(415);
-  const response = await upload(png);
+  expect((await upload(png, randomUUID(), "https://example.org")).status).toBe(
+    403,
+  );
+  expect((await upload(png, null)).status).toBe(400);
+  expect((await upload(png, "not-a-uuid")).status).toBe(400);
+  expect((await upload(Buffer.from("<svg/>"), randomUUID())).status).toBe(415);
+  const gifHeader = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00");
+  expect((await upload(gifHeader, randomUUID())).status).toBe(415);
+  const uploadId = randomUUID();
+  const response = await upload(png, uploadId);
   expect(response.status).toBe(200);
   const { name, width, height } = Schema.decodeUnknownSync(
     Schema.Struct({
@@ -2252,6 +2268,16 @@ test("retained shards stay inert until authenticated account erasure, without af
     }),
   )(await response.json());
   expect([width, height]).toEqual([16, 16]);
+  const retry = await upload(png, uploadId);
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toMatchObject({ name });
+  const changed = await readFile("public/favicon-32.png");
+  expect((await upload(changed, uploadId)).status).toBe(409);
+  const usage = await mf.dispatchFetch(endpoint, { headers });
+  expect(await usage.json()).toMatchObject({
+    live: png.byteLength,
+    retained: 0,
+  });
   const url = `${endpoint}/${name}`;
   const privateFile = await mf.dispatchFetch(url, { headers });
   expect(privateFile.headers.get("cache-control")).toContain("no-store");
@@ -2263,7 +2289,11 @@ test("retained shards stay inert until authenticated account erasure, without af
     (
       await mf.dispatchFetch(endpoint, {
         method: "POST",
-        headers: { ...headers, cookie: other.cookie },
+        headers: {
+          ...headers,
+          cookie: other.cookie,
+          "x-dotflowy-upload-id": randomUUID(),
+        },
         body: png,
       })
     ).status,
@@ -2276,8 +2306,24 @@ test("retained shards stay inert until authenticated account erasure, without af
     userId,
     attemptId: randomUUID(),
     date: "2026-11-07",
-    text: "erase only this outline",
+    text: `erase only this outline ![icon](images/${name})`,
   });
+  const download = (query: string) =>
+    mf.dispatchFetch(`${endpoint}/export.zip${query}`, { headers: { cookie } });
+  expect((await download(`?expectedAccount=${neighbor.userId}`)).status).toBe(
+    412,
+  );
+  expect((await download("")).status).toBe(412);
+  const zip = await download(`?expectedAccount=${userId}`);
+  expect(zip.status).toBe(200);
+  expect(zip.headers.get("content-type")).toBe("application/zip");
+  const files = await new Bun.Archive(await zip.arrayBuffer()).files();
+  expect(await files.get("outline.md")?.text()).toContain(
+    "erase only this outline",
+  );
+  expect(await files.get(`images/${name}`)?.bytes()).toEqual(
+    new Uint8Array(png),
+  );
   await fixture("capture", {
     userId: neighbor.userId,
     attemptId: randomUUID(),

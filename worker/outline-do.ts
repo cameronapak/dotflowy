@@ -33,7 +33,7 @@ import {
   PASTE_MAX_NODES,
 } from "../src/data/markdown-import";
 import { initialTips, mergeTips, tipProgress } from "../src/data/tip-progress";
-import { buildTreeIndex } from "../src/data/tree";
+import { buildTreeIndex, childrenOf, createNode } from "../src/data/tree";
 import {
   planWeekStartMigration,
   type DailyIndexRow,
@@ -1857,6 +1857,9 @@ export class UserOutlineDO extends DurableObject<Env> {
     }
     const finalSeq = frames[frames.length - 1]?.seq;
     if (finalSeq === undefined) return frames;
+    for (const op of ops) {
+      if (op.op !== "delete") this.markImages(op.value.text, finalSeq);
+    }
     this.setSeq(finalSeq);
     if (this.ephemeralDelivery) {
       // Keep the original receipt boundary. Never serve membership markers
@@ -2494,6 +2497,18 @@ export class UserOutlineDO extends DurableObject<Env> {
 
   // --- off-site backup: R2 export / snapshot restore (ticket #221) -----------
 
+  // A reference can come and go between two sweeps. Remember it in the same
+  // transaction as the edit, until R2 acknowledges a fresh recovery window.
+  private markImages(text: string, seq: number) {
+    for (const match of imageTokens(text)) {
+      this.sql.exec(
+        "INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)",
+        `image:${match[2]}`,
+        String(seq),
+      );
+    }
+  }
+
   private imageReferences() {
     const names = new Set<string>();
     for (const row of this.sql.exec<{ text: string }>(
@@ -2501,13 +2516,62 @@ export class UserOutlineDO extends DurableObject<Env> {
     )) {
       for (const match of imageTokens(row.text)) names.add(match[2]!);
     }
-    return names;
+    const seq = this.currentSeq();
+    const seen = new Set<string>();
+    for (const row of this.sql.exec<{ key: string }>(
+      "SELECT key FROM meta WHERE key GLOB 'image:*'",
+    ))
+      seen.add(row.key.slice(6));
+    return {
+      liveNames: names,
+      seen,
+      acknowledge: () => {
+        // Preserve writes that landed while R2 was saving the ledger.
+        if (seen.size)
+          this.sql.exec(
+            "DELETE FROM meta WHERE key GLOB 'image:*' AND CAST(value AS INTEGER) <= ?",
+            seq,
+          );
+      },
+    };
   }
 
   images(action: ImageAction, limit: number) {
     return this.backupQueue.run(async () => {
       if (await this.ctx.storage.get<boolean>("backups-erased"))
         throw new Error("Account deleted");
+      if (action.kind === "restore") {
+        const original = await this.env.IMAGES.head(
+          `${this.ctx.id}/${action.name}`,
+        );
+        // Purge and expiry hold this same queue. No await between reading the
+        // current Home tail and committing through the normal sync/limit gate.
+        const nodes = this.getNodes();
+        if (
+          !original ||
+          nodes.some((node) =>
+            imageTokens(node.text).some((match) => match[2] === action.name),
+          )
+        )
+          return {
+            error: "Image already restored or no longer available.",
+            status: 409,
+          };
+        const value = createNode({
+          id: crypto.randomUUID(),
+          prevSiblingId:
+            childrenOf(buildTreeIndex(nodes), null).at(-1)?.id ?? null,
+          text: `![](images/${action.name})`,
+        });
+        const seq = this.applyBatchGated(
+          [{ op: "insert", value }],
+          action.nodeLimit,
+        );
+        if (seq === null) return { error: "Node limit reached.", status: 403 };
+        if (seq === "locked" || seq === "stale" || seq === "upgrade")
+          return { error: "Could not restore this image.", status: 409 };
+        return { restored: true, seq };
+      }
       return manageImages(
         this.env.IMAGES,
         this.ctx.id.toString(),
@@ -2625,7 +2689,11 @@ export class UserOutlineDO extends DurableObject<Env> {
             )
               this.sql.exec("DELETE FROM stored_refusal");
             clearNodeHistory(this.sql);
-            for (const n of data.nodes) this.putNode(n);
+            const nextSeq = this.currentSeq() + 1;
+            for (const n of data.nodes) {
+              this.putNode(n);
+              this.markImages(n.text, nextSeq);
+            }
             for (const r of data.kv) {
               this.sql.exec(
                 "INSERT INTO kv (collection, key, value, updatedAt) VALUES (?, ?, ?, ?)",
@@ -2635,7 +2703,7 @@ export class UserOutlineDO extends DurableObject<Env> {
                 r.updatedAt,
               );
             }
-            this.setSeq(this.currentSeq() + 1);
+            this.setSeq(nextSeq);
             this.sql.exec(
               "INSERT INTO meta (key, value) VALUES ('seeded', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
             );

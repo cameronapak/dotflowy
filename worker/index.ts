@@ -1561,24 +1561,31 @@ function handleApiRequest(
       url.pathname === "/api/images" ||
       url.pathname.startsWith("/api/images/")
     ) {
+      const managing =
+        request.method !== "GET" || url.pathname === "/api/images";
       if (
-        (request.method !== "GET" || url.pathname === "/api/images") &&
-        request.headers.get("x-dotflowy-expected-account") !== session.user.id
+        (managing &&
+          request.headers.get("x-dotflowy-expected-account") !==
+            session.user.id) ||
+        (!managing &&
+          url.pathname === "/api/images/export.zip" &&
+          url.searchParams.get("expectedAccount") !== session.user.id)
       )
         return json(
           { error: "Account changed. Reload before managing images." },
           412,
         );
       const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
-      const paid =
-        (request.method !== "GET" || url.pathname === "/api/images") &&
-        (yield* Effect.promise(() => getPlan(session.user.id, env))) !== "free";
+      const plan = managing
+        ? yield* Effect.promise(() => getPlan(session.user.id, env))
+        : "free";
       return yield* handleImages(
         request,
         url,
         stub,
         env.IMAGES,
-        paid ? 5_000_000_000 : 250_000_000,
+        plan === "free" ? 250_000_000 : 5_000_000_000,
+        nodeLimitForPlan(plan),
       );
     }
     if (url.pathname === "/api/webmcp") {

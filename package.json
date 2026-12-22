@@ -95,6 +95,7 @@
     "grab-bcv": "^0.1.8",
     "image-size": "^2.4.0",
     "motion": "^13.3.0",
+    "pako": "^3.0.3",
     "permix": "4.5.0",
     "react": "^19.3.0",
     "react-aria-components": "1.22.0",

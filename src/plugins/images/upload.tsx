@@ -8,8 +8,9 @@ import type { PluginContext } from "../types";
 
 import { IMAGE_BYTES, IMAGE_NAME, imageMarkdown } from "../../data/images";
 import { embedded, firstUserId } from "../../data/outline-api";
-import { isNodeLocked } from "../../data/tree";
-import { getTreeIndex } from "../../data/tree-store";
+import { isNodeLocked, trueSourceOf } from "../../data/tree";
+import { getTreeIndex, subscribeTree } from "../../data/tree-store";
+import { instanceIdForKey } from "../../data/visible-order";
 import { Button } from "../kit";
 import { ImageStorage } from "./settings";
 
@@ -24,7 +25,14 @@ const Refusal = Schema.Struct({
   storageFull: Schema.optionalKey(Schema.Boolean),
 });
 
-const upload = Effect.fn("Images.upload")(function* (file: File) {
+const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+export const imageAccept = imageTypes.join(",");
+export const isImage = (file: File) => imageTypes.includes(file.type);
+
+const upload = Effect.fn("Images.upload")(function* ({
+  file,
+  uploadId,
+}: Pending) {
   if (file.size > IMAGE_BYTES)
     return yield* Effect.fail({ error: "Choose an image up to 10 MB." });
   const response = yield* Effect.tryPromise({
@@ -33,7 +41,10 @@ const upload = Effect.fn("Images.upload")(function* (file: File) {
         method: "POST",
         body: file,
         signal,
-        headers: { "x-dotflowy-expected-account": firstUserId ?? "" },
+        headers: {
+          "x-dotflowy-expected-account": firstUserId ?? "",
+          "x-dotflowy-upload-id": uploadId,
+        },
       }),
     catch: () => ({
       error: navigator.onLine
@@ -62,7 +73,49 @@ const upload = Effect.fn("Images.upload")(function* (file: File) {
 
 // File objects stay in this tab, never in a bullet, sync payload or backup.
 // A draft keeps its scope even when its placeholder becomes a real node.
-type Pending = { file: File; failure?: typeof Refusal.Type };
+export type ImageContext = PluginContext & { canUploadDraft?: () => boolean };
+type Target = { scope: string; current: () => boolean };
+
+// Capture both the occurrence and its source before opening a picker. A mirror's
+// own text is only a snapshot; re-read the source text at append time.
+export function imageTarget(
+  id: string,
+  ctx: ImageContext,
+  rowKey?: string,
+): Target {
+  if (ctx.draftScope)
+    return {
+      scope: ctx.draftScope,
+      current: ctx.canUploadDraft ?? (() => false),
+    };
+  const instance = rowKey ? instanceIdForKey(rowKey) : id;
+  const tree = getTreeIndex();
+  const scope = trueSourceOf(tree, id);
+  const createdAt = tree.byId.get(scope)?.createdAt;
+  return {
+    scope,
+    current: () => {
+      const live = getTreeIndex();
+      const node = live.byId.get(scope);
+      return (
+        !!node &&
+        node.createdAt === createdAt &&
+        !node.mirrorOf &&
+        node.kind !== "embed" &&
+        live.byId.has(instance) &&
+        trueSourceOf(live, instance) === scope &&
+        !isNodeLocked(live, scope)
+      );
+    },
+  };
+}
+
+type Pending = {
+  file: File;
+  uploadId: string;
+  current: () => boolean;
+  failure?: typeof Refusal.Type;
+};
 const queues = new Map<string, Pending[]>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -84,11 +137,7 @@ export function discardUploads(scope: string) {
 }
 
 function LocalPreview({ file }: { file: File }) {
-  if (
-    file.size > IMAGE_BYTES ||
-    !/^image\/(jpeg|png|webp|gif)$/.test(file.type)
-  )
-    return null;
+  if (file.size > IMAGE_BYTES || !isImage(file)) return null;
   return (
     <img
       alt=""
@@ -119,12 +168,28 @@ export function ImageUploads({
     () => undefined,
   );
   if (!items?.length) return null;
+  return <UploadQueue scope={scope} items={items} getCtx={getCtx} />;
+}
+
+function UploadQueue({
+  scope,
+  items,
+  getCtx,
+}: {
+  scope: string;
+  items: Pending[];
+  getCtx: () => PluginContext;
+}) {
   const [item, ...rest] = items;
+  const editable = useSyncExternalStore(
+    subscribeTree,
+    () => item?.current() ?? false,
+  );
   if (!item) return null;
-  const { file, failure } = item;
+  const { file, failure, uploadId, current } = item;
   function advance(retry: boolean) {
-    if (queues.get(scope) !== items) return;
-    const next = retry ? [{ file }, ...rest] : rest;
+    if (queues.get(scope) !== items || (retry && !current())) return;
+    const next = retry ? [{ file, uploadId, current }, ...rest] : rest;
     publish(scope, next);
     if (next.length) runUploads(scope, getCtx());
   }
@@ -156,7 +221,12 @@ export function ImageUploads({
         {failure && (
           <div className="mt-1 flex flex-wrap items-center gap-1">
             {failure.storageFull && <ImageStorage />}
-            <Button variant="outline" size="sm" onClick={() => advance(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!editable}
+              onClick={() => advance(true)}
+            >
               Retry
             </Button>
             <Button variant="ghost" size="sm" onClick={() => advance(false)}>
@@ -169,15 +239,29 @@ export function ImageUploads({
   );
 }
 
-export function attachImages(id: string, ctx: PluginContext, files: File[]) {
+export function attachImages(
+  { scope, current }: Target,
+  ctx: PluginContext,
+  files: File[],
+) {
   if (embedded || !files.length) return;
+  const images = files.filter(isImage);
+  if (images.length !== files.length)
+    toast.error("Choose a JPEG, PNG, WebP or GIF image.");
+  if (!images.length) return;
   if (!firstUserId) {
     toast.error("Sign in to add images.");
     return;
   }
-  const scope = ctx.draftScope ?? id;
+  if (!current()) {
+    toast.error("The bullet changed or is locked. Image not uploaded.");
+    return;
+  }
   const existing = queues.get(scope);
-  publish(scope, [...(existing ?? []), ...files.map((file) => ({ file }))]);
+  publish(scope, [
+    ...(existing ?? []),
+    ...images.map((file) => ({ file, current, uploadId: crypto.randomUUID() })),
+  ]);
   if (!existing) runUploads(scope, ctx);
 }
 
@@ -187,7 +271,11 @@ function runUploads(scope: string, ctx: PluginContext) {
       while (hasUploads(scope)) {
         const item = queues.get(scope)?.[0];
         if (!item) return;
-        const result = yield* Effect.result(upload(item.file));
+        if (!item.current())
+          return yield* Effect.fail(
+            "The bullet changed or is locked. Upload stopped.",
+          );
+        const result = yield* Effect.result(upload(item));
         const queue = queues.get(scope);
         if (!queue || queue[0] !== item) {
           if (result._tag === "Success")
@@ -196,7 +284,7 @@ function runUploads(scope: string, ctx: PluginContext) {
         }
         if (result._tag === "Failure") {
           publish(scope, [
-            { file: item.file, failure: result.failure },
+            { ...item, failure: result.failure },
             ...queue.slice(1),
           ]);
           return;
@@ -209,18 +297,17 @@ function runUploads(scope: string, ctx: PluginContext) {
           String(width),
           String(height),
         );
+        if (!item.current())
+          return yield* Effect.fail(
+            "The bullet changed. Recover this image in Settings → Data.",
+          );
         if (ctx.appendToDraft) {
           if (!ctx.appendToDraft(token))
             return yield* Effect.fail(
               "Quick add closed. Recover this image in Settings → Data.",
             );
         } else {
-          const tree = getTreeIndex();
-          const node = tree.byId.get(scope);
-          if (!node || isNodeLocked(tree, scope))
-            return yield* Effect.fail(
-              "The bullet changed. Recover this image in Settings → Data.",
-            );
+          const node = getTreeIndex().byId.get(scope)!;
           ctx.mutations.onTextChange(scope, node.text + token);
         }
         publish(scope, queue.slice(1));
@@ -253,5 +340,14 @@ export function dropImages(
 ) {
   if (!e.dataTransfer.files.length) return;
   e.preventDefault();
-  if (!locked) attachImages(id, getCtx(), Array.from(e.dataTransfer.files));
+  if (locked) return;
+  const ctx = getCtx();
+  const rowKey =
+    e.currentTarget.querySelector<HTMLElement>("[data-history-key]")?.dataset
+      .historyKey;
+  attachImages(
+    imageTarget(id, ctx, rowKey),
+    ctx,
+    Array.from(e.dataTransfer.files),
+  );
 }

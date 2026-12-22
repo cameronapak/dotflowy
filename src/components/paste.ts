@@ -19,7 +19,7 @@ import type { ClipboardEvent } from "react";
 import type { MdPastePlacement } from "../data/markdown-import";
 import type { PluginContext } from "../plugins/types";
 
-import { attachImages } from "../plugins/images/upload";
+import { attachImages, imageTarget, isImage } from "../plugins/images/upload";
 import { afterPaste, pasteReplacement } from "../plugins/registry";
 import {
   decorate,
@@ -109,9 +109,16 @@ export function pasteIntoBullet(
   e.preventDefault();
 
   const literal = consumeLiteralArm();
-  if (!literal && cd.files.length && !el.closest('[aria-readonly="true"]')) {
-    attachImages(nodeId, getCtx(), Array.from(cd.files));
-    return null;
+  if (cd.files.length) {
+    if (el.closest('[aria-readonly="true"]')) return null;
+    const files = Array.from(cd.files);
+    const hasText = !!cd.getData("text/plain");
+    if (!literal && (!hasText || files.some(isImage))) {
+      const ctx = getCtx();
+      attachImages(imageTarget(nodeId, ctx, el.dataset.historyKey), ctx, files);
+      return null;
+    }
+    if (!hasText) return null;
   }
   // A single trailing newline terminates the last line; it does not add an empty
   // one. So a URL copied out of a terminal ("https://x.com\n") stays a SINGLE-

@@ -129,6 +129,7 @@ import {
   copyOutlineAsMarkdown,
   exportOutlineAsOpml,
 } from "../data/outline-actions";
+import { firstUserId } from "../data/outline-api";
 import { membershipPermissions } from "../data/permissions";
 import { FREE_NODE_LIMIT, PLAN_LABELS, type PlanName } from "../data/plans";
 import { childrenOf } from "../data/tree";
@@ -929,6 +930,9 @@ function ConnectionsSection() {
 }
 
 function DataSection() {
+  const { data: session } = useSession();
+  // On a direct settings load AuthGate pins this session in its layout effect.
+  const account = firstUserId ?? session?.user.id;
   return (
     <Section
       title="Data"
@@ -960,7 +964,16 @@ function DataSection() {
                   variant="outline"
                   size="sm"
                   nativeButton={false}
-                  render={<a href="/api/images/export.zip" download />}
+                  render={
+                    <a
+                      href={
+                        account
+                          ? `/api/images/export.zip?expectedAccount=${encodeURIComponent(account)}`
+                          : undefined
+                      }
+                      download
+                    />
+                  }
                 >
                   Download ZIP
                 </Button>

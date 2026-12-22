@@ -14,6 +14,8 @@ Provision `dotflowy-private-images` for the `IMAGES` binding before deployment. 
 
 The outline serializes image operations with backup, restore and account deletion. Original keys start with the outline DO ID. `state/<DO ID>` holds the last minute of upload activity and first observed removal times outside the SQLite rollback boundary. Never rewind this ledger. The daily sweep checks current references after writing the snapshot and expires unreferenced originals after 30 days. A newly uploaded file counts as live for one minute while the browser saves the reference. After a restore, open Settings → Data → Manage images to reconcile immediately. Permanently deleted originals stay unavailable. ZIP exports list missing files in `unavailable-images.txt`.
 
+Preserve each object's custom metadata when moving the bucket. It binds an upload attempt to its original bytes so a lost response can be retried without using storage twice. SQLite `image:` markers record references committed since the last successful ledger update, including snapshot replacements. If an image returns and disappears between sweeps, its next observed removal starts a fresh 30 days. Restoring to Home checks the original under the same queue as permanent deletion, then commits a normal gated insert.
+
 ## How it works
 
 - The Worker refuses the entire snapshot if it contains a permanently removed
