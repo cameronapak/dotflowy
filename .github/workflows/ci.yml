@@ -133,7 +133,7 @@ jobs:
       - name: Install Worker browser
         run: |
           bash scripts/ci-apt-sources.sh
-          bunx playwright install --with-deps chromium
+          bunx playwright install --with-deps --only-shell chromium
       - name: Real Worker browser persistence
         run: bun run test:e2e:worker-browser
       - name: Upload Worker failure diagnostics
