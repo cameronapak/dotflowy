@@ -7,7 +7,7 @@
 // changes underneath it (another device, a late unfurl), Done drops the edit
 // rather than guessing which occurrence the user meant.
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { EmbedIcon, LinkIcon, TextIcon } from "@/lib/icons";
@@ -36,7 +36,7 @@ import { encodeUrlForMarkdown, manualLinkLabel } from "../../data/links";
 import { getTreeIndex } from "../../data/tree-store";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { requestPermission } from "../embeds/permission";
-import { cancelNodeUnfurl, unfurlNodeLinks } from "./unfurl";
+import { cancelNodeUnfurl, deferLinkTitles, unfurlNodeLinks } from "./unfurl";
 
 type DisplayAs = "link" | "plain" | "embed";
 
@@ -128,6 +128,7 @@ export function openLinkEditPopover(
   };
   ctx.openOverlay(
     <LinkEditPopover
+      nodeId={node?.id ?? args.nodeId}
       label={args.label === args.url ? "" : args.label}
       url={args.url}
       x={args.x}
@@ -226,6 +227,7 @@ export function openLinkCreatePopover(
 ): void {
   ctx.openOverlay(
     <LinkEditPopover
+      nodeId={args.nodeId}
       label={args.selText}
       url=""
       focus="url"
@@ -252,6 +254,7 @@ export function openLinkCreatePopover(
  * the shared native sheet owns gestures, keyboard accommodation and dismissal.
  */
 function LinkEditPopover({
+  nodeId,
   label: initialLabel,
   url: initialUrl,
   x,
@@ -264,6 +267,7 @@ function LinkEditPopover({
   onSubmit,
   onClose,
 }: {
+  nodeId: string;
   label: string;
   url: string;
   x: number;
@@ -278,6 +282,7 @@ function LinkEditPopover({
   onSubmit: (label: string, url: string, display: DisplayAs) => void;
   onClose: () => void;
 }) {
+  useLayoutEffect(() => deferLinkTitles(nodeId), [nodeId]);
   const ref = useRef<HTMLFormElement | null>(null);
   const [label, setLabel] = useState(initialLabel);
   const [url, setUrl] = useState(initialUrl);

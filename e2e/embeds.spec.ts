@@ -308,9 +308,9 @@ test("paste waits for a choice and the same menu transforms every pure display",
   await page.keyboard.press("Enter");
   await expect.poll(() => unfurlRequests).toBe(1);
   release();
-  await expect(note(page, "link")).toContainText("Late title");
 
   await paste("media");
+  await expect(note(page, "link")).toContainText("Late title");
   expect(unfurlRequests).toBe(1);
   await page.getByRole("menuitemradio", { name: "Embed" }).click();
   expect(unfurlRequests).toBe(1);

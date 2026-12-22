@@ -2,4 +2,4 @@
 "dotflowy": patch
 ---
 
-Keep typing after a pasted link without the cursor jumping into its title when it loads.
+Pasted links wait until you leave the bullet to show their titles, so your text and cursor stay put while you type.

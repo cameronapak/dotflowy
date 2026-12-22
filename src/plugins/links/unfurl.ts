@@ -11,8 +11,43 @@ import { getLiveNode } from "../../data/live-nodes";
 import { outlineApi } from "../../data/outline-api";
 
 const pending = new Map<string, Set<{ cancelled: boolean }>>();
+type ReadyTitle = { link: UnfurlLink; title: string };
+type Edit = { owners: number; titles: ReadyTitle[]; ctx?: PluginContext };
+const edits = new Map<string, Edit>();
+
 export function cancelNodeUnfurl(nodeId: string): void {
+  const edit = edits.get(nodeId);
+  if (edit) edit.titles.length = 0;
   for (const request of pending.get(nodeId) ?? []) request.cancelled = true;
+}
+
+// Read at application time: edits, a split, or a deletion can all happen
+// between the title response and the end of editing.
+function applyTitles(nodeId: string, titles: ReadyTitle[], ctx: PluginContext) {
+  const node = getLiveNode(nodeId);
+  if (!node || node.kind === "embed") return;
+  const next = titles.reduce(
+    (text, { link, title }) => applyUnfurlTitle(text, link, title),
+    node.text,
+  );
+  if (next !== node.text) ctx.mutations.onTextChange(nodeId, next);
+}
+
+/** The bullet and its link form can hand focus to each other. Wait until
+ * both finish so a title can't reflow typing or invalidate the form's draft. */
+export function deferLinkTitles(nodeId: string) {
+  const edit: Edit = edits.get(nodeId) ?? { owners: 0, titles: [] };
+  edits.set(nodeId, edit);
+  edit.owners++;
+  return () => {
+    // Let Enter finish its split and focus handoff before reading the node.
+    queueMicrotask(() => {
+      if (--edit.owners) return;
+      edits.delete(nodeId);
+      if (edit.ctx && edit.titles.length)
+        applyTitles(nodeId, edit.titles, edit.ctx);
+    });
+  };
 }
 
 const decodeTitle = Schema.decodeUnknownEffect(
@@ -98,16 +133,12 @@ function fetchNodeTitles(
             ),
           );
           if (!title || request.cancelled) return;
-          // Collection reads see other titles' optimistic writes immediately.
-          const node = getLiveNode(nodeId);
-          if (node?.kind === "embed") return;
-          const current = node?.text;
-          if (current == null) return;
-          const next = candidates.reduce(
-            (text, link) => applyUnfurlTitle(text, link, title),
-            current,
-          );
-          if (next !== current) ctx.mutations.onTextChange(nodeId, next);
+          const titles = candidates.map((link) => ({ link, title }));
+          const edit = edits.get(nodeId);
+          if (edit) {
+            edit.titles.push(...titles);
+            edit.ctx = ctx;
+          } else applyTitles(nodeId, titles, ctx);
         }),
       { concurrency: 3, discard: true },
     ).pipe(

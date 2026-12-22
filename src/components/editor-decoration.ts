@@ -4,6 +4,7 @@ import { echoedTextFor } from "../data/collection";
 import { getHistoryState } from "../data/history";
 import { selectionAfterTitleChange } from "../data/link-unfurl";
 import { getLiveNode } from "../data/live-nodes";
+import { deferLinkTitles } from "../plugins/links/unfurl";
 import { hasFoldingToken } from "../plugins/registry";
 import { keepsFocusedDom } from "./focused-repaint";
 import {
@@ -98,7 +99,16 @@ export function useCaretReveal(
   return {
     focus(el: HTMLElement, text: string) {
       dispose.current?.();
-      dispose.current = watchCaretReveal(el, () => composing.current);
+      const stop = watchCaretReveal(el, () => composing.current);
+      const id = el.dataset.historyNodeId;
+      const finish =
+        id && el.closest(".outline-row, .zoomed-title")
+          ? deferLinkTitles(id)
+          : null;
+      dispose.current = () => {
+        stop();
+        finish?.();
+      };
       if (!hasFoldingToken(text)) return;
       // Re-read source at frame time, after the browser settles the click caret.
       revealLinkAtCaret(el, (source) => {

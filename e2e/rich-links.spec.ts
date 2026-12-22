@@ -809,7 +809,7 @@ test("URLs with parens are percent-encoded so the link still parses", async ({
 // page title and it's swapped into the label. The verbatim-match-or-drop logic
 // is unit-tested (swapLinkLabel, links.test.ts); these two cover the live
 // fetch -> swap / fallback integration through the real plugin path.
-test("pasting a bare URL fetches its title and swaps it into the label", async ({
+test("a fetched title waits until the writer leaves the bullet", async ({
   page,
 }) => {
   const title =
@@ -841,18 +841,38 @@ test("pasting a bare URL fetches its title and swaps it into the label", async (
   const anchor = text(page, "n").locator("a[data-link]");
   await expect(anchor).toHaveClass(/link-unfurling/);
   await expect(anchor).toHaveText("https://anthropic.com");
+  // Typing can replace the anchor. The fetch clears its original spinner.
+  const loading = await anchor.elementHandle();
 
   await page.keyboard.type("Discuss this tomorrow");
   await page.keyboard.press("Control+ArrowLeft");
+  const caret = () =>
+    page.evaluate(() => {
+      const rect = getSelection()!.getRangeAt(0).getBoundingClientRect();
+      return [rect.x, rect.y];
+    });
+  const position = await caret();
   release(); // let the title come back
 
-  await expect(text(page, "n")).toContainText(title);
+  await expect
+    .poll(() =>
+      loading!.evaluate((el) => el.classList.contains("link-unfurling")),
+    )
+    .toBe(false);
+  await expect(anchor).toHaveText("https://anthropic.com");
+  expect(await caret()).toEqual(position);
   await page.keyboard.type("again ");
+  await expect(text(page, "n")).toHaveText(
+    "https://anthropic.com Discuss this again tomorrow",
+  );
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Next");
   await expect
     .poll(() => readSource(page, "n"))
     .toBe(`[${title}](https://anthropic.com) Discuss this again tomorrow`);
   await expect(anchor).toHaveText(title);
-  await expect(anchor).not.toHaveClass(/link-unfurling/);
+  await expect(page.locator(".node-text:focus")).toHaveText("Next");
 });
 
 test("re-pasting a link's URL refreshes its stale title without a duplicate", async ({
