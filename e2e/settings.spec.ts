@@ -760,28 +760,29 @@ test("Connections separates collapsible setup and access, with revocation availa
   await expect(authorizedApps.getByText("Cursor", { exact: true })).toHaveCount(
     0,
   );
+  const revokeKey = personalKeys.getByRole("button", {
+    name: "Revoke key Phone shortcut",
+  });
+  // The app-revoked toast can slide over the button between pointer down and up.
+  await revokeKey.evaluate((button) =>
+    button.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
   page.once("dialog", async (dialog) => {
     expect(dialog.type()).toBe("confirm");
     expect(dialog.message()).toContain("Phone shortcut");
     await dialog.dismiss();
   });
-  await personalKeys
-    .getByRole("button", { name: "Revoke key Phone shortcut" })
-    .click();
+  await revokeKey.click();
   expect(keys).toHaveLength(1);
   page.once("dialog", (dialog) => dialog.accept());
-  await personalKeys
-    .getByRole("button", { name: "Revoke key Phone shortcut" })
-    .click();
+  await revokeKey.click();
   await expect(personalKeys.getByRole("alert")).toBeVisible();
   await expect(
     personalKeys.getByText("Phone shortcut", { exact: true }),
   ).toBeVisible();
   failRevoke = false;
   page.once("dialog", (dialog) => dialog.accept());
-  await personalKeys
-    .getByRole("button", { name: "Revoke key Phone shortcut" })
-    .click();
+  await revokeKey.click();
   await expect(
     personalKeys.getByText("Phone shortcut", { exact: true }),
   ).toHaveCount(0);
