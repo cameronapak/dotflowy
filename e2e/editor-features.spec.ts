@@ -12,12 +12,6 @@ const TREE: SeedNode[] = [
   },
 ];
 
-function mockNoSubscriptions(page: Page) {
-  return page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
-}
-
 const isAccountPrefs = (url: URL) =>
   url.pathname === "/api/kv" &&
   url.searchParams.get("collection") === "account-prefs";
@@ -63,7 +57,6 @@ function recordNodeAndDailyIndexWrites(page: Page) {
 test("Cmd+K plugin settings stay reachable when disabled and share Settings preferences", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   await expect(
@@ -127,7 +120,6 @@ test("Cmd+K plugin settings stay reachable when disabled and share Settings pref
 test("feature switches default on and save independently across reloads", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/settings");
   await expect(
@@ -171,7 +163,6 @@ for (const enabled of [undefined, true, false]) {
               value: { key: "daily:day-stream", enabled },
             },
           ];
-    await mockNoSubscriptions(page);
     await seedOutline(page, TREE, { kv: { "account-prefs": stored } });
     await page.goto("/settings#experiments");
     const stream = page.getByRole("switch", {
@@ -253,7 +244,6 @@ test("old stream links and calendar navigation stay single-day with a saved opt-
 test("Week start remains available while Daily is off and activates after migration", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let weekStart: "sunday" | "monday" = "monday";
   let release!: () => void;
@@ -346,7 +336,6 @@ test("Week start remains available while Daily is off and activates after migrat
 test("disabled features leave source text intact in rows, titles, and quick-add", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE, {
     kv: {
       "account-prefs": [
@@ -414,7 +403,6 @@ test("disabled features leave source text intact in rows, titles, and quick-add"
 test("today waits for account preferences and creates nothing when Daily is off", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let release!: () => void;
   let intercepted!: () => void;
@@ -450,7 +438,6 @@ test("today waits for account preferences and creates nothing when Daily is off"
 test("focus refresh changes decoration in place and preserves local text and caret", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/reflection");
   const title = page.locator(".zoomed-title-text");
@@ -498,7 +485,6 @@ test("focus refresh changes decoration in place and preserves local text and car
 test("remote Bible disable dismisses an open passage editor without changing the note", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   const row = page.locator('li[data-node-id="reflection"] .node-text');
@@ -521,7 +507,6 @@ test("remote Bible disable dismisses an open passage editor without changing the
 test("Daily off removes daily slash commands, date suggestions, and command-center navigation", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE, {
     kv: {
       "account-prefs": [
@@ -570,7 +555,6 @@ test("Daily off removes daily slash commands, date suggestions, and command-cent
 test("a failed save restores the previous switch and does not change the other feature", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.route(isAccountPrefs, (route) =>
     route.request().method() === "POST"
@@ -602,7 +586,6 @@ test("malformed preferences keep switches unavailable until a successful retry",
   await page.route("**/api/keys", (route) =>
     route.fulfill({ json: { keys: [] } }),
   );
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let invalid = true;
   await page.route(isAccountPrefs, (route) =>
@@ -635,7 +618,6 @@ test("malformed preferences keep switches unavailable until a successful retry",
 test("quick-add waits for preferences before choosing a default destination", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -679,7 +661,6 @@ test("quick-add waits for preferences before choosing a default destination", as
 test("Daily off preserves every scaffold deletion guard and existing note access", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   const scaffold = [
     { id: "container", parentId: null, prevSiblingId: null, text: "Daily" },
     { id: "year", parentId: "container", prevSiblingId: null, text: "2026" },
@@ -740,7 +721,6 @@ test("Daily off preserves every scaffold deletion guard and existing note access
 test("a focus change updates an untouched quick-add destination without creating notes", async ({
   page,
 }) => {
-  await mockNoSubscriptions(page);
   await seedOutline(page, TREE);
   await page.goto("/");
   await expect(
@@ -771,7 +751,6 @@ for (const surface of ["Move", "Quick add"] as const) {
   test(`${surface} refreshes Daily aliases without losing access to ordinary note titles`, async ({
     page,
   }) => {
-    await mockNoSubscriptions(page);
     const key = localDateKey();
     await seedOutline(
       page,

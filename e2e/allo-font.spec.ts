@@ -14,11 +14,6 @@ const isPrefs = (url: URL) =>
   url.searchParams.get("collection") === "account-prefs";
 
 async function openSettings(page: Page, path = "/settings") {
-  await page.route("**/api/membership", (route) =>
-    route.fulfill({
-      json: { plan: "free", legacyLeaf: false, subs: [], welcome: null },
-    }),
-  );
   await page.goto(path);
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
 }

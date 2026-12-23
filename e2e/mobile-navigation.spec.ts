@@ -157,7 +157,7 @@ test("mobile destinations, search, capture, and filter use existing app behavior
   );
 });
 
-test("Find menus and overlay handoffs work inside the native phone sheet", async ({
+test("Find menus and overlay handoffs work inside the phone sheet", async ({
   page,
 }) => {
   await seedOutline(page, STANDARD_TREE);
@@ -167,7 +167,13 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
     exact: true,
   });
   await searchButton.tap();
-  const find = page.getByRole("combobox", { name: "Find nodes and actions" });
+  // Opening the next modal can hide Find from the accessibility tree before it unmounts.
+  const sheet = page.getByRole("dialog", {
+    name: "Find",
+    exact: true,
+    includeHidden: true,
+  });
+  const find = sheet.getByRole("combobox", { name: "Find nodes and actions" });
   const filters = page.getByRole("button", { name: /^Filters/ });
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await filters.tap();
@@ -189,9 +195,7 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
   await expect(capture).toBeFocused();
   await capture.fill("A thought after Find closes");
   await expect(capture).toHaveText("A thought after Find closes");
-  await expect(page.locator("dialog[open]").filter({ has: find })).toHaveCount(
-    0,
-  );
+  await expect(sheet).toHaveCount(0);
   await capture.press("Escape");
   await searchButton.tap();
   await find.fill("Alpha");
@@ -199,20 +203,20 @@ test("Find menus and overlay handoffs work inside the native phone sheet", async
     .locator('[data-result-id="alpha"]')
     .getByRole("button", { name: "Node actions" })
     .tap();
-  await page.getByRole("option", { name: /^Move to…/ }).tap();
+  await sheet.getByRole("option", { name: /^Move to…/ }).tap();
   const move = page.getByRole("dialog", { name: "Move node", exact: true });
-  await expect(move.getByRole("combobox")).toBeFocused();
-  await move.getByRole("combobox").fill("Bravo");
+  const destination = move.getByRole("combobox");
+  await expect(destination).toBeFocused();
+  await expect(sheet).toHaveCount(0);
+  await destination.fill("Bravo");
   await expect(move.getByRole("option", { name: /Bravo/ })).toBeVisible();
-  await move.getByRole("combobox").press("Escape");
+  await destination.press("Escape");
   await searchButton.tap();
   await find.fill("tomorrow");
   await page.getByRole("option", { name: /tomorrow/i }).tap();
   await expect(page).not.toHaveURL(/\/$/);
   await expect(page.locator("h2.zoomed-title")).toBeVisible();
-  await expect(page.locator("dialog[open]").filter({ has: find })).toHaveCount(
-    0,
-  );
+  await expect(sheet).toHaveCount(0);
 });
 
 test("header actions keep their normal padding inside the safe area", async ({

@@ -16,8 +16,6 @@ import {
 const bar = (page: Page) => page.locator("[data-format-toolbar]");
 const btn = (page: Page, label: string) =>
   bar(page).getByRole("button", { name: label, exact: true });
-const run = (page: Page, id: string, tag: "em" | "strong" | "del" | "u") =>
-  text(page, id).locator(tag);
 
 async function load(page: Page, tree: SeedNode[]) {
   await seedOutline(page, tree);
@@ -38,11 +36,13 @@ async function selectAll(page: Page, id: string) {
   });
 }
 
-test("hidden at a collapsed caret, the toolbar toggles bold on and off over a selection", async ({
+test("the selection toolbar toggles bold, highlights and links separate rows", async ({
   page,
 }) => {
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
+    { id: "h", parentId: null, prevSiblingId: "n", text: "highlight me" },
+    { id: "link", parentId: null, prevSiblingId: "h", text: "alphabravo" },
   ]);
   // Collapsed caret -> no toolbar.
   await text(page, "n").click();
@@ -52,31 +52,35 @@ test("hidden at a collapsed caret, the toolbar toggles bold on and off over a se
   await expect(bar(page)).toBeVisible();
 
   // Toggle ON: a real `**...**` run (no browser-native <b>).
+  const bold = text(page, "n").locator("strong");
   await btn(page, "Bold").click();
-  await expect(run(page, "n", "strong")).toHaveText("alphabravo");
+  await expect(bold).toHaveText("alphabravo");
   await expect(text(page, "n").locator("b")).toHaveCount(0);
   // The button reflects the active state, and the selection is kept.
   await expect(btn(page, "Bold")).toHaveAttribute("aria-pressed", "true");
 
   // Toggle OFF: the markers come back out.
   await btn(page, "Bold").click();
-  await expect(run(page, "n", "strong")).toHaveCount(0);
+  await expect(bold).toHaveCount(0);
   await expect(text(page, "n")).toHaveText("alphabravo");
-});
 
-test("highlight wraps the selection in a default-blue mark", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-  await selectAll(page, "n");
+  await selectAll(page, "h");
   await btn(page, "Highlight").click();
-  // The toolbar keeps the selection, so the run renders REVEALED: a blue
-  // <mark> whose `==` fences are real text around the interior.
-  const mark = text(page, "n").locator("mark[data-highlight]");
+  const mark = text(page, "h").locator("mark[data-highlight]");
   await expect(mark).toHaveAttribute("data-highlight", "blue");
-  await expect(mark).toContainText("alphabravo");
+  await expect(mark).toContainText("highlight me");
+
+  await selectAll(page, "link");
+  await btn(page, "Link").click();
+  const popover = page.locator("[data-link-edit-popover]");
+  await expect(popover.getByLabel("Link URL")).toBeFocused();
+  await expect(popover).toBeVisible();
+  await popover.getByLabel("Link URL").fill("https://example.com");
+  await popover.getByRole("button", { name: "Done" }).click();
+  await expect(text(page, "link").locator("a[data-link]")).toHaveAttribute(
+    "data-src",
+    "[alphabravo](https://example.com)",
+  );
 });
 
 test("stays hidden when a chip atom is selected (nothing to format)", async ({
@@ -107,29 +111,6 @@ test("stays hidden when a chip atom is selected (nothing to format)", async ({
     sel.addRange(range);
   });
   await expect(bar(page)).toBeHidden();
-});
-
-test("link opens the edit popover and creates a link", async ({ page }) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alphabravo" },
-  ]);
-  await selectAll(page, "n");
-  await btn(page, "Link").click();
-
-  // The popover opens prefilled with the selected text as the label.
-  const popover = page.locator("[data-link-edit-popover]");
-  // Create focuses the url: the label is the selection just made.
-  await expect(popover.getByLabel("Link URL")).toBeFocused();
-  await expect(popover).toBeVisible();
-  await popover.getByLabel("Link URL").fill("https://example.com");
-  await popover.getByRole("button", { name: "Done" }).click();
-
-  // A folded <a> now carries the link; the visible label is the selection.
-  const link = text(page, "n").locator("a[data-link]");
-  await expect(link).toHaveAttribute(
-    "data-src",
-    "[alphabravo](https://example.com)",
-  );
 });
 
 for (const platform of ["MacIntel", "Linux x86_64"]) {

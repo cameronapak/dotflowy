@@ -244,10 +244,6 @@ test("serves the signed Dotflowy file at its installation path", async ({
 
 async function mountDialog(page: Page) {
   await seedOutline(page, []);
-  await page.route(
-    (url) => url.pathname === "/api/auth/subscription/list",
-    (route) => route.fulfill({ json: [] }),
-  );
   await page.goto("/settings#capture-keys");
   await page
     .getByRole("button", { name: "Manage API keys", exact: true })
@@ -495,9 +491,6 @@ test("Settings opens focused Apple Shortcut setup with manual copy and a separat
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedOutline(page, []);
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: () => Promise.reject(new Error("Denied")) },
@@ -673,9 +666,6 @@ test("Apple Shortcut creation errors preserve input and pending creation cannot 
   page,
 }) => {
   await seedOutline(page, []);
-  await page.route("**/api/auth/subscription/list", (route) =>
-    route.fulfill({ json: [] }),
-  );
   let attempts = 0;
   let finish: (() => void) | undefined;
   const pending = new Promise<void>((resolve) => {

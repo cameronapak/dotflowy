@@ -16,31 +16,11 @@ import {
 // Stripe Checkout itself can't be driven here (it redirects off-origin), so
 // these specs cover the SPA half: the free-plan state, the sections, the
 // navigation entry point, the slimmed menu, and the whole-outline Data export.
-// `subscription.list()` is mocked to a free account (no rows).
 
 const TREE: SeedNode[] = [
   { id: "alpha", parentId: null, prevSiblingId: null, text: "Alpha" },
   { id: "bravo", parentId: null, prevSiblingId: "alpha", text: "Bravo" },
 ];
-
-/** Mock the billing list endpoint as a FREE account (empty array). Registered
- *  after seedOutline so it wins (Playwright routes are last-registered-first). */
-async function mockFreePlan(page: Page) {
-  await page.route(
-    (url) => url.pathname === "/api/membership",
-    (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          plan: "free",
-          legacyLeaf: false,
-          subs: [],
-          welcome: null,
-        }),
-      }),
-  );
-}
 
 async function openSettings(page: Page) {
   await page.goto("/settings");
@@ -235,27 +215,6 @@ async function interceptDownloads(page: Page) {
   });
 }
 
-test("Free CLI setup offers feedback history without requiring an upgrade", async ({
-  page,
-}) => {
-  await seedOutline(page, TREE);
-  await mockFreePlan(page);
-  await openSettings(page);
-  await page.getByRole("button", { name: "Set up connections" }).click();
-  await page.getByRole("button", { name: "Set up CLI" }).click();
-
-  const dialog = page.getByRole("dialog", {
-    name: "Use Dotflowy from your terminal",
-  });
-  await expect(dialog).toBeVisible();
-  const origin = new URL(page.url()).origin;
-  await expect(dialog.locator("code")).toHaveText([
-    "npm install --global dotflowy",
-    `dotflowy login --server ${origin}`,
-    `dotflowy feedback-history --server ${origin}`,
-  ]);
-});
-
 test("CLI setup explains install, login, and a safe read against this deployment", async ({
   page,
   context,
@@ -328,7 +287,7 @@ test("CLI setup explains install, login, and a safe read against this deployment
   await expect(mcpDocs).toBeVisible();
 });
 
-test("free settings exposes its sections, connections nudge, and disclosed upgrade paths", async ({
+test("Free settings show CLI feedback history and disclose upgrade paths", async ({
   page,
 }) => {
   await seedOutline(page, TREE);
@@ -369,6 +328,20 @@ test("free settings exposes its sections, connections nudge, and disclosed upgra
   await expect(
     page.getByText("Feedback on every plan", { exact: true }),
   ).toHaveCount(1);
+  await page.getByRole("button", { name: "Set up CLI" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Use Dotflowy from your terminal",
+  });
+  await expect(dialog).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  await expect(dialog.locator("code")).toHaveText([
+    "npm install --global dotflowy",
+    `dotflowy login --server ${origin}`,
+    `dotflowy feedback-history --server ${origin}`,
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
   for (const name of ["Connections", "Plugins", "Appearance"]) {
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   }
@@ -693,7 +666,6 @@ test("Connections separates collapsible setup and access, with revocation availa
   page,
 }) => {
   await seedOutline(page, TREE);
-  await mockFreePlan(page);
   let apps = [{ clientId: "cursor-client", name: "Cursor" }];
   let keys = [
     {
@@ -850,7 +822,6 @@ test("Connections separates collapsible setup and access, with revocation availa
 test("Data → Export downloads the whole outline as OPML", async ({ page }) => {
   await interceptDownloads(page);
   await seedOutline(page, TREE);
-  await mockFreePlan(page);
   // Load the outline first so the tree store is populated, then SPA-navigate
   // to /settings (the store survives the client-side route change).
   await openSeededOutline(page, { anchorId: "alpha" });
