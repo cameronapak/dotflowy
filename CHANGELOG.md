@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.5.1
+
+### Patch Changes
+
+- 22e1af9: Fixed a sync delay that could make a new bullet look empty or move the cursor to the start after an indent.
+
 ## 4.5.0
 
 ### Minor Changes
