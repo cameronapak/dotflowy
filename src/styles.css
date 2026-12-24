@@ -3260,7 +3260,7 @@ h2.zoomed-title .row-body > .title-number {
 }
 
 /* Rich links (bracket reveal). A link FOLDS to a clean <a> with a
-   leading site favicon and a trailing edit pencil when the caret isn't on it;
+   leading site favicon when the caret isn't on it;
    when the caret is within/adjacent, the BRACKETS appear around the editable
    label but the URL stays folded behind a `(✎)` chip -- the raw url never
    expands into the line. At most one link reveals at a time (under caret). */
@@ -3342,10 +3342,8 @@ h2.zoomed-title .row-body > .title-number {
   }
 }
 
-/* The edit affordance (bracket reveal): a small pencil painted with
-   the current text color via an SVG mask (Hugeicons `PencilEdit02Icon`, MIT). It trails the label
-   beside a folded <a> and fills the revealed link's `(✎)` button. The icon is
-   text-free, so source/caret math is unaffected. */
+/* The revealed URL uses a text-free Hugeicons PencilEdit02Icon mask so the
+   icon doesn't contribute to the source or caret offsets. */
 .link-edit-icon {
   display: inline-block;
   width: 1em;
@@ -3365,70 +3363,29 @@ h2.zoomed-title .row-body > .title-number {
   }
 }
 
-.link-edit-button,
 .link-url-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.4em;
-  min-height: 1.4em;
-  margin-left: 0.12em;
   border-radius: var(--radius-sm);
-  vertical-align: middle;
-  color: var(--muted-foreground);
-}
-
-.link-with-editor {
-  --link-edit-size: 1.4em;
-}
-
-.link-with-editor > .node-link {
-  /* Reserve the pencil on the last line of the anchor, then place the sibling
-     button into that space. Both stay inline without nesting two controls or
-     giving the pencil a separate line-breaking opportunity. */
-  padding-inline-end: calc(var(--link-edit-size) + 0.12em);
-}
-
-.link-with-editor:has(> .node-link) > .link-edit-button {
-  min-width: var(--link-edit-size);
-  margin-left: calc(-1 * var(--link-edit-size));
-}
-
-.link-edit-button {
-  background: color-mix(in oklab, var(--foreground) 7%, transparent);
   cursor: pointer;
+  user-select: none;
+  color: var(--link);
+  vertical-align: -0.02em;
 }
 
-.link-with-editor:is(:hover, :focus-within) > .link-edit-button {
-  color: var(--foreground);
-  background: color-mix(in oklab, var(--foreground) 14%, transparent);
-}
-
-.link-edit-button:hover,
 .link-url-chip:hover {
   outline: 1px solid currentColor;
 }
 
-.link-edit-button:focus-visible,
+.node-link:focus-visible,
 .link-url-chip:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
-  .link-with-editor {
-    --link-edit-size: max(24px, 1.4em);
-  }
-
-  .link-edit-button,
-  .link-url-chip {
-    /* Like the bullet, keep a compact horizontal target beside editable text.
-       Enlarge only its touch height, not the line box or the gap after a link. */
-    min-width: 24px;
-  }
-
-  .link-edit-button::before,
   .link-url-chip::before {
     content: "";
     position: absolute;
@@ -3437,22 +3394,6 @@ h2.zoomed-title .row-body > .title-number {
     top: 50%;
     transform: translateY(-50%);
   }
-}
-
-/* The revealed link's folded URL: the pencil stands in for the bare url
-   (carried in its data-src); the parens around it are real `.md-punct` text,
-   so the caret walks through them. Link-colored like the folded <a>, so it
-   reads as "the link half". */
-.link-url-chip {
-  cursor: pointer;
-  user-select: none;
-  color: var(--link);
-  /* The literal parentheses already frame this inline control. Do not carry
-     the folded button's horizontal padding into `(✎)` or enlarge its line. */
-  min-width: 0;
-  min-height: 0;
-  margin-left: 0;
-  vertical-align: -0.02em;
 }
 
 dotflowy-widget[data-bible-ref][data-atom-selected] > span {

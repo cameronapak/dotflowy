@@ -35,13 +35,13 @@ function hrefs(el: ElNode): string[] {
 
 const unsafe = ["[x](javascript:alert(1))", "[x](JaVaScRiPt:alert(1))"];
 
-test.each(unsafe)("%s folds to an inert anchor with no href", (tok) => {
+test.each(unsafe)("%s folds to an edit control with no href", (tok) => {
   const el = render(tok);
   const [a] = anchors(el);
   expect(a?.attrs?.["href"]).toBeUndefined();
   expect(a?.attrs?.["data-unsafe-link"]).toBe(true);
   expect(hrefs(el)).toEqual([]);
-  // Still one source atom, so caret math and the edit pencil keep working.
+  expect(a?.attrs?.["role"]).toBe("button");
   expect(el.attrs?.["data-src"]).toBe(tok);
 });
 
@@ -53,4 +53,11 @@ test("an https link keeps its href", () => {
   const [a] = anchors(render("[x](https://e.com)"));
   expect(a?.attrs?.["href"]).toBe("https://e.com");
   expect(a?.attrs?.["data-unsafe-link"]).toBe(false);
+});
+
+test("an empty label still leaves a visible target for link actions", () => {
+  expect(render("[](https://example.com/)").children).toEqual([
+    "https://example.com/",
+  ]);
+  expect(render("[]()").children).toEqual(["Edit link"]);
 });

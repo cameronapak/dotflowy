@@ -114,7 +114,7 @@ test("source icons are opt-in for slides and stay intact in the editor", async (
   await page.keyboard.press("ArrowRight");
   await expect(slide.locator(".node-text")).toHaveCount(2);
   await expect(slide.locator(".node-link")).toHaveText("https://example.org/");
-  await expect(slide.locator(".link-edit-button")).toHaveCount(0);
+  await expect(slide.getByRole("button", { name: "Edit link" })).toHaveCount(0);
   const marks = slide.locator("[data-origin]");
   await expect(marks).toHaveCount(0);
   await page.getByRole("button", { name: "Presentation settings" }).click();

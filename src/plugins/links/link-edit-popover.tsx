@@ -1,6 +1,6 @@
 // The Edit Link popover (bracket reveal). The URL half of a link
 // never expands into the line -- editing it happens HERE, opened from the
-// link actions, the adjacent pencil or the `(✎)` chip of a revealed link.
+// link actions or the `(✎)` chip of a revealed link.
 // URL, title, and display tiles share one draft, committed only on Done.
 //
 // Write-back captures the source and clicked range at open time. If the line
@@ -300,7 +300,7 @@ export function openLinkCreatePopover(
 }
 
 /**
- * The popover itself: anchored below the clicked pencil (fixed, clamped on
+ * The popover itself: anchored below the clicked link (fixed, clamped on
  * screen), dismissed on outside pointerdown or Escape, submitted on Done or
  * Enter. Opened through ctx.openOverlay (the same thin host as the tag color
  * picker), so it owns its own positioning + dismiss on desktop. Below 768px,

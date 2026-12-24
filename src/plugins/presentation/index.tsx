@@ -167,12 +167,6 @@ function SlideNode({
       null,
       false,
     );
-    // Slides are inert. Keep the formatted link without its pencil or spacing.
-    for (const link of draft.querySelectorAll(
-      ".link-with-editor > .node-link",
-    )) {
-      link.parentElement!.replaceWith(link);
-    }
     for (const chip of draft.querySelectorAll<HTMLElement>(
       "[data-node-link]",
     )) {

@@ -37,43 +37,26 @@ import {
   openLinkEditPopover,
 } from "./link-edit-popover";
 import { offerNodePasteChoice } from "./node-paste-choice";
-import { editButtonEl, foldedLinkEl, revealedLinkEl } from "./render";
+import { foldedLinkEl, revealedLinkEl } from "./render";
 import { refreshNodeLinks, unfurlNodeLinks } from "./unfurl";
 
-// Resolve a click on an edit affordance to (nodeId, token, pencil rect) and
-// open the popover. A folded link's sibling pencil reads the full token off
-// the anchor's data-src; the revealed url chip reads its own data-src (the
-// bare url) plus the label from the sibling span (fresh -- every keystroke
-// re-decorates). The node id comes from the enclosing row's `data-node-id`;
-// the zoomed title has no row, so it falls back to the zoom root (which IS
-// the title's node).
+const anchorSelector = "a[data-link], a[data-plain-url]";
+const editTargets = `${anchorSelector}, .link-url-chip`;
+
+// The folded anchor carries the whole token; the revealed chip only the URL.
 function openEditFor(el: HTMLElement, ctx: PluginContext): void {
-  const wrapper = el.closest<HTMLElement>(".link-with-editor");
-  const anchor =
-    wrapper?.querySelector<HTMLElement>("a[data-link], a[data-plain-url]") ??
-    el.closest<HTMLElement>("a[data-link]");
-  let token: string;
-  const plainToken = el.getAttribute("data-link-token");
-  if (plainToken) {
-    token = plainToken;
-  } else if (anchor) {
-    token = anchor.getAttribute("data-src") ?? "";
-  } else {
-    const chip = el.closest<HTMLElement>(".link-url-chip");
-    if (!chip) return;
-    const reveal = chip.closest<HTMLElement>(".link-reveal");
-    const labelEl = reveal?.querySelector<HTMLElement>(".link-label");
-    const label = labelEl ? readSource(labelEl) : "";
-    token = `[${label}](${chip.getAttribute("data-src") ?? ""})`;
-  }
+  const reveal = el.closest<HTMLElement>(".link-reveal");
+  const label = reveal?.querySelector<HTMLElement>(".link-label");
+  const src = el.dataset.src ?? "";
+  const token = label ? `[${readSource(label)}](${src})` : src;
   const parts = LINK_PARTS.exec(token);
   if (!parts && !bareHttpUrl(token)) return;
   const nodeId = resolveNodeId(el);
   if (!nodeId) return;
   const textEl = el.closest<HTMLElement>(".node-text");
-  const tokenEl = wrapper ?? el.closest<HTMLElement>(".link-reveal") ?? anchor;
-  const parent = tokenEl?.parentNode;
-  if (!textEl || !tokenEl || !parent) return;
+  const tokenEl = reveal ?? el;
+  const parent = tokenEl.parentNode;
+  if (!textEl || !parent) return;
   const start = sourceOffsetUpTo(
     textEl,
     parent,
@@ -82,10 +65,9 @@ function openEditFor(el: HTMLElement, ctx: PluginContext): void {
   const source = readSource(textEl);
   const end = start + token.length;
   if (source.slice(start, end) !== token) return;
-  const buttons = textEl?.querySelectorAll<HTMLElement>(
-    ".link-edit-button, .link-url-chip",
+  const targetIndex = Array.from(textEl.querySelectorAll(editTargets)).indexOf(
+    el,
   );
-  const buttonIndex = buttons ? Array.from(buttons).indexOf(el) : -1;
   const rect = el.getBoundingClientRect();
   openLinkEditPopover(
     {
@@ -99,10 +81,9 @@ function openEditFor(el: HTMLElement, ctx: PluginContext): void {
       x: rect.left + rect.width / 2,
       y: rect.bottom + 6,
       restoreFocus: () => {
-        const button = textEl?.querySelectorAll<HTMLElement>(
-          ".link-edit-button, .link-url-chip",
-        )[buttonIndex];
-        (button ?? textEl)?.focus({ preventScroll: true });
+        const target =
+          textEl.querySelectorAll<HTMLElement>(editTargets)[targetIndex];
+        (target ?? textEl).focus({ preventScroll: true });
       },
     },
     ctx,
@@ -203,22 +184,14 @@ export default definePlugin({
       folds: true,
       render: (tok, view) => {
         const link = unfurlLinks(tok)[0];
-        if (!link || !bareHttpUrl(link.token))
+        if (!link || !bareHttpUrl(link.token) || isRevealed(view))
           return { tag: "span", children: [tok] };
-        if (!isRevealed(view)) {
-          // Plain URLs keep their literal label, without a title or favicon.
-          return {
-            tag: "span",
-            children: [
-              foldedLinkEl(link.token, link.url, link.token, true),
-              tok.slice(link.token.length),
-            ],
-          };
-        }
         return {
           tag: "span",
-          attrs: { class: "link-with-editor" },
-          children: [tok, editButtonEl(link.token)],
+          children: [
+            foldedLinkEl(link.token, link.url, link.token, true),
+            tok.slice(link.token.length),
+          ],
         };
       },
     },
@@ -257,7 +230,7 @@ export default definePlugin({
   // Block caret placement so the folded link stays mounted under its menu.
   interactions: [
     {
-      selector: ".link-edit-button, .link-url-chip",
+      selector: ".link-url-chip",
       blockCaretOnMouseDown: true,
       onClick: (el, ctx, e) => {
         e.preventDefault();
@@ -266,14 +239,14 @@ export default definePlugin({
       },
     },
     {
-      selector: "a[data-link], a[data-plain-url]",
+      selector: anchorSelector,
       blockCaretOnMouseDown: true,
       onClick: (el, ctx, e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!(el instanceof HTMLAnchorElement)) return;
         const href = safeLinkHref(el.href);
-        if (!href) return;
+        if (!href) return openEditFor(el, ctx);
         const textEl = el.closest<HTMLElement>(".node-text");
         const visit = () =>
           openUrlInFocusedTab(href, {
@@ -283,9 +256,7 @@ export default definePlugin({
           visit();
           return;
         }
-        const pencil = el.nextElementSibling;
-        if (!(pencil instanceof HTMLElement)) return;
-        openLinkActions(el, ctx, visit, () => openEditFor(pencil, ctx));
+        openLinkActions(el, ctx, visit, () => openEditFor(el, ctx));
       },
     },
   ],

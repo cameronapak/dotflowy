@@ -48,28 +48,7 @@ function editIconEl(): El {
   };
 }
 
-export function editButtonEl(token?: string): El {
-  return {
-    tag: "button",
-    attrs: {
-      type: "button",
-      class: "link-edit-button",
-      "aria-label": "Edit link",
-      title: "Edit link",
-      contenteditable: "false",
-      "data-src": "",
-      "data-src-len": 0,
-      "data-link-token": token,
-    },
-    children: [editIconEl()],
-  };
-}
-
-// The wrapper is one source atom. The anchor offers actions and the sibling
-// pencil edits it, without nesting interactive controls inside the anchor.
-// Plain URLs use the same wrapper without a favicon or metadata lookup. A url
-// outside the http/https/mailto allowlist renders as an inert, href-less
-// anchor: the label shows and the pencil still edits it, but nothing opens.
+// The anchor is one source atom. Blocked URLs can only be edited.
 export function foldedLinkEl(
   label: string,
   url: string,
@@ -81,46 +60,37 @@ export function foldedLinkEl(
   const host = plain || !href ? null : linkHost(url);
   const start = label.match(/^\s*\S/u)?.[0] ?? label;
   return {
-    tag: "span",
+    tag: "a",
     attrs: {
-      class: "link-with-editor",
+      class: LINK_CLASS,
+      "data-link": !plain,
+      "data-plain-url": plain,
       contenteditable: "false",
       "data-src": tok,
       "data-src-len": tok.length,
+      href: href ?? undefined,
+      "aria-haspopup": href ? "menu" : "dialog",
+      role: href ? undefined : "button",
+      tabindex: href ? undefined : 0,
+      target: href ? "_blank" : undefined,
+      rel: href ? "noopener noreferrer" : undefined,
+      "data-unsafe-link": !href,
+      title: href ? undefined : "Blocked link: unsupported URL scheme",
     },
-    children: [
-      {
-        tag: "a",
-        attrs: {
-          class: LINK_CLASS,
-          "data-link": !plain,
-          "data-plain-url": plain,
-          contenteditable: "false",
-          "data-src": tok,
-          "data-src-len": tok.length,
-          href: href ?? undefined,
-          "aria-haspopup": href ? "menu" : undefined,
-          target: href ? "_blank" : undefined,
-          rel: href ? "noopener noreferrer" : undefined,
-          "data-unsafe-link": !href,
-          title: href ? undefined : "Blocked link: unsupported URL scheme",
-        },
-        children:
-          host && labelElements.length > 1
-            ? [faviconImgEl(host), ...labelElements]
-            : host
-              ? [
-                  {
-                    tag: "span",
-                    attrs: { class: "link-start" },
-                    children: [faviconImgEl(host), start],
-                  },
-                  label.slice(start.length),
-                ]
-              : labelElements,
-      },
-      editButtonEl(),
-    ],
+    children: !label.trim()
+      ? [href ?? "Edit link"]
+      : host && labelElements.length > 1
+        ? [faviconImgEl(host), ...labelElements]
+        : host
+          ? [
+              {
+                tag: "span",
+                attrs: { class: "link-start" },
+                children: [faviconImgEl(host), start],
+              },
+              label.slice(start.length),
+            ]
+          : labelElements,
   };
 }
 

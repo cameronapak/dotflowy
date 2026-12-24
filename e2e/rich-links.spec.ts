@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
+  editLink,
   outlineRevealed,
   placeCaret,
   seedOutline,
@@ -391,9 +392,7 @@ test("a blurred bullet folds the link to a clean <a>; focusing bracket-reveals i
   await expect(anchor).toHaveText("Anthropic");
   await expect(anchor).toHaveAttribute("href", "https://anthropic.com");
 
-  // It leads with the host's favicon (Google s2/favicons), inside the anchor
-  // so a click on it still offers link actions, and trails the edit pencil. Both
-  // carry no text, so the anchor's text stays the label.
+  // The favicon is inside the anchor so it offers the same actions.
   const favicon = anchor.locator("img.link-favicon");
   await expect(favicon).toHaveAttribute(
     "src",
@@ -401,7 +400,7 @@ test("a blurred bullet folds the link to a clean <a>; focusing bracket-reveals i
   );
   await expect(
     text(page, "n").getByRole("button", { name: "Edit link" }),
-  ).toHaveCount(1);
+  ).toHaveCount(0);
 
   // Focus reveals the BRACKETS around the editable label, but the url stays
   // folded behind the `(✎)` chip (its data-src is the bare url) -- it never
@@ -492,6 +491,8 @@ test("a javascript: link folds without an href and never opens", async ({
   await expect(anchor).not.toHaveAttribute("href", /.*/);
   await anchor.click();
   await expect(page.getByRole("menu", { name: "Link actions" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Edit link" })).toBeVisible();
+  await page.keyboard.press("Escape");
   expect(await opened(page)).toEqual([]);
 
   await focusBullet(page, "n");
@@ -971,7 +972,7 @@ test("re-pasting a link's URL refreshes its stale title without a duplicate", as
 
 const popover = (page: Page) => page.locator("[data-link-edit-popover]");
 
-test("the pencil on a folded link opens the editor; Done rewrites label and url", async ({
+test("Edit link anchors to the link; Done rewrites label and url", async ({
   page,
 }) => {
   await load(page, [
@@ -983,22 +984,21 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
     },
   ]);
 
-  const pencil = text(page, "n").getByRole("button", { name: "Edit link" });
+  const anchor = text(page, "n").locator("a[data-link]");
   await outlineRevealed(page);
-  const buttonBox = await pencil.boundingBox();
-  await pencil.click();
+  const linkBox = await anchor.boundingBox();
+  await editLink(anchor);
 
-  // The popover opens prefilled -- and the pencil click did NOT open the url.
   await expect(popover(page)).toBeVisible();
   await expect
     .poll(async () => {
       const box = await popover(page).boundingBox();
       return Math.round(box!.x + box!.width / 2);
     })
-    .toBe(Math.round(buttonBox!.x + buttonBox!.width / 2));
+    .toBe(Math.round(linkBox!.x + linkBox!.width / 2));
   await expect
     .poll(async () => Math.round((await popover(page).boundingBox())!.y))
-    .toBe(Math.round(buttonBox!.y + buttonBox!.height + 6));
+    .toBe(Math.round(linkBox!.y + linkBox!.height + 6));
   await expect(popover(page).getByLabel("Link text")).toHaveValue("Anthropic");
   await expect(popover(page).getByLabel("Link URL")).toHaveValue(
     "https://anthropic.com",
@@ -1012,7 +1012,6 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
   // Closed, and the token was rewritten in place (a field edit).
   await expect(popover(page)).toHaveCount(0);
   await expect.poll(() => activeNodeId(page)).toBe("n");
-  const anchor = text(page, "n").locator("a[data-link]");
   await expect(anchor).toHaveText("[DEMO-123] Fix login");
   await blurActive(page);
   await expect
@@ -1029,7 +1028,7 @@ test("the pencil on a folded link opens the editor; Done rewrites label and url"
   await text(page, "n").waitFor({ state: "visible" });
   await expect(anchor).toHaveText("[DEMO-123] Fix login");
   await expect(anchor).toHaveAttribute("href", "https://example.test/123");
-  await pencil.click();
+  await editLink(anchor);
   await expect(popover(page).getByLabel("Link text")).toHaveValue(
     "[DEMO-123] Fix login",
   );
@@ -1040,7 +1039,7 @@ test("Cancel leaves the link untouched", async ({ page }) => {
     { id: "n", parentId: null, prevSiblingId: null, text: LINK },
   ]);
 
-  await text(page, "n").getByRole("button", { name: "Edit link" }).click();
+  await editLink(text(page, "n").getByRole("link"));
   await popover(page).getByLabel("Link text").fill("changed");
   await popover(page).getByRole("button", { name: "Cancel" }).click();
 
@@ -1062,11 +1061,10 @@ for (const revealed of [false, true]) {
       await placeCaret(text(page, "n"), "end");
       await page.keyboard.press("ArrowLeft");
       await expect(text(page, "n").locator(".link-url-chip")).toHaveCount(0);
+      await expect(text(page, "n").getByRole("button")).toHaveCount(0);
+      await blurActive(page);
     }
-    await text(page, "n")
-      .getByRole("button", { name: "Edit link" })
-      .nth(1)
-      .click();
+    await editLink(text(page, "n").getByRole("link").nth(1));
     await popover(page).getByLabel("Link URL").fill("https://later.example/");
     await popover(page).getByRole("button", { name: "Done" }).click();
     await expect
@@ -1086,20 +1084,16 @@ for (const revealed of [false, true]) {
       await placeCaret(text(page, "n"), "end");
       await page.keyboard.press("ArrowLeft");
       await expect(text(page, "n").locator(".link-url-chip")).toBeVisible();
+      await text(page, "n").locator(".link-url-chip").click();
+    } else {
+      await editLink(text(page, "n").getByRole("link").nth(1));
     }
-    await text(page, "n")
-      .getByRole("button", { name: "Edit link" })
-      .nth(1)
-      .click();
     await popover(page).getByLabel("Link text").fill("Second");
     await popover(page).getByRole("button", { name: "Done" }).click();
     await expect
       .poll(() => readSource(page, "n"))
       .toBe(`${LINK} and [Second](https://anthropic.com)`);
-    await text(page, "n")
-      .getByRole("button", { name: "Edit link" })
-      .nth(1)
-      .click();
+    await editLink(text(page, "n").getByRole("link").nth(1));
     await popover(page).getByLabel("Link text").fill("Stale draft");
     const nodes: ApiNode[] = await page.evaluate(() =>
       fetch("/api/nodes").then((response) => response.json()),

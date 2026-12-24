@@ -26,6 +26,11 @@ import {
 export const text = (page: Page, id: string): Locator =>
   page.locator(`li[data-node-id="${id}"] > .outline-row .node-text`);
 
+export async function editLink(link: Locator) {
+  await link.click();
+  await link.page().getByRole("menuitem", { name: "Edit link" }).click();
+}
+
 /** Find's search input: the one search box. */
 export const findInput = (page: Page): Locator =>
   page.getByRole("combobox", { name: "Find nodes and actions" });
