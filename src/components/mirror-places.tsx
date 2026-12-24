@@ -243,7 +243,7 @@ function MirrorPlacesInner({
                 {editable && !isSource && (
                   <Button
                     variant="outline"
-                    className="pointer-coarse:min-h-11"
+                    className="pointer-coarse:touch-hitbox"
                     aria-label={
                       current
                         ? "Unsync this mirror"
