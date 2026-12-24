@@ -1,6 +1,6 @@
 // The Edit Link popover (bracket reveal). The URL half of a link
 // never expands into the line -- editing it happens HERE, opened from the
-// pencil affordance on a folded <a> or the `(✎)` chip of a revealed link.
+// link actions, the adjacent pencil or the `(✎)` chip of a revealed link.
 // URL, title, and display tiles share one draft, committed only on Done.
 //
 // Write-back captures the source and clicked range at open time. If the line
@@ -10,9 +10,19 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { EmbedIcon, LinkIcon, TextIcon } from "@/lib/icons";
+import {
+  EmbedIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  PencilIcon,
+  TextIcon,
+} from "@/lib/icons";
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
   Input,
   Field,
   FieldGroup,
@@ -39,6 +49,49 @@ import { requestPermission } from "../embeds/permission";
 import { cancelNodeUnfurl, deferLinkTitles, unfurlNodeLinks } from "./unfurl";
 
 type DisplayAs = "link" | "plain" | "embed";
+
+export function openLinkActions(
+  anchor: HTMLAnchorElement,
+  ctx: PluginContext,
+  visit: () => void,
+  edit: () => void,
+): void {
+  ctx.openOverlay(
+    <DropdownMenu
+      open
+      modal={false}
+      onOpenChange={(open, details) => {
+        if (open) return;
+        ctx.openOverlay(null);
+        if (details.reason === "escape-key")
+          anchor.focus({ preventScroll: true });
+      }}
+    >
+      <DropdownMenuContent
+        anchor={anchor}
+        appearance="touch"
+        className="w-44"
+        aria-label="Link actions"
+        finalFocus={false}
+      >
+        <DropdownMenuGroup className="pointer-coarse:*:py-3">
+          <DropdownMenuItem onClick={visit}>
+            <ExternalLinkIcon /> Open link
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            closeOnClick={false}
+            onClick={() => {
+              ctx.openOverlay(null);
+              edit();
+            }}
+          >
+            <PencilIcon /> Edit link
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>,
+  );
+}
 
 /** Build the edited token and splice it over the old one in the node's LIVE
  *  text (read at submit time, not open time -- the user may have typed since).

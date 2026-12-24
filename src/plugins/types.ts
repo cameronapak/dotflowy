@@ -224,6 +224,8 @@ export interface InteractionEvent {
   stopPropagation(): void;
   clientX: number;
   clientY: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
   source?: "pointer" | "keyboard";
   key?: string;
 }

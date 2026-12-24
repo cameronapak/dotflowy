@@ -12,13 +12,13 @@ import {
 // clean <a> while the bullet is blurred and BRACKET-reveals while the caret is
 // on it -- `[label]` editable, the url folded behind a `(✎)` chip; the raw url
 // never expands into the line. These specs cover the fold/reveal swap,
-// click-to-open, the Edit Link popover, copy/cut-as-source, and the paste paths.
+// link actions, the Edit Link popover, copy/cut-as-source, and the paste paths.
 
 const text = (page: Page, id: string) =>
   page.locator(`li[data-node-id="${id}"] > .outline-row .node-text`);
 
 async function load(page: Page, tree: SeedNode[]) {
-  // Record window.open calls so we can assert click-to-open without juggling
+  // Record window.open calls so we can assert navigation without juggling
   // real popups.
   await page.addInitScript(() => {
     // SAFETY: This init script owns these observation fields on its page's window.
@@ -257,7 +257,7 @@ async function pasteInto(
 }
 
 // Focus a bullet WITHOUT clicking it (a click might land on a folded <a> and
-// open it). Focusing reveals the raw markdown via the onFocus handler.
+// open its menu). Focusing reveals the raw markdown via the onFocus handler.
 async function focusBullet(page: Page, id: string) {
   await text(page, id).evaluate((el: HTMLElement) => el.focus());
 }
@@ -392,7 +392,7 @@ test("a blurred bullet folds the link to a clean <a>; focusing bracket-reveals i
   await expect(anchor).toHaveAttribute("href", "https://anthropic.com");
 
   // It leads with the host's favicon (Google s2/favicons), inside the anchor
-  // so a click on it still opens the link, and trails the edit pencil. Both
+  // so a click on it still offers link actions, and trails the edit pencil. Both
   // carry no text, so the anchor's text stays the label.
   const favicon = anchor.locator("img.link-favicon");
   await expect(favicon).toHaveAttribute(
@@ -423,14 +423,24 @@ test("a blurred bullet folds the link to a clean <a>; focusing bracket-reveals i
   await expect(text(page, "n").locator("a[data-link]")).toHaveText("Anthropic");
 });
 
-test("clicking a folded link opens it in a new tab and does NOT reveal/edit", async ({
+test("a folded link waits for a choice before opening a tab", async ({
   page,
 }) => {
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: LINK },
   ]);
 
-  await text(page, "n").locator("a[data-link]").click();
+  const link = text(page, "n").locator("a[data-link]");
+  await link.click();
+  const menu = page.getByRole("menu", { name: "Link actions" });
+  await expect(menu).toBeVisible();
+  expect(await opened(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+  await menu.getByRole("menuitem", { name: "Open link" }).click();
+  await expect(menu).toBeHidden();
 
   // The resolved href (anchor.href) is what we open -- a bare domain
   // normalizes to a trailing slash, which is the correct target.
@@ -445,6 +455,24 @@ test("clicking a folded link opens it in a new tab and does NOT reveal/edit", as
   });
   await expect.poll(() => activeNodeId(page)).toBe("n");
   await expect(text(page, "n").locator(".link-reveal")).toBeVisible();
+});
+
+test("a plain URL offers editing without navigating and Mod-click still opens directly", async ({
+  page,
+}) => {
+  const url = "https://example.org/notes";
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: url },
+  ]);
+  const link = text(page, "n").locator("a[data-plain-url]");
+  await link.click();
+  await page.getByRole("menuitem", { name: "Edit link" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit link" });
+  await expect(editor.getByLabel("Link URL")).toHaveValue(url);
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  expect(await opened(page)).toEqual([]);
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  expect(await opened(page)).toEqual([url]);
 });
 
 test("a javascript: link folds without an href and never opens", async ({
@@ -463,6 +491,7 @@ test("a javascript: link folds without an href and never opens", async ({
   await expect(anchor).toHaveAttribute("data-unsafe-link", "");
   await expect(anchor).not.toHaveAttribute("href", /.*/);
   await anchor.click();
+  await expect(page.getByRole("menu", { name: "Link actions" })).toBeHidden();
   expect(await opened(page)).toEqual([]);
 
   await focusBullet(page, "n");

@@ -32,6 +32,7 @@ import { isRevealed, resolveNodeId } from "../token-kit";
 import { definePlugin, type PluginContext } from "../types";
 import { LINK_FILTER_OPERATORS } from "./filter-operators";
 import {
+  openLinkActions,
   openLinkCreatePopover,
   openLinkEditPopover,
 } from "./link-edit-popover";
@@ -253,11 +254,7 @@ export default definePlugin({
     },
   ],
 
-  // Seam B: the pencil beside a folded anchor or inside the revealed URL chip
-  // opens the editor. The destination anchor opens in a new tab. A
-  // folded link itself opens in a new tab; its mousedown blocks the editing
-  // caret (editing the label is done from its edges -- click beside it reveals
-  // the brackets; editing the url is the popover's job).
+  // Block caret placement so the folded link stays mounted under its menu.
   interactions: [
     {
       selector: ".link-edit-button, .link-url-chip",
@@ -271,16 +268,24 @@ export default definePlugin({
     {
       selector: "a[data-link], a[data-plain-url]",
       blockCaretOnMouseDown: true,
-      onClick: (el, _ctx, e) => {
+      onClick: (el, ctx, e) => {
         e.preventDefault();
         e.stopPropagation();
-        // SAFETY: the selector "a[data-link]" matched, so el is an anchor
-        const href = safeLinkHref((el as HTMLAnchorElement).href);
+        if (!(el instanceof HTMLAnchorElement)) return;
+        const href = safeLinkHref(el.href);
         if (!href) return;
         const textEl = el.closest<HTMLElement>(".node-text");
-        openUrlInFocusedTab(href, {
-          restoreFocus: () => textEl?.focus({ preventScroll: true }),
-        });
+        const visit = () =>
+          openUrlInFocusedTab(href, {
+            restoreFocus: () => textEl?.focus({ preventScroll: true }),
+          });
+        if (e.metaKey || e.ctrlKey) {
+          visit();
+          return;
+        }
+        const pencil = el.nextElementSibling;
+        if (!(pencil instanceof HTMLElement)) return;
+        openLinkActions(el, ctx, visit, () => openEditFor(pencil, ctx));
       },
     },
   ],

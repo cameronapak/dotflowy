@@ -24,7 +24,7 @@ function linkHost(url: string): string | null {
 // falls back to a generic glyph on a miss -- so the <img> never shows a broken-
 // image icon. Chosen over smaller services for longevity (it renders on every
 // link, forever). `sz=64` stays crisp on hi-dpi at the small render box. It
-// rides INSIDE the folded <a>, so a click on it opens the link like any other
+// rides INSIDE the folded <a>, so a click on it acts like any other
 // part of the anchor, and `loading="lazy"` keeps offscreen links cheap.
 function faviconImgEl(host: string): El {
   return {
@@ -65,7 +65,7 @@ export function editButtonEl(token?: string): El {
   };
 }
 
-// The wrapper is one source atom. The anchor visits the URL and the sibling
+// The wrapper is one source atom. The anchor offers actions and the sibling
 // pencil edits it, without nesting interactive controls inside the anchor.
 // Plain URLs use the same wrapper without a favicon or metadata lookup. A url
 // outside the http/https/mailto allowlist renders as an inert, href-less
@@ -99,6 +99,7 @@ export function foldedLinkEl(
           "data-src": tok,
           "data-src-len": tok.length,
           href: href ?? undefined,
+          "aria-haspopup": href ? "menu" : undefined,
           target: href ? "_blank" : undefined,
           rel: href ? "noopener noreferrer" : undefined,
           "data-unsafe-link": !href,
