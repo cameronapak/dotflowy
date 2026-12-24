@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
-import { ChevronRightIcon, CopyPlusIcon } from "@/lib/icons";
+import { ChevronRightIcon, CopyPlusIcon, UnlinkIcon } from "@/lib/icons";
 
 import { waitForPendingWritesE } from "../data/api";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
@@ -33,7 +33,6 @@ import { getTreeIndex } from "../data/tree-store";
 import { useTree } from "../data/useTree";
 import { requestFlashAfterNav } from "./flash-node";
 import { setMirrorPlacesOpener } from "./mirror-places-opener";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -121,7 +120,8 @@ function MirrorPlacesInner({
     return list;
   }, [index, source]);
 
-  const open = places.length > 1;
+  const mirrors = places.slice(1);
+  const open = mirrors.length > 0;
   const editable = source && !isNodeLocked(index, source.id);
   const title = source
     ? flattenNodeText(index, source.text).trim() || "Untitled"
@@ -211,79 +211,156 @@ function MirrorPlacesInner({
         appearance="flush"
         className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
       >
-        <DialogHeader appearance="list">
-          <DialogTitle className="flex items-center gap-1.5">
-            <CopyPlusIcon className="size-4 shrink-0 text-muted-foreground" />
-            Appears in {places.length} places
-          </DialogTitle>
-          <DialogDescription className="line-clamp-4">
+        <DialogHeader appearance="list" className="me-8 min-w-0">
+          <DialogTitle className="line-clamp-2 break-words">
             {title}
+          </DialogTitle>
+          <DialogDescription className="flex items-center gap-1.5">
+            <CopyPlusIcon className="size-4 shrink-0" />
+            Appears in {places.length} places
           </DialogDescription>
         </DialogHeader>
-        <ul className="grid max-h-[60vh] min-w-0 scroll-fade grid-cols-[minmax(0,1fr)_auto] gap-x-1 overflow-y-auto overscroll-contain px-2 pb-2">
+        <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
           {places.map((place) => (
-            <PlaceRow
-              key={place.node.id}
-              place={place}
-              crumbs={crumbsFor(index, place.node.id)}
-              onSelect={() => goToPlace(place)}
-              current={place.node.id === instanceId}
-              onUnlink={
-                place.isSource || !editable
-                  ? undefined
-                  : () => unsync([place.node.id])
-              }
-            />
+            <li key={place.node.id}>
+              <ActionButton
+                onClick={() => goToPlace(place)}
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-start hover:bg-accent focus-visible:bg-accent"
+              >
+                <PlaceName crumbs={crumbsFor(index, place.node.id)} />
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  {place.isSource
+                    ? "Source"
+                    : place.node.id === instanceId
+                      ? "This mirror"
+                      : "Mirror"}
+                </span>
+                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+              </ActionButton>
+            </li>
           ))}
         </ul>
-        {editable && places.length > 2 && (
-          <DialogFooter className="m-0 flex-row items-center justify-between gap-3 sm:justify-between">
-            <span className="text-sm text-muted-foreground">
-              Unsynced copies keep their content.
-            </span>
-            <Dialog key={JSON.stringify(places.map((p) => p.node.id))}>
+        {editable && (
+          <div className="border-t p-2">
+            <Dialog key={JSON.stringify(mirrors.map((p) => p.node.id))}>
               <DialogTrigger
                 render={
                   <Button
-                    variant="outline"
-                    className="pointer-coarse:min-h-11"
+                    variant="ghost"
+                    appearance="muted"
+                    className="w-full justify-start pointer-coarse:min-h-11"
                   />
                 }
               >
-                Unsync all
+                <UnlinkIcon data-icon="inline-start" />
+                {mirrors.length === 1 ? "Unsync mirror…" : "Unsync mirrors…"}
               </DialogTrigger>
-              <DialogContent showCloseButton={false}>
-                <DialogHeader>
-                  <DialogTitle>Unsync {places.length - 1} mirrors?</DialogTitle>
+              <DialogContent
+                appearance="flush"
+                className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
+              >
+                <DialogHeader appearance="list">
+                  <DialogTitle>
+                    Unsync {mirrors.length === 1 ? "mirror" : "mirrors"}
+                  </DialogTitle>
                   <DialogDescription>
-                    Every copy stays in place. Edits will no longer sync between
-                    these {places.length} places. Nested mirrors stay linked.
+                    Copies stay in place. Future edits won’t sync.
                   </DialogDescription>
                 </DialogHeader>
-                <DialogFooter>
-                  <DialogClose
-                    render={
-                      <Button
-                        variant="outline"
-                        className="pointer-coarse:min-h-11"
-                      />
-                    }
-                  >
-                    Cancel
-                  </DialogClose>
-                  <Button
-                    className="pointer-coarse:min-h-11"
-                    onClick={() =>
-                      unsync(places.slice(1).map((p) => p.node.id))
-                    }
-                  >
-                    Unsync all
-                  </Button>
-                </DialogFooter>
+                <ul className="min-w-0 scroll-fade overflow-y-auto overscroll-contain px-4 pb-2">
+                  {mirrors.map(({ node }) => {
+                    const crumbs = crumbsFor(index, node.id);
+                    const current = node.id === instanceId;
+                    return (
+                      <li
+                        key={node.id}
+                        className="flex min-h-12 items-center gap-3"
+                      >
+                        <PlaceName crumbs={crumbs} />
+                        {current && (
+                          <span className="shrink-0 text-sm text-muted-foreground">
+                            This mirror
+                          </span>
+                        )}
+                        <Button
+                          variant="outline"
+                          className="pointer-coarse:min-h-11"
+                          aria-label={
+                            current
+                              ? "Unsync this mirror"
+                              : `Unsync mirror in ${crumbs.join(" / ") || "Home"}`
+                          }
+                          onClick={() => unsync([node.id])}
+                        >
+                          Unsync
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {mirrors.length > 1 && (
+                  <DialogFooter className="m-0 flex-row justify-between sm:justify-between">
+                    <DialogClose
+                      render={
+                        <Button
+                          variant="ghost"
+                          className="pointer-coarse:min-h-11"
+                        />
+                      }
+                    >
+                      Back
+                    </DialogClose>
+                    <UnsyncAll
+                      count={mirrors.length}
+                      onConfirm={() => unsync(mirrors.map((p) => p.node.id))}
+                    />
+                  </DialogFooter>
+                )}
               </DialogContent>
             </Dialog>
-          </DialogFooter>
+          </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UnsyncAll({
+  count,
+  onConfirm,
+}: {
+  count: number;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button variant="outline" className="pointer-coarse:min-h-11" />
+        }
+      >
+        Unsync all
+      </DialogTrigger>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Unsync {count} mirrors?</DialogTitle>
+          <DialogDescription>
+            Every copy stays in place, but edits will no longer sync between
+            them. Mirrors inside these copies stay linked.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose
+            render={
+              <Button variant="outline" className="pointer-coarse:min-h-11" />
+            }
+          >
+            Cancel
+          </DialogClose>
+          <Button className="pointer-coarse:min-h-11" onClick={onConfirm}>
+            Unsync all
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -298,50 +375,19 @@ export function crumbsFor(index: TreeIndex, id: string): string[] {
     .map((n) => flattenNodeText(index, n.text).trim() || "Untitled");
 }
 
-function PlaceRow({
-  place,
-  crumbs,
-  onSelect,
-  current,
-  onUnlink,
-}: {
-  place: Place;
-  crumbs: string[];
-  onSelect: () => void;
-  current: boolean;
-  onUnlink?: () => void;
-}) {
+function PlaceName({ crumbs }: { crumbs: string[] }) {
   return (
-    <li className="col-span-2 grid grid-cols-subgrid items-center">
-      <ActionButton
-        onClick={onSelect}
-        className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
-      >
-        <Badge
-          variant={place.isSource ? "outline" : "secondary"}
-          className="w-20 justify-center"
-        >
-          {place.isSource ? "Source" : current ? "This mirror" : "Mirror"}
-        </Badge>
-        <Crumbs crumbs={crumbs} />
-        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-      </ActionButton>
-      {onUnlink && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="pointer-coarse:min-h-11"
-          aria-label={
-            current
-              ? "Unsync this mirror"
-              : `Unsync mirror in ${crumbs.join(" / ") || "Home"}`
-          }
-          onClick={onUnlink}
-        >
-          Unsync
-        </Button>
+    <span
+      className="min-w-0 flex-1 truncate text-sm font-medium"
+      title={crumbs.join(" › ") || "Home"}
+    >
+      {crumbs.length > 1 && (
+        <span className="block truncate font-normal text-muted-foreground">
+          {crumbs.slice(0, -1).join(" › ")}
+        </span>
       )}
-    </li>
+      {crumbs.at(-1) ?? "Home"}
+    </span>
   );
 }
 
