@@ -220,7 +220,7 @@ function MirrorPlacesInner({
             {title}
           </DialogDescription>
         </DialogHeader>
-        <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
+        <ul className="grid max-h-[60vh] min-w-0 scroll-fade grid-cols-[minmax(0,1fr)_auto] gap-x-1 overflow-y-auto overscroll-contain px-2 pb-2">
           {places.map((place) => (
             <PlaceRow
               key={place.node.id}
@@ -312,10 +312,10 @@ function PlaceRow({
   onUnlink?: () => void;
 }) {
   return (
-    <li className="flex items-center gap-1">
+    <li className="col-span-2 grid grid-cols-subgrid items-center">
       <ActionButton
         onClick={onSelect}
-        className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
+        className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
       >
         <Badge
           variant={place.isSource ? "outline" : "secondary"}
