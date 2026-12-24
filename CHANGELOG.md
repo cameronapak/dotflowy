@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.5.0
+
+### Minor Changes
+
+- 8e54fad: Open a mirror’s places list and choose Unsync beside one copy or Unsync all… for every copy. Each keeps its content in place. Nested mirrors stay linked.
+
 ## 4.4.3
 
 ### Patch Changes
