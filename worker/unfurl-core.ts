@@ -25,8 +25,7 @@ export function isHttpUrlString(s: string): boolean {
 const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 /** Return the canonical metadata URL for a recognized YouTube video URL.
- * The user's pasted URL stays untouched; this identity only deduplicates title
- * lookups across watch/share/Shorts/Live/embed and timestamp variants. */
+ * Use the same oEmbed input across variants without changing the pasted URL. */
 export function canonicalYouTubeVideoUrl(raw: string): string | null {
   let u: URL;
   try {
@@ -137,10 +136,12 @@ function isAllowedIpv6(host: string): boolean {
 }
 
 /** The outbound target guard: exclude internal destinations and browser-only
- *  X content. Run before cache reads and on every redirect hop. A blocked
+ *  X content. Run before fetching and on every redirect hop. A blocked
  *  target yields `{title:null}` (200), NOT a 400: from the client's view it's
  *  just "no title". */
 export function isAllowedUnfurlTarget(raw: string): boolean {
+  // URL silently replaces lone surrogates. Never fetch a different resource.
+  if (/[\uD800-\uDFFF]/u.test(raw)) return false;
   let u: URL;
   try {
     u = new URL(raw);
@@ -183,23 +184,28 @@ const NAMED_ENTITIES: EntityTable = {
  *  carries (HTMLRewriter text is not entity-decoded). Numeric and hex forms
  *  too. Unknown entities are left as-is. */
 function decodeEntities(s: string): string {
-  return s.replace(/&(#x?[0-9a-f]+|[a-z0-9]+);/gi, (whole, body: string) => {
-    const key = body.toLowerCase();
-    if (key[0] === "#") {
-      const code =
-        key[1] === "x"
-          ? parseInt(key.slice(2), 16)
-          : parseInt(key.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    return NAMED_ENTITIES[key] ?? whole;
-  });
+  return s.replace(
+    /&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi,
+    (whole, body: string) => {
+      const key = body.toLowerCase();
+      if (key[0] === "#") {
+        const code =
+          key[1] === "x"
+            ? parseInt(key.slice(2), 16)
+            : parseInt(key.slice(1), 10);
+        if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
+          return "";
+        return String.fromCodePoint(code);
+      }
+      return NAMED_ENTITIES[key] ?? whole;
+    },
+  );
 }
 
 /** Make a raw extracted title presentable: entity-decode, collapse whitespace,
  *  trim, length-cap. Returns null when nothing usable is left -- the route then
  *  answers `{title:null}` and the client keeps the url placeholder. The client
- *  does its own markdown-label-safety pass (strip `]`) before inserting. */
+ *  escapes Markdown delimiters before inserting the label. */
 export function sanitizeServerTitle(
   raw: string | null | undefined,
 ): string | null {
@@ -207,6 +213,9 @@ export function sanitizeServerTitle(
   const collapsed = decodeEntities(raw).replace(/\s+/g, " ").trim();
   if (!collapsed) return null;
   return collapsed.length > MAX_TITLE_LEN
-    ? collapsed.slice(0, MAX_TITLE_LEN).trimEnd()
+    ? collapsed
+        .slice(0, MAX_TITLE_LEN)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd()
     : collapsed;
 }

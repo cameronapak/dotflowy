@@ -11,8 +11,6 @@ export type FixtureInput = {
   attemptId?: string;
   date?: string;
   text?: string;
-  cachedTitle?: string;
-  refresh?: boolean;
   fingerprint?: string;
   limit?: number | null;
   nodeId?: string;

@@ -253,6 +253,61 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   ).toHaveCount(2);
 });
 
+test("a replacement in Quick Add supersedes a refresh queued before creation", async ({
+  page,
+}) => {
+  const url = "https://one.test";
+  const link = `[Mine](${url})`;
+  const requests: string[] = [];
+  await page.route("**/api/unfurl?*", async (route) => {
+    const target = new URL(route.request().url()).searchParams.get("url")!;
+    requests.push(target);
+    await route.fulfill({
+      json: { title: target === url ? "Stale" : "Control" },
+    });
+  });
+  await load(page);
+  await openQuickAdd(page);
+  const gate = await holdDailyClaims(page);
+  const paste = (plain: string, replace = false) =>
+    editor(page).evaluate(
+      (el, data) => {
+        if (data.replace) window.getSelection()?.selectAllChildren(el);
+        const dt = new DataTransfer();
+        dt.setData("text/plain", data.plain);
+        el.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      },
+      { plain, replace },
+    );
+  await paste(`${link} old`);
+  await gate.seen;
+  await paste(url);
+  // Two refresh-only pastes do not replace each other's links.
+  await paste(
+    `${link} ${link} [B](https://two.test) [C](https://three.test) new`,
+    true,
+  );
+  await paste("https://two.test");
+  await paste("https://three.test");
+  await commitNext(page);
+  gate.release();
+  await expect(
+    dialog(page).getByText(
+      `${link} ${link} [Control](https://two.test) [Control](https://three.test) new`,
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+  expect(requests.sort()).toEqual(["https://three.test", "https://two.test"]);
+});
+
 test("first-paste unfurl stays with its saved draft across a rapid next capture", async ({
   page,
 }) => {

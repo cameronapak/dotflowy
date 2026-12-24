@@ -4,7 +4,7 @@
 // URL, title, and display tiles share one draft, committed only on Done.
 //
 // Write-back captures the source and clicked range at open time. If the line
-// changes underneath it (another device, a late unfurl), Done drops the edit
+// changes underneath it (e.g. another device), Done drops the edit
 // rather than guessing which occurrence the user meant.
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -42,7 +42,11 @@ import {
   useEditorFeatures,
 } from "../../data/editor-features";
 import { embedResource } from "../../data/embed-providers";
-import { encodeUrlForMarkdown, manualLinkLabel } from "../../data/links";
+import {
+  decodeLinkLabel,
+  encodeUrlForMarkdown,
+  sanitizeLinkLabel,
+} from "../../data/links";
 import { getTreeIndex } from "../../data/tree-store";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { requestPermission } from "../embeds/permission";
@@ -97,7 +101,7 @@ export function openLinkActions(
  *  text (read at submit time, not open time -- the user may have typed since).
  *  A mirror row edits its SOURCE node (`mirrorOf`), matching where the text
  *  lives. Display conversions use the existing kind command and leave children
- *  untouched. Cancel pending metadata before applying the explicit edit. */
+ *  untouched. */
 function submitLinkEdit(
   nodeId: string,
   oldToken: string,
@@ -109,7 +113,7 @@ function submitLinkEdit(
 ): { before: string; text: string; nodeId: string } | undefined {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return;
-  const safeLabel = manualLinkLabel(label) || trimmedUrl;
+  const safeLabel = sanitizeLinkLabel(label) || sanitizeLinkLabel(trimmedUrl);
   const index = getTreeIndex();
   const clicked = index.byId.get(nodeId);
   const targetId = clicked?.mirrorOf ?? nodeId;
@@ -135,7 +139,7 @@ function submitLinkEdit(
       : trimmedUrl;
   const text =
     before.slice(0, range.start) + newToken + before.slice(range.end);
-  cancelNodeUnfurl(targetId);
+  cancelNodeUnfurl(targetId, range);
   if (display === "embed" || node.kind === "embed") {
     if (!wholeNode) return;
     mutations.onSetKind(targetId, display === "embed" ? "embed" : null, text);
@@ -164,6 +168,7 @@ export function openLinkEditPopover(
   const clicked = index.byId.get(args.nodeId);
   const node = index.byId.get(clicked?.mirrorOf ?? args.nodeId);
   const standalone = node?.text.trim() === args.token.trim();
+  const label = decodeLinkLabel(args.label);
   const display: DisplayAs =
     node?.kind === "embed"
       ? "embed"
@@ -182,7 +187,11 @@ export function openLinkEditPopover(
   ctx.openOverlay(
     <LinkEditPopover
       nodeId={node?.id ?? args.nodeId}
-      label={args.label === args.url ? "" : args.label}
+      label={
+        args.label === args.url || encodeUrlForMarkdown(label) === args.url
+          ? ""
+          : label
+      }
       url={args.url}
       x={args.x}
       y={args.y}
@@ -243,7 +252,7 @@ function submitLinkCreate(
 ): { before: string; text: string } | undefined {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return;
-  const safeLabel = manualLinkLabel(label) || trimmedUrl;
+  const safeLabel = sanitizeLinkLabel(label) || sanitizeLinkLabel(trimmedUrl);
   const token = `[${safeLabel}](${encodeUrlForMarkdown(trimmedUrl)})`;
   const current = getTreeIndex().byId.get(args.nodeId)?.text;
   if (current == null) return;

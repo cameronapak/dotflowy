@@ -41,6 +41,8 @@ let directory: string;
 const localTextUser = randomUUID();
 const localPassword = "disposable-patch-password";
 const outboundUrls: string[] = [];
+const firstRefresh = Promise.withResolvers<void>();
+const releaseRefresh = Promise.withResolvers<void>();
 // Stripe transport is fixture-owned. No request in this suite reaches Stripe.
 const stripeSubscriptions = new Map<string, string>();
 const rewardInvoices = new Map<string, unknown[]>();
@@ -383,7 +385,46 @@ beforeAll(async () => {
                 )
               ) {
                 outboundUrls.push(request.url);
+                if (url.pathname === "/overlapping-refresh") {
+                  const attempt = outboundUrls.length;
+                  const first = attempt === 1;
+                  if (first) {
+                    firstRefresh.resolve();
+                    await releaseRefresh.promise;
+                  }
+                  return new FixtureResponse(
+                    `<title>${first ? "Old" : attempt === 2 ? "New" : "Current"}</title>`,
+                    { headers: { "content-type": "text/html" } },
+                  );
+                }
+                if (
+                  url.pathname === "/failed-refresh" &&
+                  outboundUrls.length > 1
+                )
+                  return new FixtureResponse(null, { status: 503 });
                 const redirect = url.searchParams.get("redirect");
+                if (
+                  url.pathname.startsWith("/browse/") ||
+                  url.pathname === "/issues/" ||
+                  url.pathname.startsWith("/boards/1")
+                ) {
+                  const title =
+                    url.pathname === "/browse/DEMO-2"
+                      ? "Jira"
+                      : url.pathname === "/browse/DEMO-3"
+                        ? "DEMO-3 Fix search"
+                        : "DEMO-1 Fix search";
+                  const metadata =
+                    url.pathname === "/browse/DEMO-3"
+                      ? "Log in with Atlassian account"
+                      : url.pathname === "/boards/1"
+                        ? "Log in - Jira"
+                        : "Jira";
+                  return new FixtureResponse(
+                    `<meta property="og:title" content="${metadata}"><title>${title}</title>`,
+                    { headers: { "content-type": "text/html" } },
+                  );
+                }
                 return redirect
                   ? new FixtureResponse(null, {
                       status: 302,
@@ -3957,7 +3998,7 @@ test("generic link upgrade compares current text atomically and never recreates 
   expect(after.snapshot.nodes.some((node) => node.id === nodeId)).toBe(false);
 });
 
-test("unfurl rejects X before cache reads and on redirect hops, while ordinary pages still unfurl", async () => {
+test("unfurl rejects X directly and on redirect hops, while ordinary pages still unfurl", async () => {
   outboundUrls.length = 0;
   for (const target of [
     "https://x.com/jack/status/20",
@@ -3968,14 +4009,6 @@ test("unfurl rejects X before cache reads and on redirect hops, while ordinary p
       await fixture<{ title: string | null }>("unfurl", {
         userId: "unfurl",
         text: target,
-      }),
-    ).toEqual({ title: null });
-    expect(outboundUrls).toEqual([]);
-    expect(
-      await fixture<{ title: string | null }>("unfurl", {
-        userId: "unfurl",
-        text: target,
-        cachedTitle: "Legacy tweet-derived title",
       }),
     ).toEqual({ title: null });
     expect(outboundUrls).toEqual([]);
@@ -3998,32 +4031,65 @@ test("unfurl rejects X before cache reads and on redirect hops, while ordinary p
   expect(outboundUrls).toEqual(["https://fixture.unfurl.test/ordinary"]);
 });
 
-test("a re-paste refresh skips a stale cached title and replaces it for everyone", async () => {
-  const page = `https://fixture.unfurl.test/pull/${randomUUID()}`;
-  const unfurl = (input: { cachedTitle?: string; refresh?: boolean }) =>
+test("Jira issue links use public ticket metadata or keep their original label", async () => {
+  const ticket = (id: number) =>
     fixture<{ title: string | null }>("unfurl", {
       userId: "unfurl",
-      text: page,
-      ...input,
+      text: `https://fixture.unfurl.test/browse/DEMO-${id}`,
     });
+  expect(await ticket(1)).toEqual({ title: "DEMO-1 Fix search" });
+  expect(await ticket(2)).toEqual({ title: null });
+  expect(await ticket(3)).toEqual({ title: "DEMO-3 Fix search" });
+  for (const path of [
+    "/boards/1?selectedIssue=DEMO-1",
+    "/boards/1/backlog?selectedIssue=DEMO-1",
+    "/issues/?jql=key%3DDEMO-1",
+  ]) {
+    expect(
+      await fixture("unfurl", {
+        userId: "unfurl",
+        text: `https://fixture.unfurl.test${path}`,
+      }),
+    ).toEqual({ title: "DEMO-1 Fix search" });
+  }
+});
+
+test("a failed lookup never returns a previous paste's title", async () => {
+  const text = "https://fixture.unfurl.test/failed-refresh";
+  const lookup = () => fixture("unfurl", { userId: "unfurl", text });
   outboundUrls.length = 0;
-  expect(await unfurl({ cachedTitle: "Old PR title" })).toEqual({
-    title: "Old PR title",
-  });
-  expect(outboundUrls).toEqual([]);
-  expect(await unfurl({ refresh: true })).toEqual({ title: "Ordinary page" });
-  expect(outboundUrls).toEqual([page]);
-  expect(await unfurl({})).toEqual({ title: "Ordinary page" });
-  expect(outboundUrls).toEqual([page]);
-  // A refresh still runs the target guard before touching the network.
-  expect(
-    await fixture<{ title: string | null }>("unfurl", {
-      userId: "unfurl",
-      text: "https://x.com/jack/status/20",
-      refresh: true,
-    }),
-  ).toEqual({ title: null });
-  expect(outboundUrls).toEqual([page]);
+  expect(await lookup()).toEqual({ title: "Ordinary page" });
+  expect(await lookup()).toEqual({ title: null });
+  expect(outboundUrls).toEqual([text, text]);
+});
+
+test("neither overlapping lookup can supply a later paste's title", async () => {
+  const page = "https://fixture.unfurl.test/overlapping-refresh";
+  const { cookie, userId } = await localSession();
+  const lookup = async (refresh: boolean) => {
+    const query = new URLSearchParams({ url: page });
+    if (refresh) query.set("refresh", "1");
+    const response = await mf.dispatchFetch(
+      `http://localhost/api/unfurl?${query}`,
+      {
+        headers: { cookie, "x-dotflowy-account": userId },
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    return response.json();
+  };
+  outboundUrls.length = 0;
+  const older = lookup(true);
+  await firstRefresh.promise;
+  try {
+    expect(await lookup(true)).toEqual({ title: "New" });
+  } finally {
+    releaseRefresh.resolve();
+  }
+  expect(await older).toEqual({ title: "Old" });
+  expect(await lookup(false)).toEqual({ title: "Current" });
+  expect(outboundUrls).toEqual([page, page, page]);
 });
 
 test.skipIf(!process.env.LIVE_EMBEDS)(

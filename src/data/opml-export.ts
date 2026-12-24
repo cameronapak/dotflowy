@@ -25,10 +25,10 @@ import {
   type HighlightColor,
 } from "./highlight";
 import {
+  decodeLinkLabel,
   LINK_PARTS,
   LINK_PATTERN,
   safeLinkHref,
-  sanitizeLinkLabel,
 } from "./links";
 import { NODE_LINK_PATTERN, linkTargetId, linkedNodeLabel } from "./node-links";
 import { childrenOf, trueSourceOf, type TreeIndex } from "./tree";
@@ -199,15 +199,18 @@ function tokenToHtml(
     // (one level deep; a missing target keeps the id so nothing is lost).
     const targetId = linkTargetId(tok);
     const target = index.byId.get(targetId);
-    const label = target
-      ? sanitizeLinkLabel(linkedNodeLabel(target.text)) || targetId
-      : targetId;
+    const label = target ? linkedNodeLabel(target.text) || targetId : targetId;
     return `<a href="${escapeHtml(`${appOrigin}/${targetId}`)}">${escapeHtml(label)}</a>`;
   }
   if (tok.startsWith("[")) {
     const m = LINK_PARTS.exec(tok);
     if (!m) return escapeHtml(tok);
-    const label = projectText(m[1] ?? "", index, appOrigin, true);
+    const label = projectText(
+      decodeLinkLabel(m[1] ?? ""),
+      index,
+      appOrigin,
+      true,
+    );
     const href = safeLinkHref(m[2] ?? "");
     return href ? `<a href="${escapeHtml(href)}">${label}</a>` : label;
   }

@@ -114,6 +114,9 @@ test.each([
   ["http://255.255.255.255/", false],
   ["http://0x7f.1/", false], // WHATWG normalizes to 127.0.0.1
   ["http://[::ffff:198.18.0.1]/", false],
+  ["https://fixture.test/\ud800", false],
+  ["https://fixture.test/\udfff", false],
+  ["https://fixture.test/😀", true],
 ])("isAllowedUnfurlTarget(%p) is %p (SSRF guard)", (url, ok) => {
   expect(isAllowedUnfurlTarget(url)).toBe(ok);
 });
@@ -124,6 +127,10 @@ test("sanitizeServerTitle decodes known entities, collapses whitespace, caps len
   );
   expect(sanitizeServerTitle("Caf&#233; &#x2014; Menu")).toBe("Café — Menu");
   expect(sanitizeServerTitle("A &weird; B")).toBe("A &weird; B");
+  expect(sanitizeServerTitle("&#93abc;")).toBe("&#93abc;");
+  expect(sanitizeServerTitle("&#1114112;")).toBeNull();
+  expect(sanitizeServerTitle("&#xD800;")).toBeNull();
+  expect(sanitizeServerTitle("a".repeat(299) + "😀")).toBe("a".repeat(299));
   expect(sanitizeServerTitle("x".repeat(500))).toBe("x".repeat(300));
   for (const empty of [null, undefined, "", "   \n\t "])
     expect(sanitizeServerTitle(empty)).toBeNull();

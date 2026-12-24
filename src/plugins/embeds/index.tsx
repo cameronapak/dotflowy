@@ -29,7 +29,11 @@ import {
   type EmbedDescriptor,
 } from "../../data/embed-providers";
 import { embedUrl } from "../../data/embed-url";
-import { bareHttpUrl, encodeUrlForMarkdown } from "../../data/links";
+import {
+  bareHttpUrl,
+  encodeLinkLabel,
+  encodeUrlForMarkdown,
+} from "../../data/links";
 import { outlineApi } from "../../data/outline-api";
 import { queryClient } from "../../data/query-client";
 import { featureToggleAction } from "../feature-actions";
@@ -119,7 +123,9 @@ function changeDisplay(
   }
 
   const text =
-    display === "link" ? `[${url}](${encodeUrlForMarkdown(url)})` : url;
+    display === "link"
+      ? `[${encodeLinkLabel(url)}](${encodeUrlForMarkdown(url)})`
+      : url;
   if (node.kind === "embed") ctx.mutations.onSetKind(nodeId, null, text);
   else ctx.mutations.onTextChange(nodeId, text);
   if (display === "link") unfurlNodeLinks(nodeId, "", text, ctx, el);

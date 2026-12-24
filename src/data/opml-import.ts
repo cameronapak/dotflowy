@@ -23,7 +23,12 @@ import type { ChangeOp } from "./wire-schema";
 import { isValidDateKey } from "./date-links";
 import { emphasisAt } from "./emphasis";
 import { buildHighlightRun, type HighlightColor } from "./highlight";
-import { encodeUrlForMarkdown, safeLinkHref, sanitizeLinkLabel } from "./links";
+import {
+  decodeLinkLabel,
+  encodeUrlForMarkdown,
+  safeLinkHref,
+  sanitizeLinkLabel,
+} from "./links";
 import { createNode, type NodeKind } from "./tree";
 
 // --- Typed failures -----------------------------------------------------------
@@ -396,11 +401,8 @@ function convertEl(
       }
       const url = encodeUrlForMarkdown(href);
       const label = sanitizeLinkLabel(rawLabel);
-      if (label !== rawLabel.trim() || rawLabel.includes("]")) {
-        degraded.bump(
-          "link label sanitized (`]` stripped / whitespace collapsed)",
-        );
-      }
+      if (decodeLinkLabel(label) !== rawLabel.trim())
+        degraded.bump("link label whitespace collapsed");
       return `[${label}](${url})`;
     }
     case "time": {

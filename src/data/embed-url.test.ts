@@ -17,5 +17,8 @@ describe("embedUrl", () => {
     expect(embedUrl("http://example.com/")).toBeNull();
     expect(embedUrl("see https://example.com/")).toBeNull();
     expect(embedUrl("https://a.example/ https://b.example/")).toBeNull();
+    expect(
+      embedUrl("[Docs\\](https://one.test) [](https://two.test)"),
+    ).toBeNull();
   });
 });

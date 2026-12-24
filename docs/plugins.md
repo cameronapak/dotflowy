@@ -122,10 +122,22 @@ include widget descriptors. Formatted link labels restrict this scan to tokens
 with `formatting: true`, preventing nested interactive controls. Code and
 concealed spoilers stay opaque.
 
-Manual link titles keep non-nested bracket pairs, as in `[[DEMO-123] Fix login](url)`.
+Manual and fetched link titles keep non-nested bracket pairs, as in `[[DEMO-123] Fix login](url)`.
+For unmatched, nested or link-shaped brackets, use Markdown escapes (`\[`, `\]`,
+`\\`). Literal HTML entities stay literal. Decode once for display and Edit Link, after parsing the
+destination. The inline source editor keeps the original offsets and spelling.
 The next `](` starts a destination. A complete `[[id]](url)` or `[[date]](url)`
 is an external link, so search, backlinks and exports must not resolve its title
-as a native reference. Old titles with unmatched opening brackets still parse.
+as a native reference. An unmatched opening bracket in preceding prose stays
+outside the link. Legacy `[[APP-1 fix](url)` titles still parse. When the escaped
+grammar fails, a balanced path such as `C:\[Archive]\report` keeps its literal
+backslashes. Embed conversion requires the first link to span the whole trimmed
+bullet, so a second destination cannot replace the first.
+
+A paste that replaces a selection cancels pending titles for the links it
+touches, even if the replacement starts with identical text. A rejected paste
+keeps those requests. While Quick Add waits for its node ID, another edit
+invalidates queued explicit refreshes. Refreshing a different URL is not an edit.
 
 Tags start at a text boundary or after whitespace. A name uses Unicode letters,
 numbers, `_`, or `-` and needs at least one letter. `#123` stays searchable

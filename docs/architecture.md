@@ -31,6 +31,11 @@ so edits show up on your other tabs/devices without refocusing. The
 flat-row data model means swapping the backend is a collection-options change,
 not a rewrite.
 
+[Link title lookups](../worker/unfurl.ts) fetch public metadata for each paste.
+Browser, MCP and capture deduplicate identical URLs within a batch, but never
+share title results across requests. A late response cannot supply the title
+for a later paste. If a lookup fails, the existing label stays in place.
+
 ## Data model
 
 Every bullet is one row in a single TanStack DB collection. The outline tree is

@@ -55,22 +55,8 @@ export default {
       });
     }
     if (url.pathname === "/fixture/unfurl") {
-      if (input.cachedTitle)
-        await caches.default.put(
-          new Request(
-            `https://unfurl-cache.dotflowy.invalid/?u=${encodeURIComponent(input.text!)}`,
-          ),
-          Response.json(
-            { title: input.cachedTitle },
-            {
-              headers: { "cache-control": "public, max-age=86400" },
-            },
-          ),
-        );
       return Response.json({
-        title: await Effect.runPromise(
-          unfurlTitleE(input.text!, input.refresh),
-        ),
+        title: await Effect.runPromise(unfurlTitleE(input.text!)),
       });
     }
     const doName = resolveUserId(input.userId, env);

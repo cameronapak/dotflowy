@@ -53,7 +53,7 @@ test("standalone URLs save clickable placeholders, while supplied titles prevent
       title: "  A]\npage  ",
     }),
   ).toEqual({
-    text: "[A page](https://example.com/a%28b%29)",
+    text: "[A\\] page](https://example.com/a%28b%29)",
     unfurlUrl: null,
   });
   expect(normalizeCapture({ ...input, text: "https://" })).toEqual({

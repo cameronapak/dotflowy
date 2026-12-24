@@ -26,6 +26,16 @@ const exportNodes = (nodes: Node[], rootId: string | null = null): string =>
 const reimport = (opml: string): OpmlImportResult =>
   Effect.runSync(parseOpml(opml));
 
+test("OPML carries literal link brackets without reporting data loss", () => {
+  const text =
+    "[[APP-11] Fix](https://one.test) [Close \\] here](https://two.test)";
+  const out = exportNodes([createNode({ id: "a", text })]);
+  expect(out).toContain("&gt;Close ] here&lt;/a&gt;");
+  const { forest, report } = reimport(out);
+  expect(forest[0]!.text).toBe(text);
+  expect(report.degradedTotal).toBe(0);
+});
+
 test("numbered kinds and mirrors round-trip without contradictory task flags", () => {
   const out = exportNodes([
     createNode({

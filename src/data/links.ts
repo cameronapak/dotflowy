@@ -10,9 +10,10 @@
 
 import { spliceToken } from "../plugins/token-splice";
 
-// Keep legacy labels with unmatched `[` readable. Otherwise allow pairs like
-// `[DEMO-123]` without scanning past a neighboring `[[node]]` or `](url)`.
-const pairedLabel = String.raw`(?:[^\[\]]|\[[^\[\]]*\](?!\())*`;
+// Escapes consume a whole pair, so an escaped ]( never starts a destination.
+const character = String.raw`(?:[^\\\[\]]|\\(?:[\\\[\]]|(?![\\\[\]])))`;
+const pair = String.raw`\[${character}*\](?!\()`;
+const pairedLabel = String.raw`(?:${character}|${pair})*`;
 const validTitle = new RegExp(`^${pairedLabel}$`);
 // Stop at the next `](` so incomplete links cannot swallow a later link
 // or rescan the whole remaining line for each missing closing parenthesis.
@@ -20,14 +21,45 @@ const destination = String.raw`(?:[^)\]]|\](?!\())*`;
 // A complete `[[id]](url)` or `[[date]](url)` is an external link, even
 // for indexers that scan native references without the editor tokenizer.
 export const NOT_LINK_DESTINATION = String.raw`(?!\(${destination}\))`;
-export const LINK_PATTERN = String.raw`\[([^\]]*|${pairedLabel})\]\((${destination})\)`;
+// Allow an extra bracket typed at the end and old [[APP-1 fix](url)
+// labels. Don't start a link at an unrelated earlier '[' in prose.
+// A legacy backslash wins only if the permissive bracket rule would swallow
+// an empty neighbor [](url) or a neighbor ending in an extra ] like [x]](url).
+// Otherwise prefer the complete label, including raw edits around an escaped ](.
+// Stop at another escaped delimiter rather than rescanning the same suffix
+// for each possible legacy backslash. Bracketed prose is not a link boundary.
+const betweenLinks = String.raw`(?:(?!\\\]\()${character}|${pair})*`;
+const legacyNeighbor = String.raw`${pairedLabel}\\(?=\]\(${destination}\)${betweenLinks}\[(?:${character}*\])?\]\()`;
+// Before escaping, a path like C:\[Archive]\report used literal backslashes.
+// A literal pair must close unescaped: otherwise an earlier prose bracket
+// could swallow a neighbor whose label ends in an escaped closing bracket.
+const literalPairs = String.raw`(?:[^\[\]]|\[[^\[\]]*(?<!\\)\](?!\())*`;
+const legacyPath = String.raw`(?=${pairedLabel}\\\[)${literalPairs}`;
+const literalTitle = new RegExp(`^${legacyPath}$`);
+const labelPattern = String.raw`(?:${legacyNeighbor}|${pairedLabel}[\[\]]?|\[[^\[\]\\]*|${pairedLabel}\\|${legacyPath})`;
+export const LINK_PATTERN = String.raw`\[(${labelPattern})\]\((${destination})\)`;
 export const LINK_PARTS = new RegExp(`^${LINK_PATTERN}$`);
 const LINK_RE = () => new RegExp(LINK_PATTERN, "g");
 
-export function manualLinkLabel(title: string): string {
-  return validTitle.test(title)
-    ? title.replace(/\s+/g, " ").trim()
-    : sanitizeLinkLabel(title);
+// Keep ordinary pairs readable in Markdown. When brackets would change the
+// token boundary, use Markdown escapes. Old literal HTML entities stay literal.
+export function encodeLinkLabel(title: string): string {
+  const label = title.replace(/\\/g, "\\\\");
+  return validTitle.test(label) ? label : label.replace(/[[\]]/g, "\\$&");
+}
+
+export function sanitizeLinkLabel(title: string): string {
+  return encodeLinkLabel(title.replace(/\s+/g, " ").trim());
+}
+
+export function decodeLinkLabel(label: string): string {
+  if (
+    label.includes("\\") &&
+    !validTitle.test(label) &&
+    literalTitle.test(label)
+  )
+    return label;
+  return label.replace(/\\([\\[\]])/g, "$1");
 }
 
 export interface LinkAtOffset {
@@ -49,7 +81,9 @@ export function hasLink(text: string): boolean {
  *  open, so a link-free node should cost one `includes` check. */
 export function stripLinks(text: string): string {
   if (!text.includes("[")) return text;
-  return text.replace(LINK_RE(), (_full, label: string) => label);
+  return text.replace(LINK_RE(), (_full, label: string) =>
+    decodeLinkLabel(label),
+  );
 }
 
 /** The lowercase hosts of every http(s) URL in `text`, without a leading
@@ -127,18 +161,6 @@ export function bareHttpUrl(s: string): string | null {
  *  simple parser. The label keeps its pretty parens; only the url is encoded. */
 export function encodeUrlForMarkdown(url: string): string {
   return url.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
-}
-
-// --- Title unfurl -----------------------------------------------
-// A pasted bare URL inserts the placeholder `[url](url)`; a Worker fetches the
-// page title and the label is swapped in async. These two pure helpers own the
-// client half: make a fetched title safe to live in a `[label](url)` label, and
-// perform the verbatim-match-or-drop swap. DOM-free, side-effect-free, tested.
-
-/** Keep the stricter rule for fetched titles: strip closing brackets and
- *  collapse whitespace. An empty result keeps the URL placeholder. */
-export function sanitizeLinkLabel(title: string): string {
-  return title.replace(/]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** Verbatim-match-or-drop label swap: replace the FIRST occurrence

@@ -20,6 +20,7 @@ import type { MdPastePlacement } from "../data/markdown-import";
 import type { PluginContext } from "../plugins/types";
 
 import { attachImages, imageTarget, isImage } from "../plugins/images/upload";
+import { cancelNodeUnfurl } from "../plugins/links/unfurl";
 import { afterPaste, pasteReplacement } from "../plugins/registry";
 import {
   decorate,
@@ -152,6 +153,9 @@ export function pasteIntoBullet(
       source: plain,
       literal,
       anchorId: nodeId,
+      beforeWrite: hasSelection
+        ? () => cancelNodeUnfurl(nodeId, range)
+        : undefined,
       activeKey: structural.activeKey,
       placement: structural.placement,
       head: source.slice(0, start),
@@ -190,7 +194,10 @@ export function pasteIntoBullet(
 
   const next = source.slice(0, start) + inserted + source.slice(end);
   const caret = start + inserted.length;
-  onText(next);
+  // An identical pasted prefix can hide a replacement from the text diff.
+  if (hasSelection) cancelNodeUnfurl(nodeId, range);
+  // A refresh-only paste must not invalidate another queued refresh.
+  if (hasSelection || inserted) onText(next);
   // Caret lands right after the insert; revealing whatever link it's now on
   // (a just-pasted link shows raw until the user clicks away).
   decorate(el, next, caret, false);

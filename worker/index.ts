@@ -840,8 +840,9 @@ function handleUnfurl(
       env.UNFURL_LIMIT.limit({ key: userId }),
     );
     if (!success) return json({ error: "rate limited" }, 429);
-    const refresh = url.searchParams.get("refresh") === "1";
-    return json({ title: yield* unfurlTitleE(target, refresh) });
+    return json({ title: yield* unfurlTitleE(target) }, 200, {
+      "cache-control": "private, no-store",
+    });
   });
 }
 

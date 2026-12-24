@@ -220,7 +220,7 @@ test("structural paste unfurls newly persisted nodes, but literal paste never fe
 
 test("Add Link with an empty label fetches a title", async ({ page }) => {
   await page.route("**/api/unfurl?*", (route) =>
-    route.fulfill({ json: { title: "Created article" } }),
+    route.fulfill({ json: { title: "[APP-11] Repair search" } }),
   );
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: "" },
@@ -234,7 +234,7 @@ test("Add Link with an empty label fetches a title", async ({ page }) => {
   await popover.getByRole("button", { name: "Done" }).click();
   await blurActive(page);
   await expect(
-    text(page, "n").getByRole("link", { name: "Created article" }),
+    text(page, "n").getByRole("link", { name: "[APP-11] Repair search" }),
   ).toBeVisible();
 });
 
@@ -966,11 +966,149 @@ test("re-pasting a link's URL refreshes its stale title without a duplicate", as
   await expect
     .poll(() => readSource(page, "n"))
     .toBe(`Review [Renamed PR](${pr}) today`);
-  // The refresh asks the Worker to skip its shared title cache.
+  // Keep the explicit refresh hint for older Workers.
   expect(requested).toEqual([`?url=${encodeURIComponent(pr)}&refresh=1`]);
 });
 
 const popover = (page: Page) => page.locator("[data-link-edit-popover]");
+
+test("a replacement paste retires the old refresh even with an identical prefix", async ({
+  page,
+}) => {
+  const url = "https://one.test";
+  const link = `[Mine](${url})`;
+  const replacement = `${link} ${link} new`;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/unfurl?*", async (route) => {
+    await gate;
+    await route.fulfill({ json: { title: "Stale" } });
+  });
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: `${link} old` },
+  ]);
+  await focusBullet(page, "n");
+  const row = text(page, "n");
+  await page.keyboard.press("End");
+  await pasteInto(row, { plain: url });
+  await expect(row.locator(".link-unfurling")).toHaveCount(1);
+  await row.evaluate((el) => window.getSelection()?.selectAllChildren(el));
+  await pasteInto(row, { plain: replacement });
+  const response = page.waitForResponse((r) =>
+    r.url().includes("/api/unfurl?"),
+  );
+  release();
+  await (await response).finished();
+  await blurActive(page);
+  await expect(row.getByRole("link", { name: "Mine" })).toHaveCount(2);
+  expect(await readSource(page, "n")).toBe(replacement);
+});
+
+test("a delayed middle title survives both outer links changing together", async ({
+  page,
+}) => {
+  const a = "https://a.test",
+    b = "https://b.test";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/unfurl?*", async (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url");
+    if (url === b) await gate;
+    await route.fulfill({ json: { title: url === a ? "[A]" : "[B]" } });
+  });
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: "" },
+  ]);
+  await focusBullet(page, "n");
+  const row = text(page, "n");
+  await pasteInto(row, {
+    plain: `[${a}](${a}) [${b}](${b}) [${a}](${a}) today`,
+  });
+  await expect(row.locator(".link-unfurling")).toHaveCount(1);
+  await blurActive(page);
+  await expect
+    .poll(() => readSource(page, "n"))
+    .toBe(`[[A]](${a}) [${b}](${b}) [[A]](${a}) today`);
+  release();
+  await expect
+    .poll(() => readSource(page, "n"))
+    .toBe(`[[A]](${a}) [[B]](${b}) [[A]](${a}) today`);
+});
+
+test("saving one title keeps another link's deferred response", async ({
+  page,
+}) => {
+  const a = "https://a.test",
+    b = "https://b.test";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/unfurl?*", async (route) => {
+    await gate;
+    const url = new URL(route.request().url()).searchParams.get("url");
+    await route.fulfill({
+      json: { title: url === a ? "Stale" : "[B] Public" },
+    });
+  });
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: "" },
+  ]);
+  await focusBullet(page, "n");
+  const row = text(page, "n");
+  // Keep the caret outside both links so both folded anchors show loading.
+  await pasteInto(row, { plain: `[${a}](${a}) and [${b}](${b}) today` });
+  await expect(row.locator(".link-unfurling")).toHaveCount(2);
+  await editLink(row.locator("a[data-link]").first());
+  await popover(page).getByLabel("Link text").fill("[A] Mine");
+  release();
+  await expect(row.locator(".link-unfurling")).toHaveCount(0);
+  await popover(page).getByRole("button", { name: "Done" }).click();
+  await blurActive(page);
+  await expect
+    .poll(() => readSource(page, "n"))
+    .toBe(`[[A] Mine](${a}) and [[B] Public](${b}) today`);
+});
+
+test("a title arriving while editing cannot invalidate the manual label", async ({
+  page,
+}) => {
+  const url = "https://fixture.unfurl.test/browse/DEMO-1";
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/unfurl?*", async (route) => {
+    await gate;
+    await route.fulfill({ json: { title: "Jira" } });
+  });
+  await load(page, [
+    { id: "n", parentId: null, prevSiblingId: null, text: "" },
+  ]);
+  await focusBullet(page, "n");
+  const row = text(page, "n");
+  await pasteInto(row, { plain: url });
+  const anchor = row.locator("a[data-link]");
+  await expect(anchor).toHaveClass(/link-unfurling/);
+  await editLink(anchor);
+  await popover(page).getByLabel("Link text").fill("Fix ](search) [now]");
+  release();
+  await expect(anchor).not.toHaveClass(/link-unfurling/);
+  await popover(page).getByRole("button", { name: "Done" }).click();
+  await expect(anchor).toHaveText("Fix ](search) [now]");
+  await expect(anchor).toHaveAttribute("href", url);
+  await expect
+    .poll(() => readSource(page, "n"))
+    .toBe(`[Fix \\](search) \\[now\\]](${url}) `);
+  await editLink(anchor);
+  await expect(popover(page).getByLabel("Link text")).toHaveValue(
+    "Fix ](search) [now]",
+  );
+});
 
 test("Edit link anchors to the link; Done rewrites label and url", async ({
   page,

@@ -19,6 +19,8 @@ import { getEditorFeatures } from "../../data/editor-features";
 import { refreshLinks, unfurlLinks } from "../../data/link-unfurl";
 import {
   bareHttpUrl,
+  decodeLinkLabel,
+  encodeLinkLabel,
   encodeUrlForMarkdown,
   isHttpUrl,
   LINK_PARTS,
@@ -164,17 +166,17 @@ export default definePlugin({
       folds: true,
       render: (tok, view) => {
         const parts = LINK_PARTS.exec(tok);
-        const label = parts?.[1] ?? "";
+        const source = parts?.[1] ?? "";
         const url = parts?.[2] ?? "";
-        return isRevealed(view)
-          ? revealedLinkEl(label, url, view)
-          : foldedLinkEl(
-              label,
-              url,
-              tok,
-              false,
-              view.renderInline(label, view.start + 1, true),
-            );
+        if (isRevealed(view)) return revealedLinkEl(source, url, view);
+        const label = decodeLinkLabel(source);
+        return foldedLinkEl(
+          label,
+          url,
+          tok,
+          false,
+          view.renderInline(label, view.start + 1, true),
+        );
       },
     },
     {
@@ -286,11 +288,11 @@ export default definePlugin({
       if (choiceUrl) return choiceUrl;
       const anchor = hasSelection ? null : singleAnchor(html);
       if (hasSelection && selUrl)
-        return `[${selectedText}](${encodeUrlForMarkdown(selUrl)})`;
+        return `[${encodeLinkLabel(selectedText)}](${encodeUrlForMarkdown(selUrl)})`;
       if (anchor)
-        return `[${anchor.text}](${encodeUrlForMarkdown(anchor.href)}) `;
+        return `[${encodeLinkLabel(anchor.text)}](${encodeUrlForMarkdown(anchor.href)}) `;
       if (!hasSelection && selUrl)
-        return `[${selUrl}](${encodeUrlForMarkdown(selUrl)}) `;
+        return `[${encodeLinkLabel(selUrl)}](${encodeUrlForMarkdown(selUrl)}) `;
       return null;
     },
 

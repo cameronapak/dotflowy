@@ -686,6 +686,7 @@ interface Capture {
  *  each other. */
 interface DraftState {
   scope: string;
+  editVersion: number;
   finished: boolean;
   lastId: string | null;
   birthHistory: ReturnType<typeof takeTextHistory> | null;
@@ -714,6 +715,7 @@ interface DraftState {
 function makeDraft(resolveParent: () => Promise<string | null>): DraftState {
   return {
     scope: createId(),
+    editVersion: 0,
     finished: false,
     lastId: null,
     birthHistory: null,
@@ -920,6 +922,7 @@ function QuickAddOverlay({
   const commitText = useCallback(
     (text: string) => {
       const d = draftRef.current!;
+      d.editVersion++;
       d.text = text;
       if (d.id) {
         if (getTreeIndex().byId.get(d.id)?.text === text) return;
@@ -1243,8 +1246,16 @@ function QuickAddOverlay({
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {
     const draft = draftRef.current!;
+    const version = draft.editVersion;
     void (draft.promise ?? startBorn(draft)).then((id) => {
       if (!id) return;
+      // An explicit refresh can rename custom labels. Until the node exists
+      // there is no live lookup to cancel, even for an identical replacement.
+      if (
+        !input.inserted &&
+        (version !== draft.editVersion || draft.text !== input.text)
+      )
+        return;
       afterPaste(
         { ...input, nodeId: id },
         {

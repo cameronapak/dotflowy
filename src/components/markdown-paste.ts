@@ -65,6 +65,7 @@ export interface MarkdownPasteArgs {
   /** The `.outline-row` to shake when a protection guard rejects. */
   rowEl: Element | null;
   focus: PasteFocusSink;
+  beforeWrite?: () => void;
   onApplied?: (
     writes: Array<{ nodeId: string; before: string; text: string }>,
   ) => void;
@@ -133,6 +134,7 @@ export function pasteMarkdownTree(args: MarkdownPasteArgs): boolean {
   const opCount = 1 + plan.insertCount + plan.repoints.length;
 
   const writeAnchor = () => {
+    args.beforeWrite?.();
     nodesCollection.update(anchorId, (draft) => {
       draft.text = plan.anchor.text;
       if (plan.anchor.isTask !== null) draft.isTask = plan.anchor.isTask;

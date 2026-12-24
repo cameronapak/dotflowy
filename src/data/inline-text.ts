@@ -19,12 +19,12 @@
 // All halves are pure and side-effect-free (this module is imported by
 // worker-reachable paths -- no DOM types).
 
-import { stripCodeShielded } from "./code";
-import { flattenDateLinks } from "./date-links";
+import { CODE_RUN_PATTERN, stripCodeShielded } from "./code";
+import { DATE_LINK_PATTERN, flattenDateLinks } from "./date-links";
 import { stripEmphasis } from "./emphasis";
 import { stripHighlights } from "./highlight";
 import { IMAGE_PATTERN } from "./images";
-import { stripLinks } from "./links";
+import { decodeLinkLabel, LINK_PATTERN } from "./links";
 import { stripQuoteMarker } from "./quote";
 import { stripSpoilers } from "./spoiler";
 
@@ -34,7 +34,12 @@ function stripMarkup(text: string): string {
   return stripSpoilers(stripEmphasis(stripHighlights(text)));
 }
 
-const images = new RegExp(IMAGE_PATTERN, "gu");
+// Whichever starts first owns its contents. Decode a link before shielding
+// code in its label, but leave Markdown inside a standalone code run literal.
+const inlineTokens = new RegExp(
+  `${CODE_RUN_PATTERN}|${LINK_PATTERN}|${IMAGE_PATTERN}|${DATE_LINK_PATTERN}`,
+  "gu",
+);
 
 /** Plain reading text of `text`: a leading quote marker `> ` drops,
  *  `[[2026-07-08]]` -> its display label
@@ -45,10 +50,18 @@ const images = new RegExp(IMAGE_PATTERN, "gu");
  *  the markers -- see the module header). Markup-free text passes through
  *  untouched. */
 export function flattenInline(text: string, today?: string): string {
-  return stripCodeShielded(stripQuoteMarker(text), (masked) => {
-    const readable = masked.includes("](images/")
-      ? masked.replace(images, (_, alt) => ` ${alt || "Image"}`).trimStart()
-      : masked;
-    return stripMarkup(stripLinks(flattenDateLinks(readable, today)));
-  });
+  let readable = stripQuoteMarker(text);
+  if (readable.includes("[")) {
+    let hasImage = false;
+    readable = readable.replace(inlineTokens, (token, label, _url, alt) => {
+      if (label !== undefined) return decodeLinkLabel(label);
+      if (alt !== undefined) {
+        hasImage = true;
+        return ` ${alt || "Image"}`;
+      }
+      return token.startsWith("`") ? token : flattenDateLinks(token, today);
+    });
+    if (hasImage) readable = readable.trimStart();
+  }
+  return stripCodeShielded(readable, stripMarkup);
 }
