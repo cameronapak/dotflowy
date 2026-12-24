@@ -423,8 +423,8 @@ function LinkEditPopover({
                 if (value === "link" || value === "plain" || value === "embed")
                   setDisplay(value);
               }}
-              variant="outline"
-              className="w-full"
+              variant="selection"
+              className="w-full forced-colors:[&_[aria-pressed=true]]:outline-2 forced-colors:[&_[aria-pressed=true]]:outline-solid forced-colors:[&_button:focus-visible]:outline-double"
               spacing={2}
             >
               <ToggleGroupItem
