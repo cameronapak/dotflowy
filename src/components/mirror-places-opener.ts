@@ -1,4 +1,4 @@
-let opener: ((sourceId: string) => void) | null = null;
+let opener: ((instanceId: string) => void) | null = null;
 
 export function setMirrorPlacesOpener(fn: typeof opener) {
   opener = fn;
@@ -6,9 +6,9 @@ export function setMirrorPlacesOpener(fn: typeof opener) {
 
 /**
  * Open the "appears in N places" list for a mirrored node, from anywhere (the
- * mirror-count badge in a row or the zoomed title). Pass the SOURCE id (a row's
- * content id) -- {@link MirrorPlaces} normalizes a mirror id to its source.
+ * mirror-count badge in a row or the zoomed title). Pass the clicked instance
+ * so the list can distinguish it from other mirrors in the same location.
  */
-export function openMirrorPlaces(sourceId: string) {
-  opener?.(sourceId);
+export function openMirrorPlaces(instanceId: string) {
+  opener?.(instanceId);
 }

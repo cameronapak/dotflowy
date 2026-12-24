@@ -361,6 +361,68 @@ test("clicking the badge opens the places list and jumps to the source", async (
   await expect(page.locator("h2.zoomed-title")).toContainText("alpha source");
 });
 
+test("unlink keeps live content, copies owned children and leaves nested mirrors linked", async ({
+  page,
+}) => {
+  await load(page, [
+    ...MIRROR_TREE.map((node) =>
+      node.id === "A"
+        ? { ...node, isTask: true }
+        : node.id === "M"
+          ? { ...node, bookmarkedAt: 123 }
+          : node,
+    ),
+    {
+      id: "other",
+      parentId: null,
+      prevSiblingId: "P",
+      text: "",
+      mirrorOf: "A",
+    },
+    {
+      id: "nested",
+      parentId: "a1",
+      prevSiblingId: null,
+      text: "",
+      mirrorOf: "a2",
+    },
+  ]);
+  const badge = page.locator(
+    'li[data-node-id="M"] > .outline-row .mirror-badge',
+  );
+  await badge.focus();
+  await page.keyboard.press("Enter");
+  const unlink = page.getByRole("button", { name: "Unlink this mirror" });
+  await unlink.press("Enter");
+  await expect(page.getByText("Mirror unlinked")).toBeVisible();
+  const saved = () =>
+    page.evaluate(async (): Promise<ApiNode[]> =>
+      (await fetch("/api/nodes")).json(),
+    );
+  const nodes = await saved();
+  expect(nodes.find((n) => n.id === "M")).toMatchObject({
+    parentId: "P",
+    text: "alpha source",
+    isTask: true,
+    bookmarkedAt: 123,
+    mirrorOf: null,
+  });
+  expect(nodes.find((n) => n.id === "other")?.mirrorOf).toBe("A");
+  const first = nodes.find(
+    (n) => n.parentId === "M" && n.prevSiblingId === null,
+  )!;
+  expect(first.text).toBe("alpha child one");
+  expect(
+    nodes.find((n) => n.parentId === "M" && n.prevSiblingId === first.id)?.text,
+  ).toBe("alpha child two");
+  expect(nodes.find((n) => n.parentId === first.id)?.mirrorOf).toBe("a2");
+  expect(nodes).toHaveLength(10);
+  await text(page, "M").click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(badge).toHaveText("3");
+  await expect.poll(async () => (await saved()).length).toBe(7);
+});
+
 // Slice 2b: caret nav across the mirror boundary. Arrow Up/Down walks ROW KEYS
 // (visible-order's path address), so pressing Down from a mirror enters the
 // mirror's OWN windowed copy of the source's children -- never the source's real

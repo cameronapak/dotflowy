@@ -332,6 +332,49 @@ export function replaceWithMirror(
   return true;
 }
 
+/** Keep the instance's identity and view state. Copy only physical children:
+ * a nested mirror stays a pointer, even when its source is also being copied. */
+export function unlinkMirror(index: TreeIndex, id: string, sourceId: string) {
+  const source = index.byId.get(sourceId);
+  if (
+    !source ||
+    source.mirrorOf ||
+    index.byId.get(id)?.mirrorOf !== sourceId ||
+    isNodeLocked(index, id) ||
+    childrenOf(index, id).length
+  )
+    return false;
+
+  const { text, isTask, completed, kind } = source;
+  update(id, { mirrorOf: null, text, isTask, completed, kind });
+  const pending = [{ original: sourceId, copy: id }];
+  const copies: Node[] = [];
+  while (pending.length) {
+    const { original, copy } = pending.pop()!;
+    let prevSiblingId: string | null = null;
+    for (const child of childrenOf(index, original)) {
+      const childId = createId();
+      copies.push(
+        createNode({
+          id: childId,
+          parentId: copy,
+          prevSiblingId,
+          text: child.text,
+          isTask: child.isTask,
+          completed: child.completed,
+          kind: child.kind,
+          collapsed: child.collapsed,
+          mirrorOf: child.mirrorOf,
+        }),
+      );
+      if (!child.mirrorOf) pending.push({ original: child.id, copy: childId });
+      prevSiblingId = childId;
+    }
+  }
+  if (copies.length) nodesCollection.insert(copies);
+  return true;
+}
+
 /**
  * Mirror several sources under `targetId`, appended in order (node multi-
  * selection's Mirror action + daily "Mirror to Today"). Rebuilds the

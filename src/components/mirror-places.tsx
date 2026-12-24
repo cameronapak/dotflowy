@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Effect } from "effect";
 import {
   Fragment,
   useEffect,
@@ -6,21 +7,32 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, CopyPlusIcon } from "@/lib/icons";
 
+import { waitForPendingWritesE } from "../data/api";
+import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
+import { capture } from "../data/history";
+import { unlinkMirror } from "../data/mutations";
 import { flattenNodeText } from "../data/node-links";
+import { appRuntime } from "../data/runtime";
+import { notifySaveFailed } from "../data/save-failure";
+import { runStructuralTracked } from "../data/structural";
 import {
   buildTrail,
+  isNodeLocked,
   trueSourceOf,
   type Node,
   type TreeIndex,
 } from "../data/tree";
+import { getTreeIndex } from "../data/tree-store";
 import { useTree } from "../data/useTree";
 import { requestFlashAfterNav } from "./flash-node";
 import { setMirrorPlacesOpener } from "./mirror-places-opener";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -54,7 +66,7 @@ interface Place {
 }
 
 export function MirrorPlaces() {
-  const [sourceId, setSourceId] = useState<string | null>(null);
+  const [instanceId, setInstanceId] = useState<string | null>(null);
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -62,7 +74,7 @@ export function MirrorPlaces() {
   );
 
   useEffect(() => {
-    setMirrorPlacesOpener((id) => setSourceId(id));
+    setMirrorPlacesOpener(setInstanceId);
     return () => {
       setMirrorPlacesOpener(null);
     };
@@ -71,15 +83,18 @@ export function MirrorPlaces() {
   if (!mounted) return null;
 
   return (
-    <MirrorPlacesInner sourceId={sourceId} onClose={() => setSourceId(null)} />
+    <MirrorPlacesInner
+      instanceId={instanceId}
+      onClose={() => setInstanceId(null)}
+    />
   );
 }
 
 function MirrorPlacesInner({
-  sourceId,
+  instanceId,
   onClose,
 }: {
-  sourceId: string | null;
+  instanceId: string | null;
   onClose: () => void;
 }) {
   const { index } = useTree();
@@ -87,8 +102,8 @@ function MirrorPlacesInner({
 
   // Normalize whatever id we were handed (a content id is already the source,
   // but a raw mirror id flattens to it) and read the live source node.
-  const source = sourceId
-    ? index.byId.get(trueSourceOf(index, sourceId))
+  const source = instanceId
+    ? index.byId.get(trueSourceOf(index, instanceId))
     : null;
 
   const places = useMemo<Place[]>(() => {
@@ -105,6 +120,38 @@ function MirrorPlacesInner({
   const title = source
     ? flattenNodeText(index, source.text).trim() || "Untitled"
     : "";
+
+  function unlink(id: string) {
+    if (!source) return;
+    const sourceId = source.id;
+    onClose();
+    appRuntime.runFork(
+      Effect.gen(function* () {
+        // Drain edits first, then refuse a concurrent unlink rather than
+        // inserting two independent sets of children under the same row.
+        yield* waitForSeqE(yield* waitForPendingWritesE);
+        const current = getTreeIndex();
+        const drop = capture(current, id, null, { label: "mirror" });
+        const { result, persisted } = runStructuralTracked(
+          () => unlinkMirror(current, id, sourceId),
+          getAppliedSeq(),
+        );
+        if (!result) {
+          drop();
+          toast.error("This mirror can’t be unlinked.");
+          return;
+        }
+        persisted.then(
+          () => toast.success("Mirror unlinked"),
+          (error) => {
+            drop();
+            notifySaveFailed(error);
+            resyncNodes();
+          },
+        );
+      }),
+    );
+  }
 
   function goToPlace(place: Place) {
     onClose();
@@ -145,6 +192,12 @@ function MirrorPlacesInner({
               place={place}
               crumbs={crumbsFor(index, place.node.id)}
               onSelect={() => goToPlace(place)}
+              current={place.node.id === instanceId}
+              onUnlink={
+                place.isSource || isNodeLocked(index, place.node.id)
+                  ? undefined
+                  : () => unlink(place.node.id)
+              }
             />
           ))}
         </ul>
@@ -166,26 +219,45 @@ function PlaceRow({
   place,
   crumbs,
   onSelect,
+  current,
+  onUnlink,
 }: {
   place: Place;
   crumbs: string[];
   onSelect: () => void;
+  current: boolean;
+  onUnlink?: () => void;
 }) {
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <ActionButton
         onClick={onSelect}
-        className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
+        className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
       >
         <Badge
           variant={place.isSource ? "outline" : "secondary"}
-          className="w-16 justify-center"
+          className="w-20 justify-center"
         >
-          {place.isSource ? "Source" : "Mirror"}
+          {place.isSource ? "Source" : current ? "This mirror" : "Mirror"}
         </Badge>
         <Crumbs crumbs={crumbs} />
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
       </ActionButton>
+      {onUnlink && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="pointer-coarse:min-h-11"
+          aria-label={
+            current
+              ? "Unlink this mirror"
+              : `Unlink mirror in ${crumbs.join(" / ") || "Home"}`
+          }
+          onClick={onUnlink}
+        >
+          Unlink
+        </Button>
+      )}
     </li>
   );
 }

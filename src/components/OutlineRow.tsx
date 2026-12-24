@@ -227,9 +227,9 @@ function RowChrome({
   pivotId,
   isHidden,
   filter,
-  pendingFocus,
-  pendingFocusAtStart,
-  pendingFlash,
+  pendingFocus: pendingFocusRef,
+  pendingFocusAtStart: pendingFocusAtStartRef,
+  pendingFlash: pendingFlashRef,
   index,
   start,
   scrollMargin,
@@ -341,7 +341,11 @@ function RowChrome({
       position: "row:before-text",
       render: () =>
         mirrorsOn && mirrorCount > 0 ? (
-          <MirrorBadge sourceId={content.id} count={mirrorCount} />
+          <MirrorBadge
+            sourceId={content.id}
+            instanceId={instance.id}
+            count={mirrorCount}
+          />
         ) : null,
     },
   ];
@@ -375,15 +379,15 @@ function RowChrome({
   useLayoutEffect(() => {
     const el = textRef.current;
     if (!el) return;
-    if (pendingFocus.current === rowKey) {
+    if (pendingFocusRef.current === rowKey) {
       el.focus();
-      applyPendingCaret(el, rowKey, pendingFocusAtStart.current);
-      pendingFocus.current = null;
-      pendingFocusAtStart.current = false;
+      applyPendingCaret(el, rowKey, pendingFocusAtStartRef.current);
+      pendingFocusRef.current = null;
+      pendingFocusAtStartRef.current = false;
     }
-    if (pendingFlash.current?.key === rowKey) {
-      flashRow(el.closest(".outline-row"), pendingFlash.current.land);
-      pendingFlash.current = null;
+    if (pendingFlashRef.current?.key === rowKey) {
+      flashRow(el.closest(".outline-row"), pendingFlashRef.current.land);
+      pendingFlashRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
