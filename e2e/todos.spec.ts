@@ -69,7 +69,7 @@ test("`[]` autoformat turns a plain bullet into a task (Seam I + F)", async ({
 // Typing `[` sends a PATCH; `]` then sends the task change. When the `[` echo
 // lands after that second PATCH's ack, it must not roll the row back to a
 // plain bullet until the newer echo arrives (acknowledged fields).
-test("`[]` on existing text keeps its checkbox while an older echo lands", async ({
+test("older echoes preserve the `[]` checkbox and the next task's text", async ({
   page,
 }) => {
   // Hold each change frame until the test releases its seq, so the `[` echo
@@ -131,6 +131,47 @@ test("`[]` on existing text keeps its checkbox while an older echo lands", async
   await release(2);
   await expect(checkbox(page, "a")).toBeVisible();
   await expect(text(page, "a")).toHaveText("existing words");
+
+  // Move focus away so the editor cannot mask a stale empty insert.
+  await placeCaret(text(page, "a"), "end");
+  await page.keyboard.press("Enter");
+  const rows = page.locator(".outline-row .node-text");
+  const sibling = rows.nth(1);
+  await expect(sibling).toBeFocused();
+  ack = acked();
+  const url = "https://example.com/QA-104";
+  await page.keyboard.insertText(url);
+  await (await ack).finished();
+  await release(3);
+  await page.keyboard.press("Enter");
+  const child = rows.nth(2);
+  await expect(child).toBeFocused();
+  await expect(sibling).toHaveText(url);
+  await release(4);
+  await expect(sibling).toHaveText(url);
+
+  // The pending indent carries the empty text. Repainting it would reset
+  // the caret and make Enter insert a blank above the URL.
+  await page.keyboard.press("Tab");
+  ack = acked();
+  await page.keyboard.insertText(url);
+  await (await ack).finished();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(child).toHaveText(url);
+  await release(5);
+  await release(6);
+  await expect(child).toHaveText(url);
+  await page.keyboard.press("Enter");
+  await expect(rows.nth(3)).toBeFocused();
+  await expect(child).toHaveText(url);
+  await expect(rows.nth(3)).toHaveText("");
+  await release(7);
+  await release(8);
 });
 
 test("checkboxes toggle completion in both the row and zoomed title", async ({

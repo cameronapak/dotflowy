@@ -377,11 +377,8 @@ export function createWriteQueue(fetch?: typeof NodesFetch.Service) {
   // one-fiber-per-call port breaks this (only the draining fiber would learn of the
   // failure); the shared promise is what preserves it.
   //
-  // This deliberately does NOT await the echo (the text path must stay snappy);
-  // the overlay still drops on the PATCH ack. The
-  // companion client guard (the focused bullet ignores echo-driven repaints, see
-  // collection.ts `echoedText` + OutlineRow) keeps that ack/echo gap from ever
-  // touching the DOM you're typing into.
+  // Release the send lane on HTTP acknowledgement. The collection can keep
+  // the edit visible over a pending insert or indent without delaying sends.
   //
   // See .scratch/effect-tightening issue 02 for the timing proof (why the merge
   // must precede arming the flush, and why `yieldNow` buys exact same-tick parity).

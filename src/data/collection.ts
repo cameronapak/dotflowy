@@ -239,6 +239,20 @@ export function getAppliedSeq(): number {
   return appliedSeq;
 }
 
+// TanStack DB replays active structural rows over completed field edits.
+// An older indent can therefore put empty text back over a saved URL.
+const structuralRows = new Map<Promise<unknown>, Set<string>>();
+export function trackStructuralRows(
+  ops: readonly ChangeOp[],
+  settled: Promise<unknown>,
+) {
+  const ids = new Set<string>();
+  for (const op of ops) if (op.op !== "delete") ids.add(op.value.id);
+  structuralRows.set(settled, ids);
+  const clear = () => structuralRows.delete(settled);
+  void settled.then(clear, clear);
+}
+
 /** Silent: Undo explains the clear if the user reaches for it. */
 function resetExternalHistory(): void {
   clearHistory(true);
@@ -771,13 +785,18 @@ export const nodesCollection = createCollection({
         if (seq <= appliedSeq) return;
         begin();
         for (const { id, changes } of updates) {
-          const synced = syncedNodes.get(id);
-          if (!synced) continue;
+          // The PATCH reply can beat the new bullet's empty insert echo.
+          // Remember the fields now, even if there's no synced row to update.
           const fields = ackedFields.get(id) ?? new Map();
           for (const [key, value] of Object.entries(changes))
             fields.set(key, { seq, value });
           ackedFields.set(id, fields);
-          write({ type: "update", value: withAckedFields(synced, appliedSeq) });
+          const synced = syncedNodes.get(id);
+          if (synced)
+            write({
+              type: "update",
+              value: withAckedFields(synced, appliedSeq),
+            });
         }
         commit();
       });
@@ -854,8 +873,13 @@ export const nodesCollection = createCollection({
             write({ type: "insert", value: withAckedFields(value, msg.seq) });
             syncedNodes.set(value.id, value);
           }
-          for (const id of ackedFields.keys())
-            if (!syncedNodes.has(id)) ackedFields.delete(id);
+          // An older snapshot may predate the insert as well.
+          for (const [id, fields] of ackedFields) {
+            if (syncedNodes.has(id)) continue;
+            for (const [key, field] of fields)
+              if (field.seq <= msg.seq) fields.delete(key);
+            if (!fields.size) ackedFields.delete(id);
+          }
           metadata?.collection.set("cursor", msg.seq);
           commit();
           // Reset to this snapshot's cursor, releasing only writes it covers.
@@ -1036,6 +1060,13 @@ export const nodesCollection = createCollection({
         ),
       );
     }
+    // Capture only earlier batches touching these rows. Hold the optimistic
+    // edit outside the send queue, never waiting for the PATCH's own echo.
+    const earlier = [...structuralRows].flatMap(([settled, ids]) =>
+      transaction.mutations.some((m) => ids.has(m.modified.id))
+        ? [settled]
+        : [],
+    );
     // SAFETY: update mutations on this collection only change Node fields, and keys are node ids (getKey: node.id).
     await persistOrNotify(
       updateNodes(
@@ -1047,6 +1078,7 @@ export const nodesCollection = createCollection({
         appliedSeq,
       ),
     );
+    if (earlier.length) await Promise.allSettled(earlier);
     return { refetch: false };
   },
   onDelete: async ({ transaction }) => {

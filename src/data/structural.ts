@@ -12,6 +12,7 @@ import {
   nodesCollection,
   saveDisconnectedBatch,
   saveDisconnectedStructure,
+  trackStructuralRows,
   waitForSeqE,
 } from "./collection";
 import { shouldQueueEdit } from "./editor-recovery";
@@ -33,11 +34,13 @@ import { buildTreeIndex, childrenOf } from "./tree";
  */
 async function persistStructuralBatch(
   ops: ChangeOp[],
+  settled: Promise<unknown>,
   baseSeq: number,
   expectedSeq?: number,
   expectedAccount?: string,
 ): Promise<void> {
   if (shouldQueueEdit()) throw new OfflineActionUnavailable();
+  trackStructuralRows(ops, settled);
   try {
     await runPromise(
       persistBatchE(ops, expectedSeq, baseSeq, expectedAccount).pipe(
@@ -166,7 +169,13 @@ export function runStructuralTracked<T>(
       // rolls the transaction back — comes from the batch send (incl. the free
       // node-ceiling 403, which also toasts). A chunked >500-op batch replies
       // with its FINAL seq (worker/outline-do.ts), so the wait spans every frame.
-      await persistStructuralBatch(ops, baseSeq, expectedSeq, expectedAccount);
+      await persistStructuralBatch(
+        ops,
+        transaction.isPersisted.promise,
+        baseSeq,
+        expectedSeq,
+        expectedAccount,
+      );
     },
   });
   tx.mutate(() => {
@@ -214,7 +223,12 @@ export async function runStructuralSliced(
     mutationFn: async ({ transaction }) => {
       const ops = transaction.mutations.map(toChangeOp);
       if (ops.length === 0) return;
-      await persistStructuralBatch(ops, baseSeq, expectedSeq);
+      await persistStructuralBatch(
+        ops,
+        transaction.isPersisted.promise,
+        baseSeq,
+        expectedSeq,
+      );
     },
   });
   try {

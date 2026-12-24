@@ -119,10 +119,11 @@ and repointing its follower in separate requests can leave two siblings with
 the same predecessor. Keep the sibling chain connected, acyclic and rooted at
 one head. Commit the batch, sequence and changelog together before broadcasting.
 
-Field edits serialize and coalesce while a PATCH is in flight. Waiting for an
-echo on every keystroke would stall typing. Release the optimistic edit on
-acknowledgement, but protect acknowledged fields from older echoes and never
-repaint the active caret with an echo of its own text. A rewind of the applied
+Field edits serialize and coalesce while a PATCH is in flight. The HTTP reply
+releases the send queue. Remember acknowledged fields even if the new bullet's
+insert hasn't arrived yet. Keep the optimistic edit active until earlier online
+batches touching that row settle, so a pending indent cannot repaint empty text
+and reset the caret. Typing never waits for its own echo. A rewind of the applied
 sync cursor invalidates queued writes and replies from the old timeline.
 
 Plugin **side-collections** (tag colors, the daily index, the changelog
