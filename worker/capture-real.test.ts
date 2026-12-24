@@ -7,6 +7,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32 } from "node:zlib";
 
 import type { EmbedDescriptor } from "../src/data/embed-providers";
 import type { FeedbackSubmission } from "../src/data/feedback";
@@ -2321,6 +2322,7 @@ test("retained shards stay inert until authenticated account erasure, without af
   expect(await usage.json()).toMatchObject({
     live: png.byteLength,
     retained: 0,
+    limit: 250_000_000,
   });
   const url = `${endpoint}/${name}`;
   const privateFile = await mf.dispatchFetch(url, { headers });
@@ -2346,11 +2348,77 @@ test("retained shards stay inert until authenticated account erasure, without af
     (await mf.dispatchFetch(url, { headers: { cookie: other.cookie } })).status,
   ).toBe(404);
   expect((await images.list()).objects).toHaveLength(2);
+  const receipt = (id: string) =>
+    mf.dispatchFetch(`${endpoint}?attemptId=${id}`, { headers });
+  expect(await (await receipt(uploadId)).json()).toEqual({
+    name,
+    width,
+    height,
+    warning: false,
+  });
+  const fileId = randomUUID();
+  expect((await receipt(fileId)).status).toBe(404);
+  const body = "<script>alert(1)</script>";
+  const sendFile = (filename: string) =>
+    mf.dispatchFetch(endpoint, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "x-dotflowy-upload-id": fileId,
+        "x-dotflowy-filename": filename,
+      },
+      body,
+    });
+  for (const invalid of ["a.exe", "a.html", "a.svg", "a.png", "%ZZ.pdf"])
+    expect((await sendFile(invalid)).status).toBe(415);
+  const filename = encodeURIComponent("Résumé.PDF");
+  const uploaded = await (await sendFile(filename)).json();
+  const file = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(
+    uploaded,
+  ).name;
+  expect(file).toEndWith(".pdf");
+  expect(uploaded).toEqual({ name: file, warning: false });
+  expect(await (await receipt(fileId)).json()).toEqual(uploaded);
+  expect(await (await sendFile(filename)).json()).toEqual(uploaded);
+  expect((await sendFile("different.txt")).status).toBe(409);
+  const fileUrl = `${endpoint}/${file}`;
+  expect(
+    (await mf.dispatchFetch(fileUrl, { headers: { cookie } })).status,
+  ).toBe(412);
+  expect(
+    (
+      await mf.dispatchFetch(fileUrl, {
+        headers: { ...headers, cookie: other.cookie },
+      })
+    ).status,
+  ).toBe(412);
+  const foreign = {
+    cookie: other.cookie,
+    "x-dotflowy-expected-account": other.userId,
+  };
+  for (const path of [fileUrl, `${endpoint}?attemptId=${fileId}`])
+    expect((await mf.dispatchFetch(path, { headers: foreign })).status).toBe(
+      404,
+    );
+  const attachment = await mf.dispatchFetch(fileUrl, { headers });
+  expect(attachment.headers.get("content-type")).toBe(
+    "application/octet-stream",
+  );
+  expect(attachment.headers.get("content-disposition")).toStartWith(
+    "attachment;",
+  );
+  expect(attachment.headers.get("content-security-policy")).toContain(
+    "sandbox",
+  );
+  expect(attachment.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(attachment.headers.get("cache-control")).toContain("no-store");
+  expect(await attachment.text()).toBe(body);
+  const reference = `[Résumé.PDF](files/${file} "${body.length}")`;
   await fixture("capture", {
     userId,
     attemptId: randomUUID(),
     date: "2026-11-07",
-    text: `erase only this outline ![icon](images/${name})`,
+    text: `erase only this outline ![icon](images/${name}) ${reference}`,
   });
   const download = (query: string) =>
     mf.dispatchFetch(`${endpoint}/export.zip${query}`, { headers: { cookie } });
@@ -2368,6 +2436,65 @@ test("retained shards stay inert until authenticated account erasure, without af
   expect(await files.get(`images/${name}`)?.bytes()).toEqual(
     new Uint8Array(png),
   );
+  expect(await files.get(`files/${file}`)?.text()).toBe(body);
+  expect(await files.get("outline.md")?.text()).toContain(reference);
+  // Pad the PNG with a private ancillary chunk, keeping its pixels intact.
+  const large = Buffer.alloc(25_000_001);
+  const end = 25_000_000 - 12;
+  const start = png.length - 12;
+  large.set(png.subarray(0, start));
+  large.writeUInt32BE(end - start - 12, start);
+  large.write("dfAy", start + 4);
+  large.writeUInt32BE(crc32(large.subarray(start + 4, end - 4)), end - 4);
+  large.set(png.subarray(start), end);
+  const photo = () =>
+    mf.dispatchFetch(endpoint, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "x-dotflowy-upload-id": randomUUID(),
+        "x-dotflowy-filename": "Photo.HEIC",
+      },
+      body: large.subarray(0, 10_000_001),
+    });
+  expect((await photo()).status).toBe(413);
+  expect(
+    (await upload(large.subarray(0, 10_000_001), randomUUID())).status,
+  ).toBe(413);
+  const subscribe = (plan: string) =>
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO subscription (id, plan, referenceId, status) VALUES ('attachment-test', ?, ?, 'active')",
+      )
+      .bind(plan, userId)
+      .run();
+  await subscribe("unlimited");
+  expect((await upload(large, randomUUID())).status).toBe(413);
+  expect(
+    await (await upload(large.subarray(0, 25_000_000), randomUUID())).json(),
+  ).toMatchObject({ width: 16, height: 16 });
+  await subscribe("founding");
+  const { name: heic } = Schema.decodeUnknownSync(
+    Schema.Struct({ name: Schema.String }),
+  )(await (await photo()).json());
+  expect(heic).toEndWith(".heic");
+  expect(
+    (await mf.dispatchFetch(`${endpoint}/${heic}`, { headers: { cookie } }))
+      .status,
+  ).toBe(412);
+  const saved = await mf.dispatchFetch(`${endpoint}/${heic}`, { headers });
+  expect(saved.headers.get("content-type")).toBe("application/octet-stream");
+  expect(saved.headers.get("content-disposition")).toStartWith("attachment;");
+  await saved.body?.cancel();
+  expect(
+    await (await mf.dispatchFetch(endpoint, { headers })).json(),
+  ).toMatchObject({
+    limit: 5_000_000_000,
+    live: 35_000_001 + png.byteLength + body.length,
+  });
+  await db
+    .prepare("DELETE FROM subscription WHERE id = 'attachment-test'")
+    .run();
   await fixture("capture", {
     userId: neighbor.userId,
     attemptId: randomUUID(),

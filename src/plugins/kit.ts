@@ -32,6 +32,7 @@ export * from "@/components/ui/dropdown-menu";
 export * from "@/components/ui/field";
 export * from "@/components/ui/input";
 export * from "@/components/ui/popover";
+export * from "@/components/ui/responsive-menu";
 export * from "@/components/ui/responsive-popover";
 export * from "@/components/ui/separator";
 export * from "@/components/ui/sheet";

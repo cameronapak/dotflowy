@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 import { LoaderIcon } from "@/lib/icons";
 
+import type { TreeIndex } from "../data/tree";
+
 import { waitForPendingWritesE } from "../data/api";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { getNodeActionBridge } from "../data/command-bridge";
@@ -196,6 +198,7 @@ export const runHistoryRestoreE = Effect.fn("History.requestRestore")(
     focusId: string | null,
     setPendingFocus: (id: string) => void,
     scope?: string,
+    toastGuard?: (index: TreeIndex) => boolean,
   ) =>
     Effect.suspend(() => {
       if (getHistoryState().busy) return Effect.succeed(null);
@@ -206,7 +209,7 @@ export const runHistoryRestoreE = Effect.fn("History.requestRestore")(
       textRun = null;
       preparedText = null;
       setHistoryBusy(true);
-      return applyHistoryE(kind, focusId, setPendingFocus, scope);
+      return applyHistoryE(kind, focusId, setPendingFocus, scope, toastGuard);
     }),
 );
 
@@ -215,6 +218,7 @@ const applyHistoryE = Effect.fn("History.restore")((
   focusId: string | null,
   setPendingFocus: (id: string) => void,
   scope?: string,
+  toastGuard?: (index: TreeIndex) => boolean,
 ) => {
   let plan: RestorePlan | null = null;
   let committed = false;
@@ -231,7 +235,13 @@ const applyHistoryE = Effect.fn("History.restore")((
     yield* waitForPendingCapturesE;
     yield* waitForSeqE(yield* waitForPendingWritesE);
     const expectedSeq = getAppliedSeq();
-    plan = (kind === "undo" ? undo : redo)(getTreeIndex(), focusId, scope);
+    const index = getTreeIndex();
+    // Captures and peer edits can change the top entry while writes drain.
+    if (toastGuard && (kind !== "undo" || !toastGuard(index))) {
+      toast("Your outline changed. Nothing was undone.");
+      return null;
+    }
+    plan = (kind === "undo" ? undo : redo)(index, focusId, scope);
     if (!plan) {
       if (kind === "undo" && !scope && takeClearedNotice())
         toast("History cleared", {
@@ -241,13 +251,13 @@ const applyHistoryE = Effect.fn("History.restore")((
         });
       return null;
     }
-    clearPendingCaretOffset();
+    if (!toastGuard) clearPendingCaretOffset();
     const before = visibleChanges(plan.changedIds);
     if (plan.opCount < RESTORE_SLICE_OPS) {
       yield* restoreAttempt(
         () =>
           runStructuralTracked(() => {
-            if (plan?.focusId) setPendingFocus(plan.focusId);
+            if (!toastGuard && plan?.focusId) setPendingFocus(plan.focusId);
             for (const slice of plan!.slices) slice();
           }, expectedSeq).persisted,
       );
@@ -263,6 +273,9 @@ const applyHistoryE = Effect.fn("History.restore")((
     }
     committed = true;
     setRestoreProgress({ kind: "closed" });
+    // A toast can outlive the originating editor. Don't navigate or move the
+    // caret back to it, even when the removal is still safe to undo.
+    if (toastGuard) return plan;
     // Returning to the location already waits for rendering before its final
     // caret handoff. Don't yield again with input blocked after that handoff.
     if (!scope && returnToLocation) yield* returnToLocation(plan);

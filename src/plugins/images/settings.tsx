@@ -1,11 +1,13 @@
 import { Effect, Schema } from "effect";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { openMembership } from "../../components/membership-opener";
 import { isSyncReady, waitForSeqStrictE } from "../../data/collection";
-import { ImageUsage } from "../../data/images";
+import { FREE_STORAGE_BYTES, ImageUsage } from "../../data/images";
 import { firstUserId } from "../../data/outline-api";
 import { appRuntime } from "../../data/runtime";
+import { relativeTime } from "../../lib/relative-time";
 import {
   Button,
   Dialog,
@@ -14,7 +16,7 @@ import {
   DialogDescription,
 } from "../kit";
 
-function amount(bytes: number) {
+export function amount(bytes: number) {
   if (bytes >= 1e9) return `${+(bytes / 1e9).toFixed(2)} GB`;
   if (bytes >= 1e6 || !bytes) return `${+(bytes / 1e6).toFixed(2)} MB`;
   return `${Math.ceil(bytes / 1000)} KB`;
@@ -49,19 +51,134 @@ const restoreImage = Effect.fn("Images.restore")(function* (name: string) {
   yield* waitForSeqStrictE(seq);
 });
 
-export function ImageStorage() {
-  const [open, setOpen] = useState(false);
+type FileAction =
+  | "restoring"
+  | "deleting"
+  | "unavailable"
+  | "limit"
+  | "uncertain"
+  | "deleteFailed"
+  | "done";
+
+function RemovalTime({ since }: { since: number }) {
+  const [now] = useState(Date.now);
+  const day = 86_400_000;
+  const expiry = since + 30 * day;
+  const remaining = expiry - now;
+  const days = Math.ceil(remaining / day);
+  return (
+    <>
+      <time title={new Date(since).toLocaleString()}>
+        Removed {relativeTime(since)}
+      </time>
+      {" · "}
+      <time title={new Date(expiry).toLocaleString()}>
+        {remaining <= 0
+          ? "Due for deletion"
+          : remaining < day
+            ? "Expires in less than a day"
+            : `Expires in ${days} ${days === 1 ? "day" : "days"}`}
+      </time>
+    </>
+  );
+}
+
+export function ImageStorage({
+  storageRefused = false,
+  showStorage = false,
+}: {
+  storageRefused?: boolean;
+  showStorage?: boolean;
+}) {
+  const [open, setOpen] = useState(showStorage);
   const [usage, setUsage] = useState<ImageUsage>();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  function refresh(purge?: string) {
-    setBusy(true);
-    setFailed(false);
+  const [load, setLoad] = useState<"loading" | "failed" | "ready">("loading");
+  const [actions, setActions] = useState<Record<string, FileAction>>({});
+  const [notice, setNotice] = useState("");
+  const latest = useRef(0);
+  const removedHeading = useRef<HTMLHeadingElement>(null);
+  const full =
+    usage &&
+    (usage.live >= usage.limit ||
+      usage.live + usage.retained >= usage.limit * 2);
+  const warn = usage && (full || usage.live >= usage.limit * 0.8);
+
+  function show() {
+    setNotice("");
+    setLoad("loading");
+    setOpen(true);
+  }
+  function mark(name: string, action: FileAction) {
+    if (
+      (action === "done" ||
+        action === "deleteFailed" ||
+        action === "unavailable") &&
+      document.activeElement
+        ?.closest("[data-removed-file]")
+        ?.getAttribute("data-removed-file") === name
+    )
+      removedHeading.current?.focus();
+    setActions((prev) => ({ ...prev, [name]: action }));
+  }
+  function refresh() {
+    setLoad("loading");
+    loadUsage();
+  }
+  function loadUsage() {
+    const request = ++latest.current;
     appRuntime.runFork(
-      readUsage(purge).pipe(
-        Effect.tap((data) => Effect.sync(() => setUsage(data))),
-        Effect.catch(() => Effect.sync(() => setFailed(true))),
-        Effect.ensuring(Effect.sync(() => setBusy(false))),
+      readUsage().pipe(
+        Effect.match({
+          onSuccess: (data) => {
+            if (request !== latest.current) return;
+            setUsage(data);
+            setLoad("ready");
+            setActions((prev) =>
+              Object.fromEntries(
+                Object.entries(prev).filter(
+                  ([name, action]) =>
+                    action !== "done" &&
+                    (action !== actions[name] ||
+                      (action !== "deleteFailed" && action !== "unavailable")),
+                ),
+              ),
+            );
+          },
+          onFailure: () => {
+            if (request === latest.current) setLoad("failed");
+          },
+        }),
+      ),
+    );
+  }
+  const readOnOpen = useEffectEvent(loadUsage);
+  useEffect(() => {
+    if (open) readOnOpen();
+  }, [open]);
+
+  function purge(name: string, filename?: string) {
+    if (
+      !window.confirm(
+        `Permanently delete ${filename ?? "this image"}? Undo and restoring an older outline will no longer bring it back.`,
+      )
+    )
+      return;
+    mark(name, "deleting");
+    const request = latest.current;
+    appRuntime.runFork(
+      readUsage(name).pipe(
+        Effect.match({
+          onSuccess: (data) => {
+            mark(name, "done");
+            // Another file changed while this delete was in flight. Don't replay an older list.
+            if (request !== latest.current || load !== "ready") refresh();
+            else {
+              latest.current++;
+              setUsage(data);
+            }
+          },
+          onFailure: () => mark(name, "deleteFailed"),
+        }),
       ),
     );
   }
@@ -70,22 +187,27 @@ export function ImageStorage() {
       toast.error("Wait for your outline to sync, then try again.");
       return;
     }
-    setBusy(true);
+    mark(name, "restoring");
+    setNotice("");
     appRuntime.runFork(
       restoreImage(name).pipe(
         Effect.match({
-          onSuccess: () =>
-            toast.success("Image restored at the bottom of Home."),
-          onFailure: (reason) =>
-            toast.error(
-              reason === 409
-                ? "Image already restored or no longer available."
+          onSuccess: () => {
+            mark(name, "done");
+            setNotice("Restored to the bottom of Home.");
+            refresh();
+          },
+          onFailure: (reason) => {
+            mark(
+              name,
+              reason === 409 || reason === 404
+                ? "unavailable"
                 : reason === 403
-                  ? "You’ve reached your bullet limit. Make space before restoring this image."
-                  : "Couldn’t confirm the restore. Check Home before trying again.",
-            ),
+                  ? "limit"
+                  : "uncertain",
+            );
+          },
         }),
-        Effect.andThen(() => Effect.sync(() => refresh())),
       ),
     );
   }
@@ -94,38 +216,28 @@ export function ImageStorage() {
       <Button
         variant="outline"
         size="sm"
-        onClick={() => {
-          setOpen(true);
-          refresh();
-        }}
+        className="min-h-11"
+        id={storageRefused ? undefined : "attachment-storage"}
+        onClick={show}
       >
-        Manage images
+        Manage storage
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          appearance="spacious"
-          className="max-h-[90dvh] overflow-y-auto"
+          appearance="recovery"
+          className="motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
         >
-          <DialogTitle>Image storage</DialogTitle>
-          <DialogDescription>
-            JPEG, PNG, WebP and GIF up to 10 MB each. Your browser may compress
-            JPEGs and PNGs before upload. Dotflowy saves only the uploaded
-            version. Images can contain location data. Only your signed-in
-            account can download them.
-          </DialogDescription>
-          {failed && (
+          <DialogTitle className="pe-10">Attachment storage</DialogTitle>
+          {notice && <p role="status">{notice}</p>}
+          {load === "failed" && (
             <div role="alert">
-              Couldn’t update image storage.{" "}
-              <Button
-                disabled={busy}
-                variant="outline"
-                onClick={() => refresh()}
-              >
-                Retry
+              Couldn’t load storage.{" "}
+              <Button variant="outline" onClick={refresh}>
+                {usage ? "Refresh storage" : "Retry"}
               </Button>
             </div>
           )}
-          {busy && <p role="status">Updating storage…</p>}
+          {load === "loading" && <p role="status">Updating storage…</p>}
           {usage && (
             <>
               <div className="grid gap-2 text-sm">
@@ -133,75 +245,148 @@ export function ImageStorage() {
                   {amount(usage.live)} of {amount(usage.limit)} used
                 </strong>
                 <progress
-                  aria-label="Image storage"
-                  className="h-2 w-full accent-primary"
+                  aria-label="Attachment storage"
+                  className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
                   max={usage.limit}
                   value={usage.live}
                 />
-                {usage.live >= usage.limit * 0.8 && (
+                <p className="text-muted-foreground">
+                  Up to {usage.limit === FREE_STORAGE_BYTES ? 10 : 25} MB per
+                  file.
+                </p>
+                {warn && (
                   <p>
-                    {usage.live >= usage.limit
-                      ? "New uploads paused. Your images are still available."
+                    {full
+                      ? "New uploads paused. Your files are still available."
                       : "Your storage is almost full."}
                   </p>
                 )}
+                {usage.limit === FREE_STORAGE_BYTES &&
+                  (storageRefused || warn) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="justify-self-start"
+                      onClick={() => {
+                        setOpen(false);
+                        openMembership();
+                      }}
+                    >
+                      Get 5 GB and 25 MB per file with Pro
+                    </Button>
+                  )}
               </div>
               <div>
-                <h3 className="font-medium">
-                  Removed images · {amount(usage.retained)}
+                <h3 ref={removedHeading} tabIndex={-1} className="font-medium">
+                  Removed files · {amount(usage.retained)}
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  Restore to Home within 30 days. Recent removals may take a
-                  minute to appear. Uploads pause if active and removed images
-                  together reach {amount(usage.limit * 2)}.
+                  {usage.removed.length
+                    ? "Restore to Home within 30 days. Recent removals may take a minute to appear."
+                    : "No removed files."}
                 </p>
               </div>
-              {usage.removed.map(({ name, size, since }) => (
-                <div key={name} className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`/api/images/${name}?download`}
-                    download
-                    aria-label="Download removed image"
+              {usage.removed.map(({ name, size, since, filename }) => {
+                const action = actions[name];
+                const busy = action === "restoring" || action === "deleting";
+                if (action === "done") return null;
+                return (
+                  <div
+                    key={name}
+                    data-removed-file={name}
+                    className="flex flex-wrap items-center gap-2 border-t pt-3"
                   >
-                    <img
-                      className="size-12 rounded-lg object-cover"
-                      src={`/api/images/${name}`}
-                      loading="lazy"
-                      alt=""
-                    />
-                  </a>
-                  <div className="me-auto text-xs text-muted-foreground">
-                    {amount(size)}
-                    <br />
-                    {new Date(since).toLocaleDateString()}
+                    {filename ? (
+                      <span className="w-full text-sm wrap-anywhere">
+                        {filename}
+                      </span>
+                    ) : (
+                      <a
+                        href={`/api/images/${name}?download`}
+                        download
+                        aria-label="Download removed image"
+                      >
+                        <img
+                          className="size-12 rounded-lg object-cover"
+                          src={`/api/images/${name}`}
+                          loading="lazy"
+                          alt=""
+                        />
+                      </a>
+                    )}
+                    <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+                      {amount(size)}
+                      <br />
+                      <RemovalTime since={since} />
+                    </div>
+                    {action === "unavailable" || action === "deleteFailed" ? (
+                      <div role="alert" className="w-full">
+                        {action === "unavailable"
+                          ? "Already restored or no longer available."
+                          : "Couldn’t confirm deletion. Refresh storage to check whether the file is still here."}{" "}
+                        {load === "ready" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              removedHeading.current?.focus();
+                              refresh();
+                            }}
+                          >
+                            Refresh storage
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex w-full flex-wrap items-center gap-2">
+                        {(action === "limit" || action === "uncertain") && (
+                          <span
+                            role="alert"
+                            className="w-full text-destructive"
+                          >
+                            {action === "limit"
+                              ? "You’ve reached your bullet limit. Make space before restoring."
+                              : "Couldn’t confirm the restore. Check Home before trying again."}
+                          </span>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          focusableWhenDisabled
+                          disabled={busy}
+                          onClick={() => recover(name)}
+                        >
+                          {action === "restoring"
+                            ? "Restoring…"
+                            : action === "limit" || action === "uncertain"
+                              ? "Retry restore to Home"
+                              : "Restore to Home"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          focusableWhenDisabled
+                          disabled={busy}
+                          onClick={() => purge(name, filename)}
+                        >
+                          {action === "deleting" ? "Deleting…" : "Delete now"}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => recover(name)}
-                  >
-                    Restore
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Permanently delete this image? Undo and restoring an older outline will no longer bring it back.",
-                        )
-                      )
-                        refresh(name);
-                    }}
-                  >
-                    Delete now
-                  </Button>
-                </div>
-              ))}
+                );
+              })}
+              <p className="text-muted-foreground">
+                Uploads pause if active and removed files together reach{" "}
+                {amount(usage.limit * 2)}.
+              </p>
             </>
           )}
+          <DialogDescription>
+            Only you can download your files. Images may include location data.
+            If your browser compresses a JPEG or PNG, only the compressed copy
+            is saved.
+          </DialogDescription>
         </DialogContent>
       </Dialog>
     </>

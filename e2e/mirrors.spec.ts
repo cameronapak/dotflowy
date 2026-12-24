@@ -59,8 +59,29 @@ test("the mirror image picker follows current source text but not a replacement 
     return chooser;
   };
   let sends = 0;
-  await page.route("**/api/images", (route) => {
+  let attempt: string | null = null;
+  await page.route("**/api/images", async (route) => {
     sends++;
+    attempt = await route.request().headerValue("x-dotflowy-upload-id");
+    if (sends === 1) return route.abort();
+    return route.fulfill({
+      json: {
+        name: "00000000-1234-1234-1234-000000000002.png",
+        warning: false,
+      },
+    });
+  });
+  let checks = 0;
+  await page.route("**/api/images?attemptId=*", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("attemptId")).toBe(
+      attempt,
+    );
+    if (++checks === 1) return route.fulfill({ status: 401 });
+    if (checks === 2)
+      return route.fulfill({
+        status: 429,
+        json: { error: "Storage full", storageFull: true },
+      });
     return route.fulfill({
       json: {
         name: "00000000-1234-1234-1234-000000000001.png",
@@ -82,7 +103,16 @@ test("the mirror image picker follows current source text but not a replacement 
   ]);
   await expect(text(page, "M")).toHaveText("Edited");
   await first.setFiles("public/favicon-16.png");
+  // Returning after sign-in and freeing space must resume the receipt, not resend bytes.
+  await expect(
+    page.getByText("Sign in to the original account to resume.").first(),
+  ).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Storage full").first()).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(text(page, "A")).toHaveText("EditedImage");
+  expect(sends).toBe(1);
+  expect(checks).toBe(3);
 
   // Typing before the image must keep both decoded previews mounted.
   const previews = page.locator(
@@ -107,7 +137,7 @@ test("the mirror image picker follows current source text but not a replacement 
   await expect(text(page, "M")).toHaveText("mirror placeholder");
   await second.setFiles("public/favicon-16.png");
   await expect(
-    page.locator("[data-sonner-toast]", { hasText: "bullet changed" }),
+    page.locator("[data-sonner-toast]", { hasText: "destination changed" }),
   ).toBeVisible();
   expect(sends).toBe(1);
 
@@ -115,13 +145,23 @@ test("the mirror image picker follows current source text but not a replacement 
   // upload, no queue UI remains to explain where the original went.
   const third = await picker();
   await page.route("**/api/images", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({
+        json: { live: 0, retained: 0, limit: 250000000, removed: [] },
+      });
     await server.injectExternalChange([{ op: "delete", key: "M" }]);
     await expect(text(page, "M")).toHaveCount(0);
     await route.fallback();
   });
   await third.setFiles("public/favicon-16.png");
+  const notice = page.locator("[data-sonner-toast]", {
+    hasText: "favicon-16.png uploaded, but its bullet was deleted",
+  });
+  await notice.getByRole("button", { name: "Open storage" }).click();
   await expect(
-    page.locator("[data-sonner-toast]", { hasText: "Settings → Data" }),
+    page
+      .getByRole("dialog", { name: "Attachment storage" })
+      .getByText("No removed files.", { exact: false }),
   ).toBeVisible();
 });
 

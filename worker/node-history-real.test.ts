@@ -265,6 +265,112 @@ test("a restored snapshot keeps the original image through expiry, then releases
   expect(await bucket.head(key)).toBeNull();
 });
 
+test("a late receipt or replay cannot reserve already occupied space", async () => {
+  const { stub } = await outline();
+  const first = {
+    kind: "upload" as const,
+    bytes: new ArrayBuffer(12),
+    extension: "csv",
+    filename: "First.csv",
+    attemptId: crypto.randomUUID(),
+  };
+  const original = await stub.images(first, 50);
+  if (!original || !("name" in original) || !original.name)
+    throw new Error("Upload refused");
+  const later = Date.now() + 120_000;
+  const full = await stub.imagesAt(
+    { ...first, bytes: new ArrayBuffer(50), attemptId: crypto.randomUUID() },
+    later,
+  );
+  if (!full || !("name" in full) || !full.name)
+    throw new Error("Upload refused");
+  await stub.patchNodes([
+    { id: "a", changes: { text: `[Full.csv](files/${full.name} "50")` } },
+  ]);
+  const receipt = { kind: "receipt" as const, attemptId: first.attemptId };
+  for (const action of [receipt, first])
+    expect(await stub.imagesAt(action, later + 1)).toMatchObject({
+      status: 429,
+      storageFull: true,
+    });
+  expect(await stub.imagesAt({ kind: "usage" }, later + 2)).toMatchObject({
+    live: 50,
+    retained: 12,
+  });
+  await stub.patchNodes([{ id: "a", changes: { text: "" } }]);
+  expect(await stub.imagesAt(receipt, later + 3)).toMatchObject({
+    name: original.name,
+  });
+});
+
+test("purging a removed file preserves other filenames in the response", async () => {
+  const { stub } = await outline();
+  const upload = (filename: string) =>
+    stub.images(
+      {
+        kind: "upload",
+        bytes: new ArrayBuffer(12),
+        extension: "csv",
+        filename,
+        attemptId: crypto.randomUUID(),
+      },
+      50,
+    );
+  const first = await upload("First.csv");
+  if (!first || !("name" in first) || !first.name)
+    throw new Error("Upload refused");
+  await upload("Café.csv");
+  const later = Date.now() + 120_000;
+  const result = await stub.imagesAt(
+    { kind: "purge", name: first.name },
+    later,
+  );
+  expect(result).toMatchObject({ removed: [{ filename: "Café.csv" }] });
+  expect(result).toEqual(await stub.imagesAt({ kind: "usage" }, later + 1));
+});
+
+test("file recovery retains original metadata and protects a renamed second reference", async () => {
+  const { stub } = await outline();
+  const filename = "Café.gpx";
+  const upload = await stub.images(
+    {
+      kind: "upload",
+      bytes: new ArrayBuffer(12),
+      extension: "gpx",
+      filename,
+      attemptId: crypto.randomUUID(),
+    },
+    50,
+  );
+  if (!upload || !("name" in upload) || !upload.name)
+    throw new Error("Upload refused");
+  const name = upload.name;
+  const later = Date.now() + 120_000;
+  const restore = (nodeLimit: number) =>
+    stub.images({ kind: "restore", name, nodeLimit }, 50);
+  expect(await restore(2)).toMatchObject({ status: 403 });
+  expect(await stub.imagesAt({ kind: "usage" }, later)).toMatchObject({
+    removed: [{ name, filename, size: 12 }],
+  });
+  expect(await restore(3)).toMatchObject({ restored: true });
+  const node = (await stub.getNodes()).find(
+    (n) => n.text === `[Café.gpx](files/${name} "12")`,
+  );
+  if (!node) throw new Error("Missing restored reference");
+  await stub.patchNodes([
+    { id: "a", changes: { text: `[Trail.gpx](files/${name} "12")` } },
+    { id: node.id, changes: { text: "" } },
+  ]);
+  expect(await restore(4)).toMatchObject({ status: 409 });
+  expect(await stub.imagesAt({ kind: "purge", name }, later + 1)).toMatchObject(
+    { status: 409 },
+  );
+  await stub.patchNodes([{ id: "a", changes: { text: "" } }]);
+  expect(await stub.imagesAt({ kind: "usage" }, later + 2)).toMatchObject({
+    removed: [{ name, filename, since: later + 2 }],
+  });
+});
+
 test("image recovery checks the original and Home limit under the purge queue", async () => {
   const { stub } = await outline();
   const attempt = {

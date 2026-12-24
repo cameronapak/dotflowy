@@ -1282,6 +1282,12 @@ body:has([data-recovery-review]) .recovery-notice {
   }
 }
 
+@media (pointer: coarse) {
+  .quick-add-popup {
+    max-height: min(85vh, calc(var(--capture-viewport-height) - 2rem));
+  }
+}
+
 /* Quick-add's draft stays above suggestions, including while the keyboard pans. */
 @media (width < 768px) {
   .quick-add-popup:has([data-typing-menu-open]) {
@@ -3444,14 +3450,71 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
 .node-body-slot:empty {
   display: none;
 }
-/* Keep the image atom available for caret navigation and in Quick add. */
-.row-body:has(> .node-body-slot [data-image-expanded])
-  .node-text:not(:focus)
-  .image-token,
-.zoomed-title:has(+ [data-title-body] [data-image-expanded])
-  .node-text:not(:focus)
-  .image-token {
-  display: none;
+[data-title-body] {
+  padding-inline-start: 8px;
+}
+.row-body:has(> .node-body-slot :is([data-file-row], [data-image-expanded])),
+.zoomed-title:has(
+  + [data-title-body] :is([data-file-row], [data-image-expanded])
+) {
+  /* Inline padding stays with the preceding word. An inline-block can wrap
+     to an empty line when its icon is hidden. Keep a caret stop per file. */
+  .node-text :is(.file-token, .image-token) {
+    display: inline;
+    position: relative;
+    margin-inline: 1px;
+    padding-inline: 0.5em;
+    vertical-align: baseline;
+    &::before {
+      position: absolute;
+      inset-inline-start: 0;
+      top: calc(50% - 0.5em);
+    }
+  }
+  .node-text:has(
+      :is(.file-token, .image-token) + :is(.file-token, .image-token)
+    )
+    :is(.file-token, .image-token) {
+    padding-inline: 1.5px;
+    &::before {
+      top: calc(50% - 1.5px);
+      width: 3px;
+      height: 3px;
+      mask: none;
+      border-radius: 100%;
+    }
+  }
+  .node-text:not(:focus) :is(.file-token, .image-token)::before {
+    opacity: 0;
+  }
+}
+/* Keep each atom in the line at the same size before and after focus.
+   Mask only the icon, not the browser's selection over the atom. */
+.file-token,
+.image-token {
+  display: inline-block;
+  margin-inline: 0.1em;
+  vertical-align: -0.15em;
+  color: var(--muted-foreground);
+
+  &::before {
+    content: "";
+    display: block;
+    width: 1em;
+    height: 1em;
+    background-color: currentColor;
+    mask: var(--attachment-icon) center / contain no-repeat;
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+      background-color: CanvasText;
+    }
+  }
+}
+.file-token {
+  --attachment-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.82338 12L4.27922 10.4558C2.57359 8.75022 2.57359 5.98485 4.27922 4.27922C5.98485 2.57359 8.75022 2.57359 10.4558 4.27922L19.7208 13.5442C21.4264 15.2498 21.4264 18.0152 19.7208 19.7208C18.0152 21.4264 15.2498 21.4264 13.5442 19.7208L10.0698 16.2464C9.00379 15.1804 9.00379 13.4521 10.0698 12.386C11.1358 11.32 12.8642 11.32 13.9302 12.386L15.8604 14.3162"/></svg>');
+}
+.image-token {
+  --attachment-icon: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="7.5" r="1.5"/><path d="M2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12Z"/><path d="M5 21C9.37246 15.775 14.2741 8.88406 21.4975 13.5424"/></svg>');
 }
 .outline-canvas-viewport {
   /* Row widths depend on this viewport, not on deeper children widening the

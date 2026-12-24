@@ -57,7 +57,9 @@ import {
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
+import { ActionButton } from "@/components/ui/action-button";
 import {
+  AttachmentIcon,
   ChevronDownIcon,
   EnterIcon,
   HomeIcon,
@@ -112,12 +114,17 @@ import { hasWindow } from "../env";
 import { useCoarsePointer } from "../hooks/use-coarse-pointer";
 import { useKeyboardViewport } from "../hooks/use-keyboard-viewport";
 import { useIsMobile } from "../hooks/use-mobile";
-import { ImageThumbnails, imagePreviewText } from "../plugins/images";
+import {
+  Attachments,
+  ImageThumbnails,
+  imagePreviewText,
+} from "../plugins/images";
 import {
   type ImageContext,
-  ImageUploads,
+  attachmentSheet,
+  pickFiles,
   discardUploads,
-  hasUploads,
+  hasBlockingUploads,
   dragImages,
   dropImages,
 } from "../plugins/images/upload";
@@ -217,6 +224,7 @@ export interface MiniEditorHandle {
   focus(): void;
   clear(): void;
   readText(): string;
+  syncAttachment(text: string): void;
   restore(
     text: string,
     caret?: { start: number; end: number; backward?: boolean } | null,
@@ -306,6 +314,12 @@ const MiniNodeEditor = forwardRef<
         syncedRef.current = "";
       },
       readText: () => (ref.current ? readSource(ref.current) : ""),
+      syncAttachment: (text) => {
+        const el = ref.current;
+        if (!el) return;
+        decorate(el, text, null, document.activeElement === el);
+        syncedRef.current = text;
+      },
       restore: (text, caret) => {
         const el = ref.current;
         if (!el) return;
@@ -679,6 +693,17 @@ interface Capture {
   label: string;
 }
 
+function finishUploads(scope: string) {
+  if (hasBlockingUploads(scope)) {
+    toast("Finish uploading or remove the pending files first.");
+    return false;
+  }
+  // Only rejected files remain. Clear them before switching drafts or
+  // closing, so the discard prompt never treats them as pending work.
+  discardUploads(scope);
+  return true;
+}
+
 /** A single in-progress capture. Self-contained so committing can hand the old
  *  draft off (its born finishes against its OWN text) and start a fresh one
  *  synchronously. Every field a born reads lives HERE, not in shared
@@ -920,14 +945,14 @@ function QuickAddOverlay({
   // the keystroke path must not await an echo). Always records the
   // latest text so an in-flight born creates with everything typed so far.
   const commitText = useCallback(
-    (text: string) => {
+    (text: string, onRollback?: () => void) => {
       const d = draftRef.current!;
       d.editVersion++;
       d.text = text;
       if (d.id) {
         if (getTreeIndex().byId.get(d.id)?.text === text) return;
         captureTextHistory(d.id, d.scope);
-        setText(d.id, text);
+        setText(d.id, text, onRollback);
         return;
       }
       if (text.trim() === "") return;
@@ -979,13 +1004,19 @@ function QuickAddOverlay({
   }, []);
 
   const replayDraft = useCallback(
-    (kind: "undo" | "redo") =>
+    (kind: "undo" | "redo", toastGuard?: (index: TreeIndex) => boolean) =>
       Effect.gen(function* () {
         const d = draftRef.current!;
         const birth = d.promise;
         if (birth) yield* Effect.promise(() => birth);
         if (draftRef.current !== d || !mountedRef.current) return;
-        const plan = yield* runHistoryRestoreE(kind, d.id, () => {}, d.scope);
+        const plan = yield* runHistoryRestoreE(
+          kind,
+          d.id,
+          () => {},
+          d.scope,
+          toastGuard,
+        );
         if (!plan) return;
         if (draftRef.current !== d || !mountedRef.current) return;
         const restored = d.lastId ? getTreeIndex().byId.get(d.lastId) : null;
@@ -993,7 +1024,8 @@ function QuickAddOverlay({
         d.text = restored?.text ?? "";
         if (!d.id) d.promise = null;
         setDraftId(d.id);
-        editorRef.current?.restore(d.text, plan.location?.caret);
+        if (toastGuard) editorRef.current?.syncAttachment(d.text);
+        else editorRef.current?.restore(d.text, plan.location?.caret);
       }),
     [editorRef],
   );
@@ -1021,10 +1053,7 @@ function QuickAddOverlay({
   // Enter discards and starts fresh.
   const commitAndNext = useCallback(() => {
     const d = draftRef.current!;
-    if (hasUploads(d.scope)) {
-      toast("Finish uploading or remove the image first.");
-      return;
-    }
+    if (!finishUploads(d.scope)) return;
     const text = editorRef.current?.readText() ?? "";
     d.text = text;
     const label = destRef.current.label;
@@ -1057,10 +1086,8 @@ function QuickAddOverlay({
     // ephemeral -- it clears on close.
     const d = draftRef.current!;
     if (
-      hasUploads(d.scope) &&
-      !window.confirm(
-        "Discard pending image uploads? Your text will still be saved.",
-      )
+      hasBlockingUploads(d.scope) &&
+      !window.confirm("Discard pending uploads? Your text will still be saved.")
     )
       return;
     if (!d.id && d.text.trim() !== "") void startBorn(d);
@@ -1083,10 +1110,7 @@ function QuickAddOverlay({
   // NEW async path off the born, so it's exercised via the deferred-resolve seam.
   const commitAndClose = useCallback(() => {
     const d = draftRef.current!;
-    if (hasUploads(d.scope)) {
-      toast("Finish uploading or remove the image first.");
-      return;
-    }
+    if (!finishUploads(d.scope)) return;
     const text = editorRef.current?.readText() ?? "";
     d.text = text;
     if (text.trim() !== "") {
@@ -1210,13 +1234,32 @@ function QuickAddOverlay({
       mutations: commands,
       draftScope: draft.scope,
       canUploadDraft,
-      appendToDraft: (suffix) => {
+      undoDraft: (guard) => {
+        if (canUploadDraft())
+          appRuntime.runFork(
+            replayDraft("undo", (index) => canUploadDraft() && guard(index)),
+          );
+      },
+      editDraft: (edit, onRollback) => {
         if (!canUploadDraft()) return false;
         const text = draft.id
           ? getTreeIndex().byId.get(draft.id)!.text
           : draft.text;
-        commitText(text + suffix);
-        editorRef.current?.restore(draft.text);
+        const next = edit(text);
+        if (next === text) return false;
+        commitText(next, () => {
+          if (
+            mountedRef.current &&
+            draftRef.current === draft &&
+            draft.text === next &&
+            editorRef.current?.readText() === next
+          ) {
+            draft.text = text;
+            editorRef.current.syncAttachment(text);
+          }
+          onRollback?.();
+        });
+        editorRef.current?.syncAttachment(draft.text);
         return true;
       },
       nav: { zoom: () => {}, open: () => {} },
@@ -1242,7 +1285,7 @@ function QuickAddOverlay({
         );
       },
     };
-  }, [commands, editorRef, commitText]);
+  }, [commands, editorRef, commitText, replayDraft]);
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {
     const draft = draftRef.current!;
@@ -1353,7 +1396,7 @@ function QuickAddOverlay({
             contentEditable, so the InputGroup look is replicated on a plain
             container. */}
           <div
-            className="p-3"
+            className="min-h-0 overflow-y-auto overscroll-contain p-3"
             onDragOver={dragImages}
             onDrop={(e) => dropImages(e, node.id, getCtx, false)}
           >
@@ -1374,9 +1417,24 @@ function QuickAddOverlay({
                   }}
                 />
               </div>
+              <ActionButton
+                aria-label="Attach file"
+                className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted pointer-coarse:size-11"
+                onClick={() =>
+                  coarse
+                    ? attachmentSheet(node.id, getCtx())
+                    : pickFiles(node.id, getCtx())
+                }
+              >
+                <AttachmentIcon className="size-5" />
+              </ActionButton>
             </div>
-            <ImageThumbnails text={node.text} />
-            <ImageUploads scope={currentDraft.scope} getCtx={getCtx} />
+            <Attachments
+              key={currentDraft.scope}
+              node={node}
+              draftScope={currentDraft.scope}
+              getCtx={getCtx}
+            />
           </div>
 
           {captures.length > 0 && (

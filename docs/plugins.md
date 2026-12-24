@@ -10,7 +10,11 @@ The images plugin folds a relative Markdown image into a text atom and renders i
 
 The browser optimizes static, opaque JPEGs and PNGs within the upload limits. It caps the long edge at 2,560 pixels, tries WebP at quality 0.8 and falls back to JPEG at 0.85 if WebP is unavailable. It keeps the input unless the result saves at least 20%. Each queued upload reuses the same bytes on retry because the server binds the upload ID to their fingerprint. Downloads and ZIP exports use the stored file.
 
-Quick add binds uploads and retries to the invoking draft and shows thumbnail previews. A failed upload pauses the queue until the user retries or removes it. Only the signed-in owner can fetch the bytes. Keep image uploads out of text-only capture and embed routes.
+The same plugin folds relative Markdown links to `files/uuid.ext` before ordinary links. The label stores the filename and the quoted title stores its size in bytes. Rename edits the label, never the storage key or extension. The Worker serves these files as private downloads. Only the PDF viewer turns verified PDF headers into a temporary PDF URL. Keep uploads out of text-only capture and embed routes.
+
+Quick add binds uploads and retries to the invoking draft. A single failed file keeps its place while later files finish. Enter and Cmd+Enter leave rejected files behind when they require replacement, but keep the draft open for active, paused or retryable uploads. A lost reply can be checked by upload ID before resending bytes. Offline, sign-in and storage limits pause uploads together. After the last reference disappears, Settings → Data can restore a file to Home for 30 days.
+
+Images and files share 250 MB on Free (10 MB per file) or 5 GB on Pro and Founding (25 MB per file). Active and removed bytes together may use twice that space. All plans have the same formats, ZIP export and recovery. HEIC, HEIF, JSON, YAML, YML, XML, OPML, ICS and VCF are downloads, never inline previews. The Worker limits uploads to 15 files and 50 MB per rolling minute.
 
 For slash commands that defer work to a dialog or picker, call `ctx.onCommandApplied?.()` only after the choice takes effect. Opening, filtering or dismissing a picker does not count as learning a command. The caret menu handles text replacements itself.
 

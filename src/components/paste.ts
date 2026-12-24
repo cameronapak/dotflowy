@@ -19,7 +19,7 @@ import type { ClipboardEvent } from "react";
 import type { MdPastePlacement } from "../data/markdown-import";
 import type { PluginContext } from "../plugins/types";
 
-import { attachImages, imageTarget, isImage } from "../plugins/images/upload";
+import { attachFiles, imageTarget, isImage } from "../plugins/images/upload";
 import { cancelNodeUnfurl } from "../plugins/links/unfurl";
 import { afterPaste, pasteReplacement } from "../plugins/registry";
 import {
@@ -116,7 +116,7 @@ export function pasteIntoBullet(
     const hasText = !!cd.getData("text/plain");
     if (!literal && (!hasText || files.some(isImage))) {
       const ctx = getCtx();
-      attachImages(imageTarget(nodeId, ctx, el.dataset.historyKey), ctx, files);
+      attachFiles(imageTarget(nodeId, ctx, el.dataset.historyKey), ctx, files);
       return null;
     }
     if (!hasText) return null;

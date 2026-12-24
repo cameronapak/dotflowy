@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { crc32 } from "node:zlib";
 
+import { FILE_ACCEPT, fileTokens, isSupportedFile } from "../src/data/images";
 import { uploadRefusal } from "./images";
 import { rasterMetadata } from "./raster";
 
@@ -79,11 +80,55 @@ test("reports the displayed JPEG dimensions for EXIF orientation 6", () => {
   ).toEqual({ extension: "jpg", width: 2, height: 3 });
 });
 
+test("the raster pixel limit applies to the entire GIF canvas", () => {
+  const canvas = Buffer.from(gif);
+  canvas.writeUInt16LE(8000, 6);
+  canvas.writeUInt16LE(5000, 8);
+  expect(metadata(canvas)).toEqual({
+    extension: "gif",
+    width: 8000,
+    height: 5000,
+  });
+  canvas.writeUInt16LE(5001, 8);
+  expect(metadata(canvas)).toBeUndefined();
+});
+
+test("download formats share picker, upload and Markdown support", () => {
+  const accept = FILE_ACCEPT.split(",");
+  for (const ext of [
+    "heic",
+    "heif",
+    "json",
+    "yaml",
+    "yml",
+    "xml",
+    "opml",
+    "ics",
+    "vcf",
+  ]) {
+    const name = `${crypto.randomUUID()}.${ext}`;
+    expect(accept).toContain(`.${ext}`);
+    expect(isSupportedFile(name.toUpperCase())).toBe(true);
+    expect(fileTokens(`[Original](files/${name} "25000000")`)[0]?.[2]).toBe(
+      name,
+    );
+  }
+  for (const ext of ["jpg", "png", "webp", "gif", "svg", "html"]) {
+    expect(accept).not.toContain(`.${ext}`);
+    expect(isSupportedFile(`unsafe.${ext}`)).toBe(false);
+  }
+});
+
 test("uploads stop at either storage ceiling and both rolling rate limits", () => {
   const usage = { live: 90, retained: 100, limit: 100, removed: [] };
   expect(uploadRefusal(usage, 10, [])).toBeNull();
+  expect(
+    uploadRefusal({ ...usage, limit: 5_000_000_000 }, 25_000_000, [
+      { at: 0, size: 25_000_000 },
+    ]),
+  ).toBeNull();
   expect(uploadRefusal({ ...usage, retained: 0 }, 11, [])).toEqual({
-    error: expect.stringContaining("Image storage"),
+    error: expect.stringContaining("Attachment storage"),
     storageFull: true,
   });
   expect(uploadRefusal({ ...usage, retained: 101 }, 10, [])).toEqual({
@@ -91,7 +136,7 @@ test("uploads stop at either storage ceiling and both rolling rate limits", () =
     storageFull: true,
   });
   expect(uploadRefusal({ ...usage, limit: 20 }, 1, [])?.error).toContain(
-    "Image storage",
+    "Attachment storage",
   );
   expect(
     uploadRefusal(

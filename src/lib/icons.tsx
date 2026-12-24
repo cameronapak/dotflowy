@@ -11,6 +11,7 @@ import {
   ArrowTurnForwardIcon,
   ArrowUp01Icon,
   ArrowUp02Icon,
+  Attachment01Icon,
   ArrowUpDoubleIcon,
   AudioWave01Icon,
   BookOpen01Icon,
@@ -164,6 +165,7 @@ export const ErrorIcon = createIcon(CancelCircleIcon);
 export const ExpandIcon = createIcon(ArrowExpandIcon);
 export const ExternalLinkIcon = EmbedIcon;
 export const FileIcon = createIcon(File01Icon);
+export const AttachmentIcon = createIcon(Attachment01Icon);
 export const FileUploadIcon = createIcon(FileUpload);
 export const ImageIcon = createIcon(Image01Icon);
 export const FilterIcon = createIcon(Filter);

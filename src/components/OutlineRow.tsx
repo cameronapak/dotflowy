@@ -413,7 +413,7 @@ function RowChrome({
   });
 
   const label = (
-    content.text.includes("](images/")
+    content.text.includes("](images/") || content.text.includes("](files/")
       ? flattenInline(content.text)
       : stripQuoteMarker(content.text)
   ).trim();

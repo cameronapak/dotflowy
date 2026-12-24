@@ -40,6 +40,12 @@ import type { Node } from "./wire";
 import { AmpFeedbackConfig } from "../src/data/amp-feedback";
 import { CustomThemeId } from "../src/data/custom-theme";
 import {
+  FREE_FILE_BYTES,
+  FREE_STORAGE_BYTES,
+  PRO_FILE_BYTES,
+  PRO_STORAGE_BYTES,
+} from "../src/data/images";
+import {
   permissionsFor,
   scopePermissionsFor,
   type ScopeCan,
@@ -79,7 +85,7 @@ import {
   recoveryMode,
   resolveUserId,
 } from "./identity";
-import { handleImages } from "./images";
+import { handleImages, rasterPath } from "./images";
 import { handleMcp, mcpCorsPreflight } from "./mcp";
 import { handleMcpConnections, readMcpConsent } from "./mcp-oauth";
 import { chatgptPath, mcpPaths } from "./mcp-paths";
@@ -1562,17 +1568,19 @@ function handleApiRequest(
         request.method !== "GET" ||
         url.pathname === "/api/images" ||
         url.pathname === "/api/images/";
+      // Only raster <img> requests can omit the initiating tab's account.
+      const expectedAccount =
+        !managing && url.pathname === "/api/images/export.zip"
+          ? url.searchParams.get("expectedAccount")
+          : request.headers.get("x-dotflowy-expected-account");
       if (
-        (managing &&
-          request.headers.get("x-dotflowy-expected-account") !==
-            session.user.id) ||
-        (!managing &&
-          url.pathname === "/api/images/export.zip" &&
-          url.searchParams.get("expectedAccount") !== session.user.id)
+        (managing || !rasterPath.test(url.pathname)) &&
+        expectedAccount !== session.user.id
       )
         return json(
-          { error: "Account changed. Reload before managing images." },
+          { error: "Account changed. Reload before managing files." },
           412,
+          { "cache-control": "private, no-store" },
         );
       const stub = env.USER_OUTLINE.get(env.USER_OUTLINE.idFromName(userId));
       const plan = managing
@@ -1583,7 +1591,8 @@ function handleApiRequest(
         url,
         stub,
         env.IMAGES,
-        plan === "free" ? 250_000_000 : 5_000_000_000,
+        plan === "free" ? FREE_STORAGE_BYTES : PRO_STORAGE_BYTES,
+        plan === "free" ? FREE_FILE_BYTES : PRO_FILE_BYTES,
         nodeLimitForPlan(plan),
       );
     }

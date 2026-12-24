@@ -116,6 +116,168 @@ test("native formatting edits the capture, not the outline, and undoes separatel
   await expect(dialog(page)).toHaveCount(0);
 });
 
+test("Quick add does not resubmit a rejected file name with the next keystroke", async ({
+  page,
+}) => {
+  await load(page);
+  await openQuickAdd(page);
+  await type(page, "Plan");
+  await page.route("**/api/images", (route) =>
+    route.fulfill({
+      json: {
+        name: "00000000-1234-1234-1234-000000000001.csv",
+        warning: false,
+      },
+    }),
+  );
+  const picker = page.waitForEvent("filechooser");
+  await dialog(page).getByRole("button", { name: "Attach file" }).click();
+  await (
+    await picker
+  ).setFiles({
+    name: "Budget.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("a,b"),
+  });
+  await dialog(page)
+    .getByRole("button", { name: "File actions for Budget.csv" })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const input = page.getByRole("textbox", { name: "File name" });
+  await input.fill("Rejected");
+  await page.route("**/api/nodes", (route) =>
+    route.request().postData()?.includes("Rejected.csv")
+      ? route.fulfill({ status: 400, json: { error: "Rejected" } })
+      : route.fallback(),
+  );
+  await input.press("Enter");
+  await expect(dialog(page).getByText("Resume rename")).toBeVisible();
+  const patch = page.waitForRequest(
+    (r) => r.method() === "PATCH" && !!r.postData()?.includes("X"),
+  );
+  await type(page, "X");
+  expect((await patch).postDataJSON().updates[0].changes.text).toContain(
+    "[Budget.csv]",
+  );
+});
+
+test("a replacement file keeps its place after the next upload is removed", async ({
+  page,
+}) => {
+  await load(page);
+  await openQuickAdd(page);
+  await type(page, "Routes");
+  const names = ["A.csv", "B.csv", "C.csv", "D.csv", "New.csv"];
+  await page.route("**/api/images", async (route) => {
+    const name = await route.request().headerValue("x-dotflowy-filename");
+    if (name === "B.csv")
+      return route.fulfill({ status: 415, json: { error: "Invalid file" } });
+    return route.fulfill({
+      json: {
+        name: `00000000-1234-1234-1234-00000000000${names.indexOf(name!)}.csv`,
+        warning: false,
+      },
+    });
+  });
+  async function choose(label: string, files: string[]) {
+    const picker = page.waitForEvent("filechooser");
+    await dialog(page).getByRole("button", { name: label }).click();
+    await (
+      await picker
+    ).setFiles(
+      files.map((name) => ({
+        name,
+        mimeType: "text/csv",
+        buffer: Buffer.from(name),
+      })),
+    );
+  }
+  await choose("Attach file", names.slice(0, 4));
+  const rows = dialog(page).locator("[data-file-row]");
+  await expect(rows).toHaveCount(3);
+  await dialog(page)
+    .getByRole("button", { name: "File actions for C.csv" })
+    .click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(rows).toHaveCount(2);
+  await choose("Choose another", ["New.csv"]);
+  await expect(rows).toContainText(["A.csv", "New.csv", "D.csv"]);
+  await editor(page).focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Backspace");
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(["A.csv", "D.csv"]);
+
+  await choose("Attach file", ["B.csv"]);
+  await expect(
+    dialog(page).getByRole("button", { name: "Choose another" }),
+  ).toBeVisible();
+  await editor(page).focus();
+  await commitNext(page);
+  await expect(dialog(page).getByRole("listitem")).toContainText(
+    "Routes · A.csv · D.csv",
+  );
+  await expect(editor(page)).toBeEmpty();
+});
+
+test("Quick add keeps a failed download local while previewing another file", async ({
+  page,
+}) => {
+  await load(page);
+  await openQuickAdd(page);
+  await type(page, "Trail files");
+  await page.route("**/api/images", async (route) => {
+    const filename = await route.request().headerValue("x-dotflowy-filename");
+    return route.fulfill({
+      json: {
+        name: `00000000-1234-1234-1234-000000000001.${filename?.split(".").pop()}`,
+        warning: false,
+      },
+    });
+  });
+  await page.route("**/api/images/*.*", (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  const picker = page.waitForEvent("filechooser");
+  await dialog(page).getByRole("button", { name: "Attach file" }).click();
+  await (
+    await picker
+  ).setFiles(
+    ["Budget.csv", "Route.pdf"].map((name) => ({
+      name,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(name),
+    })),
+  );
+  await expect(dialog(page).locator("[data-file-row]")).toHaveCount(2);
+  await dialog(page)
+    .getByRole("button", { name: "Download Budget.csv" })
+    .click();
+  await expect(dialog(page).getByText("Couldn’t download file.")).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Preview Route.pdf" }).click();
+  const viewer = page.getByRole("dialog", { name: "Route.pdf" });
+  await viewer.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(viewer.getByText("Couldn’t download file.")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    dialog(page).getByRole("button", { name: "Preview Route.pdf" }),
+  ).toBeFocused();
+  await expect(dialog(page).getByText("Couldn’t download file.")).toHaveCount(
+    2,
+  );
+  const budget = dialog(page)
+    .locator("[data-file-row]")
+    .filter({ hasText: "Budget.csv" });
+  await budget.getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(
+    budget.getByRole("button", { name: "Download Budget.csv" }),
+  ).toBeFocused();
+  await expect(dialog(page).getByText("Couldn’t download file.")).toHaveCount(
+    1,
+  );
+});
+
 test("unsupported files never upload or swallow clipboard text", async ({
   page,
 }) => {
@@ -129,7 +291,7 @@ test("unsupported files never upload or swallow clipboard text", async ({
   await editor(page).evaluate((el) => {
     const data = new DataTransfer();
     data.items.add(
-      new File(["private"], "notes.pdf", { type: "application/pdf" }),
+      new File(["private"], "notes.exe", { type: "application/octet-stream" }),
     );
     data.setData("text/plain", "Keep this");
     el.dispatchEvent(
@@ -148,8 +310,23 @@ test("unsupported files never upload or swallow clipboard text", async ({
     );
   });
   await expect(editor(page)).toHaveText("Keep this");
-  await expect(toastByText(page, "JPEG").first()).toBeVisible();
+  await expect(
+    dialog(page).getByText("Dotflowy can’t attach .exe files."),
+  ).toHaveCount(1);
+  await editor(page).focus();
   await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(rowWithText(page, "Keep this")).toBeVisible();
+  await openQuickAdd(page);
+  await editor(page).evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["private"], "notes.exe"));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true }));
+  });
+  await expect(
+    dialog(page).getByText("Dotflowy can’t attach .exe files."),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   expect(sent).toBe(false);
 });
@@ -167,7 +344,7 @@ test("a failed image keeps the remaining files in the same draft until retry", a
     if (uploads.length === 1)
       return route.fulfill({
         status: 429,
-        json: { error: "Image storage is full.", storageFull: true },
+        json: { error: "Attachment storage is full.", storageFull: true },
       });
     return route.fulfill({
       json: {
@@ -204,7 +381,7 @@ test("a failed image keeps the remaining files in the same draft until retry", a
     return Array.from(new Uint8Array(await second.arrayBuffer()));
   });
   await expect(
-    dialog(page).getByRole("button", { name: "Manage images" }),
+    dialog(page).getByRole("button", { name: "Manage storage" }),
   ).toBeVisible();
   await commitNext(page);
   await type(page, "Trail");

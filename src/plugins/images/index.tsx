@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
+import { AttachmentIcon, CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-import { IMAGE_PATTERN, imageMarkdown } from "../../data/images";
-import { embedded, firstUserId } from "../../data/outline-api";
+import { runHistoryRestoreE } from "../../components/history-restore";
+import { textUndoGuard } from "../../data/history";
+import { FILE_PATTERN, IMAGE_PATTERN, imageMarkdown } from "../../data/images";
+import { firstUserId } from "../../data/outline-api";
 import { isNodeLocked } from "../../data/tree";
 import { getTreeIndex, useIsLocked } from "../../data/tree-store";
 import {
@@ -19,9 +21,9 @@ import {
   DropdownMenuTrigger,
   Input,
 } from "../kit";
-import { inlineTokenMatches } from "../registry";
-import { definePlugin, type SlotSpec } from "../types";
-import { attachImages, imageAccept, imageTarget, ImageUploads } from "./upload";
+import { definePlugin, type SlotSpec, type PluginContext } from "../types";
+import { FileRow } from "./file-row";
+import { pickFiles, UploadRow, useUploads, visibleAttachments } from "./upload";
 
 const expansion =
   "motion-safe:duration-[220ms] motion-safe:ease-[cubic-bezier(0.77,0,0.175,1)]";
@@ -357,30 +359,15 @@ function ImagePreview({
   }
 }
 
-const image = new RegExp(`^${IMAGE_PATTERN}$`, "u");
-function visibleImages(text: string) {
-  if (!text.includes("](images/") || embedded) return [];
-  // Typing shifts token offsets. Only repeated references to the same file need a tie-breaker.
-  const occurrences = new Map<string, number>();
-  // The editor's token precedence shields examples in code and hidden spoilers.
-  return Array.from(inlineTokenMatches(text)).flatMap((token) => {
-    const match = image.exec(token[0]);
-    if (!match) return [];
-    const name = match[2]!;
-    const occurrence = occurrences.get(name) ?? 0;
-    occurrences.set(name, occurrence + 1);
-    return [{ match, start: token.index!, key: `${name}-${occurrence}` }];
-  });
-}
-
 export function imagePreviewText(text: string) {
-  for (const { match, start } of visibleImages(text).reverse()) {
-    text =
-      text.slice(0, start) +
-      (match[1] || "Image") +
-      text.slice(start + match[0].length);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const { match, start } of visibleAttachments(text)) {
+    parts.push(text.slice(cursor, start).trim(), match[1] || "Image");
+    cursor = start + match[0].length;
   }
-  return text;
+  parts.push(text.slice(cursor).trim());
+  return parts.filter(Boolean).join(" · ");
 }
 
 export function ImageThumbnails({
@@ -390,7 +377,9 @@ export function ImageThumbnails({
   text: string;
   compact?: boolean;
 }) {
-  const matches = visibleImages(text);
+  const matches = visibleAttachments(text).filter(({ match }) =>
+    match[0].startsWith("!"),
+  );
   if (!matches.length) return null;
   return (
     <div className={compact ? "shrink-0" : "mt-2 flex flex-wrap gap-2"}>
@@ -414,12 +403,122 @@ export function ImageThumbnails({
   );
 }
 
-const render: SlotSpec["render"] = (node, getCtx) => {
-  const images = visibleImages(node.text);
+let removalToast: string | number | undefined;
+
+function removalAction(
+  ctx: PluginContext,
+  id: string,
+  before: string,
+  after: string,
+  reset?: () => void,
+) {
+  const guard = textUndoGuard(id, before, after, ctx.draftScope);
+  return {
+    label: "Undo",
+    onClick: () => {
+      reset?.();
+      if (ctx.draftScope) ctx.undoDraft?.(guard);
+      else ctx.run(runHistoryRestoreE("undo", id, () => {}, undefined, guard));
+    },
+  };
+}
+
+export function Attachments({
+  node,
+  getCtx,
+  draftScope,
+}: {
+  node: Parameters<SlotSpec["render"]>[0];
+  getCtx: () => PluginContext;
+  draftScope?: string;
+}) {
+  const images = visibleAttachments(node.text);
+  const uploads = useUploads(draftScope ?? node.id, images);
+  const locked = useIsLocked(node.id);
+  const pending = uploads?.slice() ?? [];
+  function waiting(before?: string) {
+    const rows = [];
+    while (pending.length && (!before || pending[0]?.before === before)) {
+      const upload = pending.shift()!;
+      rows.push(<UploadRow key={upload.item.uploadId} {...upload} />);
+    }
+    return rows;
+  }
+  function write(
+    ctx: PluginContext,
+    expected: string,
+    next: string,
+    onRollback?: () => void,
+  ) {
+    if (ctx.editDraft) {
+      let applied = false;
+      return (
+        ctx.editDraft((text) => {
+          applied = text === expected;
+          return applied ? next : text;
+        }, onRollback) && applied
+      );
+    }
+    const tree = getTreeIndex();
+    const live = tree.byId.get(node.id);
+    if (
+      !live ||
+      live.createdAt !== node.createdAt ||
+      live.mirrorOf ||
+      live.text !== expected ||
+      isNodeLocked(tree, node.id)
+    )
+      return false;
+    ctx.mutations.onTextChange(node.id, next, onRollback);
+    return true;
+  }
   return (
     <>
-      {images.map(({ match, start, key }) => {
-        return (
+      {images.flatMap(({ match, start, key }) => {
+        const name = match[2]!;
+        const rows = waiting(name);
+        if (!match[0].startsWith("!"))
+          return [
+            ...rows,
+            <FileRow
+              key={key}
+              name={name}
+              label={match[1]!}
+              size={Number(match[3])}
+              locked={locked}
+              onEdit={(replacement, onRollback) => {
+                const ctx = getCtx();
+                if (ctx.draftScope !== draftScope) return false;
+                const text = node.text;
+                const next =
+                  text.slice(0, start) +
+                  replacement +
+                  text.slice(start + match[0].length);
+                if (!write(ctx, text, next, onRollback)) return false;
+                if (!replacement) {
+                  const recent = removalToast !== undefined;
+                  const reset = () => {
+                    if (removalToast === id) removalToast = undefined;
+                  };
+                  const id = toast(
+                    recent ? `${match[1]} removed.` : "File removed.",
+                    {
+                      id: "attachment-removed",
+                      onDismiss: reset,
+                      onAutoClose: reset,
+                      action: removalAction(ctx, node.id, text, next, reset),
+                    },
+                  );
+                  removalToast = id;
+                }
+                return true;
+              }}
+            />,
+          ];
+        if (draftScope)
+          return [...rows, <ImageThumbnails key={key} text={match[0]} />];
+        return [
+          ...rows,
           <ImagePreview
             key={key}
             match={match}
@@ -441,60 +540,75 @@ const render: SlotSpec["render"] = (node, getCtx) => {
               if (!replacement)
                 toast(
                   "Image removed. Recover it in Settings → Data for 30 days.",
-                  {
-                    action: {
-                      label: "Undo",
-                      onClick: () => {
-                        const tree = getTreeIndex();
-                        if (
-                          tree.byId.get(node.id)?.text !== next ||
-                          isNodeLocked(tree, node.id)
-                        ) {
-                          toast(
-                            "The bullet changed. Restore the image in Settings → Data.",
-                          );
-                          return;
-                        }
-                        ctx.mutations.onTextChange(node.id, text);
-                      },
-                    },
-                  },
+                  { action: removalAction(ctx, node.id, text, next) },
                 );
             }}
-          />
-        );
+          />,
+        ];
       })}
-      <ImageUploads scope={node.id} getCtx={getCtx} />
+      {waiting()}
     </>
   );
-};
+}
+const render: SlotSpec["render"] = (node, getCtx) => (
+  <Attachments node={node} getCtx={getCtx} />
+);
+
+function attachmentMark(token: string) {
+  const image = token.startsWith("!");
+  const label = image ? "Image" : "File";
+  const name = token.slice(image ? 2 : 1, token.indexOf("]"));
+  return {
+    tag: "span",
+    attrs: {
+      class: image ? "image-token" : "file-token",
+      contenteditable: "false",
+      "data-src": token,
+      "data-src-len": token.length,
+      role: "img",
+      "aria-label": name ? `${label}: ${name}` : label,
+      title: name || label,
+    },
+    children: [{ tag: "span", attrs: { class: "sr-only" }, children: [label] }],
+  };
+}
 
 export default definePlugin({
   id: "images",
   tokens: [
     {
+      id: "file",
+      pattern: FILE_PATTERN,
+      precedence: -1,
+      folds: true,
+      render: attachmentMark,
+    },
+    {
       id: "image",
       pattern: IMAGE_PATTERN,
       precedence: 0,
       folds: true,
-      render: (token) => ({
-        tag: "span",
-        attrs: {
-          class:
-            "image-token mx-1 rounded bg-muted px-1.5 text-sm text-muted-foreground",
-          contenteditable: "false",
-          "data-src": token,
-          "data-src-len": token.length,
-        },
-        children: ["Image"],
-      }),
+      render: attachmentMark,
     },
   ],
   commands: [
     {
+      id: "file",
+      label: "Attach file",
+      description: "Choose documents, media or images",
+      keywords: ["file", "attachment", "pdf", "document", "upload"],
+      icon: AttachmentIcon,
+      available: (node, ctx) =>
+        !!firstUserId &&
+        !node.locked &&
+        node.kind !== "embed" &&
+        !isNodeLocked(ctx?.tree ?? getTreeIndex(), node.id),
+      run: (id, ctx, rowKey) => pickFiles(id, ctx, rowKey),
+    },
+    {
       id: "image",
       label: "Image",
-      description: "Add an image up to 10 MB",
+      description: "Add a JPEG, PNG, WebP or GIF",
       keywords: ["image", "photo", "upload", "picture"],
       icon: ImageIcon,
       available: (node, ctx) =>
@@ -502,17 +616,7 @@ export default definePlugin({
         !node.locked &&
         node.kind !== "embed" &&
         !isNodeLocked(ctx?.tree ?? getTreeIndex(), node.id),
-      run: (id, ctx, rowKey) => {
-        const target = imageTarget(id, ctx, rowKey);
-        if (!target.current()) return;
-        const input = document.createElement("input");
-        input.type = "file";
-        input.accept = imageAccept;
-        input.multiple = true;
-        input.onchange = () =>
-          attachImages(target, ctx, Array.from(input.files ?? []));
-        input.click();
-      },
+      run: (id, ctx, rowKey) => pickFiles(id, ctx, rowKey, true),
     },
   ],
   slots: [

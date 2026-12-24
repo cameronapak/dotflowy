@@ -49,9 +49,10 @@ export function UpgradePlans({
           />
         </div>
         <p className="flex-1 text-pretty">
-          Get unlimited bullets and every theme. Work with your outline in
-          ChatGPT, other MCP apps, and the CLI. Connect Sandbar Stream and send
-          ideas or questions directly to Cam.
+          Get unlimited bullets, every theme and 5 GB of storage for files up to
+          25 MB each. Work with your outline in ChatGPT, other MCP apps, and the
+          CLI. Connect Sandbar Stream and send ideas or questions directly to
+          Cam.
         </p>
         <p className="text-muted-foreground">
           Save $12 a year with annual billing. Your plan renews monthly or
@@ -164,7 +165,8 @@ export function MembershipDialog() {
                 : "Dotflowy plans"}
           </DialogTitle>
           <DialogDescription>
-            Free includes 10,000 bullets. You can always read, edit and export.
+            Free includes 10,000 bullets and 250 MB of storage for files up to
+            10 MB each. You can always read, edit and export.
           </DialogDescription>
         </DialogHeader>
         <ProTrialOffer />

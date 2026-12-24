@@ -167,7 +167,12 @@ export interface PluginContext {
    * choice. Opening or cancelling a picker isn't completion. */
   onCommandApplied?: () => void;
   /** Async insertions in Quick add must stay bound to the original draft. */
-  appendToDraft?: (suffix: string) => boolean;
+  editDraft?: (
+    edit: (text: string) => string,
+    onRollback?: () => void,
+  ) => boolean;
+  /** Undo a specific text edit without leaving or refocusing the draft. */
+  undoDraft?: (guard: (index: TreeIndex) => boolean) => void;
   draftScope?: string;
   /** The live tree index (read-only use; mutate via `mutations`). */
   tree: TreeIndex;

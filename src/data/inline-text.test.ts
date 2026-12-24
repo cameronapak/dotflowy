@@ -8,6 +8,10 @@ import { flattenInline } from "./inline-text";
 test.each([
   ["plain reading text", "plain reading text"],
   [
+    'Trail[East Loop.pdf](files/12345678-1234-1234-1234-123456789abc.pdf "324")',
+    "Trail East Loop.pdf",
+  ],
+  [
     'Trail![Sunrise](images/12345678-1234-1234-1234-123456789abc.png "thumbnail 720x405")',
     "Trail Sunrise",
   ],

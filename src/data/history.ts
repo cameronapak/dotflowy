@@ -5,6 +5,7 @@ import type { TreeIndex } from "./tree";
 
 import { isSyncReady, nodesCollection, nodesLoadError } from "./collection";
 import { appRuntime } from "./runtime";
+import { isNodeLocked } from "./tree";
 import { instanceIdForKey } from "./visible-order";
 import { AUTHORING_FIELDS, sameAuthoring } from "./wire-schema";
 
@@ -67,6 +68,7 @@ export function setHistoryLocationReader(reader: typeof readLocation): void {
  */
 
 interface Entry {
+  token: symbol;
   nodes: Node[];
   label: HistoryLabel;
   scope: string | null;
@@ -80,6 +82,37 @@ interface Entry {
 const undoStack: Entry[] = [];
 const redoStack: Entry[] = [];
 const MAX_ENTRIES = 100;
+
+/** Bind a transient Undo action to this capture without retaining its snapshot.
+ * A full restore must not revert anything besides the advertised text edit. */
+export function textUndoGuard(
+  id: string,
+  before: string,
+  after: string,
+  scope?: string,
+) {
+  const token = undoStack.at(-1)?.token;
+  return (index: TreeIndex) => {
+    const entry = undoStack.at(-1);
+    if (
+      !entry ||
+      entry.token !== token ||
+      entry.scope !== (scope ?? null) ||
+      index.byId.get(id)?.text !== after ||
+      isNodeLocked(index, id) ||
+      entry.nodes.length !== index.byId.size
+    )
+      return false;
+    return entry.nodes.every((node) => {
+      const live = index.byId.get(node.id);
+      if (!live || live.createdAt !== node.createdAt) return false;
+      return node.id === id
+        ? node.text === before && sameAuthoring({ ...node, text: after }, live)
+        : sameAuthoring(node, live);
+    });
+  };
+}
+
 const listeners = new Set<() => void>();
 let pendingCaptures = 0;
 const capturesDrained = Latch.makeUnsafe(true);
@@ -240,6 +273,7 @@ export function capture(
     return () => {};
   const location = options.location ?? readLocation?.(focusId) ?? null;
   const entry: Entry = {
+    token: Symbol(),
     nodes: snapshot(index),
     focusId: location?.rowKey ?? focusId,
     tag,
@@ -397,6 +431,7 @@ export function undo(
 
   const atEpoch = epoch;
   redoStack.push({
+    token: Symbol(),
     nodes: snapshot(index),
     focusId,
     tag: null,
@@ -433,6 +468,7 @@ export function redo(
 
   const atEpoch = epoch;
   undoStack.push({
+    token: Symbol(),
     nodes: snapshot(index),
     focusId,
     tag: null,

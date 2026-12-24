@@ -27,7 +27,7 @@ import {
   scaffoldKeyKind,
   type WeekStart,
 } from "../src/data/date-links";
-import { imageTokens } from "../src/data/images";
+import { fileMarkdown, PRO_FILE_BYTES } from "../src/data/images";
 import {
   parseMarkdownForest,
   PASTE_MAX_NODES,
@@ -58,7 +58,13 @@ import {
   planChangeFrames,
 } from "./changelog";
 import { recoveryMode, resolveUserId, type RecoveryEnv } from "./identity";
-import { manageImages, purgeAccountImages, type ImageAction } from "./images";
+import {
+  attachmentTokens,
+  manageImages,
+  purgeAccountImages,
+  readUpload,
+  type ImageAction,
+} from "./images";
 import { validateLockedPatches, validateLockedWrite } from "./lock-policy";
 import {
   armHistoryExpiry,
@@ -266,6 +272,10 @@ interface Env extends RecoveryEnv {
   SENTRY_DSN?: string;
 }
 
+// Multiple outlines can share the same isolate. Reserve at most two full
+// upload buffers between them, leaving room for SQLite, R2 and validation.
+let uploadBytesInFlight = 0;
+
 /**
  * One Durable Object per user: the user's entire outline plus the plugin
  * side-collections (tag colors, daily index), in a single colocated SQLite.
@@ -281,6 +291,7 @@ interface Env extends RecoveryEnv {
 export class UserOutlineDO extends DurableObject<Env> {
   private sql: SqlStorage;
   private backupQueue = new OutlineBackupQueue();
+  private uploadQueue = new OutlineBackupQueue();
   private deletingImages = new Set<string>();
   private timeline?: string;
   private restoring = false;
@@ -2507,7 +2518,7 @@ export class UserOutlineDO extends DurableObject<Env> {
   // A reference can come and go between two sweeps. Remember it in the same
   // transaction as the edit, until R2 acknowledges a fresh recovery window.
   private markImages(text: string, seq: number) {
-    for (const match of imageTokens(text)) {
+    for (const match of attachmentTokens(text)) {
       // Timeline-free edits can arrive while R2 deletion is awaiting I/O.
       // Roll back the whole edit rather than acknowledging a broken reference.
       if (this.deletingImages.has(match[2]!))
@@ -2523,9 +2534,9 @@ export class UserOutlineDO extends DurableObject<Env> {
   private imageReferences() {
     const names = new Set<string>();
     for (const row of this.sql.exec<{ text: string }>(
-      "SELECT text FROM nodes WHERE instr(text, '](images/') > 0",
+      "SELECT text FROM nodes WHERE instr(text, '](images/') > 0 OR instr(text, '](files/') > 0",
     )) {
-      for (const match of imageTokens(row.text)) names.add(match[2]!);
+      for (const match of attachmentTokens(row.text)) names.add(match[2]!);
     }
     const seq = this.currentSeq();
     const seen = new Set<string>();
@@ -2549,6 +2560,31 @@ export class UserOutlineDO extends DurableObject<Env> {
   }
 
   images(action: ImageAction, limit: number) {
+    if (action.kind !== "incoming")
+      return this.commitImageAction(action, limit);
+    // A slow request body must not block backups, account erasure or restore.
+    return this.uploadQueue.run(async () => {
+      if (uploadBytesInFlight + action.size > 2 * PRO_FILE_BYTES)
+        return {
+          error: "Uploads are busy. Try again shortly.",
+          storageFull: false,
+          status: 429,
+        };
+      uploadBytesInFlight += action.size;
+      try {
+        const prepared = await readUpload(action);
+        if ("error" in prepared) return prepared;
+        return await this.commitImageAction(prepared, limit);
+      } finally {
+        uploadBytesInFlight -= action.size;
+      }
+    });
+  }
+
+  private commitImageAction(
+    action: Exclude<ImageAction, { kind: "incoming" }>,
+    limit: number,
+  ) {
     return this.backupQueue.run(async () => {
       if (await this.ctx.storage.get<boolean>("backups-erased"))
         throw new Error("Account deleted");
@@ -2562,18 +2598,26 @@ export class UserOutlineDO extends DurableObject<Env> {
         if (
           !original ||
           nodes.some((node) =>
-            imageTokens(node.text).some((match) => match[2] === action.name),
+            attachmentTokens(node.text).some(
+              (match) => match[2] === action.name,
+            ),
           )
         )
           return {
-            error: "Image already restored or no longer available.",
+            error: "File already restored or no longer available.",
             status: 409,
           };
         const value = createNode({
           id: crypto.randomUUID(),
           prevSiblingId:
             childrenOf(buildTreeIndex(nodes), null).at(-1)?.id ?? null,
-          text: `![](images/${action.name})`,
+          text: original.customMetadata?.filename
+            ? fileMarkdown(
+                action.name,
+                decodeURIComponent(original.customMetadata.filename),
+                original.size,
+              )
+            : `![](images/${action.name})`,
         });
         const seq = this.applyBatchGated(
           [{ op: "insert", value }],
@@ -2581,7 +2625,7 @@ export class UserOutlineDO extends DurableObject<Env> {
         );
         if (seq === null) return { error: "Node limit reached.", status: 403 };
         if (seq === "locked" || seq === "stale" || seq === "upgrade")
-          return { error: "Could not restore this image.", status: 409 };
+          return { error: "Could not restore this file.", status: 409 };
         return { restored: true, seq };
       }
       return manageImages(

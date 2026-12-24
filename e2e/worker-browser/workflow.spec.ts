@@ -620,6 +620,123 @@ async function signInNewAccount(context: BrowserContext, email: string) {
   return user.id;
 }
 
+// A mounted editor can still send through the shared device queue. Exercise
+// the reconnect check before a test needs live writes and their echoes.
+async function resumeLiveWrites(tab: Page) {
+  const status = tab.locator("[data-offline-status]");
+  await expect
+    .poll(async () => {
+      await tab.evaluate(() => window.dispatchEvent(new Event("offline")));
+      return status.isVisible();
+    })
+    .toBe(true);
+  await tab.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(status).toBeHidden();
+}
+
+test("a lost attachment reply preserves file order, actions and bytes after reload", async ({
+  page,
+  context,
+}) => {
+  const { origin } = backend;
+  await signInNewAccount(context, "files@worker-browser.test");
+  const seeded = await context.request.post(`${origin}/api/nodes`, {
+    data: { nodes: [createNode({ id: "trip", text: "Trip planning" })] },
+  });
+  expect(seeded.status()).toBe(200);
+  await page.goto(`${origin}/#home`);
+  await editor(page, "trip").waitFor();
+  await resumeLiveWrites(page);
+  await placeCaret(editor(page, "trip"), "end");
+  const uploads: string[] = [];
+  await page.route("**/api/images", async (route) => {
+    const filename = await route.request().headerValue("x-dotflowy-filename");
+    if (!filename) return route.continue();
+    uploads.push(filename);
+    if (filename !== "East.csv") return route.continue();
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
+  await page.keyboard.type(" /file");
+  const picker = page.waitForEvent("filechooser");
+  await page.getByRole("option", { name: /^Attach file/ }).click();
+  const names = ["West.csv", "East.csv", "North.csv"];
+  await (
+    await picker
+  ).setFiles(
+    names.map((name) => ({
+      name,
+      mimeType: "text/csv",
+      buffer: Buffer.from(`Route,Cost\n${name},25`),
+    })),
+  );
+  const rows = page.locator("[data-file-row]");
+  await expect(rows).toContainText(names);
+  expect(uploads).toEqual(names);
+  const actions = (name: string) =>
+    page.getByRole("button", { name: `File actions for ${name}` });
+  await actions("West.csv").click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(rows).toHaveCount(2);
+  await actions("East.csv").click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(rows).toHaveCount(1);
+  // Optimistic rows can render while history still blocks input awaiting the
+  // echo. Probe a harmless key instead of racing or retrying Undo itself.
+  const ready = () =>
+    expect
+      .poll(() =>
+        editor(page, "trip").evaluate((el) =>
+          el.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Shift",
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        ),
+      )
+      .toBe(true);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(["East.csv", "North.csv"]);
+  await ready();
+  // Toast Undo consumes the second removal. Keyboard Undo must now restore
+  // West, not undo a new edit that reinserted East.
+  await editor(page, "trip").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(rows).toContainText(names);
+  await ready();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(["East.csv", "North.csv"]);
+  await ready();
+  await actions("East.csv").click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const input = page.getByRole("textbox", { name: "File name" });
+  await expect(input).toHaveValue("East");
+  await input.fill("East budget");
+  const saved = page.waitForResponse(
+    (r) => r.request().postData()?.includes("East budget.csv") === true,
+  );
+  await input.press("Enter");
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(["East budget.csv", "North.csv"]);
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download East budget.csv" }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe("East budget.csv");
+  expect(
+    await (
+      await download.createReadStream()
+    )
+      .toArray()
+      .then((parts) => Buffer.concat(parts).toString()),
+  ).toBe("Route,Cost\nEast.csv,25");
+});
+
 test("ordinary accounts recover unsynced edits and restore isolated version history without offline trust", async ({
   browser,
   context,
@@ -1266,20 +1383,6 @@ test("acknowledged splits survive missing echoes, resync, peer edits and reload"
   expect(seeded.status()).toBe(200);
   const inspect = async (): Promise<OutlineSnapshot> =>
     backend.control("inspect", user.id);
-  // A mounted editor may still send through the shared device queue, which
-  // would block the peer behind the very PATCH this test holds. Exercise the
-  // tab's reconnect check and wait for live writes before cutting delivery.
-  async function resumeLiveWrites(tab: Page) {
-    const status = tab.locator("[data-offline-status]");
-    await expect
-      .poll(async () => {
-        await tab.evaluate(() => window.dispatchEvent(new Event("offline")));
-        return status.isVisible();
-      })
-      .toBe(true);
-    await tab.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(status).toBeHidden();
-  }
   const protocol: unknown[] = [];
   let dropChanges = false;
   let offline: Promise<void> | undefined;

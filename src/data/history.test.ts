@@ -9,6 +9,7 @@ import {
   getHistoryState,
   redo,
   takeClearedNotice,
+  textUndoGuard,
   undo,
 } from "./history";
 import { buildTreeIndex, createNode } from "./tree";
@@ -25,6 +26,25 @@ function createNodes(count: number, prefix = "n"): Node[] {
 
 beforeEach(() => {
   clearHistory();
+});
+
+test("a text Undo action only permits its original capture and exact edit", () => {
+  const a = createNode({ id: "a", text: "attached" });
+  const b = createNode({ id: "b", prevSiblingId: "a" });
+  const removed = { ...a, text: "" };
+  const before = buildTreeIndex([a, b]);
+  const after = buildTreeIndex([removed, b]);
+  capture(before, "a", null, { scope: "draft" });
+  const guard = textUndoGuard("a", "attached", "", "draft");
+  expect(guard(after)).toBe(true);
+  expect(guard(before)).toBe(false);
+  expect(guard(buildTreeIndex([removed, { ...b, text: "other edit" }]))).toBe(
+    false,
+  );
+  finishHistoryScope("draft");
+  expect(guard(after)).toBe(false);
+  capture(before, "a", null, { scope: "draft" });
+  expect(guard(after)).toBe(false);
 });
 
 test("a draft scope cannot undo older edits and collapses to one capture on close", () => {

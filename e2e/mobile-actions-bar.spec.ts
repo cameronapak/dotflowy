@@ -778,6 +778,67 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     await expect(page.getByPlaceholder("Move under...")).toHaveCount(0);
   });
 
+  test("the attachment sheet keeps the original bullet and a failed rename draft", async ({
+    page,
+  }) => {
+    await load(page);
+    await caretAt(page, "alpha", 0);
+    await page.route("**/api/images", (route) =>
+      route.fulfill({
+        json: {
+          name: "00000000-1234-1234-1234-000000000001.csv",
+          warning: false,
+        },
+      }),
+    );
+    await btn(page, "Attach file").tap();
+    const picker = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose files" }).tap();
+    await (
+      await picker
+    ).setFiles({
+      name: "Budget.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Category,Total"),
+    });
+    const actions = page.getByRole("button", {
+      name: "File actions for Budget.csv",
+    });
+    await expect(text(page, "alpha").locator("[data-src]")).toHaveCount(1);
+    await expect(actions).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Choose files" }),
+    ).toHaveCount(0);
+    await outlineRevealed(page);
+    // WebKit can expose the file button a frame before the virtual list has
+    // moved the first child below it. Measure the sheet from the settled row.
+    await expect
+      .poll(async () => {
+        const file = await actions.boundingBox();
+        const child = await text(page, "alpha-1").boundingBox();
+        return !!file && !!child && child.y >= file.y + file.height;
+      })
+      .toBe(true);
+    const before = await text(page, "bravo").boundingBox();
+    await actions.tap();
+    const rename = page.getByRole("menuitem", { name: "Rename" });
+    await expect(rename).toBeVisible();
+    expect((await text(page, "bravo").boundingBox())?.y).toBe(before?.y);
+    await rename.tap();
+    const input = page.getByRole("textbox", { name: "File name" });
+    await input.fill("Summer budget");
+    await page.route("**/api/nodes", (route) =>
+      route.request().method() === "PATCH"
+        ? route.fulfill({ status: 400, json: { error: "Rejected" } })
+        : route.fallback(),
+    );
+    await page.getByRole("button", { name: "Save name" }).tap();
+    await page.getByRole("button", { name: "Resume rename" }).tap();
+    await expect(input).toHaveValue("Summer budget");
+    await input.press("Escape");
+    await expect(actions).toBeVisible();
+  });
+
   test("the slash menu carries the row verbs the phone has no other way to reach", async ({
     page,
   }) => {

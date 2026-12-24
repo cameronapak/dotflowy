@@ -163,7 +163,11 @@ import { hasMatchMedia, hasResizeObserver, hasWindow } from "../env";
 import { useIsMobile } from "../hooks/use-mobile";
 import { useWritingChrome } from "../hooks/use-writing-chrome";
 import { DailyNavigationProgress } from "../plugins/daily/navigation-progress";
-import { dragImages, dropImages } from "../plugins/images/upload";
+import {
+  attachmentSheet,
+  dragImages,
+  dropImages,
+} from "../plugins/images/upload";
 import {
   blocksCaret,
   buildViewFilter,
@@ -752,6 +756,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // the focused bullet internally, so the bar inherits runStructural atomicity,
   // protection guards, and undo coalescing for free. Stable identity.
   const mobileBarActions = useMobileBarActions({
+    getCtx: pluginCtx,
     refs,
     findFocusedId,
     pendingFocus,
@@ -2972,11 +2977,13 @@ function useZoomNavigation({
  * bar's props never change on a keystroke.
  */
 function useMobileBarActions({
+  getCtx,
   refs,
   findFocusedId,
   pendingFocus,
   commands,
 }: {
+  getCtx: () => PluginContext;
   refs: Map<string, HTMLSpanElement | null>;
   findFocusedId: () => string | null;
   pendingFocus: RefObject<string | null>;
@@ -3028,12 +3035,18 @@ function useMobileBarActions({
         if (!focusedEl()) return;
         document.execCommand("insertText", false, "/");
       },
+      attach: commandSpecs.some((c) => c.id === "file")
+        ? () => {
+            const key = findFocusedId();
+            if (key) attachmentSheet(instanceIdForKey(key), getCtx(), key);
+          }
+        : undefined,
       select: () => {
         const key = findFocusedId();
         if (key) selectFromCaret(key);
       },
     };
-  }, [refs, findFocusedId, pendingFocus, commands]);
+  }, [refs, findFocusedId, pendingFocus, commands, getCtx]);
 }
 
 /**
@@ -3123,13 +3136,13 @@ function useNodeCommands({
       const rowOf = (id: string) =>
         refs.get(id)?.closest(".outline-row") ?? null;
       return {
-        onTextChange: (id, text) => {
+        onTextChange: (id, text, onRollback) => {
           const idx = getTreeIndex();
           if (isMirrorsEnabled()) id = trueSourceOf(idx, id);
           if (guardLocked(idx, id, rowOf(findFocusedId() ?? id))) return;
           if (idx.byId.get(id)?.text === text) return;
           captureTextHistory(id);
-          setText(id, text);
+          setText(id, text, onRollback);
         },
 
         onEnter: (id, selection) =>

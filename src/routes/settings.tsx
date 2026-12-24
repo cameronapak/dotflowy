@@ -16,12 +16,12 @@ import { toast } from "sonner";
 import { ActionButton } from "@/components/ui/action-button";
 import {
   ArrowLeftIcon,
+  AttachmentIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   FileUploadIcon,
-  ImageIcon,
   LinkIcon,
   LoaderIcon,
   LogoutIcon,
@@ -966,6 +966,9 @@ function ConnectionsSection() {
 
 function DataSection() {
   const { data: session } = useSession();
+  const showStorage = useLocation({
+    select: (location) => location.hash === "attachment-storage",
+  });
   // On a direct settings load AuthGate pins this session in its layout effect.
   const account = firstUserId ?? session?.user.id;
   return (
@@ -992,8 +995,8 @@ function DataSection() {
           <>
             <SettingRow
               icon={<DownloadIcon />}
-              title="Export with images"
-              description="Download your synced outline as Markdown in a ZIP file. It includes images as saved in Dotflowy, which may be smaller than the originals."
+              title="Export with attachments"
+              description="Download your synced outline as Markdown in a ZIP file with original files and images as saved in Dotflowy. Images may be smaller than the originals."
               action={
                 <Button
                   variant="outline"
@@ -1015,10 +1018,10 @@ function DataSection() {
               }
             />
             <SettingRow
-              icon={<ImageIcon />}
-              title="Image storage"
-              description="Check your usage, restore removed images or delete them permanently."
-              action={<ImageStorage />}
+              icon={<AttachmentIcon />}
+              title="Attachment storage"
+              description="Check your usage, restore removed files and images or delete them permanently."
+              action={<ImageStorage showStorage={showStorage} />}
             />
           </>
         )}

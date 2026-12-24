@@ -93,6 +93,7 @@ export async function startBackend() {
               },
               DB: { type: "d1", id: "worker-browser-db" },
               BACKUPS: { type: "r2", name: "worker-browser-backups" },
+              IMAGES: { type: "r2", name: "worker-browser-attachments" },
               CAPTURE_LIMIT: {
                 type: "rate-limit",
                 namespace: "1003",

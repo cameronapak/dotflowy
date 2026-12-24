@@ -9,7 +9,7 @@ import type { NodeKind } from "../data/schema";
  * stable, or every row re-renders on every keystroke.
  */
 export interface NodeCommands {
-  onTextChange: (id: string, text: string) => void;
+  onTextChange: (id: string, text: string, onRollback?: () => void) => void;
   // Ordered SOURCE offsets: replace the selection and split at its start.
   onEnter: (id: string, selection: { start: number; end: number }) => void;
   onIndent: (id: string) => void;

@@ -147,7 +147,10 @@ test("an inherited lock blocks image retries and the image command", async ({
   let sends = 0;
   await page.route("**/api/images", (route) => {
     sends++;
-    return route.fulfill({ status: 503, json: { error: "Interrupted" } });
+    return route.fulfill({
+      status: 429,
+      json: { error: "Full", storageFull: true },
+    });
   });
   await text(page, "child").evaluate((el) => {
     const data = new DataTransfer();
@@ -169,7 +172,7 @@ test("an inherited lock blocks image retries and the image command", async ({
   await expect(text(page, "child")).toHaveAttribute("aria-readonly", "true");
   await expect(retry).toBeDisabled();
   await row(page, "child")
-    .getByRole("button", { name: "Remove", exact: true })
+    .getByRole("button", { name: "Remove photo.png" })
     .click();
   await expect(row(page, "child").getByText("next.png")).toBeVisible();
   await expect(retry).toBeDisabled();

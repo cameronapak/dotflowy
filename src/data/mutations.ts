@@ -25,7 +25,7 @@ import {
  */
 
 function update(nodeId: string, patch: Partial<Node>) {
-  nodesCollection.update(nodeId, (draft) => {
+  return nodesCollection.update(nodeId, (draft) => {
     Object.assign(draft, patch, { updatedAt: now() });
   });
 }
@@ -1079,8 +1079,9 @@ export function removeManyNodes(ids: string[]): void {
   }
 }
 
-export function setText(nodeId: string, text: string) {
-  update(nodeId, { text });
+export function setText(nodeId: string, text: string, onRollback?: () => void) {
+  const transaction = update(nodeId, { text });
+  if (onRollback) void transaction.isPersisted.promise.catch(onRollback);
 }
 
 export function toggleCompleted(nodeId: string, completed: boolean) {

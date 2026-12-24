@@ -4,9 +4,12 @@ import { Effect, Schema } from "effect";
 import type { UserOutlineDO } from "./outline-do";
 
 import {
-  IMAGE_BYTES,
+  cleanFileName,
+  FILE_NAME,
+  fileTokens,
   IMAGE_NAME,
   imageTokens,
+  isSupportedFile,
   type ImageUsage,
 } from "../src/data/images";
 import { outlineToMarkdown } from "../src/data/markdown";
@@ -14,7 +17,23 @@ import { buildTreeIndex, childrenOf } from "../src/data/tree";
 import { rasterMetadata } from "./raster";
 
 const DAY = 86_400_000;
-const namePattern = new RegExp(`^${IMAGE_NAME}$`);
+export const rasterPath = new RegExp(`^/api/images/${IMAGE_NAME}$`);
+const filePattern = new RegExp(`^${FILE_NAME}$`);
+const namePattern = new RegExp(`^(?:${IMAGE_NAME}|${FILE_NAME})$`);
+const validAttempt = Schema.is(Schema.String.check(Schema.isUUID()));
+
+export function attachmentTokens(text: string) {
+  return [...imageTokens(text), ...fileTokens(text)];
+}
+
+function decodeFilename(encoded: string) {
+  try {
+    return cleanFileName(decodeURIComponent(encoded));
+  } catch {
+    return "";
+  }
+}
+
 const Ledger = Schema.Struct({
   removed: Schema.Record(Schema.String, Schema.Number),
   renewed: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
@@ -24,11 +43,75 @@ const Ledger = Schema.Struct({
 });
 
 export type ImageAction =
-  | { kind: "upload"; bytes: ArrayBuffer; extension: string; attemptId: string }
+  | {
+      kind: "incoming";
+      body: ReadableStream<Uint8Array>;
+      size: number;
+      attemptId: string;
+      filename?: string;
+    }
+  | {
+      kind: "upload";
+      bytes: ArrayBuffer;
+      extension: string;
+      attemptId: string;
+      filename?: string;
+      dimensions?: { width: number; height: number };
+    }
+  | { kind: "receipt"; attemptId: string }
   | { kind: "restore"; name: string; nodeLimit: number | null }
   | { kind: "purge"; name: string }
   | { kind: "usage" }
   | { kind: "sweep" };
+
+// Stream over RPC rather than serializing a second 25 MB buffer. Only the
+// head of the outline queue reads its body, into one fixed-size allocation.
+export async function readUpload({
+  body,
+  size,
+  attemptId,
+  filename,
+}: Extract<ImageAction, { kind: "incoming" }>) {
+  const data = new Uint8Array(size);
+  let offset = 0;
+  const mismatch = { error: "Unexpected upload length.", status: 400 };
+  const reader = body.getReader();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    if (chunk.value.byteLength > size - offset) {
+      await reader.cancel();
+      return mismatch;
+    }
+    data.set(chunk.value, offset);
+    offset += chunk.value.byteLength;
+  }
+  if (offset !== size) return mismatch;
+  const upload = { kind: "upload" as const, bytes: data.buffer, attemptId };
+  if (filename)
+    return {
+      ...upload,
+      filename,
+      extension: filename.slice(filename.lastIndexOf(".") + 1).toLowerCase(),
+    };
+  const metadata = rasterMetadata(data.buffer);
+  if (!metadata)
+    return {
+      error: "Choose a JPEG, PNG, WebP or GIF up to 40 megapixels.",
+      status: 415,
+    };
+  return {
+    ...upload,
+    extension: metadata.extension,
+    dimensions: { width: metadata.width, height: metadata.height },
+  };
+}
+
+const liveRefusal = {
+  error:
+    "Attachment storage is full. Remove an image or file before uploading another.",
+  storageFull: true,
+};
 
 export function uploadRefusal(
   usage: ImageUsage,
@@ -43,15 +126,11 @@ export function uploadRefusal(
       error: "Too many uploads. Try again in a minute.",
       storageFull: false,
     };
-  if (usage.live + size > usage.limit)
-    return {
-      error: "Image storage is full. Remove an image before uploading another.",
-      storageFull: true,
-    };
+  if (usage.live + size > usage.limit) return liveRefusal;
   if (usage.live + usage.retained + size > 2 * usage.limit)
     return {
       error:
-        "Recovery storage is full. Permanently delete removed images in Settings or wait for them to expire.",
+        "Recovery storage is full. Permanently delete removed files in Settings or wait for them to expire.",
       storageFull: true,
     };
   return null;
@@ -69,7 +148,7 @@ export async function manageImages(
     deleting: Set<string>;
     acknowledge: () => void;
   },
-  action: Exclude<ImageAction, { kind: "restore" }>,
+  action: Exclude<ImageAction, { kind: "restore" | "incoming" }>,
   limit: number,
   now: number,
 ) {
@@ -87,16 +166,18 @@ export async function manageImages(
     const page: R2Objects = await bucket.list({
       prefix,
       cursor,
-      include: action.kind === "upload" ? ["customMetadata"] : [],
+      include: action.kind === "sweep" ? [] : ["customMetadata"],
     });
     files.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   // The receipt travels with the original, even if its HTTP reply never arrives.
   const prior =
-    action.kind === "upload"
+    action.kind === "upload" || action.kind === "receipt"
       ? files.find((file) => file.customMetadata?.attempt === action.attemptId)
       : undefined;
+  if (action.kind === "receipt" && !prior)
+    return { error: "Upload not found.", status: 404 };
   const { liveNames, seen, deleting, acknowledge } = references();
   const renewed: Record<string, number> = {};
   const removed: Record<string, number> = {};
@@ -130,10 +211,16 @@ export async function manageImages(
     }
     removed[name] = since;
     retained += file.size;
-    trash.push({ name, size: file.size, since });
+    const encoded = file.customMetadata?.filename;
+    trash.push({
+      name,
+      size: file.size,
+      since,
+      ...(encoded && { filename: decodeFilename(encoded) }),
+    });
   }
   if (action.kind === "purge" && !expired.length)
-    return { error: "This image is in use or already deleted.", status: 409 };
+    return { error: "This file is in use or already deleted.", status: 409 };
   if (expired.length) {
     for (const key of expired) deleting.add(key.slice(prefix.length));
     try {
@@ -149,24 +236,51 @@ export async function manageImages(
     const size = action.bytes.byteLength;
     const digest = await crypto.subtle.digest("SHA-256", action.bytes);
     const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    metadata = {
+      attempt: action.attemptId,
+      fingerprint,
+      ...(action.filename && { filename: encodeURIComponent(action.filename) }),
+      ...(action.dimensions && {
+        width: String(action.dimensions.width),
+        height: String(action.dimensions.height),
+      }),
+    };
     if (prior) {
-      if (prior.customMetadata?.fingerprint !== fingerprint)
+      if (
+        prior.customMetadata?.fingerprint !== fingerprint ||
+        prior.customMetadata.filename !== metadata.filename ||
+        !prior.key.endsWith(`.${action.extension}`)
+      )
         return {
-          error: "This upload ID was already used for a different image.",
+          error: "This upload ID was already used for a different file.",
           status: 409,
         };
-      const name = prior.key.slice(prefix.length);
-      if (removed[name] !== undefined && renewed[name] === undefined)
-        live += prior.size;
-      renewed[name] = now;
-      await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
-      acknowledge();
-      return { name, warning: live >= limit * 0.8 };
+    } else {
+      const refusal = uploadRefusal(result, size, recent);
+      if (refusal) return { ...refusal, status: 429 };
+      recent.push({ at: now, size });
     }
-    metadata = { attempt: action.attemptId, fingerprint };
-    const refusal = uploadRefusal(result, size, recent);
-    if (refusal) return { ...refusal, status: 429 };
-    recent.push({ at: now, size });
+  }
+  if (prior) {
+    // Confirmation needs the same reservation as replay, so a concurrent
+    // sweep cannot remove the original while the browser attaches it.
+    const name = prior.key.slice(prefix.length);
+    if (removed[name] !== undefined && renewed[name] === undefined) {
+      live += prior.size;
+      if (live > limit) return { ...liveRefusal, status: 429 };
+    }
+    renewed[name] = now;
+    await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
+    acknowledge();
+    const { width, height } =
+      (action.kind === "upload" && action.dimensions) ||
+      prior.customMetadata ||
+      {};
+    return {
+      name,
+      warning: live >= limit * 0.8,
+      ...(width && height && { width: Number(width), height: Number(height) }),
+    };
   }
   if (object || action.kind === "upload") {
     await bucket.put(stateKey, JSON.stringify({ recent, removed, renewed }));
@@ -175,7 +289,11 @@ export async function manageImages(
   if (action.kind !== "upload") return result;
   const name = `${crypto.randomUUID()}.${action.extension}`;
   await bucket.put(prefix + name, action.bytes, { customMetadata: metadata });
-  return { name, warning: live + action.bytes.byteLength >= limit * 0.8 };
+  return {
+    name,
+    warning: live + action.bytes.byteLength >= limit * 0.8,
+    ...action.dimensions,
+  };
 }
 
 export async function purgeAccountImages(bucket: R2Bucket, scope: string) {
@@ -201,6 +319,7 @@ export const handleImages = Effect.fn("Images.request")(function* (
   stub: DurableObjectStub<UserOutlineDO>,
   bucket: R2Bucket,
   limit: number,
+  fileLimit: number,
   nodeLimit: number | null,
 ) {
   const name = url.pathname.slice("/api/images/".length);
@@ -210,11 +329,14 @@ export const handleImages = Effect.fn("Images.request")(function* (
     if (!file)
       return new Response(null, { status: 404, headers: privateHeaders });
     const ext = name.split(".")[1];
+    const attachment = filePattern.test(name);
     return new Response(file.body, {
       headers: {
         ...privateHeaders,
-        "Content-Type": `image/${ext === "jpg" ? "jpeg" : ext}`,
-        "Content-Disposition": `${url.searchParams.has("download") ? "attachment" : "inline"}; filename="${name}"`,
+        "Content-Type": attachment
+          ? "application/octet-stream"
+          : `image/${ext === "jpg" ? "jpeg" : ext}`,
+        "Content-Disposition": `${attachment || url.searchParams.has("download") ? "attachment" : "inline"}; filename="${name}"`,
       },
     });
   }
@@ -229,12 +351,16 @@ export const handleImages = Effect.fn("Images.request")(function* (
       const missing = [];
       for (const file of new Set(
         nodes.flatMap((node) =>
-          imageTokens(node.text).map((match) => match[2]),
+          attachmentTokens(node.text).map((match) => match[2]!),
         ),
       )) {
         const value = await bucket.get(key + file);
         if (value)
-          yield { name: `images/${file}`, input: value.body, size: value.size };
+          yield {
+            name: `${filePattern.test(file) ? "files" : "images"}/${file}`,
+            input: value.body,
+            size: value.size,
+          };
         else missing.push(file);
       }
       yield { name: "outline.md", input: markdown };
@@ -250,9 +376,12 @@ export const handleImages = Effect.fn("Images.request")(function* (
     });
   }
   let action: ImageAction;
-  let dimensions: { width: number; height: number } | undefined;
-  if (request.method === "GET" && !name) action = { kind: "usage" };
-  else if (request.headers.get("origin") !== url.origin)
+  if (request.method === "GET" && !name) {
+    const attemptId = url.searchParams.get("attemptId");
+    if (attemptId === null) action = { kind: "usage" };
+    else if (validAttempt(attemptId)) action = { kind: "receipt", attemptId };
+    else return Response.json({ error: "Invalid upload ID." }, { status: 400 });
+  } else if (request.headers.get("origin") !== url.origin)
     return new Response(null, { status: 403 });
   else if (request.method === "DELETE" && namePattern.test(name))
     action = { kind: "purge", name };
@@ -260,47 +389,40 @@ export const handleImages = Effect.fn("Images.request")(function* (
     action = { kind: "restore", name, nodeLimit };
   else if (request.method === "POST" && !name) {
     const attemptId = request.headers.get("x-dotflowy-upload-id");
-    if (
-      !attemptId ||
-      !Schema.is(Schema.String.check(Schema.isUUID()))(attemptId)
-    )
+    if (!validAttempt(attemptId))
       return Response.json({ error: "Invalid upload ID." }, { status: 400 });
     const size = Number(request.headers.get("content-length"));
     if (
       !Number.isSafeInteger(size) ||
       size <= 0 ||
-      size > IMAGE_BYTES ||
+      size > fileLimit ||
+      !request.body ||
       request.headers.has("content-encoding")
     )
       return Response.json(
-        { error: "Choose an image up to 10 MB." },
+        { error: `Choose a file up to ${fileLimit / 1_000_000} MB.` },
         { status: 413 },
       );
-    const bytes = yield* Effect.promise(() => request.arrayBuffer());
-    const metadata = bytes.byteLength === size && rasterMetadata(bytes);
-    if (!metadata)
+    const encoded = request.headers.get("x-dotflowy-filename");
+    const filename = encoded === null ? undefined : decodeFilename(encoded);
+    if (filename !== undefined && !isSupportedFile(filename))
       return Response.json(
-        { error: "Choose a JPEG, PNG, WebP or GIF up to 40 megapixels." },
+        { error: "Unsupported file type." },
         { status: 415 },
       );
-    dimensions = { width: metadata.width, height: metadata.height };
     action = {
-      kind: "upload",
-      bytes,
-      extension: metadata.extension,
+      kind: "incoming",
+      body: request.body,
+      size,
       attemptId,
+      ...(filename && { filename }),
     };
   } else return new Response(null, { status: 404 });
   const result = yield* Effect.promise(
     async () => await stub.images(action, limit),
   );
-  return Response.json(
-    dimensions && result && "name" in result
-      ? { ...result, ...dimensions }
-      : result,
-    {
-      headers: privateHeaders,
-      status: result && "error" in result ? result.status : 200,
-    },
-  );
+  return Response.json(result, {
+    headers: privateHeaders,
+    status: result && "error" in result ? result.status : 200,
+  });
 });
