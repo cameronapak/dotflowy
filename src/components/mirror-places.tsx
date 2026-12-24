@@ -15,13 +15,15 @@ import { ChevronRightIcon, CopyPlusIcon } from "@/lib/icons";
 import { waitForPendingWritesE } from "../data/api";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { capture } from "../data/history";
-import { unlinkMirror } from "../data/mutations";
+import { PASTE_MAX_NODES } from "../data/markdown-import";
+import { unlinkMirrors } from "../data/mutations";
 import { flattenNodeText } from "../data/node-links";
 import { appRuntime } from "../data/runtime";
 import { notifySaveFailed } from "../data/save-failure";
 import { runStructuralTracked } from "../data/structural";
 import {
   buildTrail,
+  countSubtreeNodes,
   isNodeLocked,
   trueSourceOf,
   type Node,
@@ -35,10 +37,13 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "./ui/dialog";
 
 /**
@@ -116,14 +121,16 @@ function MirrorPlacesInner({
     return list;
   }, [index, source]);
 
-  const open = source !== null;
+  const open = places.length > 1;
+  const editable = source && !isNodeLocked(index, source.id);
   const title = source
     ? flattenNodeText(index, source.text).trim() || "Untitled"
     : "";
 
-  function unlink(id: string) {
+  function unsync(ids: string[]) {
     if (!source) return;
     const sourceId = source.id;
+    const all = ids.length > 1;
     onClose();
     appRuntime.runFork(
       Effect.gen(function* () {
@@ -131,18 +138,43 @@ function MirrorPlacesInner({
         // inserting two independent sets of children under the same row.
         yield* waitForSeqE(yield* waitForPendingWritesE);
         const current = getTreeIndex();
-        const drop = capture(current, id, null, { label: "mirror" });
+        if (
+          all &&
+          current.mirrorsBySource.get(sourceId)?.length !== ids.length
+        ) {
+          toast.error(
+            "The list of mirrors changed. Open it again to review the new list.",
+          );
+          return;
+        }
+        // A small subtree repeated across many places can multiply into a
+        // much larger write. Bound it before allocating any copies.
+        if (
+          all &&
+          countSubtreeNodes(current, [sourceId]) * ids.length > PASTE_MAX_NODES
+        ) {
+          toast.error(
+            "Too many bullets to unsync at once. Unsync one mirror at a time.",
+          );
+          return;
+        }
+        const drop = capture(current, all ? instanceId : ids[0], null, {
+          label: "mirror",
+        });
         const { result, persisted } = runStructuralTracked(
-          () => unlinkMirror(current, id, sourceId),
+          () => unlinkMirrors(current, ids, sourceId),
           getAppliedSeq(),
         );
         if (!result) {
           drop();
-          toast.error("This mirror can’t be unlinked.");
+          toast.error("The mirror changed or is locked. Nothing was unsynced.");
           return;
         }
         persisted.then(
-          () => toast.success("Mirror unlinked"),
+          () =>
+            toast.success(
+              all ? `${ids.length} mirrors unsynced` : "Mirror unsynced",
+            ),
           (error) => {
             drop();
             notifySaveFailed(error);
@@ -175,7 +207,10 @@ function MirrorPlacesInner({
           (truncate) text sets the track's min width and blows the dialog open
           past its max-w. sm:max-w-md (not max-w-md) keeps the base
           max-w-[calc(100%-2rem)] mobile guard out of tailwind-merge's way. */}
-      <DialogContent appearance="flush" className="gap-0 sm:max-w-md">
+      <DialogContent
+        appearance="flush"
+        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
+      >
         <DialogHeader appearance="list">
           <DialogTitle className="flex items-center gap-1.5">
             <CopyPlusIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -194,13 +229,61 @@ function MirrorPlacesInner({
               onSelect={() => goToPlace(place)}
               current={place.node.id === instanceId}
               onUnlink={
-                place.isSource || isNodeLocked(index, place.node.id)
+                place.isSource || !editable
                   ? undefined
-                  : () => unlink(place.node.id)
+                  : () => unsync([place.node.id])
               }
             />
           ))}
         </ul>
+        {editable && places.length > 2 && (
+          <DialogFooter className="m-0 flex-row items-center justify-between gap-3 sm:justify-between">
+            <span className="text-sm text-muted-foreground">
+              Unsynced copies keep their content.
+            </span>
+            <Dialog key={JSON.stringify(places.map((p) => p.node.id))}>
+              <DialogTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    className="pointer-coarse:min-h-11"
+                  />
+                }
+              >
+                Unsync all
+              </DialogTrigger>
+              <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                  <DialogTitle>Unsync {places.length - 1} mirrors?</DialogTitle>
+                  <DialogDescription>
+                    Every copy stays in place. Edits will no longer sync between
+                    these {places.length} places. Nested mirrors stay linked.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <DialogClose
+                    render={
+                      <Button
+                        variant="outline"
+                        className="pointer-coarse:min-h-11"
+                      />
+                    }
+                  >
+                    Cancel
+                  </DialogClose>
+                  <Button
+                    className="pointer-coarse:min-h-11"
+                    onClick={() =>
+                      unsync(places.slice(1).map((p) => p.node.id))
+                    }
+                  >
+                    Unsync all
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -250,12 +333,12 @@ function PlaceRow({
           className="pointer-coarse:min-h-11"
           aria-label={
             current
-              ? "Unlink this mirror"
-              : `Unlink mirror in ${crumbs.join(" / ") || "Home"}`
+              ? "Unsync this mirror"
+              : `Unsync mirror in ${crumbs.join(" / ") || "Home"}`
           }
           onClick={onUnlink}
         >
-          Unlink
+          Unsync
         </Button>
       )}
     </li>

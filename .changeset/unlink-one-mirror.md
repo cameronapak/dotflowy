@@ -2,4 +2,4 @@
 "dotflowy": minor
 ---
 
-Open a mirror’s places list and choose Unlink to keep an independent copy in place. Nested mirrors stay linked.
+Open a mirror’s places list and choose Unsync for one copy or Unsync all for every copy. Each keeps its content in place. Nested mirrors stay linked.

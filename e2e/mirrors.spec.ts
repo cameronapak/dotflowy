@@ -354,6 +354,9 @@ test("clicking the badge opens the places list and jumps to the source", async (
   await expect(dialog.getByText("Appears in 2 places")).toBeVisible();
   await expect(dialog.getByText("Source", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Mirror", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Unsync all" })).toHaveCount(
+    0,
+  );
 
   // Picking "Source" zooms into A -- it becomes the page title.
   await dialog.getByText("Source", { exact: true }).click();
@@ -392,9 +395,9 @@ test("unlink keeps live content, copies owned children and leaves nested mirrors
   );
   await badge.focus();
   await page.keyboard.press("Enter");
-  const unlink = page.getByRole("button", { name: "Unlink this mirror" });
+  const unlink = page.getByRole("button", { name: "Unsync this mirror" });
   await unlink.press("Enter");
-  await expect(page.getByText("Mirror unlinked")).toBeVisible();
+  await expect(page.getByText("Mirror unsynced")).toBeVisible();
   const saved = () =>
     page.evaluate(async (): Promise<ApiNode[]> =>
       (await fetch("/api/nodes")).json(),
@@ -417,6 +420,40 @@ test("unlink keeps live content, copies owned children and leaves nested mirrors
   ).toBe("alpha child two");
   expect(nodes.find((n) => n.parentId === first.id)?.mirrorOf).toBe("a2");
   expect(nodes).toHaveLength(10);
+  await text(page, "M").click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(badge).toHaveText("3");
+  await expect.poll(async () => (await saved()).length).toBe(7);
+
+  await badge.click();
+  const all = page
+    .getByRole("dialog", { name: "Appears in 3 places" })
+    .getByRole("button", { name: "Unsync all", exact: true });
+  await all.click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(all).toBeFocused();
+  await all.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Unsync 2 mirrors?" })
+    .getByRole("button", { name: "Unsync all" })
+    .click();
+  await expect(page.getByText("2 mirrors unsynced")).toBeVisible();
+  const independent = await saved();
+  expect(independent).toHaveLength(13);
+  for (const id of ["A", "M", "other"]) {
+    expect(independent.find((n) => n.id === id)).toMatchObject({
+      mirrorOf: null,
+      text: "alpha source",
+      isTask: true,
+    });
+    const child = independent.find(
+      (n) => n.parentId === id && n.text === "alpha child one",
+    )!;
+    expect(independent.find((n) => n.parentId === child.id)?.mirrorOf).toBe(
+      "a2",
+    );
+  }
   await text(page, "M").click();
   await page.keyboard.press("ControlOrMeta+z");
   await expect(badge).toHaveText("3");

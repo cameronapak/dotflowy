@@ -332,22 +332,32 @@ export function replaceWithMirror(
   return true;
 }
 
-/** Keep the instance's identity and view state. Copy only physical children:
+/** Keep each instance's identity and view state. Copy only physical children:
  * a nested mirror stays a pointer, even when its source is also being copied. */
-export function unlinkMirror(index: TreeIndex, id: string, sourceId: string) {
+export function unlinkMirrors(
+  index: TreeIndex,
+  ids: readonly string[],
+  sourceId: string,
+) {
   const source = index.byId.get(sourceId);
+  // Validate the entire selection before writing. A false return does not
+  // roll back earlier changes inside a structural transaction.
   if (
     !source ||
     source.mirrorOf ||
-    index.byId.get(id)?.mirrorOf !== sourceId ||
-    isNodeLocked(index, id) ||
-    childrenOf(index, id).length
+    isNodeLocked(index, sourceId) ||
+    ids.some(
+      (id) =>
+        index.byId.get(id)?.mirrorOf !== sourceId ||
+        childrenOf(index, id).length,
+    )
   )
     return false;
 
   const { text, isTask, completed, kind } = source;
-  update(id, { mirrorOf: null, text, isTask, completed, kind });
-  const pending = [{ original: sourceId, copy: id }];
+  for (const id of ids)
+    update(id, { mirrorOf: null, text, isTask, completed, kind });
+  const pending = ids.map((copy) => ({ original: sourceId, copy }));
   const copies: Node[] = [];
   while (pending.length) {
     const { original, copy } = pending.pop()!;
