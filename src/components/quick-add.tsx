@@ -1395,8 +1395,9 @@ function QuickAddOverlay({
             space (the destination lives in the footer now). The editor is a
             contentEditable, so the InputGroup look is replicated on a plain
             container. */}
+          {/* TypingSuggestions scrolls the popup itself to reveal the caret. */}
           <div
-            className="min-h-0 overflow-y-auto overscroll-contain p-3"
+            className="min-h-0 overflow-y-auto overscroll-contain p-3 max-md:has-[[data-typing-menu-open]]:shrink-0 max-md:has-[[data-typing-menu-open]]:overflow-visible"
             onDragOver={dragImages}
             onDrop={(e) => dropImages(e, node.id, getCtx, false)}
           >

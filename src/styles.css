@@ -3450,7 +3450,9 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
 .node-body-slot:empty {
   display: none;
 }
-[data-title-body] {
+[data-title-body]
+  .node-body-slot
+  > :is([data-file-row], [data-upload], [data-image-expanded]) {
   padding-inline-start: 8px;
 }
 .row-body:has(> .node-body-slot :is([data-file-row], [data-image-expanded])),
