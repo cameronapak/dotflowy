@@ -37,6 +37,7 @@ import type { NodeCommands } from "../../components/node-commands";
 import type { PluginContext } from "../types";
 
 import { useDismissable } from "../../components/use-dismissable";
+import { splitAttachments } from "../../data/attachment-references";
 import {
   getEditorFeatures,
   useEditorFeatures,
@@ -119,7 +120,8 @@ function submitLinkEdit(
   const targetId = clicked?.mirrorOf ?? nodeId;
   const node = index.byId.get(targetId);
   if (!node) return;
-  const before = node.text;
+  const parts = splitAttachments(node.text);
+  const before = parts.text + parts.attachments;
   if (
     before !== range.source ||
     before.slice(range.start, range.end) !== oldToken
@@ -254,14 +256,16 @@ function submitLinkCreate(
   if (!trimmedUrl) return;
   const safeLabel = sanitizeLinkLabel(label) || sanitizeLinkLabel(trimmedUrl);
   const token = `[${safeLabel}](${encodeUrlForMarkdown(trimmedUrl)})`;
-  const current = getTreeIndex().byId.get(args.nodeId)?.text;
-  if (current == null) return;
+  const stored = getTreeIndex().byId.get(args.nodeId)?.text;
+  if (stored == null) return;
+  const parts = splitAttachments(stored);
+  const current = parts.text + parts.attachments;
 
   let next: string | null = null;
   if (current === args.source) {
     next = current.slice(0, args.start) + token + current.slice(args.end);
   } else if (args.selText) {
-    const at = current.indexOf(args.selText);
+    const at = parts.text.indexOf(args.selText);
     if (at >= 0)
       next =
         current.slice(0, at) + token + current.slice(at + args.selText.length);

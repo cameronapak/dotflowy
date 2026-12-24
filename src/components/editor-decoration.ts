@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 
+import { splitAttachments } from "../data/attachment-references";
 import { echoedTextFor } from "../data/collection";
 import { getHistoryState } from "../data/history";
 import { selectionAfterTitleChange, titleChanges } from "../data/link-unfurl";
@@ -11,6 +12,7 @@ import {
   decorate,
   getCaretOffset,
   getSelectionRange,
+  readEditableSource,
   readSource,
   revealLinkAtCaret,
   useEditorFeatureDecoration,
@@ -18,10 +20,21 @@ import {
 } from "./inline-code";
 
 /** Mutations and menus remain surface-owned; only the DOM decoration waits for IME. */
-export function useInputDecoration(ref: RefObject<HTMLElement | null>) {
+export function useInputDecoration(
+  ref: RefObject<HTMLElement | null>,
+  nodeId?: string,
+) {
   const syncedRef = useRef<string | null>(null);
   const composingRef = useRef(false);
   useEditorFeatureDecoration(ref, composingRef);
+
+  // Uploads can finish while IME owns the DOM or before the next repaint.
+  // Merge only live references, never replace the keyboard's composing text.
+  function readInput(el: HTMLElement) {
+    const live = nodeId ? getLiveNode(nodeId)?.text : undefined;
+    if (live === undefined || live === syncedRef.current) return readSource(el);
+    return readEditableSource(el) + splitAttachments(live).attachments;
+  }
 
   function paintInput(el: HTMLElement, text: string) {
     if (composingRef.current) return;
@@ -32,13 +45,14 @@ export function useInputDecoration(ref: RefObject<HTMLElement | null>) {
   return {
     syncedRef,
     composingRef,
+    readInput,
     paintInput,
     startComposition() {
       composingRef.current = true;
     },
     endComposition(el: HTMLElement, write: (text: string) => void) {
       composingRef.current = false;
-      const text = readSource(el);
+      const text = readInput(el);
       write(text);
       paintInput(el, text);
     },

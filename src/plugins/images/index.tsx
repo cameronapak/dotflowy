@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { AttachmentIcon, CloseIcon, ImageIcon, MoreIcon } from "@/lib/icons";
+import {
+  AttachmentIcon,
+  CloseIcon,
+  ImageIcon,
+  MoreIcon,
+  TrashIcon,
+} from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 import { runHistoryRestoreE } from "../../components/history-restore";
+import { visibleAttachments } from "../../data/attachment-references";
 import { textUndoGuard } from "../../data/history";
 import { FILE_PATTERN, IMAGE_PATTERN, imageMarkdown } from "../../data/images";
 import { firstUserId } from "../../data/outline-api";
@@ -15,27 +22,103 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Input,
+  ResponsiveMenu,
+  ResponsiveMenuContent,
+  ResponsiveMenuItem,
+  ResponsiveMenuTrigger,
 } from "../kit";
 import { definePlugin, type SlotSpec, type PluginContext } from "../types";
 import { FileRow } from "./file-row";
-import { pickFiles, UploadRow, useUploads, visibleAttachments } from "./upload";
+import { pickFiles, UploadRow, useUploads } from "./upload";
 
 const expansion =
   "motion-safe:duration-[220ms] motion-safe:ease-[cubic-bezier(0.77,0,0.175,1)]";
 
+function ImageOptions({
+  label,
+  overlay,
+  onRemove,
+  children,
+}: {
+  label: string;
+  overlay?: boolean;
+  onRemove: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <ResponsiveMenu title={label}>
+      <ResponsiveMenuTrigger
+        aria-label={`Options for ${label}`}
+        render={
+          <Button
+            variant={overlay ? "outline" : "ghost"}
+            size="icon"
+            className={
+              overlay ? "size-8 shadow-sm pointer-coarse:size-11" : "size-11"
+            }
+          />
+        }
+      >
+        <MoreIcon />
+      </ResponsiveMenuTrigger>
+      <ResponsiveMenuContent appearance="touch" align="end" className="w-44">
+        {children}
+        <ResponsiveMenuItem variant="destructive" onAfterClose={onRemove}>
+          <TrashIcon />
+          Remove
+        </ResponsiveMenuItem>
+      </ResponsiveMenuContent>
+    </ResponsiveMenu>
+  );
+}
+
+function DraftImage({
+  name,
+  label,
+  onRemove,
+}: {
+  name: string;
+  label: string;
+  onRemove: (row: HTMLElement) => boolean;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div ref={row} className="mt-2 flex items-center gap-2">
+      {failed ? (
+        <span className="rounded-lg bg-muted p-3 text-sm wrap-anywhere text-muted-foreground">
+          {label} · Preview unavailable
+        </span>
+      ) : (
+        <img
+          src={`/api/images/${name}`}
+          loading="lazy"
+          alt={label}
+          className="size-14 rounded-lg object-cover"
+          onError={() => setFailed(true)}
+        />
+      )}
+      <ImageOptions
+        label={label}
+        onRemove={() => row.current && onRemove(row.current)}
+      />
+    </div>
+  );
+}
+
 function ImagePreview({
   match,
+  label,
   nodeId,
   onEdit,
+  onRemove,
 }: {
   match: RegExpMatchArray;
+  label: string;
   nodeId: string;
   onEdit: (replacement: string) => void;
+  onRemove: (row: HTMLElement) => boolean;
 }) {
   const edit = useIsLocked(nodeId) ? undefined : onEdit;
   const [, alt = "", name = "", display = "60%", w, h] = match;
@@ -134,7 +217,7 @@ function ImagePreview({
           className="block h-auto w-full cursor-zoom-in overflow-hidden rounded-[min(5cqi,var(--radius-xl))] border-0 p-0 text-start whitespace-normal aria-busy:bg-muted aria-expanded:cursor-zoom-out"
           aria-busy={state === "loading"}
           aria-expanded={expanded}
-          aria-label={`${failed ? "Retry image" : expanded ? "Collapse image" : "View image"}${alt ? `: ${alt}` : ""}`}
+          aria-label={`${failed ? "Retry" : expanded ? "Collapse" : "View"} ${alt ? `image: ${alt}` : label.toLowerCase()}`}
           onClick={() => {
             if (failed) {
               setState("loading");
@@ -148,7 +231,7 @@ function ImagePreview({
               {state === "offline"
                 ? "Offline. Reconnect to load this image."
                 : "Image unavailable."}{" "}
-              {alt} <span className="underline">Retry</span>
+              {label} <span className="underline">Retry</span>
             </span>
           ) : (
             <img
@@ -322,39 +405,26 @@ function ImagePreview({
   );
   function options() {
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label="Image options"
-          render={
-            <Button
-              variant={expanded ? "ghost" : "outline"}
-              size="icon"
-              className={expanded ? "size-11" : "size-8 shadow-sm"}
-            />
-          }
+      <ImageOptions
+        label={label}
+        overlay={!expanded}
+        onRemove={() => container.current && onRemove(container.current)}
+      >
+        <ResponsiveMenuItem
+          onAfterClose={() => {
+            save(alt, thumbnail ? "60%" : "thumbnail");
+            collapse();
+          }}
         >
-          <MoreIcon />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent appearance="touch" align="end" className="w-44">
-          <DropdownMenuItem
-            onClick={() => {
-              save(alt, thumbnail ? "60%" : "thumbnail");
-              collapse();
-            }}
-          >
-            {thumbnail ? "Show inline" : "Show thumbnail"}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => startEdit("alt")}>
-            Edit alt text
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => startEdit("resize")}>
-            Resize
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => edit?.("")}>
-            Remove
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          {thumbnail ? "Show inline" : "Show thumbnail"}
+        </ResponsiveMenuItem>
+        <ResponsiveMenuItem onAfterClose={() => startEdit("alt")}>
+          Edit alt text
+        </ResponsiveMenuItem>
+        <ResponsiveMenuItem onAfterClose={() => startEdit("resize")}>
+          Resize
+        </ResponsiveMenuItem>
+      </ImageOptions>
     );
   }
 }
@@ -403,24 +473,25 @@ export function ImageThumbnails({
   );
 }
 
-let removalToast: string | number | undefined;
-
-function removalAction(
-  ctx: PluginContext,
-  id: string,
-  before: string,
-  after: string,
-  reset?: () => void,
-) {
-  const guard = textUndoGuard(id, before, after, ctx.draftScope);
-  return {
-    label: "Undo",
-    onClick: () => {
-      reset?.();
-      if (ctx.draftScope) ctx.undoDraft?.(guard);
-      else ctx.run(runHistoryRestoreE("undo", id, () => {}, undefined, guard));
-    },
-  };
+function removalTarget(row: HTMLElement, draft: boolean) {
+  const parent = row.parentElement;
+  if (draft) return parent?.querySelector<HTMLElement>("[data-history-key]");
+  const rows = Array.from(
+    parent?.querySelectorAll<HTMLElement>(
+      ":scope > :is([data-file-row], [data-image-expanded])",
+    ) ?? [],
+  );
+  const index = rows.indexOf(row);
+  const neighbor = rows[index + 1] ?? rows[index - 1];
+  return (
+    neighbor?.querySelector<HTMLElement>("button, input") ??
+    parent
+      ?.closest(".row-body")
+      ?.querySelector<HTMLElement>("[data-history-key]") ??
+    parent
+      ?.closest("[data-title-body]")
+      ?.previousElementSibling?.querySelector<HTMLElement>("[data-history-key]")
+  );
 }
 
 export function Attachments({
@@ -444,17 +515,13 @@ export function Attachments({
     }
     return rows;
   }
-  function write(
-    ctx: PluginContext,
-    expected: string,
-    next: string,
-    onRollback?: () => void,
-  ) {
+  function write(ctx: PluginContext, next: string, onRollback?: () => void) {
+    if (ctx.draftScope !== draftScope || next === node.text) return false;
     if (ctx.editDraft) {
       let applied = false;
       return (
         ctx.editDraft((text) => {
-          applied = text === expected;
+          applied = text === node.text;
           return applied ? next : text;
         }, onRollback) && applied
       );
@@ -465,84 +532,104 @@ export function Attachments({
       !live ||
       live.createdAt !== node.createdAt ||
       live.mirrorOf ||
-      live.text !== expected ||
+      live.text !== node.text ||
       isNodeLocked(tree, node.id)
     )
       return false;
     ctx.mutations.onTextChange(node.id, next, onRollback);
     return true;
   }
+  let imageNumber = 0;
   return (
     <>
       {images.flatMap(({ match, start, key }) => {
         const name = match[2]!;
         const rows = waiting(name);
-        if (!match[0].startsWith("!"))
+        const image = match[0].startsWith("!");
+        const label = image
+          ? `Image ${++imageNumber}${match[1] ? `: ${match[1]}` : ""}`
+          : match[1]!;
+        const replace = (replacement: string) =>
+          node.text.slice(0, start) +
+          replacement +
+          node.text.slice(start + match[0].length);
+        function edit(replacement: string, onRollback?: () => void) {
+          return write(getCtx(), replace(replacement), onRollback);
+        }
+        function remove(row: HTMLElement) {
+          const ctx = getCtx();
+          const next = replace("");
+          const target = removalTarget(row, !!draftScope);
+          if (!write(ctx, next)) return false;
+          requestAnimationFrame(() => {
+            if (document.activeElement === document.body)
+              target?.focus({ preventScroll: true });
+          });
+          const guard = textUndoGuard(node.id, node.text, next, draftScope);
+          const id = "attachment-removed";
+          const recent = toast.getToasts().some((item) => item.id === id);
+          const subject = recent ? label : image ? "Image" : "File";
+          const message =
+            image && !draftScope
+              ? "Image removed. Recover it in Settings → Data for 30 days."
+              : `${subject} removed.`;
+          toast(message, {
+            id,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (draftScope) {
+                  if (getCtx().draftScope !== draftScope) return;
+                  ctx.undoDraft?.(guard);
+                  target?.focus({ preventScroll: true });
+                } else {
+                  ctx.run(
+                    runHistoryRestoreE(
+                      "undo",
+                      node.id,
+                      () => {},
+                      undefined,
+                      guard,
+                    ),
+                  );
+                }
+              },
+            },
+          });
+          return true;
+        }
+        if (!image)
           return [
             ...rows,
             <FileRow
               key={key}
               name={name}
-              label={match[1]!}
+              label={label}
               size={Number(match[3])}
               locked={locked}
-              onEdit={(replacement, onRollback) => {
-                const ctx = getCtx();
-                if (ctx.draftScope !== draftScope) return false;
-                const text = node.text;
-                const next =
-                  text.slice(0, start) +
-                  replacement +
-                  text.slice(start + match[0].length);
-                if (!write(ctx, text, next, onRollback)) return false;
-                if (!replacement) {
-                  const recent = removalToast !== undefined;
-                  const reset = () => {
-                    if (removalToast === id) removalToast = undefined;
-                  };
-                  const id = toast(
-                    recent ? `${match[1]} removed.` : "File removed.",
-                    {
-                      id: "attachment-removed",
-                      onDismiss: reset,
-                      onAutoClose: reset,
-                      action: removalAction(ctx, node.id, text, next, reset),
-                    },
-                  );
-                  removalToast = id;
-                }
-                return true;
-              }}
+              onEdit={edit}
+              onRemove={remove}
             />,
           ];
         if (draftScope)
-          return [...rows, <ImageThumbnails key={key} text={match[0]} />];
+          return [
+            ...rows,
+            <DraftImage
+              key={key}
+              name={name}
+              label={label}
+              onRemove={remove}
+            />,
+          ];
         return [
           ...rows,
           <ImagePreview
             key={key}
             match={match}
+            label={label}
             nodeId={node.id}
-            onEdit={(replacement) => {
-              const ctx = getCtx();
-              const text = ctx.tree.byId.get(node.id)?.text;
-              if (
-                !text?.startsWith(match[0], start) ||
-                replacement === match[0] ||
-                isNodeLocked(ctx.tree, node.id)
-              )
-                return;
-              const next =
-                text.slice(0, start) +
-                replacement +
-                text.slice(start + match[0].length);
-              ctx.mutations.onTextChange(node.id, next);
-              if (!replacement)
-                toast(
-                  "Image removed. Recover it in Settings → Data for 30 days.",
-                  { action: removalAction(ctx, node.id, text, next) },
-                );
-            }}
+            onEdit={edit}
+            onRemove={remove}
           />,
         ];
       })}
@@ -554,25 +641,6 @@ const render: SlotSpec["render"] = (node, getCtx) => (
   <Attachments node={node} getCtx={getCtx} />
 );
 
-function attachmentMark(token: string) {
-  const image = token.startsWith("!");
-  const label = image ? "Image" : "File";
-  const name = token.slice(image ? 2 : 1, token.indexOf("]"));
-  return {
-    tag: "span",
-    attrs: {
-      class: image ? "image-token" : "file-token",
-      contenteditable: "false",
-      "data-src": token,
-      "data-src-len": token.length,
-      role: "img",
-      "aria-label": name ? `${label}: ${name}` : label,
-      title: name || label,
-    },
-    children: [{ tag: "span", attrs: { class: "sr-only" }, children: [label] }],
-  };
-}
-
 export default definePlugin({
   id: "images",
   tokens: [
@@ -580,15 +648,15 @@ export default definePlugin({
       id: "file",
       pattern: FILE_PATTERN,
       precedence: -1,
-      folds: true,
-      render: attachmentMark,
+      folds: false,
+      render: (token) => token,
     },
     {
       id: "image",
       pattern: IMAGE_PATTERN,
       precedence: 0,
-      folds: true,
-      render: attachmentMark,
+      folds: false,
+      render: (token) => token,
     },
   ],
   commands: [

@@ -10,10 +10,9 @@ import type { PluginContext } from "../types";
 
 import { openMembership } from "../../components/membership-opener";
 import { openSettings } from "../../components/settings-nav";
+import { visibleAttachments } from "../../data/attachment-references";
 import {
   FILE_ACCEPT,
-  FILE_PATTERN,
-  IMAGE_PATTERN,
   FREE_FILE_BYTES,
   PRO_FILE_BYTES,
   IMAGE_BYTES,
@@ -30,7 +29,6 @@ import { isNodeLocked, trueSourceOf } from "../../data/tree";
 import { getTreeIndex, subscribeTree } from "../../data/tree-store";
 import { instanceIdForKey } from "../../data/visible-order";
 import { Button, MenuSheetContent } from "../kit";
-import { inlineTokenMatches } from "../registry";
 import { compressImage } from "./compress";
 import { ImageStorage, amount } from "./settings";
 
@@ -234,24 +232,6 @@ const transfer = Effect.fn("Attachments.transfer")(function* (item: Pending) {
   else failure = { kind: "retry", error };
   return yield* Effect.fail(failure);
 });
-
-const rasterPattern = new RegExp(`^${IMAGE_PATTERN}$`, "u");
-const filePattern = new RegExp(`^${FILE_PATTERN}$`, "u");
-export function visibleAttachments(text: string) {
-  if ((!text.includes("](images/") && !text.includes("](files/")) || embedded)
-    return [];
-  // Typing shifts token offsets. Only repeated references need a tie-breaker.
-  const occurrences = new Map<string, number>();
-  // Use the same token precedence for rendering and retries to skip code and spoilers.
-  return Array.from(inlineTokenMatches(text)).flatMap((token) => {
-    const match = rasterPattern.exec(token[0]) ?? filePattern.exec(token[0]);
-    if (!match) return [];
-    const name = match[2]!;
-    const occurrence = occurrences.get(name) ?? 0;
-    occurrences.set(name, occurrence + 1);
-    return [{ match, start: token.index!, key: `${name}-${occurrence}` }];
-  });
-}
 
 function successor(item: Pending, rows: ReturnType<typeof visibleAttachments>) {
   return rows.find(({ match }) => item.successors.has(match[2]!));

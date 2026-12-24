@@ -19,6 +19,7 @@ import type { ClipboardEvent } from "react";
 import type { MdPastePlacement } from "../data/markdown-import";
 import type { PluginContext } from "../plugins/types";
 
+import { splitAttachments } from "../data/attachment-references";
 import { attachFiles, imageTarget, isImage } from "../plugins/images/upload";
 import { cancelNodeUnfurl } from "../plugins/links/unfurl";
 import { afterPaste, pasteReplacement } from "../plugins/registry";
@@ -149,6 +150,7 @@ export function pasteIntoBullet(
   // merging two bullets is one Backspace. The core pre-pass runs BEFORE the
   // Seam I chain and never returns to it.
   if (structural && plain.includes("\n")) {
+    const { text, attachments } = splitAttachments(source);
     const handled = pasteMarkdownTree({
       source: plain,
       literal,
@@ -158,8 +160,9 @@ export function pasteIntoBullet(
         : undefined,
       activeKey: structural.activeKey,
       placement: structural.placement,
-      head: source.slice(0, start),
-      tail: source.slice(end),
+      head: text.slice(0, start),
+      tail: text.slice(end),
+      attachments,
       rowEl: structural.rowEl,
       focus: structural.focus,
       onApplied: literal
@@ -193,7 +196,7 @@ export function pasteIntoBullet(
   const inserted = replacement ?? plain.replace(/\n/g, " ");
 
   const next = source.slice(0, start) + inserted + source.slice(end);
-  const caret = start + inserted.length;
+  const caret = start + splitAttachments(inserted).text.length;
   // An identical pasted prefix can hide a replacement from the text diff.
   if (hasSelection) cancelNodeUnfurl(nodeId, range);
   // A refresh-only paste must not invalidate another queued refresh.

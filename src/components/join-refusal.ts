@@ -15,8 +15,7 @@
  *   hidden-between shake + toast -- the blocker is invisible by definition
  *
  * A toast for something the user can plainly see is noise, so the first two stay
- * bare. This is a deliberate new use of `rejectRow` WITHOUT a toast -- everywhere
- * else the two travel together.
+ * bare. See the blocked-action guidance in DESIGN.md.
  *
  * Lives beside protection.tsx rather than inside it: that module owns what
  * "protected" means (a plugin-declared seam), and a join refusal is neither

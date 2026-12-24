@@ -1,5 +1,6 @@
 import type { QueryFilter } from "./filter-query";
 
+import { splitAttachments } from "./attachment-references";
 import { childrenOf, type Node, type TreeIndex } from "./tree";
 import {
   contentIdForKey,
@@ -43,8 +44,8 @@ export type JoinPlan =
        *  offset the caret must land on, correct even when either side ends or
        *  begins with a folded token. */
       seamOffset: number;
-      /** The disappearing row's text, appended to the target's verbatim. */
-      sourceText: string;
+      /** Editable text from both rows, then their attachments in display order. */
+      joinedText: string;
     }
   | {
       /**
@@ -192,12 +193,14 @@ export function planJoinPrevious(
     return { kind: "refuse", reason: "has-children" };
   }
 
+  const left = splitAttachments(target.text);
+  const right = splitAttachments(content.text);
   return {
     kind: "join",
     targetKey,
     targetId,
     targetContentId,
-    seamOffset: target.text.length,
-    sourceText: content.text,
+    seamOffset: left.text.length,
+    joinedText: left.text + right.text + left.attachments + right.attachments,
   };
 }

@@ -10,6 +10,7 @@ import type { QueryFilter } from "../data/filter-query";
 import type { ExternalDropTargetSpec, PluginContext } from "../plugins/types";
 
 import { isMirrorsEnabled } from "../data/flags";
+import { flattenInline } from "../data/inline-text";
 import { getOutlineScroller } from "../data/outline-scroll";
 import { getSelectionDragSet } from "../data/selection-fill";
 import { getSelectionState, subscribeSelection } from "../data/selection-state";
@@ -373,7 +374,9 @@ export function useDragReorder(deps: DragDeps) {
     card.dataset.source = s.id;
     const label = document.createElement("span");
     label.textContent =
-      index.byId.get(instanceIdForKey(s.id))?.text?.trim() || "Untitled";
+      flattenInline(
+        index.byId.get(instanceIdForKey(s.id))?.text ?? "",
+      ).trim() || "Untitled";
     card.append(label);
     if (s.nodeIds.length > 1) {
       const count = document.createElement("span");
@@ -397,7 +400,8 @@ export function useDragReorder(deps: DragDeps) {
           const extra = document.createElement("div");
           extra.className = "drag-card";
           extra.dataset.source = key;
-          extra.textContent = text.textContent;
+          extra.textContent =
+            text.textContent || text.getAttribute("aria-label");
           pill.append(extra);
           if (pill.childElementCount === Math.min(2, s.nodeIds.length - 1))
             break;

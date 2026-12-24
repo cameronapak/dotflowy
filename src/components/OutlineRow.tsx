@@ -244,10 +244,11 @@ function RowChrome({
   const {
     syncedRef,
     composingRef,
+    readInput,
     paintInput,
     startComposition,
     endComposition,
-  } = useInputDecoration(textRef);
+  } = useInputDecoration(textRef, content.id);
   const caretReveal = useCaretReveal(composingRef, syncedRef);
   const { slotsByPosition } = usePluginChrome();
 
@@ -557,7 +558,7 @@ function RowChrome({
             data-history-node-id={content.id}
             onInput={(e) => {
               const el = e.currentTarget;
-              const text = readSource(el);
+              const text = readInput(el);
               if (
                 !composingRef.current &&
                 e.nativeEvent instanceof InputEvent &&

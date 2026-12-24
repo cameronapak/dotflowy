@@ -1,3 +1,4 @@
+import { splitAttachments } from "../data/attachment-references";
 /**
  * Blank healing for protected nodes. A protected node (the daily "Daily"
  * container) can't be deleted; it equally can't be left nameless. But silently
@@ -12,6 +13,7 @@
  */
 import { setText } from "../data/mutations";
 import { getProtection } from "../plugins/registry";
+import { decorate } from "./inline-code";
 import { signalRejection } from "./protection";
 
 /**
@@ -27,11 +29,14 @@ export function healProtectedText(
 ): string | null {
   const protection = getProtection(id);
   const canonical = protection?.canonicalText;
-  if (!canonical || text.trim() !== "") return null;
-  setText(id, canonical);
-  el.textContent = canonical;
+  if (!canonical) return null;
+  const parts = splitAttachments(text);
+  if (parts.text.trim()) return null;
+  const restored = canonical + parts.attachments;
+  setText(id, restored);
+  decorate(el, restored, null, false);
   // Restored, not deleted -- but a blank is still a rejected edit, so it gets
   // the same shake + toast as the other blocked actions (core owns the copy).
   signalRejection(el.closest(".outline-row"), protection, "blank");
-  return canonical;
+  return restored;
 }

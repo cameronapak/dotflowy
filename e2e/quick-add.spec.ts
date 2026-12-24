@@ -204,8 +204,14 @@ test("a replacement file keeps its place after the next upload is removed", asyn
   await expect(rows).toContainText(["A.csv", "New.csv", "D.csv"]);
   await editor(page).focus();
   await page.keyboard.press("End");
-  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Backspace");
+  await expect(editor(page)).toHaveText("Route");
+  await expect(rows).toContainText(["A.csv", "New.csv", "D.csv"]);
+  await page.keyboard.type("s");
+  await dialog(page)
+    .getByRole("button", { name: "File actions for New.csv" })
+    .click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
   await expect(rows).toHaveCount(2);
   await expect(rows).toContainText(["A.csv", "D.csv"]);
 
@@ -358,6 +364,8 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   await page.route("**/api/images/*.png", (route) =>
     route.fulfill({ path: "public/favicon-16.png" }),
   );
+  const firstPreview = "**/api/images/00000000-1234-1234-1234-000000000002.png";
+  await page.route(firstPreview, (route) => route.fulfill({ status: 404 }));
   const transparent = await editor(page).evaluate(async (el) => {
     const data = new DataTransfer();
     const canvas = document.createElement("canvas");
@@ -411,7 +419,11 @@ test("a failed image keeps the remaining files in the same draft until retry", a
     };
   });
   await dialog(page).getByRole("button", { name: "Retry" }).click();
-  await expect(editor(page).locator("[data-src]")).toHaveCount(2);
+  await expect(dialog(page).getByText(/^Image 1\b/)).toBeVisible();
+  await expect(
+    dialog(page).getByRole("img", { name: "Image 2" }),
+  ).toBeVisible();
+  await expect(editor(page)).toHaveText("Trail");
   expect(imageSize(uploads[0]!)).toMatchObject({
     type: "webp",
     width: 2560,
@@ -423,6 +435,23 @@ test("a failed image keeps the remaining files in the same draft until retry", a
     expect(id).toMatch(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
   expect(ids[0]).toBe(ids[1]);
   expect(ids[2]).not.toBe(ids[0]);
+  const options = (number: number) =>
+    dialog(page).getByRole("button", {
+      name: `Options for Image ${number}`,
+      exact: true,
+    });
+  await expect(options(2)).toBeVisible();
+  await options(1).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(options(2)).toHaveCount(0);
+  await expect(
+    dialog(page).getByRole("img", { name: "Image 1" }),
+  ).toBeVisible();
+  await expect(editor(page)).toBeFocused();
+  await page.unroute(firstPreview);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(options(2)).toBeVisible();
+  await expect(editor(page)).toBeFocused();
   await commitNext(page);
   await expect(editor(page)).toHaveText("");
   await expect(

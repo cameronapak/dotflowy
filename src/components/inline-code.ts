@@ -2,8 +2,8 @@
 // themselves (`code` runs, #tags, rich links) are PLUGIN-CONTRIBUTED:
 // each registers a regex fragment + a declarative `render` in src/plugins/, and
 // the registry composes them into one combined regex + dispatch (registry.ts).
-// This file owns only the generic machinery -- the one decorate pass, escaping
-// + serialization, and the source-offset caret math -- with no per-token branch.
+// Attachments live outside the editable range. The remaining inline tokens
+// share one decorate pass, serialization and source-offset caret math.
 //
 // Both the outline bullets (OutlineRow) and the zoomed page title
 // (OutlineEditor's ZoomedTitle) render their stored markdown as live HTML:
@@ -27,6 +27,7 @@ import { useEffect, type RefObject } from "react";
 
 import type { El, WidgetEl } from "../plugins/types";
 
+import { splitAttachments } from "../data/attachment-references";
 import { useEditorFeatures } from "../data/editor-features";
 import {
   hasFoldingToken,
@@ -68,7 +69,10 @@ function isStringEl(el: El | WidgetEl): el is string {
 // innerHTML (which normalizes boolean attrs like `data-link` and would never
 // match). A caret move that doesn't change the active link produces identical
 // HTML, so the selectionchange reflow becomes a cheap no-op.
-const renderCache = new WeakMap<HTMLElement, string>();
+const renderCache = new WeakMap<
+  HTMLElement,
+  { html: string; attachments: string }
+>();
 
 // Build the display HTML for a line of text. Walks link/code/tag tokens in
 // order, escaping the plain text between them (user input going into innerHTML)
@@ -222,6 +226,10 @@ let markedAtom: HTMLElement | null = null;
 // url chip) and textContent for everything else (a revealed run's markers +
 // interior, and #tags, are all 1:1 with their source).
 export function readSource(el: HTMLElement): string {
+  return readEditableSource(el) + (renderCache.get(el)?.attachments ?? "");
+}
+
+export function readEditableSource(el: HTMLElement): string {
   let out = "";
   const visit = (node: Node) => {
     if (node.nodeType === 3 /* text */) {
@@ -266,16 +274,25 @@ type SourceSelection = { start: number; end: number; backward: boolean };
 // `revealOffset` decides which token shows raw; see inlineMarkupElements.
 export function decorate(
   el: HTMLElement,
-  text: string,
+  source: string,
   revealOffset: number | null,
   preserveCaret: boolean | SourceSelection,
 ): void {
+  const { text, attachments } = splitAttachments(source);
   const selection =
     preserveCaret === true ? getSelectionRange(el) : preserveCaret || null;
   const html = inlineMarkupElements(text, revealOffset, selection)
     .map(serializeEl)
     .join("");
-  if (renderCache.get(el) === html) return;
+  const previous = renderCache.get(el);
+  // Completing a reference by typing can leave the same generated HTML while
+  // its raw Markdown still needs removing from the browser's editable DOM.
+  if (
+    previous?.html === html &&
+    previous.attachments === attachments &&
+    (!attachments || readEditableSource(el) === text)
+  )
+    return;
   const template = document.createElement("template");
   template.innerHTML = html;
   const next = template.content;
@@ -303,7 +320,7 @@ export function decorate(
     start = following;
   }
   el.insertBefore(next, end);
-  renderCache.set(el, html);
+  renderCache.set(el, { html, attachments });
   if (selection)
     setSelectionOffsets(el, selection.start, selection.end, selection.backward);
 }

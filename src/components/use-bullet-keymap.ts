@@ -18,6 +18,7 @@ import {
   getCaretOffset,
   getSelectedAtom,
   getSelectionRange,
+  readEditableSource,
   readSource,
   selectAdjacentAtom,
   setCaretOffset,
@@ -25,10 +26,7 @@ import {
 import { openInlineTargetAtCaret } from "./link-keymap";
 import { openNodeActionsMenu } from "./node-actions-menu";
 import { nodeZoomShortcuts } from "./node-zoom-shortcut";
-import {
-  exitEmptyQuoteOnEnter,
-  removeQuoteMarkerOnBackspace,
-} from "./quote-marker";
+import { exitEmptyQuoteOnEnter, handleEditorBackspace } from "./quote-marker";
 
 interface BulletKeymapArgs {
   node: Node;
@@ -133,7 +131,7 @@ export function useBulletKeymap({
       // A quote's marker goes first, ahead of task demotion and the join, so
       // the first Backspace at or inside `> ` unquotes the row.
       if (
-        removeQuoteMarkerOnBackspace(el, e, (text) =>
+        handleEditorBackspace(el, e, (text) =>
           commands.onTextChange(node.id, text),
         )
       )
@@ -607,7 +605,7 @@ function isCaretAtStart(el: HTMLElement): boolean {
 function isCaretAtEnd(el: HTMLElement): boolean {
   const sel = window.getSelection();
   if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
-  return getCaretOffset(el) === readSource(el).length;
+  return getCaretOffset(el) === readEditableSource(el).length;
 }
 
 // Caret-to-neighbor navigation is about VISUAL lines, not text offset: on a

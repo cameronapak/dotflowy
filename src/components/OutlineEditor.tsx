@@ -58,6 +58,7 @@ import type {
 import type { NodeCommands } from "./node-commands";
 
 import { waitForPendingWritesE } from "../data/api";
+import { splitAttachments } from "../data/attachment-references";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { setNodeActionBridge } from "../data/command-bridge";
 import {
@@ -3185,9 +3186,10 @@ function useNodeCommands({
                   content.kind !== "embed" && isQuoteText(content.text)
                     ? QUOTE_MARKER
                     : "";
+                const { text, attachments } = splitAttachments(content.text);
                 const rawOffset = Math.max(
                   0,
-                  Math.min(selection.start, content.text.length),
+                  Math.min(selection.start, text.length),
                 );
                 // A split never cuts the marker: a caret inside `> ` splits
                 // after it.
@@ -3197,10 +3199,10 @@ function useNodeCommands({
                     : rawOffset;
                 const end = Math.max(
                   offset,
-                  Math.min(selection.end, content.text.length),
+                  Math.min(selection.end, text.length),
                 );
-                const before = content.text.slice(0, offset);
-                const after = content.text.slice(end);
+                const before = text.slice(0, offset);
+                const after = text.slice(end);
                 if (
                   end > offset &&
                   before.trim() === "" &&
@@ -3226,7 +3228,7 @@ function useNodeCommands({
                 if (
                   offset <= carry.length &&
                   end === offset &&
-                  content.text.length > carry.length
+                  text.length > carry.length
                 ) {
                   // Insert BEFORE = insert after our own predecessor. At the head
                   // that's null, which insertSibling handles by repointing the old
@@ -3273,7 +3275,7 @@ function useNodeCommands({
                   !isMirrorRow &&
                   content.kind !== "embed"
                 ) {
-                  setText(contentId, before);
+                  setText(contentId, before + attachments);
                 }
                 let newId: string;
                 let atStart = false;
@@ -3296,7 +3298,7 @@ function useNodeCommands({
                     nodeId: contentId,
                     parentId: instance.parentId,
                     afterId: instanceId,
-                    leftText: before,
+                    leftText: before + attachments,
                     rightText: carry + after,
                     isTask: content.isTask,
                     kind: content.kind,
@@ -3637,13 +3639,12 @@ function useNodeCommands({
           )
             return;
 
-          const targetText = idx.byId.get(plan.targetContentId)?.text ?? "";
           runStructural(() => {
             capture(idx, activeKey, null, { label: "join" });
             joinIntoPrevious(idx, {
               targetContentId: plan.targetContentId,
               sourceInstanceId: instanceId,
-              joinedText: targetText + plan.sourceText,
+              joinedText: plan.joinedText,
             });
             // The seam is neither the start nor the end of the target, so it
             // rides the one-shot offset carrier markdown paste already built
@@ -3986,10 +3987,11 @@ function ZoomedTitle({
   const {
     syncedRef,
     composingRef,
+    readInput,
     paintInput,
     startComposition,
     endComposition,
-  } = useInputDecoration(ref);
+  } = useInputDecoration(ref, node.id);
   const caretReveal = useCaretReveal(composingRef, syncedRef);
   const { slotsByPosition } = usePluginChrome();
   // The protection rules (no delete/blank/to-do/complete) apply to the zoomed
@@ -4172,7 +4174,7 @@ function ZoomedTitle({
             data-history-node-id={node.id}
             onInput={(e) => {
               const el = e.currentTarget;
-              const text = readSource(el);
+              const text = readInput(el);
               onTextChange(text);
               slash.handleInput();
               menus.handleInput();

@@ -487,12 +487,113 @@ test("the join is a single undo step that restores both the text and the node", 
   await expect.poll(() => orderedTexts(page)).toEqual(["alpha", "bravo"]);
 });
 
+test("attachments stay on the original bullet through text replacement, split, cut and empty Backspace", async ({
+  page,
+}) => {
+  const file =
+    '[Budget.csv](files/00000000-1234-1234-1234-000000000001.csv "42")';
+  const image =
+    '![Trail](images/00000000-1234-1234-1234-000000000002.png "thumbnail 16x16")';
+  await page.route("**/api/images/*.png", (route) =>
+    route.fulfill({ path: "public/favicon-16.png" }),
+  );
+  await load(page, [
+    { id: "top", parentId: null, prevSiblingId: null, text: "Above" },
+    {
+      id: "n",
+      parentId: null,
+      prevSiblingId: "top",
+      text: `**Old${file} text** https://example.org${image}`,
+    },
+  ]);
+  const draft = text(page, "n");
+  const owner = row(page, "n");
+  const attachments = owner.locator("[data-file-row], [data-image-expanded]");
+  await expect(attachments).toHaveCount(2);
+  await draft.focus();
+  await expect(draft).not.toContainText("images/");
+  await expect(draft).not.toContainText("files/");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("New text");
+  await expect(draft).toHaveText("New text");
+  await expect(attachments).toHaveCount(2);
+  await caretAt(page, "n", 3);
+  await page.keyboard.press("Enter");
+  await expect(focused(page)).toHaveText(" text");
+  await expect(attachments).toHaveCount(2);
+  await draft.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(draft).toHaveText("");
+  await page.keyboard.press("Backspace");
+  await expect(outlineRow(page, "n")).toHaveClass(/node-rejected/);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  await expect(draft).toBeFocused();
+  await expect(
+    owner.getByRole("button", { name: "View image: Trail" }),
+  ).toBeVisible();
+  await expect(
+    owner.getByRole("button", { name: "Download Budget.csv" }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(attachments).toHaveCount(2);
+});
+
+test("an attachment that finishes uploading during IME composition survives the commit", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "IME input requires CDP");
+  await load(page, [
+    { id: "draft", parentId: null, prevSiblingId: null, text: "Draft" },
+  ]);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/images", async (route) => {
+    await hold;
+    await route.fulfill({
+      json: {
+        name: "00000000-1234-1234-1234-000000000003.csv",
+        warning: false,
+      },
+    });
+  });
+  const draft = text(page, "draft");
+  await placeCaret(draft, "end");
+  await draft.evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["a,b"], "Budget.csv"));
+    el.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  });
+  await expect(page.locator("[data-upload]")).toBeVisible();
+  await placeCaret(draft, "end");
+  const ime = await page.context().newCDPSession(page);
+  await ime.send("Input.imeSetComposition", {
+    text: "文",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  release();
+  const file = row(page, "draft").getByRole("button", {
+    name: "Download Budget.csv",
+  });
+  await expect(file).toBeVisible();
+  await ime.send("Input.insertText", { text: "文章" });
+  await draft.blur();
+  await expect(draft).toHaveText("Draft文章");
+  await expect(file).toBeVisible();
+});
+
 test("a bullet with children refuses with a bare shake; its own first child still joins in", async ({
   page,
 }) => {
   // The children are on screen, so the reason is self-evident: shake, and
-  // deliberately NO toast (the one place in the app where rejectRow travels
-  // alone). Nothing is reparented.
+  // deliberately NO toast. Nothing is reparented.
   await load(page, [
     { id: "top", parentId: null, prevSiblingId: null, text: "alpha" },
     { id: "par", parentId: null, prevSiblingId: "top", text: "parent" },

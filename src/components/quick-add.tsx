@@ -310,7 +310,7 @@ const MiniNodeEditor = forwardRef<
       focus: () => ref.current?.focus(),
       clear: () => {
         const el = ref.current;
-        if (el) el.textContent = "";
+        if (el) decorate(el, "", null, false);
         syncedRef.current = "";
       },
       readText: () => (ref.current ? readSource(ref.current) : ""),

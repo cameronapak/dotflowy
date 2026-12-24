@@ -114,6 +114,10 @@ Nest curves: an 18px desktop menu with 6px padding leaves a 12px row radius. Row
 
 ## Motion & Micro-interaction
 
+When a row refuses an action, keep focus in place and give feedback on that row. Use `rejectRow` for a brief shake, or a tint pulse with reduced motion. If the reason is visible, the row alone is enough. If the user can’t see what blocked the action, add a short explanation in a toast. Reuse one toast ID per reason so holding a key never stacks messages.
+
+A bullet with a file or image is never empty. Editing or cutting its text leaves the attachments in place. Backspace on an attachment-only bullet shakes the row without a toast. Give each attachment an explicit Remove action with Undo. Deleting the whole bullet intentionally still removes its contents together.
+
 Keep scrolling and text entry responsive while controls change. The touch selection token describes the row background transition, not a duration for every animation. Swipe selection should leave the reader at the same place and preserve vertical scrolling and pinch zoom. Respect reduced motion and make the final state clear without movement. Check menu opening and dismissal under CPU slowdown as well as idle scrolling.
 
 ## Voice & Content Strategy

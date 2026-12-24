@@ -88,12 +88,14 @@ export function FileRow({
   size,
   locked,
   onEdit,
+  onRemove,
 }: {
   name: string;
   label: string;
   size: number;
   locked: boolean;
   onEdit: (replacement: string, onRollback?: () => void) => boolean;
+  onRemove: (row: HTMLElement) => boolean;
 }) {
   // A manually edited Markdown label must not change the downloaded file type.
   const suffix = name.slice(name.lastIndexOf("."));
@@ -163,22 +165,8 @@ export function FileRow({
   }
 
   function remove() {
-    const parent = row.current?.parentElement;
-    const files = Array.from(
-      parent?.querySelectorAll<HTMLElement>(":scope > [data-file-row]") ?? [],
-    );
-    const index = files.findIndex((file) => file === row.current);
-    const neighbor = files[index + 1] ?? files[index - 1];
-    const bullet = parent?.closest(".row-body, .zoomed-title");
-    const target =
-      neighbor?.querySelector<HTMLElement>("button, input") ??
-      bullet?.querySelector<HTMLElement>('[aria-label="Attach file"]') ??
-      bullet?.querySelector<HTMLElement>("[data-history-key]");
-    if (!onEdit("")) return setError("Couldn’t remove file.");
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        target?.focus({ preventScroll: true });
-    });
+    if (row.current && !onRemove(row.current))
+      setError("Couldn’t remove file.");
   }
 
   const icon = (

@@ -6,11 +6,13 @@ Only reviewed code compiled into the bundle (Lane A) may draw on nodes, regardle
 
 For plugin controls, menus and inline marks, follow the [app design guide](../DESIGN.md).
 
-The images plugin folds a relative Markdown image into a text atom and renders its preview in the row and title body slots. The reference follows ordinary text history, sync and mirrors. Its optional title stores the saved size and uploaded dimensions (`"thumbnail 720x405"` or `"60% 720x405"`). Percentage-only titles still work. No title means 60% width. Expanding an image never changes its saved size.
+The images plugin renders files and images outside editable text in rows, zoomed titles and Quick add. The editor keeps their relative Markdown references in display order after the editable source for history, sync and mirrors. Caret offsets and text selections exclude them. Splitting or pasting multiple lines keeps attachments on the original node. Use the attachment menu to remove one with Undo.
+
+An image’s optional title stores the saved size and uploaded dimensions (`"thumbnail 720x405"` or `"60% 720x405"`). Percentage-only titles still work. No title means 60% width. Expanding an image never changes its saved size.
 
 The browser optimizes static, opaque JPEGs and PNGs within the upload limits. It caps the long edge at 2,560 pixels, tries WebP at quality 0.8 and falls back to JPEG at 0.85 if WebP is unavailable. It keeps the input unless the result saves at least 20%. Each queued upload reuses the same bytes on retry because the server binds the upload ID to their fingerprint. Downloads and ZIP exports use the stored file.
 
-The same plugin folds relative Markdown links to `files/uuid.ext` before ordinary links. The label stores the filename and the quoted title stores its size in bytes. Rename edits the label, never the storage key or extension. The Worker serves these files as private downloads. Only the PDF viewer turns verified PDF headers into a temporary PDF URL. Keep uploads out of text-only capture and embed routes.
+The plugin recognizes relative Markdown links to `files/uuid.ext` before ordinary links. The label stores the filename and the quoted title stores its size in bytes. Rename edits the label, never the storage key or extension. The Worker serves these files as private downloads. Only the PDF viewer turns verified PDF headers into a temporary PDF URL. Keep uploads out of text-only capture and embed routes.
 
 Quick add binds uploads and retries to the invoking draft. A single failed file keeps its place while later files finish. Enter and Cmd+Enter leave rejected files behind when they require replacement, but keep the draft open for active, paused or retryable uploads. A lost reply can be checked by upload ID before resending bytes. Offline, sign-in and storage limits pause uploads together. After the last reference disappears, Settings → Data can restore a file to Home for 30 days.
 

@@ -62,6 +62,7 @@ export interface MarkdownPasteArgs {
   /** Source text left of / right of the collapsed caret. */
   head: string;
   tail: string;
+  attachments: string;
   /** The `.outline-row` to shake when a protection guard rejects. */
   rowEl: Element | null;
   focus: PasteFocusSink;
@@ -129,6 +130,7 @@ export function pasteMarkdownTree(args: MarkdownPasteArgs): boolean {
   if (wouldBlank && guardProtected(anchorId, "blank", rowEl)) return true;
   if (plan.anchor.isTask && guardProtected(anchorId, "task", rowEl))
     return true;
+  plan.anchor.text += args.attachments;
 
   const timestamp = now();
   const opCount = 1 + plan.insertCount + plan.repoints.length;

@@ -11,16 +11,17 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { isQuoteText, QUOTE_MARKER, stripQuoteMarker } from "../data/quote";
+import { rejectRow } from "./flash-node";
 import {
   decorate,
   getCaretOffset,
+  readEditableSource,
   readSource,
   setCaretOffset,
 } from "./inline-code";
 
-/** Unquote `el` when the caret is collapsed at offset 0 to 2 of a quote.
- *  Returns true when it handled the event. */
-export function removeQuoteMarkerOnBackspace(
+/** Handle attachment-only editors and quote markers before structural deletion. */
+export function handleEditorBackspace(
   el: HTMLElement,
   e: Event,
   write: (text: string) => void,
@@ -38,6 +39,12 @@ export function removeQuoteMarkerOnBackspace(
   if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
   if (!el.contains(sel.getRangeAt(0).startContainer)) return false;
   const text = readSource(el);
+  if (text && !readEditableSource(el)) {
+    e.preventDefault();
+    e.stopPropagation();
+    rejectRow(el.closest(".outline-row, .zoomed-title, .quick-add-editor"));
+    return true;
+  }
   if (!isQuoteText(text) || getCaretOffset(el) > QUOTE_MARKER.length)
     return false;
   e.preventDefault();
@@ -94,8 +101,7 @@ export function useQuoteMarkerBackspace(
     const el = ref.current;
     if (!el) return;
     const handle = (e: Event) => {
-      if (isBackspaceIntent(e))
-        removeQuoteMarkerOnBackspace(el, e, writeRef.current);
+      if (isBackspaceIntent(e)) handleEditorBackspace(el, e, writeRef.current);
     };
     el.addEventListener("keydown", handle, true);
     el.addEventListener("beforeinput", handle);

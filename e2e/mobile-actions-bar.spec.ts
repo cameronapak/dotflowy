@@ -804,8 +804,8 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     const actions = page.getByRole("button", {
       name: "File actions for Budget.csv",
     });
-    await expect(text(page, "alpha").locator("[data-src]")).toHaveCount(1);
     await expect(actions).toBeVisible();
+    await expect(text(page, "alpha").locator("[data-src]")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Choose files" }),
     ).toHaveCount(0);

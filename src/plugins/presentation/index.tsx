@@ -21,6 +21,7 @@ import { BulletGlyph, TitleGlyph } from "../../components/bullet-glyph";
 import { decorate } from "../../components/inline-code";
 import { MirrorBadge } from "../../components/mirror-chrome";
 import { NodeDecorations } from "../../components/NodeDecorations";
+import { visibleAttachments } from "../../data/attachment-references";
 import { getNodeActionBridge } from "../../data/command-bridge";
 import {
   type PresentationDisplay as Display,
@@ -160,13 +161,17 @@ function SlideNode({
   useLayoutEffect(() => {
     // Supply frozen labels before the widgets connect and mount their React roots.
     const draft = document.createElement("span");
-    decorate(
-      draft,
-      node.text.replace(new RegExp(SPOILER_PATTERN, "g"), "||[spoiler]||") ||
-        "Untitled",
-      null,
-      false,
+    const source = node.text.replace(
+      new RegExp(SPOILER_PATTERN, "g"),
+      "||[spoiler]||",
     );
+    decorate(draft, source || "Untitled", null, false);
+    // Slides have no attachment body. Append labels as text, never active links.
+    for (const { match } of visibleAttachments(source)) {
+      draft.append(
+        (draft.hasChildNodes() ? " · " : "") + (match[1] || "Image"),
+      );
+    }
     for (const chip of draft.querySelectorAll<HTMLElement>(
       "[data-node-link]",
     )) {

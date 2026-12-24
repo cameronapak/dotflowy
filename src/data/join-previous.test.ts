@@ -29,7 +29,26 @@ describe("planJoinPrevious — the happy path", () => {
       targetId: "a1",
       targetContentId: "a1",
       seamOffset: 3, // "one".length
-      sourceText: "two",
+      joinedText: "onetwo",
+    });
+  });
+
+  test("a join keeps the caret in the text and preserves attachment order and formatting", () => {
+    const file =
+      '[Team`notes.pdf](files/00000000-1234-1234-1234-000000000001.pdf "42")';
+    const image = "![Trail](images/00000000-1234-1234-1234-000000000002.png)";
+    const i = buildTreeIndex([
+      createNode({ id: "a", prevSiblingId: null, text: `**Bold ${file}**` }),
+      createNode({
+        id: "b",
+        prevSiblingId: "a",
+        text: `https://example.org${image}[[${file}`,
+      }),
+    ]);
+    expect(planJoinPrevious(i, "b", null, show, null, false)).toMatchObject({
+      kind: "join",
+      seamOffset: 9,
+      joinedText: `**Bold** https://example.org[[${file}${image}${file}`,
     });
   });
 
@@ -39,7 +58,7 @@ describe("planJoinPrevious — the happy path", () => {
       kind: "join",
       targetKey: "A",
       seamOffset: 5, // "alpha".length
-      sourceText: "one",
+      joinedText: "alphaone",
     });
   });
 
@@ -51,7 +70,7 @@ describe("planJoinPrevious — the happy path", () => {
       kind: "join",
       targetKey: "a2",
       seamOffset: 3,
-      sourceText: "bravo",
+      joinedText: "twobravo",
     });
   });
 
@@ -200,7 +219,7 @@ describe("planJoinPrevious — refusals", () => {
       kind: "join",
       targetKey: "A",
       seamOffset: "alpha #go".length,
-      sourceText: "bravo #go",
+      joinedText: "alpha #gobravo #go",
     });
   });
 
@@ -221,7 +240,7 @@ describe("planJoinPrevious — refusals", () => {
     expect(planJoinPrevious(i, "M", null, show, null, false)).toMatchObject({
       kind: "join",
       targetKey: "A",
-      sourceText: "",
+      joinedText: "alpha",
     });
   });
 
@@ -249,7 +268,7 @@ describe("planJoinPrevious — refusals", () => {
       targetId: "M",
       targetContentId: "S",
       seamOffset: "source".length,
-      sourceText: "bravo",
+      joinedText: "sourcebravo",
     });
   });
 
@@ -283,7 +302,7 @@ describe("planJoinPrevious — refusals", () => {
       kind: "join",
       targetId: "sp",
       seamOffset: 1,
-      sourceText: "hello",
+      joinedText: " hello",
     });
   });
 

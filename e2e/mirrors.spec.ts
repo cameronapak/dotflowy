@@ -110,7 +110,8 @@ test("the mirror image picker follows current source text but not a replacement 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("Storage full").first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(text(page, "A")).toHaveText("EditedImage");
+  await expect(text(page, "A")).toHaveText("Edited");
+  await expect(page.locator("li [data-image-expanded]")).toHaveCount(2);
   expect(sends).toBe(1);
   expect(checks).toBe(3);
 
@@ -123,7 +124,7 @@ test("the mirror image picker follows current source text but not a replacement 
   await text(page, "A").click();
   await page.keyboard.press("Home");
   await page.keyboard.press("x");
-  await expect(text(page, "M")).toHaveText("xEditedImage");
+  await expect(text(page, "M")).toHaveText("xEdited");
   for (const img of originals)
     expect(await img.evaluate((el) => el.isConnected)).toBe(true);
 
