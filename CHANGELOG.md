@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.4.3
+
+### Patch Changes
+
+- d59f4b0: Click or tap a link in the outline to choose Open link or Edit link. Cmd-click or Ctrl-click still opens it directly.
+
 ## 4.4.2
 
 ### Patch Changes
