@@ -9,7 +9,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, CopyPlusIcon, UnlinkIcon } from "@/lib/icons";
 
 import { waitForPendingWritesE } from "../data/api";
@@ -221,103 +220,68 @@ function MirrorPlacesInner({
           </DialogDescription>
         </DialogHeader>
         <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
-          {places.map((place) => (
-            <li key={place.node.id}>
-              <ActionButton
-                onClick={() => goToPlace(place)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-start hover:bg-accent focus-visible:bg-accent"
+          {places.map((place) => {
+            const { node, isSource } = place;
+            const crumbs = crumbsFor(index, node.id);
+            const path = crumbs.join(" / ") || "Home";
+            const current = node.id === instanceId;
+            return (
+              <li
+                key={node.id}
+                className="flex min-h-14 items-center gap-2 ps-2"
               >
-                <PlaceName crumbs={crumbsFor(index, place.node.id)} />
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  {place.isSource
-                    ? "Source"
-                    : place.node.id === instanceId
-                      ? "This mirror"
-                      : "Mirror"}
-                </span>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              </ActionButton>
-            </li>
-          ))}
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="truncate font-medium" title={path}>
+                    {crumbs.at(-1) ?? "Home"}
+                  </div>
+                  <div className="truncate text-muted-foreground">
+                    {isSource ? "Source" : current ? "This mirror" : "Mirror"}
+                    {crumbs.length > 1 &&
+                      ` · ${crumbs.slice(0, -1).join(" › ")}`}
+                  </div>
+                </div>
+                {editable && !isSource && (
+                  <Button
+                    variant="outline"
+                    className="pointer-coarse:min-h-11"
+                    aria-label={
+                      current
+                        ? "Unsync this mirror"
+                        : `Unsync mirror in ${path}`
+                    }
+                    onClick={() => unsync([node.id])}
+                  >
+                    Unsync
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  className="pointer-coarse:min-h-11"
+                  aria-label={`Go to ${isSource ? "source" : "mirror"} in ${path}`}
+                  onClick={() => goToPlace(place)}
+                >
+                  Go to{" "}
+                  <ChevronRightIcon
+                    data-icon="inline-end"
+                    className="text-muted-foreground"
+                  />
+                </Button>
+              </li>
+            );
+          })}
         </ul>
         {editable && (
-          <div className="border-t p-2">
-            <Dialog key={JSON.stringify(mirrors.map((p) => p.node.id))}>
-              <DialogTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    appearance="muted"
-                    className="w-full justify-start pointer-coarse:min-h-11"
-                  />
-                }
-              >
-                <UnlinkIcon data-icon="inline-start" />
-                {mirrors.length === 1 ? "Unsync mirror…" : "Unsync mirrors…"}
-              </DialogTrigger>
-              <DialogContent
-                appearance="flush"
-                className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
-              >
-                <DialogHeader appearance="list">
-                  <DialogTitle>
-                    Unsync {mirrors.length === 1 ? "mirror" : "mirrors"}
-                  </DialogTitle>
-                  <DialogDescription>
-                    Copies stay in place. Future edits won’t sync.
-                  </DialogDescription>
-                </DialogHeader>
-                <ul className="min-w-0 scroll-fade overflow-y-auto overscroll-contain px-4 pb-2">
-                  {mirrors.map(({ node }) => {
-                    const crumbs = crumbsFor(index, node.id);
-                    const current = node.id === instanceId;
-                    return (
-                      <li
-                        key={node.id}
-                        className="flex min-h-12 items-center gap-3"
-                      >
-                        <PlaceName crumbs={crumbs} />
-                        {current && (
-                          <span className="shrink-0 text-sm text-muted-foreground">
-                            This mirror
-                          </span>
-                        )}
-                        <Button
-                          variant="outline"
-                          className="pointer-coarse:min-h-11"
-                          aria-label={
-                            current
-                              ? "Unsync this mirror"
-                              : `Unsync mirror in ${crumbs.join(" / ") || "Home"}`
-                          }
-                          onClick={() => unsync([node.id])}
-                        >
-                          Unsync
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {mirrors.length > 1 && (
-                  <DialogFooter className="m-0 flex-row justify-between sm:justify-between">
-                    <DialogClose
-                      render={
-                        <Button
-                          variant="ghost"
-                          className="pointer-coarse:min-h-11"
-                        />
-                      }
-                    >
-                      Back
-                    </DialogClose>
-                    <UnsyncAll
-                      count={mirrors.length}
-                      onConfirm={() => unsync(mirrors.map((p) => p.node.id))}
-                    />
-                  </DialogFooter>
-                )}
-              </DialogContent>
-            </Dialog>
+          <div className="flex items-center justify-between gap-2 border-t p-3 ps-4">
+            <p className="text-sm text-muted-foreground">
+              Unsynced copies keep their content.
+            </p>
+            {mirrors.length > 1 && (
+              <UnsyncAll
+                key={JSON.stringify(mirrors.map((p) => p.node.id))}
+                count={mirrors.length}
+                onConfirm={() => unsync(mirrors.map((p) => p.node.id))}
+              />
+            )}
           </div>
         )}
       </DialogContent>
@@ -335,11 +299,9 @@ function UnsyncAll({
   return (
     <Dialog>
       <DialogTrigger
-        render={
-          <Button variant="outline" className="pointer-coarse:min-h-11" />
-        }
+        render={<Button variant="ghost" className="pointer-coarse:min-h-11" />}
       >
-        Unsync all
+        <UnlinkIcon data-icon="inline-start" /> Unsync all…
       </DialogTrigger>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
@@ -373,22 +335,6 @@ export function crumbsFor(index: TreeIndex, id: string): string[] {
   return buildTrail(index, id)
     .slice(0, -1)
     .map((n) => flattenNodeText(index, n.text).trim() || "Untitled");
-}
-
-function PlaceName({ crumbs }: { crumbs: string[] }) {
-  return (
-    <span
-      className="min-w-0 flex-1 truncate text-sm font-medium"
-      title={crumbs.join(" › ") || "Home"}
-    >
-      {crumbs.length > 1 && (
-        <span className="block truncate font-normal text-muted-foreground">
-          {crumbs.slice(0, -1).join(" › ")}
-        </span>
-      )}
-      {crumbs.at(-1) ?? "Home"}
-    </span>
-  );
 }
 
 /**

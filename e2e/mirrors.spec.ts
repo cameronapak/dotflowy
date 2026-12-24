@@ -352,18 +352,15 @@ test("clicking the badge opens the places list and jumps to the source", async (
   await expect(dialog.getByText("Appears in 2 places")).toBeVisible();
   await expect(dialog.getByText("Source", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Mirror", { exact: true })).toBeVisible();
-  const manage = dialog.getByRole("button", { name: "Unsync mirror…" });
-  await manage.click();
-  const picker = page.getByRole("dialog", { name: "Unsync mirror" });
-  await expect(picker.getByText("Unsync", { exact: true })).toBeVisible();
-  await expect(picker.getByRole("button", { name: "Unsync all" })).toHaveCount(
-    0,
-  );
-  await page.keyboard.press("Escape");
-  await expect(manage).toBeFocused();
+  await expect(dialog.getByRole("button", { name: /^Unsync/ })).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Go to mirror in project" }).click();
+  await expect(page).toHaveURL(/\/P$/);
+  await page
+    .locator('li[data-node-id="M"] > .outline-row .mirror-badge')
+    .click();
 
   // Picking "Source" zooms into A -- it becomes the page title.
-  await dialog.getByText("Source", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Go to source in Home" }).click();
   await expect(page).toHaveURL(/\/A$/);
   await expect(page.locator("h2.zoomed-title")).toContainText("alpha source");
 });
@@ -399,8 +396,6 @@ test("unlink keeps live content, copies owned children and leaves nested mirrors
   );
   await badge.focus();
   await page.keyboard.press("Enter");
-  const manage = page.getByRole("button", { name: "Unsync mirrors…" });
-  await manage.press("Enter");
   const unlink = page.getByRole("button", { name: "Unsync this mirror" });
   await unlink.press("Enter");
   await expect(page.getByText("Mirror unsynced")).toBeVisible();
@@ -432,10 +427,7 @@ test("unlink keeps live content, copies owned children and leaves nested mirrors
   await expect.poll(async () => (await saved()).length).toBe(7);
 
   await badge.click();
-  await manage.click();
-  const all = page
-    .getByRole("dialog", { name: "Unsync mirrors", exact: true })
-    .getByRole("button", { name: "Unsync all", exact: true });
+  const all = page.getByRole("button", { name: "Unsync all…", exact: true });
   await all.click();
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Escape");
