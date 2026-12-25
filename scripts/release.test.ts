@@ -68,6 +68,7 @@ function fixture(fragments: Record<string, string> = {}) {
     mkdirSync(join(dir, path), { recursive: true });
   }
   for (const path of [
+    "scripts/ci-current-main.sh",
     "scripts/release.ts",
     "scripts/vite-plugin-changelog.ts",
     "src/data/changelog.ts",
@@ -320,6 +321,10 @@ if (endpoint?.endsWith("/dispatches")) {
   const input = JSON.parse(await Bun.stdin.text());
   if (input.ref !== "release-candidate/42-3" || input.inputs.base_sha !== process.env.RELEASE_BASE) process.exit(1);
   reply = JSON.parse(readFileSync(".test-bin/dispatch.json", "utf8"));
+  if (existsSync(".test-bin/advance-main")) {
+    const push = Bun.spawnSync(["git", "push", "origin", "HEAD:main"]);
+    if (push.exitCode !== 0) process.exit(1);
+  }
 } else if (endpoint?.endsWith("/attempts/2/jobs?per_page=100")) {
   reply = JSON.parse(readFileSync(".test-bin/jobs.json", "utf8"));
 } else if (/\\/runs\\/171\\/attempts\\/\\d+\\/jobs\\?per_page=100$/.test(endpoint ?? "")) {
@@ -332,6 +337,11 @@ if (endpoint?.endsWith("/dispatches")) {
   }
   appendFileSync(".test-bin/reruns", "rerun\\n");
   reply = {};
+} else if (endpoint === "repos/example/dotflowy/actions/runs/42/cancel" && args.includes("POST")) {
+  writeFileSync(".test-bin/cancelled", "42");
+  reply = {};
+} else if (endpoint === "repos/example/dotflowy/actions/runs/42/attempts/3/jobs?per_page=100") {
+  reply = JSON.parse(readFileSync(".test-bin/quality.json", "utf8"));
 } else if (endpoint?.endsWith("/runs/171/cancel")) {
   const run = JSON.parse(readFileSync(".test-bin/run.json", "utf8"));
   await Bun.write(".test-bin/run.json", JSON.stringify({ ...run, status: "completed", conclusion: "cancelled" }));
@@ -471,40 +481,69 @@ test("publish is idempotent but only creates after a confirmed 404", () => {
   expect(call).toContain("--verify-tag");
 });
 
-test.skipIf(process.platform !== "linux")(
-  "only superseded production quality work stops early",
-  () => {
-    const dir = fixture();
-    const shell = ["bash", join(ROOT, "scripts/ci-current-main.sh"), "step.sh"];
-    const ref = { QUALITY_REF: git(dir, "rev-parse", "HEAD") };
-    git(dir, "remote", "add", "origin", ".");
-    writeFileSync(join(dir, "step.sh"), "exit 23\n");
-    expect(run(dir, shell, ref).code).toBe(23);
+test("reruns of older workflows still execute their quality step on current main", () => {
+  const dir = fixture();
+  writeFileSync(join(dir, "step.sh"), "exit 23\n");
+  expect(
+    run(dir, ["bash", "scripts/ci-current-main.sh", "step.sh"], {
+      QUALITY_REF: git(dir, "rev-parse", "HEAD"),
+    }).code,
+  ).toBe(23);
+});
 
-    // Hold the second poll until the step has advanced the local main ref.
-    const sleep = join(dir, ".test-bin/sleep");
+test("only a confirmed newer main cancels the current release run", () => {
+  const { dir, env } = candidateFixture();
+  const guard = ["bash", "scripts/ci-current-main.sh"];
+  const cancelled = join(dir, ".test-bin/cancelled");
+  expect(run(dir, guard, env).code).toBe(0);
+  git(dir, "remote", "rename", "origin", "offline");
+  expect(run(dir, guard, env).code).not.toBe(0);
+  expect(existsSync(cancelled)).toBe(false);
+  git(dir, "remote", "rename", "offline", "origin");
+  git(dir, "push", "origin", "HEAD:main");
+  // If GitHub accepts cancellation but never sends a signal, fail closed.
+  writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  const watch = [
+    "bash",
+    "-e",
+    "-c",
+    workflowStep("deploy.yml", "watch-main", "Cancel superseded quality runs"),
+  ];
+  const quality = join(dir, ".test-bin/quality.json");
+  expect(run(dir, watch, env).code).toBe(0); // No job list available yet.
+  expect(existsSync(cancelled)).toBe(false);
+  for (const job of [
+    { conclusion: "failure" },
+    { conclusion: "timed_out" },
+    {
+      status: "in_progress",
+      steps: [{ conclusion: "failure" }, { status: "in_progress" }],
+    },
+    { name: "quality / quality", status: "completed", conclusion: "success" },
+  ]) {
     writeFileSync(
-      sleep,
-      "#!/bin/sh\ntouch polling\nwhile [ ! -f pushed ]; do /bin/sleep 0.01; done\n",
+      quality,
+      JSON.stringify({ jobs: [{ status: "in_progress" }, job] }),
     );
-    chmodSync(sleep, 0o755);
-    writeFileSync(
-      join(dir, "step.sh"),
-      `
-while [ ! -f polling ]; do /bin/sleep 0.01; done
-git commit --quiet --allow-empty -m newer
-touch pushed
-/bin/sleep 30
-`,
-    );
-    const stale = run(dir, ["timeout", "3", ...shell], ref);
-    expect(stale.code).toBe(1);
-    expect(stale.out).toContain("Main advanced");
-
-    writeFileSync(join(dir, "step.sh"), "exit 0\n");
-    expect(run(dir, shell, { QUALITY_REF: "" }).code).toBe(0);
-  },
-);
+    expect(run(dir, watch, env).code, JSON.stringify(job)).toBe(0);
+    expect(existsSync(cancelled)).toBe(false);
+  }
+  writeFileSync(quality, JSON.stringify({ jobs: [{ status: "in_progress" }] }));
+  const stale = run(dir, watch, env);
+  expect(stale.code).not.toBe(0);
+  expect(readFileSync(cancelled, "utf8")).toBe("42");
+  rmSync(cancelled);
+  const candidate = [...guard, "--candidate", "171", "2"];
+  const jobs = join(dir, ".test-bin/jobs.json");
+  writeFileSync(jobs, JSON.stringify({ jobs: [{ conclusion: "failure" }] }));
+  expect(run(dir, candidate, env).code).toBe(0);
+  expect(existsSync(cancelled)).toBe(false);
+  writeFileSync(jobs, JSON.stringify({ jobs: [{ status: "in_progress" }] }));
+  expect(run(dir, candidate, env).code).not.toBe(0);
+  expect(readFileSync(cancelled, "utf8")).toBe("42");
+});
 
 test("deployment builds validated main before atomic push, publishing, and deployment", () => {
   // SAFETY: This is the checked-in workflow validated by actionlint. The
@@ -543,6 +582,7 @@ test("deployment builds validated main before atomic push, publishing, and deplo
     "${{ needs.select.outputs.ref }}",
   );
   expect(workflow.jobs.deploy.needs).toContain("quality");
+  expect(workflow.jobs.deploy.needs).toContain("watch-main");
   expect(workflow.jobs.deploy.steps[0]?.with?.ref).toBe(
     "${{ needs.select.outputs.ref }}",
   );
@@ -845,6 +885,29 @@ test("failed or misattributed validation never promotes main or publishes the lo
   }
 }, 30000);
 
+test("a completed CLI failure takes precedence over a newer main", () => {
+  const { dir, env, validation, jobs } = candidateFixture();
+  writeFileSync(join(dir, ".test-bin/advance-main"), "");
+  writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    join(dir, ".test-bin/run.json"),
+    JSON.stringify({ ...validation, conclusion: "failure" }),
+  );
+  writeFileSync(
+    join(dir, ".test-bin/jobs.json"),
+    JSON.stringify({ jobs: [{ ...jobs[0], conclusion: "failure" }] }),
+  );
+  const result = promote(dir, env);
+  expect(result.code).not.toBe(0);
+  expect(result.out).toContain(
+    "::error::CLI candidate run 171 attempt 2 concluded failure",
+  );
+  expect(existsSync(join(dir, ".test-bin/cancelled"))).toBe(false);
+  expect(git(dir, "ls-remote", "origin", "refs/tags/v1.3.0")).toBe("");
+});
+
 test("a concurrent merge or conflicting tag rejects promotion without publishing either ref", () => {
   for (const conflict of ["main", "late-main", "tag"]) {
     const { dir, base, env } = candidateFixture();
@@ -855,6 +918,9 @@ test("a concurrent merge or conflicting tag rejects promotion without publishing
       main = git(dir, "rev-parse", "HEAD");
       if (conflict === "main") {
         git(dir, "push", "origin", "HEAD:refs/heads/main");
+        writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\nexit 0\n", {
+          mode: 0o755,
+        });
       } else {
         // Advance the remote after ls-remote has passed, during the actual
         // promotion push. Git must reject both main and the new tag atomically.
