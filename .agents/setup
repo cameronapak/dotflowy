@@ -80,8 +80,7 @@ step "Install CLI dependencies" bun install --cwd cli --frozen-lockfile
 step "Prepare local Worker configuration and D1" env CI=1 bun run setup
 
 if [[ "$(uname -s)" == "Linux" ]]; then
-  playwright_version="$(bunx playwright --version)"
-  playwright_version="${playwright_version#Version }"
+  playwright_version="$(bun -p 'require("@playwright/test/package.json").version')"
   playwright_deps_marker="$HOME/.cache/ms-playwright/.dotflowy-deps-$playwright_version-chromium-webkit"
   if [[ ! -f "$playwright_deps_marker" ]]; then
     step "Install Playwright Chromium, WebKit, and system dependencies" \
