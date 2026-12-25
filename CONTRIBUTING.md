@@ -462,8 +462,10 @@ prevent port collisions, not resource contention.
   The existing config records a trace on the first retry, not for every test.
   For a focused failure, opt in with `--trace=retain-on-failure`.
 - Orb setup selects the pinned Bun for both login and non-login shells and
-  installs Chromium, WebKit, and their Linux dependencies. Resume does not
-  reinstall them. Verify `command -v bun` and `bun --version` before benchmarking.
+  installs Chromium Headless Shell, WebKit, and their Linux dependencies.
+  For headed Chromium or Playwright UI mode, run `bunx playwright install chromium`
+  first. Resume does not reinstall browsers. Verify `command -v bun` and
+  `bun --version` before benchmarking.
 
 Sustained memory pressure, killed processes, and contention-induced timeouts
 are reasons to reduce overlap, not to increase retries or timeouts. Lowering

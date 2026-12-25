@@ -79,20 +79,22 @@ step "Install landing dependencies" bash -c \
 step "Install CLI dependencies" bun install --cwd cli --frozen-lockfile
 step "Prepare local Worker configuration and D1" env CI=1 bun run setup
 
+# Match CI's headless tests. Install full Chromium on demand for headed runs.
+playwright_args=(--only-shell chromium webkit)
 if [[ "$(uname -s)" == "Linux" ]]; then
   playwright_version="$(bunx playwright --version)"
   playwright_version="${playwright_version#Version }"
   playwright_deps_marker="$HOME/.cache/ms-playwright/.dotflowy-deps-$playwright_version-chromium-webkit"
   if [[ ! -f "$playwright_deps_marker" ]]; then
-    step "Install Playwright Chromium, WebKit, and system dependencies" \
-      bunx playwright install --with-deps chromium webkit
+    step "Install Playwright Chromium shell, WebKit, and system dependencies" \
+      bunx playwright install --with-deps "${playwright_args[@]}"
     mkdir -p "$(dirname "$playwright_deps_marker")"
     touch "$playwright_deps_marker"
   else
-    step "Install Playwright Chromium and WebKit" bunx playwright install chromium webkit
+    step "Install Playwright Chromium shell and WebKit" bunx playwright install "${playwright_args[@]}"
   fi
 else
-  step "Install Playwright Chromium and WebKit" bunx playwright install chromium webkit
+  step "Install Playwright Chromium shell and WebKit" bunx playwright install "${playwright_args[@]}"
 fi
 
 printf '\n[orb setup] Dotflowy is ready.\n'
