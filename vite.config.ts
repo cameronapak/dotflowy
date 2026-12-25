@@ -120,22 +120,7 @@ if (sentryAuthToken) build.sourcemap = true;
 if (e2eBundleDir) {
   build.outDir = e2eBundleDir;
   // The Day Stream render guard identifies components by name via React DevTools.
-  build.rolldownOptions = {
-    output: {
-      keepNames: true,
-      // Each test import adds an entry. Combine shared dependencies to avoid
-      // intercepting dozens of requests, but leave lazy UI entries separate.
-      codeSplitting: {
-        groups: [
-          {
-            name: "shared",
-            test: /node_modules|src[\\/]data[\\/]/,
-            minShareCount: 2,
-          },
-        ],
-      },
-    },
-  };
+  build.rolldownOptions = { output: { keepNames: true } };
 }
 
 // SPA mode: no SSR. This sidesteps localStorage-on-server entirely,
