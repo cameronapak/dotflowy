@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.4
+
+### Patch Changes
+
+- 23f99bc: On phones, Quick add shows where your note will go and lets you save another without closing the keyboard.
+
 ## 4.6.3
 
 ### Patch Changes
