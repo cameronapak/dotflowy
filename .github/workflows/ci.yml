@@ -158,12 +158,13 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: Install Chromium
+      - name: Install Chromium and build the app bundle
         run: |
           bash scripts/ci-apt-sources.sh
-          # These shards run headless Chromium only. WebKit's 185 system
-          # packages install once, in the app-webkit job.
+          bun scripts/e2e-bundle.ts --build-only &
+          build=$!
           bunx playwright install --with-deps --only-shell chromium
+          wait "$build"
       # Two workers: the runner has four cores, and the bundle's static server
       # is no longer a shared bottleneck the way the development server was.
       - name: App browser regression
@@ -174,6 +175,7 @@ jobs:
           files=$(bun scripts/e2e-shards.ts files ${{ matrix.shard }} ${{ strategy.job-total }})
           bun run test:e2e:app:chromium $files --workers=2 --retries=0 --max-failures=1 --trace=retain-on-failure --reporter=github,json
         env:
+          E2E_PREBUILT: "true"
           PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
       - name: Upload browser timings
         if: always()
@@ -214,16 +216,20 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: Install WebKit
+      - name: Install WebKit and build the app bundle
         run: |
           bash scripts/ci-apt-sources.sh
+          bun scripts/e2e-bundle.ts --build-only &
+          build=$!
           bunx playwright install --with-deps webkit
+          wait "$build"
       # One worker. Two workers have five green runs here; raising it is its
       # own measured change. The one failure seen at two was the editor race
       # which also failed at one worker.
       - name: App browser regression
         run: bun run test:e2e:app:webkit --shard=${{ matrix.webkit_shard }}/${{ strategy.job-total }} --workers=1 --retries=0 --max-failures=1 --trace=retain-on-failure --reporter=github,json
         env:
+          E2E_PREBUILT: "true"
           PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
       - name: Upload browser timings
         if: always()
