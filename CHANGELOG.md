@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.3
+
+### Patch Changes
+
+- f244ddf: Dragging bullets, moving them with the keyboard, and pasting or undoing groups of bullets are faster in large outlines.
+
 ## 4.6.2
 
 ### Patch Changes
