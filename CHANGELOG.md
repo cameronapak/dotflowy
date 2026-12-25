@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.2
+
+### Patch Changes
+
+- 9ab9426: Moving several bullets at once is faster in large outlines.
+
 ## 4.6.1
 
 ### Patch Changes
