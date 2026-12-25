@@ -82,8 +82,7 @@ step "Prepare local Worker configuration and D1" env CI=1 bun run setup
 # Match CI's headless tests. Install full Chromium on demand for headed runs.
 playwright_args=(--only-shell chromium webkit)
 if [[ "$(uname -s)" == "Linux" ]]; then
-  playwright_version="$(bunx playwright --version)"
-  playwright_version="${playwright_version#Version }"
+  playwright_version="$(bun -p 'require("@playwright/test/package.json").version')"
   playwright_deps_marker="$HOME/.cache/ms-playwright/.dotflowy-deps-$playwright_version-chromium-webkit"
   if [[ ! -f "$playwright_deps_marker" ]]; then
     step "Install Playwright Chromium shell, WebKit, and system dependencies" \
