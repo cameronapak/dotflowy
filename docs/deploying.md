@@ -108,7 +108,9 @@ secret**:
 The workflow uses GitHub's built-in `GITHUB_TOKEN` with Contents write permission
 for candidate branches, release commits, tags, and GitHub Releases. The deploy
 job also has Actions write permission to dispatch, observe, and cancel candidate
-validation. Pushes do not recursively trigger workflows; the validation dispatch
+validation. Both the deploy job and the separate `watch-main` job use Actions
+write permission to cancel superseded runs before promotion. Pushes do not
+recursively trigger workflows; the validation dispatch
 is explicit. Validation has read-only repository permissions, no persisted Git
 credentials, and no release secrets, npm environment, or OIDC permission.
 
@@ -182,17 +184,15 @@ news has merged, it reuses the pushed version/tag and skips an existing publishe
 GitHub Release. It rebuilds and redeploys both sites. Prefer a fresh run over
 rerunning only the failed job, which retains the earlier selected commit.
 
-A merge during release preparation rejects the atomic push, before the GitHub
-Release or either deployment. The queued run handles the newer `main`. Never
-force or rebase the already-built candidate.
+During quality checks, `watch-main` polls every 20 seconds for up to 30 minutes.
+If `main` advances, it requests cancellation unless the checks already report
+a failure or the quality gate finished. The deploy job waits for the watcher,
+then checks `main` before release preparation, before candidate dispatch, while
+awaiting validation and before promotion. The queued run handles newer `main`.
 
-The workflow also checks for a superseded base before release preparation,
-before candidate dispatch, and every 15 seconds while awaiting candidate checks.
-These early exits avoid unnecessary builds and validation; they do not replace
-the final identity checks and atomic push. A merge during app quality checks
-still waits for those checks to finish. Active production runs are not canceled
-by newer pushes, so a deployment already publishing cannot be interrupted by
-PR-style concurrency cancellation.
+If another merge lands after the last check, Git can still reject the atomic
+push. Treat that as a failed push. Never force or rebase the built candidate.
+Once the push succeeds, newer merges cannot interrupt publishing or migrations.
 
 Failed, missing, skipped, cancelled, or timed-out candidate checks stop before
 promotion, with an error naming the run and attempt. The one exception: if every

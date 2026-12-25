@@ -321,6 +321,10 @@ if (endpoint?.endsWith("/dispatches")) {
   const input = JSON.parse(await Bun.stdin.text());
   if (input.ref !== "release-candidate/42-3" || input.inputs.base_sha !== process.env.RELEASE_BASE) process.exit(1);
   reply = JSON.parse(readFileSync(".test-bin/dispatch.json", "utf8"));
+  if (existsSync(".test-bin/advance-main")) {
+    const push = Bun.spawnSync(["git", "push", "origin", "HEAD:main"]);
+    if (push.exitCode !== 0) process.exit(1);
+  }
 } else if (endpoint?.endsWith("/attempts/2/jobs?per_page=100")) {
   reply = JSON.parse(readFileSync(".test-bin/jobs.json", "utf8"));
 } else if (/\\/runs\\/171\\/attempts\\/\\d+\\/jobs\\?per_page=100$/.test(endpoint ?? "")) {
@@ -477,13 +481,22 @@ test("publish is idempotent but only creates after a confirmed 404", () => {
   expect(call).toContain("--verify-tag");
 });
 
+test("reruns of older workflows still execute their quality step on current main", () => {
+  const dir = fixture();
+  writeFileSync(join(dir, "step.sh"), "exit 23\n");
+  expect(
+    run(dir, ["bash", "scripts/ci-current-main.sh", "step.sh"], {
+      QUALITY_REF: git(dir, "rev-parse", "HEAD"),
+    }).code,
+  ).toBe(23);
+});
+
 test("only a confirmed newer main cancels the current release run", () => {
   const { dir, env } = candidateFixture();
   const guard = ["bash", "scripts/ci-current-main.sh"];
   const cancelled = join(dir, ".test-bin/cancelled");
   expect(run(dir, guard, env).code).toBe(0);
   git(dir, "remote", "rename", "origin", "offline");
-  expect(run(dir, [...guard, "--poll"], env).code).toBe(0);
   expect(run(dir, guard, env).code).not.toBe(0);
   expect(existsSync(cancelled)).toBe(false);
   git(dir, "remote", "rename", "offline", "origin");
@@ -499,12 +512,36 @@ test("only a confirmed newer main cancels the current release run", () => {
     workflowStep("deploy.yml", "watch-main", "Cancel superseded quality runs"),
   ];
   const quality = join(dir, ".test-bin/quality.json");
-  writeFileSync(quality, JSON.stringify({ jobs: [{ conclusion: "failure" }] }));
-  expect(run(dir, watch, env).code).toBe(0);
+  expect(run(dir, watch, env).code).toBe(0); // No job list available yet.
   expect(existsSync(cancelled)).toBe(false);
+  for (const job of [
+    { conclusion: "failure" },
+    { conclusion: "timed_out" },
+    {
+      status: "in_progress",
+      steps: [{ conclusion: "failure" }, { status: "in_progress" }],
+    },
+    { name: "quality / quality", status: "completed", conclusion: "success" },
+  ]) {
+    writeFileSync(
+      quality,
+      JSON.stringify({ jobs: [{ status: "in_progress" }, job] }),
+    );
+    expect(run(dir, watch, env).code, JSON.stringify(job)).toBe(0);
+    expect(existsSync(cancelled)).toBe(false);
+  }
   writeFileSync(quality, JSON.stringify({ jobs: [{ status: "in_progress" }] }));
   const stale = run(dir, watch, env);
   expect(stale.code).not.toBe(0);
+  expect(readFileSync(cancelled, "utf8")).toBe("42");
+  rmSync(cancelled);
+  const candidate = [...guard, "--candidate", "171", "2"];
+  const jobs = join(dir, ".test-bin/jobs.json");
+  writeFileSync(jobs, JSON.stringify({ jobs: [{ conclusion: "failure" }] }));
+  expect(run(dir, candidate, env).code).toBe(0);
+  expect(existsSync(cancelled)).toBe(false);
+  writeFileSync(jobs, JSON.stringify({ jobs: [{ status: "in_progress" }] }));
+  expect(run(dir, candidate, env).code).not.toBe(0);
   expect(readFileSync(cancelled, "utf8")).toBe("42");
 });
 
@@ -847,6 +884,29 @@ test("failed or misattributed validation never promotes main or publishes the lo
     );
   }
 }, 30000);
+
+test("a completed CLI failure takes precedence over a newer main", () => {
+  const { dir, env, validation, jobs } = candidateFixture();
+  writeFileSync(join(dir, ".test-bin/advance-main"), "");
+  writeFileSync(join(dir, ".test-bin/sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    join(dir, ".test-bin/run.json"),
+    JSON.stringify({ ...validation, conclusion: "failure" }),
+  );
+  writeFileSync(
+    join(dir, ".test-bin/jobs.json"),
+    JSON.stringify({ jobs: [{ ...jobs[0], conclusion: "failure" }] }),
+  );
+  const result = promote(dir, env);
+  expect(result.code).not.toBe(0);
+  expect(result.out).toContain(
+    "::error::CLI candidate run 171 attempt 2 concluded failure",
+  );
+  expect(existsSync(join(dir, ".test-bin/cancelled"))).toBe(false);
+  expect(git(dir, "ls-remote", "origin", "refs/tags/v1.3.0")).toBe("");
+});
 
 test("a concurrent merge or conflicting tag rejects promotion without publishing either ref", () => {
   for (const conflict of ["main", "late-main", "tag"]) {

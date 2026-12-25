@@ -48,17 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BASE: ${{ needs.select.outputs.ref }}
-        run: |
-          # Polling is only an early stop. The deploy job independently
-          # verifies main even if this attempt's job list is unavailable.
-          for _ in {1..90}; do
-            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100") || break
-            if jq -e 'any(.jobs[]; .conclusion == "failure" or (.name == "quality / quality" and .status == "completed"))' <<< "$jobs" >/dev/null; then
-              break
-            fi
-            bash scripts/ci-current-main.sh --poll
-            sleep 20
-          done
+        run: bash scripts/ci-current-main.sh --watch
 
   deploy:
     needs: [select, quality, watch-main]
@@ -186,9 +176,9 @@ jobs:
           run_error=$(mktemp)
           trap 'rm -f "$run_error"' EXIT
           while (( SECONDS < deadline )); do
-            bash scripts/ci-current-main.sh
             if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" 2> "$run_error"); then
               if grep -qx 'gh: Not Found (HTTP 404)' "$run_error"; then
+                bash scripts/ci-current-main.sh
                 sleep 15
                 continue
               fi
@@ -203,11 +193,12 @@ jobs:
               echo "::error::Run $run_id is not the CLI validation dispatched for $candidate."
               exit 1
             }
+            attempt=$(jq -er '.run_attempt' <<< "$run")
             if [ "$(jq -r .status <<< "$run")" = completed ]; then
-              attempt=$(jq -er '.run_attempt' <<< "$run")
               # Right after a rerun request, the run can still report the
               # attempt it replaces.
               if [ "$attempt" = "${rerun_from:-}" ]; then
+                bash scripts/ci-current-main.sh
                 sleep 15
                 continue
               fi
@@ -227,6 +218,7 @@ jobs:
                   [.jobs[] | select(.conclusion != "success")] | length > 0 and
                   all(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0)
                 ' <<< "$jobs" > /dev/null; then
+                  bash scripts/ci-current-main.sh
                   echo "::warning::CLI candidate attempt $attempt had jobs no hosted runner acquired; rerunning run $run_id."
                   gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/rerun" > /dev/null || {
                     echo "::error::Could not rerun CLI candidate run $run_id; rerun it or start a fresh deploy."
@@ -252,6 +244,7 @@ jobs:
               }
               break
             fi
+            bash scripts/ci-current-main.sh --candidate "$run_id" "$attempt"
             sleep 15
           done
           (( SECONDS < deadline )) || { echo "::error::CLI candidate validation timed out"; exit 1; }
