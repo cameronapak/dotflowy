@@ -33,7 +33,10 @@ test("inline code folds, reveals real backticks, accepts an inside-fence edit, a
   await load(page, [
     { id: "n", parentId: null, prevSiblingId: null, text: "`snip`" },
     { id: "b", parentId: null, prevSiblingId: "n", text: "a `snip` b" },
+    { id: "tag", parentId: null, prevSiblingId: "b", text: "`a #b c`" },
   ]);
+  await expect(codeEl(page, "tag")).toHaveText("a #b c");
+  await expect(text(page, "tag").locator("[data-tag]")).toHaveCount(0);
   await expect(codeEl(page, "n")).toHaveText("snip");
   await expect(codeEl(page, "n")).toHaveAttribute("data-src", "`snip`");
   await expect(codeEl(page, "n")).toHaveAttribute("contenteditable", "false");
@@ -61,15 +64,4 @@ test("inline code folds, reveals real backticks, accepts an inside-fence edit, a
   await expect(codeEl(page, "n")).toHaveText("`snipX`");
   await text(page, "b").click();
   await expect.poll(() => text(page, "n").textContent()).toBe("snipX");
-});
-
-test("a #tag inside a code run stays code (precedence holds)", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "`a #b c`" },
-  ]);
-  // The whole `a #b c` is one code run; the #b never becomes a tag chip.
-  await expect(codeEl(page, "n")).toHaveText("a #b c");
-  await expect(text(page, "n").locator("[data-tag]")).toHaveCount(0);
 });

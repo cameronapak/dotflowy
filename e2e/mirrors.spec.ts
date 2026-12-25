@@ -347,10 +347,7 @@ test("the picker excludes the source's own subtree (cycle guard)", async ({
   ).toHaveCount(0);
 });
 
-// Slice 1d: mirror chrome -- the "appears in N places" badge, the source/instance
-// border attribute, the places jump list, and the Cmd+K dedup. Seeded directly
-// (the MIRROR_TREE from above: source A with one mirror M under P).
-test("the source and the instance both show the 'appears in N places' badge", async ({
+test("both badges count the places and let you jump between source and mirror", async ({
   page,
 }) => {
   await load(page, MIRROR_TREE);
@@ -376,17 +373,7 @@ test("the source and the instance both show the 'appears in N places' badge", as
     "data-mirror",
     "instance",
   );
-});
-
-test("clicking the badge opens the places list and jumps to the source", async ({
-  page,
-}) => {
-  await load(page, MIRROR_TREE);
-
-  await page
-    .locator('li[data-node-id="A"] > .outline-row')
-    .getByRole("button", { name: "Appears in 2 places" })
-    .click();
+  await sourceBadge.click();
 
   const dialog = page.getByRole("dialog", { name: "alpha source" });
   await expect(dialog).toBeVisible();
@@ -510,7 +497,7 @@ test("unlink keeps live content, copies owned children and leaves nested mirrors
 // the same instance node, rendered at two paths), so they're indistinguishable
 // by attribute. Document order IS the flat visible order, so nth(0) is the real
 // row under the source and nth(1) is the windowed copy under the mirror.
-test("ArrowDown from a mirror enters its windowed child, not the source's row", async ({
+test("arrow nav walks between windowed instances and back to the mirror", async ({
   page,
 }) => {
   await load(page, MIRROR_TREE);
@@ -529,16 +516,7 @@ test("ArrowDown from a mirror enters its windowed child, not the source's row", 
   const mBox = await text(page, "M").boundingBox();
   const focusedBox = await page.locator(":focus").boundingBox();
   expect(focusedBox!.y).toBeGreaterThan(mBox!.y);
-});
 
-test("arrow nav walks between windowed instances and back to the mirror", async ({
-  page,
-}) => {
-  await load(page, MIRROR_TREE);
-
-  await text(page, "M").click();
-  await page.keyboard.press("ArrowDown"); // M -> windowed a1
-  await expect(text(page, "a1").nth(1)).toBeFocused();
   await page.keyboard.press("ArrowDown"); // -> windowed a2
   await expect(text(page, "a2").nth(1)).toBeFocused();
 

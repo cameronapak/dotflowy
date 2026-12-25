@@ -229,9 +229,6 @@ test("the attempt ID is a random v4 UUID built without Number actions", () => {
     String(id.WFReplaceTextReplace),
   );
   expect(uuid).toBe("01234567-89ab-4cde-8f01-23456789abcd");
-  expect(uuid).toMatch(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
-  );
 });
 
 test("conditional blocks have distinct IDs and balanced nested boundaries", () => {
@@ -493,7 +490,6 @@ test("the flow is one nonblank gate, a JSON POST, and a receipt check", () => {
         .find((parameters) => parameters?.WFDictionaryKey === key),
       `receipt ${key}`,
     );
-    expect(consumer.WFDictionaryKey).toBe(key);
     expect(asDict(asDict(consumer.WFInput)?.Value)).toMatchObject({
       OutputName: "response",
       OutputUUID: request.UUID,
