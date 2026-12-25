@@ -20,13 +20,14 @@ import {
   buildVisibleRows,
   instanceIdForKey,
   parentKeyOf,
+  type VisibleRow,
 } from "../data/visible-order";
 import { INDENT_PX } from "./OutlineRow";
 
 /**
  * Pointer-driven drag to reorder and reparent a bullet, for mouse and touch.
  * Drives the gesture imperatively (no React state on the hot path): on each
- * pointermove it measures the rendered rows, resolves the drop to a parent +
+ * pointermove it searches the virtual rows, resolves the drop to a parent +
  * predecessor, and positions a floating pill and a drop indicator directly in
  * the DOM. The single `moveNode` call happens on release.
  *
@@ -55,39 +56,6 @@ const NEST_RESISTANCE = 0.4;
 const EDGE = 72;
 // Max auto-scroll speed (px per frame) at the very edge.
 const SCROLL_MAX = 18;
-
-interface Row {
-  // The render ADDRESS (row.key) -- the drag's identity, so a windowed source
-  // descendant inside a mirror is the exact on-screen row, not its source copy.
-  // Equals `id` for every mirror-free row, so the 99% path is
-  // unchanged. Geometry (virtualRowRect) and the refs lookup both key off this.
-  key: string;
-  // The INSTANCE (position) node id -- what `moveNode` repositions. Inside a
-  // mirror's window this is the real node (instance === content), so reordering
-  // it restructures the source and shows in every instance.
-  id: string;
-  // The CONTENT node id (`mirrorOf ?? id`). Used when this row is the drop
-  // PARENT: dropping under a mirror targets its SOURCE, so the new child windows
-  // into every instance (the field split, applied in onMove).
-  contentId: string;
-  // The RENDER parent's instance id (`instanceIdForKey(parentKeyOf(key))`), not
-  // the tree parent: inside a mirror a windowed child's render parent is the
-  // mirror instance, so the sibling/ancestor projection stays within the window.
-  // Field-split back to a content id in onMove. Equals the tree parent off-flag.
-  parentId: string | null;
-  depth: number; // relative to the zoom root: its direct children are depth 0
-  el: HTMLElement | null;
-}
-
-// A row's viewport box for hit-testing, synthesized from the virtualizer's
-// measurements (so an off-screen target still has geometry).
-interface RowRect {
-  top: number;
-  bottom: number;
-  height: number;
-  left: number;
-  right: number;
-}
 
 interface DragDeps {
   getIndex: () => TreeIndex;
@@ -145,7 +113,7 @@ interface DragState {
   holdTimer: number | null;
   gripOffset: number;
   dragging: boolean;
-  rows: Row[]; // visible rows excluding the grabbed node + its subtree
+  rows: VisibleRow[]; // visible rows excluding the grabbed node + its subtree
   indent: number;
   lastX: number;
   lastY: number;
@@ -283,19 +251,20 @@ export function useDragReorder(deps: DragDeps) {
   // after the visible predecessor (the projection already computes that once the
   // model is filtered); a node that lands hidden is disclosed by the editor's
   // onMove (the "vanish" toast).
-  const buildRows = useCallback((grabbedKey: string): Row[] => {
-    const { getIndex, getRootId, getIsHidden, getFilter, getRowEl } =
-      depsRef.current;
-    const index = getIndex();
-    const rootId = getRootId();
-    const isHidden = getIsHidden();
-    const visible = buildVisibleRows(
-      index,
-      rootId,
-      isHidden,
-      getFilter(),
-      isMirrorsEnabled(),
-    );
+  // Stream rows span several sections. Keep their drag walk scoped to the
+  // active root; ordinary outlines can reuse the editor's filtered walk.
+  const zoomRows = useRef<readonly VisibleRow[] | null>(null);
+  const buildRows = useCallback((grabbedKey: string): VisibleRow[] => {
+    const { getIndex, getRootId, getIsHidden, getFilter } = depsRef.current;
+    const visible =
+      zoomRows.current ??
+      buildVisibleRows(
+        getIndex(),
+        getRootId(),
+        getIsHidden(),
+        getFilter(),
+        isMirrorsEnabled(),
+      );
 
     // The grabbed row, then skip it + its rendered subtree (rows deeper than it,
     // up to the next row at or above its depth).
@@ -312,24 +281,8 @@ export function useDragReorder(deps: DragDeps) {
       }
     }
 
-    const rows: Row[] = [];
-    for (let i = 0; i < visible.length; i++) {
-      if (gi !== -1 && i >= gi && i < skipEnd) continue;
-      const vr = visible[i]!;
-      const parentKey = parentKeyOf(vr.key);
-      rows.push({
-        key: vr.key,
-        id: vr.id,
-        contentId: vr.contentId,
-        // Render parent: the mirror/ancestor instance the row sits under, or the
-        // node's tree parent at the top level (key === id, parentKey === null).
-        parentId: parentKey
-          ? instanceIdForKey(parentKey)
-          : (index.byId.get(vr.id)?.parentId ?? null),
-        depth: vr.depth,
-        el: getRowEl(vr.key),
-      });
-    }
+    const rows = visible.slice();
+    rows.splice(gi, skipEnd - gi);
     return rows;
   }, []);
 
@@ -342,12 +295,19 @@ export function useDragReorder(deps: DragDeps) {
     // Derive the per-level indent from two rows at different depths; fall back
     // to the CSS constant when the list is too shallow to measure.
     s.indent = INDENT_FALLBACK;
-    const a = s.rows.find((r) => r.el);
-    const b = s.rows.find((r) => r.el && r.depth !== a?.depth);
-    if (a?.el && b?.el && a.depth !== b.depth) {
-      const la = a.el.getBoundingClientRect().left;
-      const lb = b.el.getBoundingClientRect().left;
-      s.indent = Math.abs((la - lb) / (a.depth - b.depth)) || INDENT_FALLBACK;
+    let first: { depth: number; left: number } | undefined;
+    for (const row of s.rows) {
+      if (row.depth === first?.depth) continue;
+      const el = depsRef.current.getRowEl(row.key);
+      if (!el) continue;
+      const left = el.getBoundingClientRect().left;
+      if (!first) first = { depth: row.depth, left };
+      else {
+        s.indent =
+          Math.abs((left - first.left) / (row.depth - first.depth)) ||
+          INDENT_FALLBACK;
+        break;
+      }
     }
 
     // A vertical drag from either edge of the touch target should keep
@@ -476,40 +436,30 @@ export function useDragReorder(deps: DragDeps) {
     const scroller = getOutlineScroller()!;
     const viewportOffset =
       scroller.scrollTop - scroller.getBoundingClientRect().top;
-    const pairs: { row: Row; rect: RowRect }[] = [];
-    for (const r of s.rows) {
-      const vr = virtualRowRect(r.key, viewportOffset);
-      if (!vr) continue;
-      // Uniform indent: depth-0 left is the container left; deeper rows add
-      // depth * indent (OutlineRow's paddingInlineStart). project() backs
-      // baseLeft out of this exactly, so the synthesized left is self-consistent.
-      const left = (listRect?.left ?? 0) + r.depth * s.indent;
-      pairs.push({
-        row: r,
-        rect: {
-          top: vr.top,
-          bottom: vr.top + vr.height,
-          height: vr.height,
-          left,
-          right: listRect?.right ?? left + 240,
-        },
-      });
-    }
-    const rows = pairs.map((p) => p.row);
-    const rects = pairs.map((p) => p.rect);
-
-    // Gap: index of the first row whose vertical midpoint is below the pointer.
-    let gap = rows.length;
-    for (let i = 0; i < rows.length; i++) {
-      if (py < rects[i]!.top + rects[i]!.height / 2) {
-        gap = i;
-        break;
-      }
+    // Removing the grabbed subtree preserves midpoint order. Search the live
+    // measurements so wrapping and auto-scroll don't invalidate the gap.
+    const rows = s.rows;
+    const rectAt = (i: number) => virtualRowRect(rows[i]!.key, viewportOffset);
+    let gap = 0;
+    let end = rows.length;
+    let below: VisibleRow | null = null;
+    let belowTop: number | undefined;
+    while (gap < end) {
+      const mid = Math.floor((gap + end) / 2);
+      // During a sync refresh some keys can briefly lack geometry. They
+      // cannot be drop targets, just as in the predecessor walk below.
+      let i = mid;
+      let rect = rectAt(i);
+      while (!rect && ++i < end) rect = rectAt(i);
+      if (!rect) end = mid;
+      else if (py < rect.top + rect.height / 2) {
+        below = rows[i]!;
+        belowTop = rect.top;
+        end = mid;
+      } else gap = i + 1;
     }
     const above = gap > 0 ? rows[gap - 1]! : null;
-    const aboveRect = gap > 0 ? rects[gap - 1]! : null;
-    const below = gap < rows.length ? rows[gap]! : null;
-    const belowRect = gap < rows.length ? rects[gap]! : null;
+    const aboveRect = above ? rectAt(gap - 1) : null;
 
     // Legal depth range at this gap: as deep as a child of the row above, as
     // shallow as the row below (or top-level). 0 = direct child of the zoom
@@ -517,10 +467,7 @@ export function useDragReorder(deps: DragDeps) {
     const maxDepth = above ? above.depth + 1 : 0;
     const minDepth = below ? below.depth : 0;
 
-    // Base x of depth 0, backed out from a known row, then depth from pointer x.
-    const ref = above ?? below;
-    const refRect = aboveRect ?? belowRect;
-    const baseLeft = ref && refRect ? refRect.left - ref.depth * s.indent : 0;
+    const baseLeft = above || below ? (listRect?.left ?? 0) : 0;
     // Subtract NEST_RESISTANCE so gaining depth needs deliberate rightward
     // travel; shedding depth (moving left) stays easy.
     const desired = Math.round(
@@ -528,34 +475,25 @@ export function useDragReorder(deps: DragDeps) {
     );
     const depth = Math.max(minDepth, Math.min(maxDepth, desired));
 
-    // Parent + predecessor for `depth` at this gap.
-    let parentId: string | null;
-    if (depth === 0 || !above) {
-      parentId = depsRef.current.getRootId();
-    } else if (depth === above.depth + 1) {
-      parentId = above.id; // become the row above's (last/only) child
-    } else if (depth === above.depth) {
-      parentId = above.parentId; // sibling of the row above
-    } else {
-      // Shallower than the row above: adopt the nearest ancestor at this depth.
-      let found: string | null = depsRef.current.getRootId();
-      for (let i = gap - 1; i >= 0; i--) {
-        if (rows[i]!.depth === depth) {
-          found = rows[i]!.parentId;
-          break;
-        }
-        if (rows[i]!.depth < depth) break;
-      }
-      parentId = found;
-    }
-
-    // Predecessor: nearest row above the gap at exactly `depth` under `parentId`.
-    // Stop if we drop below `depth` first — then we're the first child (null).
+    // Nest under the row above, or inherit the nearest sibling's parent.
+    // At depth zero the zoom root owns the gap, even inside a mirror.
+    let parentId = depsRef.current.getRootId();
     let afterSiblingId: string | null = null;
-    for (let i = gap - 1; i >= 0; i--) {
-      if (rows[i]!.depth < depth) break;
-      if (rows[i]!.depth === depth && rows[i]!.parentId === parentId) {
-        afterSiblingId = rows[i]!.id;
+    if (above && depth === above.depth + 1) {
+      parentId = above.id;
+    } else {
+      for (let i = gap - 1; i >= 0; i--) {
+        const row = rows[i]!;
+        if (row.depth > depth || (row !== above && !rectAt(i))) continue;
+        if (row.depth < depth) break;
+        // A windowed child's render parent is its mirror instance.
+        const parentKey = parentKeyOf(row.key);
+        const parent = parentKey
+          ? instanceIdForKey(parentKey)
+          : (depsRef.current.getIndex().byId.get(row.id)?.parentId ?? null);
+        if (depth === 0 && parent !== parentId) continue;
+        parentId = parent;
+        afterSiblingId = row.id;
         break;
       }
     }
@@ -565,10 +503,8 @@ export function useDragReorder(deps: DragDeps) {
     // Indicator: a line at the gap, indented to the target depth. listEl/listRect
     // were resolved above (shared with the geometry source).
     const y = aboveRect
-      ? aboveRect.bottom
-      : belowRect
-        ? belowRect.top
-        : (listRect?.top ?? py);
+      ? aboveRect.top + aboveRect.height
+      : (belowTop ?? listRect?.top ?? py);
     const left = baseLeft + depth * s.indent;
     const right = listRect?.right ?? left + 240;
     if (s.indicator) {
@@ -579,7 +515,11 @@ export function useDragReorder(deps: DragDeps) {
   }, []);
 
   const refreshDragRows = useCallback(
-    (rowIndex: ReadonlyMap<string, number>) => {
+    (
+      rowIndex: ReadonlyMap<string, number>,
+      rows: readonly VisibleRow[] | null,
+    ) => {
+      zoomRows.current = rows;
       const s = state.current;
       if (!s) return;
       if (!rowIndex.has(s.id)) {

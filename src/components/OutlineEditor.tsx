@@ -1367,8 +1367,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   }, [rowIndex]);
   // Read the new virtual positions and filter together, after useSyncViewFilter.
   useEffect(() => {
-    refreshDragRows(rowIndex);
-  }, [rowIndex, refreshDragRows]);
+    refreshDragRows(rowIndex, stream ? null : zoomRows);
+  }, [rowIndex, refreshDragRows, stream, zoomRows]);
   // useLayoutEffect (not useEffect): the post-navigation focus/flash effects in
   // useZoomNavigation and FocusPass are passive and read this bridge via
   // scrollRowIntoView. The editor remounts per zoom view, so on a cross-zoom
