@@ -85,9 +85,21 @@ if (shards.length === 0 || shards.some((shard, i) => shard !== i + 1)) {
   process.exit(1);
 }
 const shardOf = new Map<string, number>();
-const listed = await Promise.all(
-  (await shardFiles(shards.length)).map((files) => list(CHROMIUM, files)),
+const chromium = [...laneOf].filter(([, lane]) => lane === CHROMIUM);
+const groups = shardFiles(
+  shards.length,
+  chromium.map(([test]) => test),
 );
+// Each listing starts a separate Playwright process. Bound peak memory even
+// when the workflow adds shards, but still exercise every real file filter.
+const batchSize = 4;
+const listed: string[][] = [];
+for (let i = 0; i < groups.length; i += batchSize) {
+  const batch = groups.slice(i, i + batchSize);
+  listed.push(
+    ...(await Promise.all(batch.map((files) => list(CHROMIUM, files)))),
+  );
+}
 for (const [index, tests] of listed.entries()) {
   for (const test of tests) {
     const earlier = shardOf.get(test);
@@ -97,7 +109,6 @@ for (const [index, tests] of listed.entries()) {
     shardOf.set(test, index + 1);
   }
 }
-const chromium = [...laneOf].filter(([, lane]) => lane === CHROMIUM);
 for (const [test] of chromium) {
   if (!shardOf.has(test)) problems.push(`in no Chromium shard: ${test}`);
 }
