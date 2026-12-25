@@ -65,12 +65,9 @@ const Timings = Schema.Record(Schema.String, Schema.Number);
  * `--list` prints one `[chromium] › file:line:column › title` row per test. The
  * JSON reporter is not used: CI points it at a file, and stdout stays empty.
  */
-async function chromiumFiles(): Promise<string[]> {
-  const output = await $`bun run --silent test:e2e:app:chromium --list`
-    .cwd(ROOT)
-    .text();
+function chromiumFiles(lines: readonly string[]): string[] {
   const files = new Set<string>();
-  for (const line of output.split("\n")) {
+  for (const line of lines) {
     const file = /^\[chromium\] › (.+?):\d+:\d+ › /.exec(line.trim())?.[1];
     if (file) files.add(file);
   }
@@ -89,8 +86,11 @@ function readTimings(): Record<string, number> {
  * Playwright runs the whole project when it gets no file arguments, so an
  * empty shard is an error.
  */
-export async function shardFiles(total: number): Promise<string[][]> {
-  const shards = assignShards(await chromiumFiles(), readTimings(), total);
+export function shardFiles(
+  total: number,
+  lines: readonly string[],
+): string[][] {
+  const shards = assignShards(chromiumFiles(lines), readTimings(), total);
   const empty = shards.findIndex((files) => files.length === 0);
   if (empty !== -1) {
     throw new Error(`Shard ${empty + 1} of ${total} has no spec files`);
@@ -156,7 +156,10 @@ if (import.meta.main) {
   if (command === "files" && args.length === 2) {
     const shard = Number(args[0]);
     const total = Number(args[1]);
-    const shards = await shardFiles(total);
+    const output = await $`bun run --silent test:e2e:app:chromium --list`
+      .cwd(ROOT)
+      .text();
+    const shards = shardFiles(total, output.split("\n"));
     const files = shards[shard - 1];
     if (!Number.isInteger(shard) || !files) {
       throw new Error(`Shard must be between 1 and ${total}, not ${args[0]}`);
