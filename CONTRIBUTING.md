@@ -448,7 +448,9 @@ prevent port collisions, not resource contention.
 
 - During iteration, run the affected files before the full gate:
   `bun scripts/heavy-lane.ts bun test ./src/data/tree.test.ts` or
-  `bun run test:e2e:app e2e/keyboard-nav.spec.ts`.
+  `bun run test:e2e:app e2e/keyboard-nav.spec.ts e2e/typing-suggestions-webkit.spec.ts`.
+  Each default app invocation builds a fresh bundle. Group specs that need the
+  same revision and flags, even across browsers. Keep before/after runs separate.
 - Keep the one-worker browser default. Each extra worker adds a test process
   and a browser process tree alongside the shared app server. The real-Worker
   suite already uses one worker, and `test:e2e` runs the two suites in sequence.

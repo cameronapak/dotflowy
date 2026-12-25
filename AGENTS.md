@@ -45,6 +45,7 @@ Use the matching local skills together when a change crosses boundaries. If a sk
 
 ## Verification
 
+- In an Orb, pass compatible app specs to one `bun run test:e2e:app` command so they share a build. See the [Orb test budget](./CONTRIBUTING.md#test-within-a-medium-orbs-budget).
 - Reproducing failures or writing, reviewing or pruning tests: [test-behaviour](./.agents/skills/test-behaviour/SKILL.md) and [testing rules](./CONTRIBUTING.md#testing). **A perf guard asserts a countable invariant.**
 - Test a user-visible failure no cheaper check catches, especially auth, destructive writes, retries, resolution and external formats. Extend an existing case first. Cover each behavior at the lowest layer that can reproduce it. For bug fixes, watch the regression test fail without the fix.
 - Effect code: load [effect](./.agents/skills/effect/SKILL.md) and read `$(bun run effect:src)/AGENTS.md` before editing. Use Effect for effectful work, including unstable APIs when they fit. **The typed-error channel is the error model.** Run [effect:review before and after](./CONTRIBUTING.md#focused-effect-feedback), then `bun run check:effect`.
