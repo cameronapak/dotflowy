@@ -415,17 +415,40 @@ export function planRemoveSubtrees(
 }
 
 /**
- * Re-derive one parent's ordered child ids from the live `byId`: map ids ->
- * nodes, run the canonical sibling-chain order, map back to ids. Used by the
- * incremental tree-store to re-sort a parent whose membership or sibling order
- * changed (insert / reparent / reorder) — the only paths that touch the id
- * arrays. A 0/1-length list is already ordered.
+ * Reorder the incremental store's unique child ids. A move leaves most
+ * neighbors intact, so index contiguous runs rather than allocating a bucket
+ * for every sibling. Only accept a complete chain from the head. During a
+ * multi-write edit, fans and dangling pointers need the usual orphan rules.
  */
 export function orderChildIds(
   byId: Map<string, Node>,
   ids: string[],
 ): string[] {
   if (ids.length <= 1) return ids;
+  const runs = new Map<string | null, { start: number; end: number }>();
+  for (let start = 0; start < ids.length;) {
+    const prev = byId.get(ids[start]!)?.prevSiblingId;
+    if (prev === undefined || runs.has(prev)) break;
+    let end = start + 1;
+    while (
+      end < ids.length &&
+      byId.get(ids[end]!)?.prevSiblingId === ids[end - 1]
+    )
+      end++;
+    runs.set(prev, { start, end });
+    start = end;
+  }
+  const ordered: string[] = [];
+  let cursor: string | null = null;
+  while (runs.size) {
+    const run = runs.get(cursor);
+    if (!run) break;
+    runs.delete(cursor);
+    for (let i = run.start; i < run.end; i++) ordered.push(ids[i]!);
+    cursor = ids[run.end - 1]!;
+  }
+  if (ordered.length === ids.length) return ordered;
+
   const nodes: Node[] = [];
   for (const id of ids) {
     const node = byId.get(id);

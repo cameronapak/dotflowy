@@ -27,7 +27,7 @@ import {
 import { notifySaveFailed } from "../data/save-failure";
 import { runStructuralTracked, runStructuralSliced } from "../data/structural";
 import { buildTreeIndex, createNode, now, type TreeIndex } from "../data/tree";
-import { getTreeIndex } from "../data/tree-store";
+import { batchTreeChanges, getTreeIndex } from "../data/tree-store";
 import {
   getViewFilter,
   getViewIsHidden,
@@ -196,9 +196,11 @@ export function pasteMarkdownTree(args: MarkdownPasteArgs): boolean {
     // destructive; a paste is additive and one Cmd+Z away.
     try {
       const { persisted } = runStructuralTracked(() => {
-        writeAnchor();
-        writeInserts(0, plan.inserts.length);
-        writeRepoints();
+        batchTreeChanges(() => {
+          writeAnchor();
+          writeInserts(0, plan.inserts.length);
+          writeRepoints();
+        });
       });
       void persisted.then(notify, notifySaveFailed);
     } catch (err) {

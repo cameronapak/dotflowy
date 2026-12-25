@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { chainDisagreements, orderSiblings } from "./sibling-chain";
-import { createNode } from "./tree";
+import { createNode, orderChildIds } from "./tree";
 
 type Link = [id: string, prev: string | null];
 const nodes = (links: Link[]) =>
@@ -53,7 +53,10 @@ test.each<[string, Link[], string[]]>([
     ["a", "b", "n1", "n2", "c", "d"],
   ],
 ])("orderSiblings: %s", (_name, links, expected) => {
-  expect(orderSiblings(nodes(links)).map((n) => n.id)).toEqual(expected);
+  const rows = nodes(links);
+  expect(orderSiblings(rows).map((n) => n.id)).toEqual(expected);
+  const byId = new Map(rows.map((node) => [node.id, node]));
+  expect(orderChildIds(byId, [...byId.keys()])).toEqual(expected);
 });
 
 test.each<[string, Link[]]>([

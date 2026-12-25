@@ -90,6 +90,23 @@ function notify() {
   for (const l of listeners) l();
 }
 
+let pendingChanges: ChangeMessage<Node>[] | null = null;
+
+/** Only for synchronous writes that don't read the tree between operations.
+ * The collection stays live; publish one settled sibling chain before returning.
+ * Never hold changes across a persistence wait or a yielding restore slice. */
+export function batchTreeChanges(write: () => void) {
+  if (pendingChanges) return write();
+  const changes: ChangeMessage<Node>[] = [];
+  pendingChanges = changes;
+  try {
+    write();
+  } finally {
+    pendingChanges = null;
+    if (changes.length) applyChanges(changes);
+  }
+}
+
 /**
  * Apply a batch of collection changes to the shared index IN PLACE, rather than
  * rebuilding it from scratch. This is the Phase A scaling win (PRD
@@ -250,8 +267,11 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
   // reactivity flows through `useNode` (node-object identity), not Map identity,
   // and whole-collection readers are inert while a bullet is being edited.
   const structural = dirty.size > 0;
+  // Every direct lock covers at least its source. With no effective locks,
+  // only an incoming lock can start a locked subtree.
   const lockedContentIds =
-    structural || mirrorsChanged || locksChanged
+    locksChanged ||
+    ((structural || mirrorsChanged) && index.lockedContentIds.size > 0)
       ? computeLockedContentIds(index)
       : index.lockedContentIds;
   index = {
@@ -407,9 +427,13 @@ function removeTagOccurrence(tag: string) {
 function ensureStarted() {
   if (started || !hasWindow()) return;
   started = true;
-  nodesCollection.subscribeChanges((changes) => applyChanges(changes), {
-    includeInitialState: true,
-  });
+  nodesCollection.subscribeChanges(
+    (changes) => {
+      if (!pendingChanges) return applyChanges(changes);
+      for (const change of changes) pendingChanges.push(change);
+    },
+    { includeInitialState: true },
+  );
 }
 
 /**

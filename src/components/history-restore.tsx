@@ -39,7 +39,7 @@ import {
 } from "../data/save-failure";
 import { getSelectionState, selectSingle } from "../data/selection-state";
 import { runStructuralTracked, runStructuralSliced } from "../data/structural";
-import { getTreeIndex } from "../data/tree-store";
+import { batchTreeChanges, getTreeIndex } from "../data/tree-store";
 import { getViewRootId } from "../data/view-state";
 import { virtualRowRect } from "../data/virtual-nav";
 import {
@@ -258,7 +258,9 @@ const applyHistoryE = Effect.fn("History.restore")((
         () =>
           runStructuralTracked(() => {
             if (!toastGuard && plan?.focusId) setPendingFocus(plan.focusId);
-            for (const slice of plan!.slices) slice();
+            batchTreeChanges(() => {
+              for (const slice of plan!.slices) slice();
+            });
           }, expectedSeq).persisted,
       );
     } else {
