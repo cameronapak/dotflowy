@@ -7,7 +7,7 @@ set -euo pipefail
 # https://github.com/actions/runner-images/issues/14823
 sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
 
-# Playwright runs its own sudo apt-get update. Keep both updates on Ubuntu
+# Playwright runs its own sudo apt-get update. Keep updates on Ubuntu
 # sources only, so an unrelated feed (e.g. packages.microsoft.com) can't
 # block browser setup. This config lasts for the disposable runner's job.
 sudo mkdir -p /etc/apt/playwright.sources.d
@@ -19,7 +19,13 @@ Dir::Etc::sourcelist "-";
 Dir::Etc::sourceparts "playwright.sources.d";
 EOF
 
-# Some runners come up with no Ubuntu index, leaving fonts-unifont unavailable.
+# With an Ubuntu index, leave the refresh to Playwright's --with-deps.
+# On a cold runner, try the configured mirror before adding a fallback.
+origins=$(apt-get indextargets --format '$(ORIGIN)')
+if grep -qx Ubuntu <<< "$origins"; then
+  exit 0
+fi
+
 sudo apt-get update
 origins=$(apt-get indextargets --format '$(ORIGIN)')
 if ! grep -qx Ubuntu <<< "$origins"; then
@@ -28,5 +34,4 @@ if ! grep -qx Ubuntu <<< "$origins"; then
   printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
     "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" |
     sudo tee /etc/apt/playwright.sources.d/ubuntu-fallback.sources > /dev/null
-  sudo apt-get update
 fi
