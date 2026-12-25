@@ -1,108 +1,106 @@
-import {
-  ArrowDown01Icon,
-  ArrowDown02Icon,
-  ArrowDownDoubleIcon,
-  ArrowExpandIcon,
-  ArrowLeft01Icon,
-  ArrowLeft02Icon,
-  ArrowRight01Icon,
-  ArrowShrinkIcon,
-  ArrowTurnBackwardIcon,
-  ArrowTurnForwardIcon,
-  ArrowUp01Icon,
-  ArrowUp02Icon,
-  Attachment01Icon,
-  ArrowUpDoubleIcon,
-  AudioWave01Icon,
-  BookOpen01Icon,
-  Bookmark01Icon,
-  BotIcon as Bot,
-  BubbleChatNotificationIcon,
-  Calendar03Icon,
-  CalendarAdd01Icon,
-  CalendarArrowDownIcon as CalendarArrowDown,
-  Cancel01Icon,
-  CancelCircleIcon,
-  CheckListIcon,
-  CheckmarkCircle01Icon,
-  CheckmarkSquare01Icon,
-  CircleIcon as Circle,
-  Clock01Icon,
-  CloudLittleRainIcon,
-  CloudOffIcon as CloudOff,
-  Copy01Icon,
-  CopyPlusIcon as CopyPlus,
-  CornerDownLeftIcon,
-  CornerUpRightIcon,
-  Delete02Icon,
-  Download01Icon,
-  File01Icon,
-  FileUploadIcon as FileUpload,
-  Image01Icon,
-  FilterIcon as Filter,
-  FocusIcon as Focus,
-  GitForkIcon as GitFork,
-  GlobeIcon as Globe,
-  HighlighterIcon as Highlighter,
-  Home01Icon,
-  InformationCircleIcon,
-  Key01Icon,
-  LeftToRightListBulletIcon,
-  LeftToRightListNumberIcon,
-  Link01Icon,
-  LinkSquare02Icon,
-  ListIndentDecreaseIcon,
-  ListIndentIncreaseIcon,
-  Loading03Icon,
-  LockKeyholeIcon,
-  LockKeyholeOpenIcon,
-  Logout01Icon,
-  MaximizeIcon as Maximize,
-  ModernTvIcon,
-  Moon02Icon,
-  MoreHorizontalIcon,
-  Move01Icon,
-  PaletteIcon as Palette,
-  PauseIcon as Pause,
-  PencilEdit02Icon,
-  PictureInPictureOnIcon,
-  PinIcon as Pin,
-  PlayIcon as Play,
-  Plug01Icon,
-  MinusSignIcon,
-  PlusSignIcon,
-  PuzzleIcon as Puzzle,
-  RefreshIcon as Refresh,
-  Search01Icon,
-  Settings01Icon,
-  Shield01Icon,
-  ShieldCheckIcon as ShieldCheck,
-  SlidersHorizontalIcon,
-  SmartPhone01Icon,
-  SourceCodeSquareIcon,
-  SparklesIcon as Sparkles,
-  SquareSlashIcon as SquareSlash,
-  StopWatchIcon,
-  Sun03Icon,
-  Tag01Icon,
-  TerminalIcon as Terminal,
-  TextAlignLeftIcon,
-  TextBoldIcon,
-  TextFontIcon,
-  TextIcon as Text,
-  TextItalicIcon,
-  TextQuoteIcon as TextQuote,
-  TextStrikethroughIcon,
-  TextUnderlineIcon,
-  Tick02Icon,
-  TriangleAlertIcon as TriangleAlert,
-  Unlink01Icon,
-  UnavailableIcon,
-  UserIcon as User,
-  ViewOffSlashIcon,
-  VolumeHighIcon,
-  VolumeOffIcon as VolumeOff,
-} from "@hugeicons/core-free-icons";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowDown02Icon from "@hugeicons/core-free-icons/ArrowDown02Icon";
+import ArrowDownDoubleIcon from "@hugeicons/core-free-icons/ArrowDownDoubleIcon";
+import ArrowExpandIcon from "@hugeicons/core-free-icons/ArrowExpandIcon";
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+import ArrowLeft02Icon from "@hugeicons/core-free-icons/ArrowLeft02Icon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import ArrowShrinkIcon from "@hugeicons/core-free-icons/ArrowShrinkIcon";
+import ArrowTurnBackwardIcon from "@hugeicons/core-free-icons/ArrowTurnBackwardIcon";
+import ArrowTurnForwardIcon from "@hugeicons/core-free-icons/ArrowTurnForwardIcon";
+import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import ArrowUp02Icon from "@hugeicons/core-free-icons/ArrowUp02Icon";
+import ArrowUpDoubleIcon from "@hugeicons/core-free-icons/ArrowUpDoubleIcon";
+import Attachment01Icon from "@hugeicons/core-free-icons/Attachment01Icon";
+import AudioWave01Icon from "@hugeicons/core-free-icons/AudioWave01Icon";
+import Bookmark01Icon from "@hugeicons/core-free-icons/Bookmark01Icon";
+import BookOpen01Icon from "@hugeicons/core-free-icons/BookOpen01Icon";
+import Bot from "@hugeicons/core-free-icons/BotIcon";
+import BubbleChatNotificationIcon from "@hugeicons/core-free-icons/BubbleChatNotificationIcon";
+import Calendar03Icon from "@hugeicons/core-free-icons/Calendar03Icon";
+import CalendarAdd01Icon from "@hugeicons/core-free-icons/CalendarAdd01Icon";
+import CalendarArrowDown from "@hugeicons/core-free-icons/CalendarArrowDownIcon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import CancelCircleIcon from "@hugeicons/core-free-icons/CancelCircleIcon";
+import CheckListIcon from "@hugeicons/core-free-icons/CheckListIcon";
+import CheckmarkCircle01Icon from "@hugeicons/core-free-icons/CheckmarkCircle01Icon";
+import CheckmarkSquare01Icon from "@hugeicons/core-free-icons/CheckmarkSquare01Icon";
+import Circle from "@hugeicons/core-free-icons/CircleIcon";
+import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
+import CloudLittleRainIcon from "@hugeicons/core-free-icons/CloudLittleRainIcon";
+import CloudOff from "@hugeicons/core-free-icons/CloudOffIcon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import CopyPlus from "@hugeicons/core-free-icons/CopyPlusIcon";
+import CornerDownLeftIcon from "@hugeicons/core-free-icons/CornerDownLeftIcon";
+import CornerUpRightIcon from "@hugeicons/core-free-icons/CornerUpRightIcon";
+import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
+import Download01Icon from "@hugeicons/core-free-icons/Download01Icon";
+import File01Icon from "@hugeicons/core-free-icons/File01Icon";
+import FileUpload from "@hugeicons/core-free-icons/FileUploadIcon";
+import Filter from "@hugeicons/core-free-icons/FilterIcon";
+import Focus from "@hugeicons/core-free-icons/FocusIcon";
+import GitFork from "@hugeicons/core-free-icons/GitForkIcon";
+import Globe from "@hugeicons/core-free-icons/GlobeIcon";
+import Highlighter from "@hugeicons/core-free-icons/HighlighterIcon";
+import Home01Icon from "@hugeicons/core-free-icons/Home01Icon";
+import Image01Icon from "@hugeicons/core-free-icons/Image01Icon";
+import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
+import Key01Icon from "@hugeicons/core-free-icons/Key01Icon";
+import LeftToRightListBulletIcon from "@hugeicons/core-free-icons/LeftToRightListBulletIcon";
+import LeftToRightListNumberIcon from "@hugeicons/core-free-icons/LeftToRightListNumberIcon";
+import Link01Icon from "@hugeicons/core-free-icons/Link01Icon";
+import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
+import ListIndentDecreaseIcon from "@hugeicons/core-free-icons/ListIndentDecreaseIcon";
+import ListIndentIncreaseIcon from "@hugeicons/core-free-icons/ListIndentIncreaseIcon";
+import Loading03Icon from "@hugeicons/core-free-icons/Loading03Icon";
+import LockKeyholeIcon from "@hugeicons/core-free-icons/LockKeyholeIcon";
+import LockKeyholeOpenIcon from "@hugeicons/core-free-icons/LockKeyholeOpenIcon";
+import Logout01Icon from "@hugeicons/core-free-icons/Logout01Icon";
+import Maximize from "@hugeicons/core-free-icons/Maximize01Icon";
+import MinusSignIcon from "@hugeicons/core-free-icons/MinusSignIcon";
+import ModernTvIcon from "@hugeicons/core-free-icons/ModernTvIcon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
+import Move01Icon from "@hugeicons/core-free-icons/Move01Icon";
+import Palette from "@hugeicons/core-free-icons/PaletteIcon";
+import Pause from "@hugeicons/core-free-icons/PauseIcon";
+import PencilEdit02Icon from "@hugeicons/core-free-icons/PencilEdit02Icon";
+import PictureInPictureOnIcon from "@hugeicons/core-free-icons/PictureInPictureOnIcon";
+import Pin from "@hugeicons/core-free-icons/PinIcon";
+import Play from "@hugeicons/core-free-icons/PlayIcon";
+import Plug01Icon from "@hugeicons/core-free-icons/Plug01Icon";
+import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
+import Puzzle from "@hugeicons/core-free-icons/PuzzleIcon";
+import Refresh from "@hugeicons/core-free-icons/RefreshIcon";
+import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
+import Settings01Icon from "@hugeicons/core-free-icons/Settings01Icon";
+import Shield01Icon from "@hugeicons/core-free-icons/Shield01Icon";
+import ShieldCheck from "@hugeicons/core-free-icons/ShieldCheckIcon";
+import SlidersHorizontalIcon from "@hugeicons/core-free-icons/SlidersHorizontalIcon";
+import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
+import SourceCodeSquareIcon from "@hugeicons/core-free-icons/SourceCodeSquareIcon";
+import Sparkles from "@hugeicons/core-free-icons/SparklesIcon";
+import SquareSlash from "@hugeicons/core-free-icons/SquareSlashIcon";
+import StopWatchIcon from "@hugeicons/core-free-icons/StopWatchIcon";
+import Sun03Icon from "@hugeicons/core-free-icons/Sun03Icon";
+import Tag01Icon from "@hugeicons/core-free-icons/Tag01Icon";
+import Terminal from "@hugeicons/core-free-icons/TerminalIcon";
+import TextAlignLeftIcon from "@hugeicons/core-free-icons/TextAlignLeftIcon";
+import TextBoldIcon from "@hugeicons/core-free-icons/TextBoldIcon";
+import TextFontIcon from "@hugeicons/core-free-icons/TextFontIcon";
+import Text from "@hugeicons/core-free-icons/TextIcon";
+import TextItalicIcon from "@hugeicons/core-free-icons/TextItalicIcon";
+import TextQuote from "@hugeicons/core-free-icons/TextQuoteIcon";
+import TextStrikethroughIcon from "@hugeicons/core-free-icons/TextStrikethroughIcon";
+import TextUnderlineIcon from "@hugeicons/core-free-icons/TextUnderlineIcon";
+import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
+import TriangleAlert from "@hugeicons/core-free-icons/TriangleAlertIcon";
+import UnavailableIcon from "@hugeicons/core-free-icons/UnavailableIcon";
+import Unlink01Icon from "@hugeicons/core-free-icons/Unlink01Icon";
+import User from "@hugeicons/core-free-icons/UserIcon";
+import ViewOffSlashIcon from "@hugeicons/core-free-icons/ViewOffSlashIcon";
+import VolumeHighIcon from "@hugeicons/core-free-icons/VolumeHighIcon";
+import VolumeOff from "@hugeicons/core-free-icons/VolumeOffIcon";
 import {
   HugeiconsIcon,
   type HugeiconsProps,
