@@ -22,6 +22,7 @@ import type { ChangeOp } from "./wire-schema";
 
 import { isValidDateKey } from "./date-links";
 import { emphasisAt } from "./emphasis";
+import { countForest } from "./forest";
 import { buildHighlightRun, type HighlightColor } from "./highlight";
 import {
   decodeLinkLabel,
@@ -655,17 +656,6 @@ function plainNode(text: string): OpmlImportNode {
     mirrorOfOpmlId: null,
     children: [],
   };
-}
-
-function countForest(forest: readonly OpmlImportNode[]): number {
-  let n = 0;
-  const stack = [...forest];
-  while (stack.length) {
-    const node = stack.pop()!;
-    n++;
-    for (const child of node.children) stack.push(child);
-  }
-  return n;
 }
 
 function mapDocument(source: string): OpmlImportResult {

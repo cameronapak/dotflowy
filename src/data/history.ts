@@ -415,76 +415,53 @@ function planRestore(
   };
 }
 
-/**
- * Plan a restore of the most recent undo point. Before handing out the plan we
- * push the live state onto the redo stack (tagged with the currently-focused
- * node) so redo can return to it. Returns null if there was nothing to undo.
- */
+/** Save the live state on the opposite stack before planning the restore. */
+function moveHistory(
+  source: Entry[],
+  destination: Entry[],
+  index: TreeIndex,
+  focusId: string | null,
+  scope?: string,
+): RestorePlan | null {
+  if (scope !== undefined && source.at(-1)?.scope !== scope) return null;
+  const entry = source.pop();
+  if (!entry) return null;
+
+  const atEpoch = epoch;
+  destination.push({
+    token: Symbol(),
+    nodes: snapshot(index),
+    focusId,
+    tag: null,
+    label: entry.label,
+    scope: entry.scope,
+    location: readLocation?.(focusId) ?? null,
+  });
+  const overflow =
+    destination.length > MAX_ENTRIES ? destination.shift() : undefined;
+  notify();
+
+  return planRestore(index, entry, () => {
+    if (epoch !== atEpoch) return;
+    destination.pop();
+    if (overflow) destination.unshift(overflow);
+    source.push(entry);
+    notify();
+  });
+}
+
 export function undo(
   index: TreeIndex,
   focusId: string | null = null,
   scope?: string,
 ): RestorePlan | null {
-  if (scope !== undefined && undoStack.at(-1)?.scope !== scope) return null;
-  const entry = undoStack.pop();
-  if (!entry) return null;
-
-  const atEpoch = epoch;
-  redoStack.push({
-    token: Symbol(),
-    nodes: snapshot(index),
-    focusId,
-    tag: null,
-    label: entry.label,
-    scope: entry.scope,
-    location: readLocation?.(focusId) ?? null,
-  });
-  const overflow =
-    redoStack.length > MAX_ENTRIES ? redoStack.shift() : undefined;
-  notify();
-
-  return planRestore(index, entry, () => {
-    if (epoch !== atEpoch) return;
-    redoStack.pop();
-    if (overflow) redoStack.unshift(overflow);
-    undoStack.push(entry);
-    notify();
-  });
+  return moveHistory(undoStack, redoStack, index, focusId, scope);
 }
 
-/**
- * Plan a re-apply of the most recently undone action. The mirror of `undo`:
- * push the current (pre-redo) state back onto the undo stack, then plan the
- * restore of the redo snapshot. Returns null if there was nothing to redo.
- */
 export function redo(
   index: TreeIndex,
   focusId: string | null = null,
   scope?: string,
 ): RestorePlan | null {
-  if (scope !== undefined && redoStack.at(-1)?.scope !== scope) return null;
-  const entry = redoStack.pop();
-  if (!entry) return null;
-
-  const atEpoch = epoch;
-  undoStack.push({
-    token: Symbol(),
-    nodes: snapshot(index),
-    focusId,
-    tag: null,
-    label: entry.label,
-    scope: entry.scope,
-    location: readLocation?.(focusId) ?? null,
-  });
-  const overflow =
-    undoStack.length > MAX_ENTRIES ? undoStack.shift() : undefined;
-  notify();
-
-  return planRestore(index, entry, () => {
-    if (epoch !== atEpoch) return;
-    undoStack.pop();
-    if (overflow) undoStack.unshift(overflow);
-    redoStack.push(entry);
-    notify();
-  });
+  return moveHistory(redoStack, undoStack, index, focusId, scope);
 }

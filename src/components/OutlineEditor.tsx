@@ -550,31 +550,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // SAFETY: delegated handler bound to the content element, so target is an element
     dispatchContextMenu(e.target as HTMLElement, pluginCtx(), e);
   };
-  const onContentPointerDown = (e: ReactPointerEvent) => {
+  const dispatchContentPointer = (
+    dispatch: typeof dispatchPointerDown,
+    e: ReactPointerEvent,
+  ) => {
     // SAFETY: delegated handler bound to the content element, so target is an element
-    dispatchPointerDown(e.target as HTMLElement, pluginCtx(), {
-      preventDefault: () => e.preventDefault(),
-      stopPropagation: () => e.stopPropagation(),
-      clientX: e.clientX,
-      clientY: e.clientY,
-      pointerType: e.pointerType,
-      source: "pointer",
-    });
-  };
-  const onContentPointerUp = (e: ReactPointerEvent) => {
-    // SAFETY: delegated handler bound to the content element, so target is an element
-    dispatchPointerUp(e.target as HTMLElement, pluginCtx(), {
-      preventDefault: () => e.preventDefault(),
-      stopPropagation: () => e.stopPropagation(),
-      clientX: e.clientX,
-      clientY: e.clientY,
-      pointerType: e.pointerType,
-      source: "pointer",
-    });
-  };
-  const onContentPointerCancel = (e: ReactPointerEvent) => {
-    // SAFETY: delegated handler bound to the content element, so target is an element
-    dispatchPointerCancel(e.target as HTMLElement, pluginCtx(), {
+    dispatch(e.target as HTMLElement, pluginCtx(), {
       preventDefault: () => e.preventDefault(),
       stopPropagation: () => e.stopPropagation(),
       clientX: e.clientX,
@@ -2311,11 +2292,13 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           }
           onMouseDown={onContentMouseDown}
           onPointerDown={(e) => {
-            onContentPointerDown(e);
+            dispatchContentPointer(dispatchPointerDown, e);
             onRowSwipePointerDown(e);
           }}
-          onPointerUp={onContentPointerUp}
-          onPointerCancel={onContentPointerCancel}
+          onPointerUp={(e) => dispatchContentPointer(dispatchPointerUp, e)}
+          onPointerCancel={(e) =>
+            dispatchContentPointer(dispatchPointerCancel, e)
+          }
           onClick={onContentClick}
           onKeyDown={onContentKeyDown}
           onContextMenu={onContentContextMenu}
@@ -2716,9 +2699,9 @@ function useOutlineFocus(): OutlineFocus {
 function FocusPass({
   ready,
   refs,
-  pendingFocus,
-  pendingFocusAtStart,
-  pendingFlash,
+  pendingFocus: pendingFocusRef,
+  pendingFocusAtStart: pendingFocusAtStartRef,
+  pendingFlash: pendingFlashRef,
 }: {
   ready: boolean;
   refs: Map<string, HTMLSpanElement | null>;
@@ -2736,31 +2719,31 @@ function FocusPass({
     // insert can reach this pass before its row is in the presentation list;
     // leave its pending focus/flash for the next commit and mount claim.
     if (!ready) return;
-    const fid = pendingFocus.current;
+    const fid = pendingFocusRef.current;
     if (fid) {
       const el = refs.get(fid);
       if (el) {
         el.focus();
-        applyPendingCaret(el, fid, pendingFocusAtStart.current);
-        pendingFocus.current = null;
-        pendingFocusAtStart.current = false;
+        applyPendingCaret(el, fid, pendingFocusAtStartRef.current);
+        pendingFocusRef.current = null;
+        pendingFocusAtStartRef.current = false;
       } else if (!scrollRowIntoView(fid)) {
         // Not windowed (or the id isn't a visible row): nothing to mount later,
         // so clear to avoid a stuck pending. When windowed and off-screen, leave
         // it set -- OutlineRow claims it in its mount effect once scrolled in.
-        pendingFocus.current = null;
-        pendingFocusAtStart.current = false;
+        pendingFocusRef.current = null;
+        pendingFocusAtStartRef.current = false;
         clearPendingCaretOffset();
       }
     }
-    const flash = pendingFlash.current;
+    const flash = pendingFlashRef.current;
     if (flash) {
       const el = refs.get(flash.key);
       if (el) {
         flashRow(el.closest(".outline-row"), flash.land);
-        pendingFlash.current = null;
+        pendingFlashRef.current = null;
       } else if (!scrollRowIntoView(flash.key)) {
-        pendingFlash.current = null;
+        pendingFlashRef.current = null;
       }
     }
   });
@@ -2816,8 +2799,8 @@ function useZoomNavigation({
   isHidden,
   refs,
   navigate,
-  pendingFocus,
-  pendingFlash,
+  pendingFocus: pendingFocusRef,
+  pendingFlash: pendingFlashRef,
 }: ZoomNavigationArgs) {
   const rowNavigation = useRef(pivotId !== null);
   const flashAfterNav = useRef<string | null>(null);
@@ -2928,7 +2911,7 @@ function useZoomNavigation({
         return;
       }
       if (scrollRowIntoView(targetId)) {
-        pendingFocus.current = targetId;
+        pendingFocusRef.current = targetId;
         return;
       }
       // Only zoom-out walks ancestors, and never past the destination title.
@@ -2950,8 +2933,8 @@ function useZoomNavigation({
     if (!el) {
       // Windowed + off-screen: scroll in, claim focus + flash on mount.
       if (scrollRowIntoView(flashId)) {
-        pendingFocus.current = flashId;
-        pendingFlash.current = { key: flashId };
+        pendingFocusRef.current = flashId;
+        pendingFlashRef.current = { key: flashId };
       }
       return;
     }
@@ -3122,9 +3105,9 @@ interface NodeCommandsArgs {
  */
 function useNodeCommands({
   refs,
-  pendingFocus,
-  pendingFocusAtStart,
-  pendingFlash,
+  pendingFocus: pendingFocusRef,
+  pendingFocusAtStart: pendingFocusAtStartRef,
+  pendingFlash: pendingFlashRef,
   findFocusedId,
   retainFilterKey,
   navigateZoom,
@@ -3324,8 +3307,8 @@ function useNodeCommands({
             );
             if (plan) {
               const key = focusKeyFor(plan.instanceId, plan.activeKey);
-              pendingFocus.current = key;
-              pendingFocusAtStart.current = plan.atStart;
+              pendingFocusRef.current = key;
+              pendingFocusAtStartRef.current = plan.atStart;
               retainFilterKey(key);
               if (plan.caret !== undefined)
                 setPendingCaretOffset(key, plan.caret);
@@ -3355,8 +3338,8 @@ function useNodeCommands({
           if (plan) {
             learn("nest");
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
-            pendingFocus.current = key;
-            pendingFlash.current = { key };
+            pendingFocusRef.current = key;
+            pendingFlashRef.current = { key };
             retainFilterKey(key);
           }
         },
@@ -3382,8 +3365,8 @@ function useNodeCommands({
           );
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
-            pendingFocus.current = key;
-            pendingFlash.current = { key };
+            pendingFocusRef.current = key;
+            pendingFlashRef.current = { key };
             retainFilterKey(key);
           }
         },
@@ -3411,8 +3394,8 @@ function useNodeCommands({
           );
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
-            pendingFocus.current = key;
-            pendingFlash.current = { key };
+            pendingFocusRef.current = key;
+            pendingFlashRef.current = { key };
             retainFilterKey(key);
             // Spotlight: a move-up reuses the DOM span, so focus
             // never leaves and the focusin centering never fires. Center the
@@ -3441,8 +3424,8 @@ function useNodeCommands({
           );
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
-            pendingFocus.current = key;
-            pendingFlash.current = { key };
+            pendingFocusRef.current = key;
+            pendingFlashRef.current = { key };
             retainFilterKey(key);
             // Mirror of onMoveUp: focusin usually covers a move-down (the row
             // remounts), but explicit centering keeps the two symmetric.
@@ -3461,8 +3444,8 @@ function useNodeCommands({
           });
           if (plan) {
             const key = focusKeyFor(plan.instanceId, plan.activeKey);
-            pendingFocus.current = key;
-            pendingFlash.current = { key };
+            pendingFocusRef.current = key;
+            pendingFlashRef.current = { key };
             centerAfterMutation(() => refs.get(key) ?? null);
           }
         },
@@ -3536,7 +3519,7 @@ function useNodeCommands({
             );
             const focusId = removeNode(idx, instanceId);
             const target = above ?? focusId;
-            if (target) pendingFocus.current = target;
+            if (target) pendingFocusRef.current = target;
             else drop(); // node didn't exist; nothing was deleted
           });
         },
@@ -3616,7 +3599,7 @@ function useNodeCommands({
               // so focus is re-claimed rather than assumed -- with the
               // caret put back where the user left it, at the start.
               setPendingCaretOffset(activeKey, 0);
-              pendingFocus.current = activeKey;
+              pendingFocusRef.current = activeKey;
             });
             return;
           }
@@ -3650,7 +3633,7 @@ function useNodeCommands({
             // rides the one-shot offset carrier markdown paste already built
             // -- consumed by whichever claim site focuses the row.
             setPendingCaretOffset(plan.targetKey, plan.seamOffset);
-            pendingFocus.current = plan.targetKey;
+            pendingFocusRef.current = plan.targetKey;
           });
           // The joined text can stop matching an active filter.
           retainFilterKey(plan.targetKey);
@@ -3792,8 +3775,8 @@ function useNodeCommands({
                 getAppliedSeq(),
               );
               if (result) {
-                pendingFocus.current = activeKey;
-                pendingFocusAtStart.current = false;
+                pendingFocusRef.current = activeKey;
+                pendingFocusAtStartRef.current = false;
               } else drop();
               persisted.catch((error) => {
                 drop();
@@ -3845,8 +3828,8 @@ function useNodeCommands({
             // Crossed the window edge: the neighbor row isn't mounted. Scroll it
             // in and let its mount effect claim focus (column intent is lost on
             // this rare edge case -- land at the leading edge of the entry side).
-            pendingFocus.current = target;
-            pendingFocusAtStart.current = direction === "down";
+            pendingFocusRef.current = target;
+            pendingFocusAtStartRef.current = direction === "down";
           }
         },
 
@@ -3863,8 +3846,8 @@ function useNodeCommands({
         },
 
         setPendingFocus: (key, offset) => {
-          pendingFocus.current = key;
-          pendingFocusAtStart.current = false;
+          pendingFocusRef.current = key;
+          pendingFocusAtStartRef.current = false;
           setPendingCaretOffset(key, offset);
         },
       };

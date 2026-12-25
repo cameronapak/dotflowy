@@ -25,6 +25,7 @@ import {
 import { useTree } from "../data/useTree";
 import { searchAnnotation, usePluginChrome } from "../plugins/registry";
 import { requestFlashAfterNav } from "./flash-node";
+import { highlightSearchText } from "./highlight-search-text";
 import {
   setMoveDialogOpener,
   type MoveDialogClose,
@@ -256,8 +257,7 @@ function MoveDialogInner({
     if (!nodeIds || nodeIds.length === 0) return;
     const ids = nodeIds;
     // Append the whole run as the destination's last children (or last top-level
-    // for Home), in ONE atomic batch (moveManyNodes keeps their relative order
-    // and rebuilds the index per move so the sibling chain stays intact).
+    // for Home), preserving their relative order in one atomic batch.
     const drop = capture(index, ids[0]!, null, { label: "move" });
     const moved = runStructural(() => {
       return moveManyNodes(targetId, ids);
@@ -403,7 +403,7 @@ function DestinationRow({
             node.completed && "text-muted-foreground line-through",
           )}
         >
-          {highlight(title, textMatchIndices(matches))}
+          {highlightSearchText(title, matches)}
           {annotation && (
             <span className="ms-1 text-muted-foreground">({annotation})</span>
           )}
@@ -416,38 +416,4 @@ function DestinationRow({
       </div>
     </CommandItem>
   );
-}
-
-/** The `text`-key match's index ranges, if any. */
-function textMatchIndices(
-  matches?: readonly FuseResultMatch[],
-): readonly [number, number][] | undefined {
-  return matches?.find((m) => m.key === "text")?.indices;
-}
-
-/**
- * Wrap the matched character ranges in <mark>. Fuse ranges are inclusive and
- * sorted; everything outside them renders plain. Mirrors node-switcher.
- */
-function highlight(
-  text: string,
-  ranges?: readonly [number, number][],
-): ReactNode {
-  if (!ranges || ranges.length === 0) return text;
-  const parts: ReactNode[] = [];
-  let last = 0;
-  ranges.forEach(([start, end]) => {
-    if (start > last) parts.push(text.slice(last, start));
-    parts.push(
-      <mark
-        key={`${start}-${end}`}
-        className="rounded-mark bg-primary/20 px-px text-foreground"
-      >
-        {text.slice(start, end + 1)}
-      </mark>,
-    );
-    last = end + 1;
-  });
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
 }

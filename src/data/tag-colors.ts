@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { hasWindow } from "../env";
-import { kvDelete, kvFetch, kvPut, toKvKeys, toKvRows } from "./kv-api";
+import { kvFetch, kvMutations } from "./kv-api";
 import { queryClient } from "./query-client";
 import { normalizeTag } from "./tags";
 
@@ -76,19 +76,7 @@ const tagColorsCollection = createCollection(
     queryFn: () => kvFetch(KV, tagColorSchema),
     getKey: (row: TagColorRow) => row.tag,
     schema: Schema.toStandardSchemaV1(tagColorSchema),
-    // Insert and update both upsert the whole row (tiny key->value items).
-    onInsert: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
-    onUpdate: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
-    onDelete: async ({ transaction }) => {
-      await kvDelete(KV, toKvKeys(transaction));
-      return { refetch: false };
-    },
+    ...kvMutations(KV),
   }),
 );
 

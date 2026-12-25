@@ -9,9 +9,7 @@
  * response-shape validation — instead of the bespoke bare-fetch they used to be.
  *
  * They keep THROWING on failure on purpose: TanStack DB mutation handlers signal
- * failure by throwing (a throw triggers optimistic rollback), so the consumers
- * (tag-colors.ts, daily-index.ts onInsert/onUpdate/onDelete) need a rejecting
- * promise, not an Effect value. The throw is now Effect-backed, not hand-rolled.
+ * failure by throwing (a throw triggers optimistic rollback).
  *
  * Same-origin, so the Better Auth session cookie rides along automatically. See
  * CONTRIBUTING.md "typed-error channel in Effect".
@@ -34,15 +32,12 @@ export const kvPut = (
   rows: { key: string; value: unknown }[],
 ): Promise<void> => runPromise(kvPutE(collection, rows));
 
-export const kvDelete = (collection: string, keys: string[]): Promise<void> =>
-  runPromise(kvDeleteE(collection, keys));
-
 // --- Mutation-transaction shaping --------------------------------------------
 // A side-collection's onInsert/onUpdate both upsert the WHOLE value (the items
 // are tiny key->value rows), and onDelete sends the keys. These map a query
 // collection's mutation transaction to those payloads. The param is structural
 // (just the fields read), so the concrete transaction type satisfies it without
-// importing TanStack's mutation generics. Used by tag-colors.ts / daily-index.ts.
+// importing TanStack's mutation generics.
 
 type KvMutations = {
   mutations: readonly { key: unknown; modified?: unknown }[];
@@ -55,3 +50,21 @@ export const toKvRows = (t: KvMutations): { key: string; value: unknown }[] =>
 /** The keys to delete from a transaction. */
 export const toKvKeys = (t: KvMutations): string[] =>
   t.mutations.map((m) => String(m.key));
+
+export function kvUpserts(collection: string) {
+  const save = async ({ transaction }: { transaction: KvMutations }) => {
+    await kvPut(collection, toKvRows(transaction));
+    return { refetch: false };
+  };
+  return { onInsert: save, onUpdate: save };
+}
+
+export function kvMutations(collection: string) {
+  return {
+    ...kvUpserts(collection),
+    async onDelete({ transaction }: { transaction: KvMutations }) {
+      await runPromise(kvDeleteE(collection, toKvKeys(transaction)));
+      return { refetch: false };
+    },
+  };
+}

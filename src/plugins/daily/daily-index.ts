@@ -9,13 +9,7 @@ import {
   getEditorFeatures,
   subscribeEditorFeatures,
 } from "../../data/editor-features";
-import {
-  kvDelete,
-  kvFetch,
-  kvPut,
-  toKvKeys,
-  toKvRows,
-} from "../../data/kv-api";
+import { kvFetch } from "../../data/kv-api";
 import { kvGetOrCreateE } from "../../data/kv-client-effect";
 import { queryClient } from "../../data/query-client";
 import { hasWindow } from "../../env";
@@ -64,19 +58,6 @@ export const dailyIndexCollection = createCollection(
     queryFn: () => kvFetch(KV, dailyRowSchema),
     getKey: (row: DailyRow) => row.key,
     schema: Schema.toStandardSchemaV1(dailyRowSchema),
-    // Insert and update both upsert the whole row (tiny key->value items).
-    onInsert: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
-    onUpdate: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
-    onDelete: async ({ transaction }) => {
-      await kvDelete(KV, toKvKeys(transaction));
-      return { refetch: false };
-    },
   }),
 );
 

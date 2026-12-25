@@ -119,7 +119,6 @@ import {
   startCheckout,
   useMembership,
 } from "../data/membership";
-import { useNodeCount } from "../data/node-count";
 import {
   isOfflineTrusted,
   isRecoverySession,
@@ -134,7 +133,7 @@ import { firstUserId } from "../data/outline-api";
 import { membershipPermissions } from "../data/permissions";
 import { FREE_NODE_LIMIT, PLAN_LABELS, type PlanName } from "../data/plans";
 import { childrenOf } from "../data/tree";
-import { getTreeIndex } from "../data/tree-store";
+import { getTreeIndex, useNodeCount, useSyncReady } from "../data/tree-store";
 import { isDemoBoot } from "../demo/backend";
 import {
   connectGoogle,
@@ -396,7 +395,8 @@ interface Subscriptions {
 }
 
 function UsageMeter() {
-  const { count, ready } = useNodeCount();
+  const count = useNodeCount();
+  const ready = useSyncReady();
   const pct = Math.min(100, Math.round((count / FREE_NODE_LIMIT) * 100));
   const near = pct >= 80;
   return (

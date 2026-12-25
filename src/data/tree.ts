@@ -18,8 +18,7 @@ export type { Node, NodeKind } from "./schema";
  * maintenance in `tree-store.ts` (the Phase A scaling win — PRD
  * scale-outline): a text/field keystroke leaves the id arrays untouched, so the
  * store patches one `byId` entry in O(1) instead of rebuilding the whole index.
- * A full `buildTreeIndex` is still the snapshot/fallback path and what mutations
- * rebuild against between ops.
+ * A full `buildTreeIndex` is still the snapshot/fallback path.
  */
 export interface TreeIndex {
   /** Searchable provenance only. Never expose private URLs to search readers. */
@@ -238,6 +237,67 @@ export function childrenOf(index: TreeIndex, parentId: string | null): Node[] {
   return out;
 }
 
+/** Replay moves against a snapshot without mutating it. Only touched parents
+ * need a forward chain; each splice then changes at most three pointers.
+ * Callers own validation, lock policy and how the final rows are persisted. */
+export function createMovePlan(index: TreeIndex) {
+  const changes = new Map<string, Node>();
+  const get = (id: string) => changes.get(id) ?? index.byId.get(id);
+  const chains = new Map<string | null, Map<string | null, string> | null>();
+
+  function followers(parent: string | null) {
+    const cached = chains.get(parent);
+    if (cached) return cached;
+    let children: Node[];
+    if (cached === null) {
+      // For broken lists, reproduce the snapshot's arrival-order tie break
+      // after each splice instead of assuming a unique successor.
+      const rows: Node[] = [];
+      for (const key of index.byId.keys()) {
+        const row = get(key)!;
+        if (row.parentId === parent) rows.push(row);
+      }
+      children = orderSiblings(rows);
+    } else children = childrenOf(index, parent);
+    const next = new Map<string | null, string>();
+    let prev: string | null = null;
+    let valid = true;
+    for (const child of children) {
+      if (child.prevSiblingId !== prev) valid = false;
+      next.set(prev, child.id);
+      prev = child.id;
+    }
+    chains.set(parent, valid ? next : null);
+    return next;
+  }
+
+  function move(id: string, parent: string | null, after: string | null) {
+    const node = get(id);
+    if (!node || id === parent || id === after) return false;
+    if (node.parentId === parent && node.prevSiblingId === after) return false;
+    const from = followers(node.parentId);
+    const to = parent === node.parentId ? from : followers(parent);
+    const oldNext = from.get(id);
+    const newNext = to.get(after);
+    from.delete(id);
+    changes.set(id, { ...node, parentId: parent, prevSiblingId: after });
+    if (oldNext !== undefined) {
+      from.set(node.prevSiblingId, oldNext);
+      changes.set(oldNext, {
+        ...get(oldNext)!,
+        prevSiblingId: node.prevSiblingId,
+      });
+    } else from.delete(node.prevSiblingId);
+    to.set(after, id);
+    if (newNext !== undefined && newNext !== id) {
+      to.set(id, newNext);
+      changes.set(newNext, { ...get(newNext)!, prevSiblingId: id });
+    }
+    return true;
+  }
+  return { get, move, changes };
+}
+
 /**
  * The mirror instances that deleting `ids` (and their subtrees) would ORPHAN: a
  * source in the deletion set whose mirror lives OUTSIDE it. Empty = safe.
@@ -340,8 +400,15 @@ export function planRemoveSubtrees(
       continue;
     }
     let prev: string | null = node.prevSiblingId;
-    while (prev && doomed.has(prev))
+    let remaining = doomed.size;
+    while (prev && doomed.has(prev)) {
+      // A corrupt predecessor cycle has no surviving anchor.
+      if (remaining-- === 0) {
+        prev = null;
+        break;
+      }
       prev = index.byId.get(prev)?.prevSiblingId ?? null;
+    }
     repoints.push({ id: node.id, prevSiblingId: prev });
   }
   return { deleteIds: preOrder.reverse(), repoints };

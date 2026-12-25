@@ -20,12 +20,6 @@ export function normalizeQuery(query: string): string {
   return query.trim();
 }
 
-/** The default name for a saved query -- the query text itself (
- *  "click = instant save, no naming interruption"). */
-export function defaultQueryName(query: string): string {
-  return normalizeQuery(query);
-}
-
 /** Saved queries newest-first (createdAt desc), the sole ordering until manual
  *  reordering ships. Ties break on id for determinism. */
 export function sortSavedNewestFirst(

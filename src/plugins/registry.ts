@@ -171,93 +171,36 @@ export function blocksCaret(target: HTMLElement): boolean {
   );
 }
 
-/** Dispatch a click to the first plugin interaction whose selector matches an
- *  ancestor of `target`. Returns true if one handled it. */
-export function dispatchClick(
-  target: HTMLElement,
-  ctx: PluginContext,
-  e: InteractionEvent,
-): boolean {
-  for (const s of interactionSpecs) {
-    if (!s.onClick) continue;
-    const el = target.closest(s.selector);
-    if (el) {
-      // SAFETY: closest matched an element in this DOM, matched elements are HTMLElements
-      s.onClick(el as HTMLElement, ctx, e);
+/** Read the enabled specs at event time. The first matching handler wins. */
+function interactionDispatcher<E extends InteractionEvent>(
+  handlerFor: (
+    spec: InteractionSpec,
+  ) => ((el: HTMLElement, ctx: PluginContext, event: E) => void) | undefined,
+) {
+  return (target: HTMLElement, ctx: PluginContext, event: E): boolean => {
+    for (const spec of interactionSpecs) {
+      const handler = handlerFor(spec);
+      if (!handler) continue;
+      const el = target.closest<HTMLElement>(spec.selector);
+      if (!el) continue;
+      handler.call(spec, el, ctx, event);
       return true;
     }
-  }
-  return false;
+    return false;
+  };
 }
 
-export function dispatchPointerDown(
-  target: HTMLElement,
-  ctx: PluginContext,
-  e: PointerInteractionEvent,
-): boolean {
-  for (const s of interactionSpecs) {
-    if (!s.onPointerDown) continue;
-    const el = target.closest(s.selector);
-    if (el) {
-      // SAFETY: closest matched an element in this DOM, matched elements are HTMLElements
-      s.onPointerDown(el as HTMLElement, ctx, e);
-      return true;
-    }
-  }
-  return false;
-}
-
-export function dispatchPointerUp(
-  target: HTMLElement,
-  ctx: PluginContext,
-  e: PointerInteractionEvent,
-): boolean {
-  for (const s of interactionSpecs) {
-    if (!s.onPointerUp) continue;
-    const el = target.closest(s.selector);
-    if (el) {
-      // SAFETY: closest matched an element in this DOM, matched elements are HTMLElements
-      s.onPointerUp(el as HTMLElement, ctx, e);
-      return true;
-    }
-  }
-  return false;
-}
-
-export function dispatchPointerCancel(
-  target: HTMLElement,
-  ctx: PluginContext,
-  e: PointerInteractionEvent,
-): boolean {
-  for (const s of interactionSpecs) {
-    if (!s.onPointerCancel) continue;
-    const el = target.closest(s.selector);
-    if (el) {
-      // SAFETY: closest matched an element in this DOM, matched elements are HTMLElements
-      s.onPointerCancel(el as HTMLElement, ctx, e);
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Dispatch a context-menu (right-click) to the first matching interaction. */
-export function dispatchContextMenu(
-  target: HTMLElement,
-  ctx: PluginContext,
-  e: InteractionEvent,
-): boolean {
-  for (const s of interactionSpecs) {
-    if (!s.onContextMenu) continue;
-    const el = target.closest(s.selector);
-    if (el) {
-      // SAFETY: closest matched an element in this DOM, matched elements are HTMLElements
-      s.onContextMenu(el as HTMLElement, ctx, e);
-      return true;
-    }
-  }
-  return false;
-}
+export const dispatchClick = interactionDispatcher((s) => s.onClick);
+export const dispatchContextMenu = interactionDispatcher(
+  (s) => s.onContextMenu,
+);
+export const dispatchPointerDown =
+  interactionDispatcher<PointerInteractionEvent>((s) => s.onPointerDown);
+export const dispatchPointerUp = interactionDispatcher<PointerInteractionEvent>(
+  (s) => s.onPointerUp,
+);
+export const dispatchPointerCancel =
+  interactionDispatcher<PointerInteractionEvent>((s) => s.onPointerCancel);
 
 // --- Seam G: composed view transforms --------------------------------------
 

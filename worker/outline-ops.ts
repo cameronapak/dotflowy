@@ -24,6 +24,7 @@ import type { ChangeOp, Node } from "../src/data/wire-schema";
 import {
   DEFAULT_WEEK_START,
   dayKeyToScaffoldChain,
+  dayKeyToUtc,
   localDateKey,
   scaffoldLabel,
   sortedInsertAfterId,
@@ -34,11 +35,13 @@ import {
   parseFilterQuery,
   walkQueryNodes,
 } from "../src/data/filter-query";
+import { countForest } from "../src/data/forest";
 import { redactSpoilers } from "../src/data/spoiler";
 import {
   type TreeIndex,
   buildTreeIndex,
   childrenOf,
+  createMovePlan,
   createNode,
   isNodeLocked,
   orphanedMirrorsBy,
@@ -465,65 +468,10 @@ function isSelfOrAncestor(
   return false;
 }
 
-/** A node whose readonly wire fields can be reassigned while we replay a move. */
-type MutNode = { -readonly [K in keyof Node]: Node[K] };
-
-/**
- * `moveNode`'s sibling-chain surgery (client mutations.ts), applied to a
- * working-copy map instead of the live collection: reads come from `idx`
- * (rebuilt from the working copy before each call), writes mutate `working`.
- * Same guards as the client (can't land after self, become own parent, or move
- * to the exact spot it already holds — the last would corrupt the follower
- * repoint). Never adds or removes an entry, only relinks `parentId`/
- * `prevSiblingId`.
- */
-function applyMoveInPlace(
-  working: Map<string, MutNode>,
-  idx: TreeIndex,
-  nodeId: string,
-  newParentId: string | null,
-  afterSiblingId: string | null,
-): void {
-  const node = idx.byId.get(nodeId);
-  if (!node) return;
-  if (afterSiblingId === nodeId || newParentId === nodeId) return;
-  if (
-    newParentId === node.parentId &&
-    (afterSiblingId ?? null) === (node.prevSiblingId ?? null)
-  ) {
-    return;
-  }
-
-  const oldSiblings = childrenOf(idx, node.parentId);
-  const oi = oldSiblings.findIndex((n) => n.id === nodeId);
-  const oldNext =
-    oi !== -1 && oi + 1 < oldSiblings.length ? oldSiblings[oi + 1]! : null;
-
-  const newSiblings = childrenOf(idx, newParentId);
-  let newNext: Node | null = null;
-  if (afterSiblingId === null) {
-    newNext = newSiblings[0] ?? null;
-  } else {
-    const ni = newSiblings.findIndex((n) => n.id === afterSiblingId);
-    newNext =
-      ni !== -1 && ni + 1 < newSiblings.length ? newSiblings[ni + 1]! : null;
-  }
-
-  if (oldNext) working.get(oldNext.id)!.prevSiblingId = node.prevSiblingId;
-  const w = working.get(nodeId)!;
-  w.parentId = newParentId;
-  w.prevSiblingId = afterSiblingId;
-  if (newNext && newNext.id !== nodeId)
-    working.get(newNext.id)!.prevSiblingId = nodeId;
-}
-
 /**
  * Move existing nodes (each with its whole subtree) to become children of
- * `newParentId` (null = top level), preserving the given order — the pure twin
- * of the client's `moveManyNodes` (mutations.ts). It replays `moveNode`'s chain
- * surgery on a working copy, rebuilding the index between moves so a run of
- * mutual siblings can't tear the chain, then diffs the copy to emit the touched
- * `parentId`/`prevSiblingId` updates.
+ * `newParentId` (null = top level), preserving the given order with the same
+ * sibling-chain planner as the client's `moveManyNodes`.
  *
  * STRUCTURAL ONLY: the plan is exclusively `update` ops — never an
  * insert or delete — so ids, subtrees, `origin` provenance, mirrors, and every
@@ -587,11 +535,7 @@ export function planReparent(
     }
   }
 
-  // Replay the moves on a mutable clone, rebuilding the index between each so
-  // reads reflect prior moves (the rebuild-between-moves guard moveManyNodes
-  // needs when the moved nodes are siblings of one another).
-  const working = new Map<string, MutNode>();
-  for (const [id, n] of index.byId) working.set(id, { ...n });
+  const plan = createMovePlan(index);
 
   // 'last': chain after the target's current last child. 'first': chain from the
   // head (after = null), each move landing after the previously-moved node, so
@@ -603,16 +547,15 @@ export function planReparent(
   }
 
   for (const id of nodeIds) {
-    // SAFETY: working is a Map<string, MutNode> of Schema-decoded Nodes, so its values are Nodes.
-    const idx = buildTreeIndex([...working.values()] as Node[]);
-    applyMoveInPlace(working, idx, id, parentId, after);
+    plan.move(id, parentId, after);
     after = id;
   }
 
-  // Diff: one update per node whose parent or predecessor actually changed.
+  // Keep snapshot order and omit nodes moved back to their original slot.
   const ops: ChangeOp[] = [];
-  for (const [id, w] of working) {
-    const orig = index.byId.get(id)!;
+  for (const [id, orig] of index.byId) {
+    const w = plan.changes.get(id);
+    if (!w) continue;
     if (
       w.parentId !== orig.parentId ||
       w.prevSiblingId !== orig.prevSiblingId
@@ -637,21 +580,6 @@ export interface SubtreeInput {
   readonly completed?: boolean;
   readonly kind?: NodeKind;
   readonly children?: readonly SubtreeInput[] | null;
-}
-
-/** Total node count of a forest (roots + every descendant), for the size cap.
- *  Pushes children one at a time — NOT `push(...children)` — so a pathologically
- *  wide `children` array can't `RangeError` on argument-count before the cap
- *  gets a chance to reject it. */
-function countForest(nodes: readonly SubtreeInput[]): number {
-  let n = 0;
-  const stack: SubtreeInput[] = [...nodes];
-  while (stack.length) {
-    const node = stack.pop()!;
-    n++;
-    if (node.children) for (const child of node.children) stack.push(child);
-  }
-  return n;
 }
 
 /** The size verdict for a batch forest, or `null` when it's within bounds.
@@ -834,9 +762,6 @@ export function planAddSubtree(
  *  `DAILY_CONTAINER_TEXT` (cosmetic; identity is the kv mapping). */
 export const DAILY_CONTAINER_TEXT = "Daily";
 
-/** `YYYY-MM-DD`, the daily index's key shape. */
-const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
 const WEEKDAYS = [
   "Sunday",
   "Monday",
@@ -865,29 +790,13 @@ const MONTHS = [
  *  the client's `formatDayText`, minus the locale dependence (the Worker has no
  *  user locale; fixed English matches the app's chrome). */
 export function formatDayText(dateKey: string): string {
-  if (!isValidDateKey(dateKey)) return dateKey;
-  // SAFETY: isValidDateKey just confirmed YYYY-MM-DD, so split("-") yields exactly three parts.
-  const [y, mo, d] = dateKey.split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(y, mo - 1, d, 12));
+  const date = dayKeyToUtc(dateKey);
+  if (!date) return dateKey;
   return `${WEEKDAYS[date.getUTCDay()]}, ${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
 }
 
-/**
- * Whether `dateKey` is a REAL calendar date, not merely `YYYY-MM-DD` shaped.
- * `Date.UTC` silently rolls impossible parts over ("2026-13-45" -> 2027-02-14,
- * "2026-02-31" -> 2026-03-03), so require the components to round-trip. The
- * `DATE_KEY_PATTERN` test alone lets those bogus keys through.
- */
 export function isValidDateKey(dateKey: string): boolean {
-  if (!DATE_KEY_PATTERN.test(dateKey)) return false;
-  // SAFETY: the pattern test above confirmed YYYY-MM-DD, so split("-") yields exactly three parts.
-  const [y, mo, d] = dateKey.split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(y, mo - 1, d, 12));
-  return (
-    date.getUTCFullYear() === y &&
-    date.getUTCMonth() === mo - 1 &&
-    date.getUTCDate() === d
-  );
+  return dayKeyToUtc(dateKey) !== null;
 }
 
 /**

@@ -29,7 +29,7 @@ import {
   type Cadence,
 } from "./changelog";
 import { latestVersion, releases, unseenCount } from "./changelog-data";
-import { kvFetch, kvPut, toKvRows } from "./kv-api";
+import { kvFetch, kvUpserts } from "./kv-api";
 import { queryClient } from "./query-client";
 
 const rowSchema = Schema.Union([
@@ -51,14 +51,7 @@ const collection = createCollection(
     queryFn: () => kvFetch(KV, rowSchema),
     getKey: (row: Row) => row.id,
     schema: Schema.toStandardSchemaV1(rowSchema),
-    onInsert: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
-    onUpdate: async ({ transaction }) => {
-      await kvPut(KV, toKvRows(transaction));
-      return { refetch: false };
-    },
+    ...kvUpserts(KV),
   }),
 );
 

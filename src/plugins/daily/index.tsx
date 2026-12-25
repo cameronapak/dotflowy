@@ -457,9 +457,7 @@ export default definePlugin({
         const todayId = await getOrCreateDay(localDateKey());
         if (!todayId) return; // getOrCreateDay owns the generic toast now (F3)
         if (todayId === nodeId) return; // can't move today's note under itself
-        // Reuse moveManyNodes (F5): it rebuilds the index per move and appends
-        // as today's last child -- identical to the old hand-rolled block and the
-        // runMany twin below. Capture the FRESH index (today may have just been
+        // Capture the fresh index (today may have just been
         // created), so undo restores the move without deleting the new day note.
         const drop = captureLive(nodeId);
         const moved = runStructural(() => {
@@ -479,8 +477,7 @@ export default definePlugin({
       // Node multi-selection: move every selected root under today's
       // note in ONE batch + ONE navigation. Resolve today once (get-or-create),
       // drop today itself if it's in the selection, then append the run as
-      // today's last children (moveManyNodes rebuilds the index per move so the
-      // sibling chain stays intact). Capture against the LIVE tree -- AFTER the
+      // today's last children. Capture against the LIVE tree -- AFTER the
       // day may have just been created -- so undo restores the moves without
       // deleting the new day note.
       runMany: async (ids, ctx) => {

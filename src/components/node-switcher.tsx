@@ -82,6 +82,7 @@ import {
   filterOperatorInfos,
 } from "../plugins/registry";
 import { useGlobalActions } from "./command-actions";
+import { highlightSearchText } from "./highlight-search-text";
 import {
   decorate,
   getCaretOffset,
@@ -1688,7 +1689,7 @@ function ResultRow({
             node.completed && "text-muted-foreground line-through",
           )}
         >
-          {highlight(title, textMatchIndices(matches))}
+          {highlightSearchText(title, matches)}
           {annotation && (
             <span className="ms-1 text-muted-foreground">({annotation})</span>
           )}
@@ -1715,33 +1716,4 @@ function ResultRow({
       </ActionButton>
     </CommandItem>
   );
-}
-
-function textMatchIndices(
-  matches?: readonly FuseResultMatch[],
-): readonly [number, number][] | undefined {
-  return matches?.find((m) => m.key === "text")?.indices;
-}
-
-function highlight(
-  text: string,
-  ranges?: readonly [number, number][],
-): ReactNode {
-  if (!ranges || ranges.length === 0) return text;
-  const parts: ReactNode[] = [];
-  let last = 0;
-  ranges.forEach(([start, end]) => {
-    if (start > last) parts.push(text.slice(last, start));
-    parts.push(
-      <mark
-        key={`${start}-${end}`}
-        className="rounded-mark bg-primary/20 px-px text-foreground"
-      >
-        {text.slice(start, end + 1)}
-      </mark>,
-    );
-    last = end + 1;
-  });
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
 }

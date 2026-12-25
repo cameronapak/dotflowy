@@ -8,9 +8,11 @@ import {
   buildTreeIndex,
   childrenOf,
   createId,
+  createMovePlan,
   createNode,
   isNodeLocked,
   now,
+  planRemoveSubtrees,
   trueSourceOf,
   wouldMirrorCycle,
 } from "./tree";
@@ -755,20 +757,21 @@ export function reorderManyNodes(
   }
   const move = direction === "up" ? moveUp : moveDown;
   if (!move(start, edgeId, opts)) return false;
+  if (ids.length === 1) return true;
 
+  // The edge may have crossed a parent boundary or expanded a mirror.
+  const batch = browserMoves(buildTreeIndex(getLiveNodes()));
   let neighborId = edgeId;
   for (const id of ids.slice(1)) {
-    // Each move relinks siblings, so never reuse the pre-move index.
-    const index = buildTreeIndex(getLiveNodes());
-    const neighbor = index.byId.get(neighborId)!;
-    moveNode(
-      index,
+    const neighbor = batch.get(neighborId)!;
+    batch.move(
       id,
       neighbor.parentId,
       direction === "up" ? neighborId : neighbor.prevSiblingId,
     );
     neighborId = id;
   }
+  batch.apply();
   return true;
 }
 
@@ -777,8 +780,7 @@ export function reorderManyNodes(
  * order) to the first or last position under its CURRENT parent, keeping the
  * run's order. Edges are the stored sibling list, including filtered or hidden
  * siblings, and the run never leaves its parent. Returns whether anything moved,
- * so a move already at its edge adds no undo step. Rebuilds the index between
- * moves; wrap in `runStructural` so the run lands as one batch.
+ * so a move already at its edge adds no undo step.
  */
 export function moveNodesToEdge(
   rootIds: readonly string[],
@@ -795,13 +797,12 @@ export function moveNodesToEdge(
       : (childrenOf(start, parentId)
           .filter((n) => !selected.has(n.id))
           .at(-1)?.id ?? null);
-  let moved = false;
+  const batch = browserMoves(start);
   for (const id of rootIds) {
-    if (moveNode(buildTreeIndex(getLiveNodes()), id, parentId, after))
-      moved = true;
+    batch.move(id, parentId, after);
     after = id;
   }
-  return moved;
+  return batch.apply();
 }
 
 /**
@@ -826,88 +827,52 @@ export function moveNode(
   afterSiblingId: string | null,
   expandIds: readonly string[] = [],
 ): boolean {
-  const node = index.byId.get(nodeId);
-  if (!node) return false;
-  if (
-    (node.parentId && isNodeLocked(index, node.parentId)) ||
-    (newParentId && isNodeLocked(index, newParentId))
-  )
-    return false;
-  // Can't land after yourself, and can't become your own parent.
-  if (afterSiblingId === nodeId || newParentId === nodeId) return false;
+  const batch = browserMoves(index);
+  const moved = batch.move(nodeId, newParentId, afterSiblingId, expandIds);
+  batch.apply();
+  return moved;
+}
 
-  // Cycle guard: walk up from the target parent; bail if we reach the node.
-  // Dropping a branch inside itself would orphan it.
-  if (newParentId !== null) {
-    let cursor: Node | undefined = index.byId.get(newParentId);
+function browserMoves(index: TreeIndex) {
+  const plan = createMovePlan(index);
+  function move(
+    id: string,
+    parent: string | null,
+    after: string | null,
+    expand: readonly string[] = [],
+  ) {
+    const node = plan.get(id);
+    if (!node || id === after || id === parent) return false;
+    // No accepted move enters or leaves locked content, so the lock set stays
+    // valid. Ancestry, on the other hand, must include every earlier splice.
+    if (
+      (node.parentId && isNodeLocked(index, node.parentId)) ||
+      (parent && isNodeLocked(index, parent))
+    )
+      return false;
+    let cursor = parent;
     let guard = index.byId.size + 1;
-    while (cursor && guard-- > 0) {
-      if (cursor.id === nodeId) return false;
-      cursor = cursor.parentId ? index.byId.get(cursor.parentId) : undefined;
+    while (cursor !== null && guard-- > 0) {
+      if (cursor === id) return false;
+      cursor = plan.get(cursor)?.parentId ?? null;
     }
+    for (const expandId of expand) update(expandId, { collapsed: false });
+    return plan.move(id, parent, after) || expand.length > 0;
   }
 
-  // Already exactly here? Nothing to do (same parent, same predecessor).
-  if (
-    newParentId === node.parentId &&
-    (afterSiblingId ?? null) === (node.prevSiblingId ?? null) &&
-    expandIds.length === 0
-  ) {
-    return false;
-  }
-
-  for (const expandId of expandIds) {
-    update(expandId, { collapsed: false });
-  }
-
-  // Same-spot with only expands (edge move that lands where we already are but
-  // still needed to open the uncle) — already handled above when expandIds
-  // empty; with expands and same spot, skip chain surgery.
-  if (
-    newParentId === node.parentId &&
-    (afterSiblingId ?? null) === (node.prevSiblingId ?? null)
-  ) {
-    return expandIds.length > 0;
-  }
-
-  // The node currently following us under the OLD parent inherits our old prev.
-  const oldSiblings = childrenOf(index, node.parentId);
-  const oi = oldSiblings.findIndex((n) => n.id === nodeId);
-  const oldNext =
-    oi !== -1 && oi + 1 < oldSiblings.length ? oldSiblings[oi + 1]! : null;
-
-  // The node that will follow us under the NEW parent: the one after
-  // `afterSiblingId`, or the current head when we're becoming the first child.
-  const newSiblings = childrenOf(index, newParentId);
-  let newNext: Node | null = null;
-  if (afterSiblingId === null) {
-    newNext = newSiblings[0] ?? null;
-  } else {
-    const ni = newSiblings.findIndex((n) => n.id === afterSiblingId);
-    newNext =
-      ni !== -1 && ni + 1 < newSiblings.length ? newSiblings[ni + 1]! : null;
-  }
-
-  // Detach, then re-splice. Reads above are all from the pre-mutation index, so
-  // publish the complete chain together instead of copying the whole tree's
-  // Maps and sorting siblings once per pointer. The surrounding structural
-  // transaction still owns persistence, echo holding, and rollback.
-  const ids = new Set([nodeId]);
-  if (oldNext) ids.add(oldNext.id);
-  if (newNext && newNext.id !== nodeId) ids.add(newNext.id);
-  nodesCollection.update([...ids], (drafts) => {
-    for (const draft of drafts) {
-      if (draft.id === oldNext?.id) draft.prevSiblingId = node.prevSiblingId;
-      if (draft.id === nodeId) {
-        draft.parentId = newParentId;
-        draft.prevSiblingId = afterSiblingId;
-      } else if (draft.id === newNext?.id) {
-        draft.prevSiblingId = nodeId;
+  function apply() {
+    if (!plan.changes.size) return false;
+    nodesCollection.update([...plan.changes.keys()], (drafts) => {
+      for (const draft of drafts) {
+        const row = plan.changes.get(draft.id)!;
+        draft.parentId = row.parentId;
+        draft.prevSiblingId = row.prevSiblingId;
+        draft.updatedAt = now();
       }
-      draft.updatedAt = now();
-    }
-  });
-  return true;
+    });
+    return true;
+  }
+  return { get: plan.get, move, apply };
 }
 
 /**
@@ -915,31 +880,28 @@ export function moveNode(
  * (node multi-selection's Move + daily's Send to Today). Returns how
  * many actually moved.
  *
- * Each node is appended after the previously-moved one, so the run keeps its
- * relative order under the target. The index is REBUILT from the live collection
- * before each `moveNode` (the prior move already applied optimistically to
- * `nodesCollection`), so sibling-chain relinks read accurate state -- looping
- * `moveNode` over a stale snapshot would tear the chain when the moved nodes
- * were siblings of each other. Wrap the whole call in `runStructural` so the N
- * moves land as ONE atomic batch.
+ * Wrap the call in `runStructural` so the moves land as one atomic batch.
  */
 export function moveManyNodes(targetId: string | null, ids: string[]): number {
   if (ids.length === 0) return 0;
+  return moveRun(buildTreeIndex(getLiveNodes()), ids, targetId);
+}
 
+function moveRun(
+  index: TreeIndex,
+  ids: string[],
+  targetId: string | null,
+  after = childrenOf(index, targetId).at(-1)?.id ?? null,
+) {
+  const batch = browserMoves(index);
   let moved = 0;
-  // `after` walks forward: start at the target's current last child, then each
-  // successful move becomes the predecessor of the next.
-  const firstSiblings = childrenOf(buildTreeIndex(getLiveNodes()), targetId);
-  let after: string | null = firstSiblings.length
-    ? firstSiblings[firstSiblings.length - 1]!.id
-    : null;
   for (const id of ids) {
-    const index = buildTreeIndex(getLiveNodes());
-    if (moveNode(index, id, targetId, after)) {
+    if (batch.move(id, targetId, after)) {
       moved++;
       after = id;
     }
   }
+  batch.apply();
   return moved;
 }
 
@@ -949,8 +911,7 @@ export function moveManyNodes(targetId: string | null, ids: string[]): number {
  * preserving order. No-op (returns 0) when the run is already the first child of
  * its parent (no previous sibling to indent under). The new parent is expanded if
  * collapsed so the indented run stays visible (mirrors single-node `indent`).
- * Reuses `moveManyNodes`, so it's the same rebuild-between-moves batch; wrap the
- * whole call in `runStructural` so it lands as ONE atomic frame.
+ * Wrap the whole call in `runStructural` so it lands as one atomic frame.
  */
 export function indentManyNodes(
   rootIds: string[],
@@ -982,7 +943,7 @@ export function indentManyNodes(
       cursor = index.byId.get(cursor)?.parentId ?? null;
     }
   }
-  return moveManyNodes(target, rootIds);
+  return moveRun(index, rootIds, target);
 }
 
 /**
@@ -990,10 +951,7 @@ export function indentManyNodes(
  * move every selected root up one level, landing them immediately after their
  * former shared parent, in order. No-op (returns 0) when the run is already
  * top-level. The zoom-root boundary is the CALLER's guard (it owns view state),
- * mirroring single-node `onOutdent`. Like `moveManyNodes` it rebuilds the index
- * between moves so the sibling chain stays intact -- looping over a stale snapshot
- * would land later roots before earlier ones (each lands "right after the parent",
- * displacing the prior). Wrap in `runStructural`.
+ * mirroring single-node `onOutdent`. Wrap in `runStructural`.
  */
 export function outdentManyNodes(rootIds: string[]): number {
   if (rootIds.length === 0) return 0;
@@ -1002,18 +960,7 @@ export function outdentManyNodes(rootIds: string[]): number {
   const oldParentId = start.byId.get(rootIds[0]!)?.parentId;
   if (!oldParentId) return 0; // already top-level -> can't outdent
   const newParentId = start.byId.get(oldParentId)?.parentId ?? null;
-  let moved = 0;
-  // `after` walks forward from the old parent: each root lands right after the
-  // previously-moved one, so the run keeps its order at the new level.
-  let after: string = oldParentId;
-  for (const id of rootIds) {
-    const index = buildTreeIndex(getLiveNodes());
-    if (moveNode(index, id, newParentId, after)) {
-      moved++;
-      after = id;
-    }
-  }
-  return moved;
+  return moveRun(start, rootIds, newParentId, oldParentId);
 }
 
 /**
@@ -1064,19 +1011,16 @@ export function removeNode(index: TreeIndex, nodeId: string): string | null {
 
 /**
  * Delete several nodes and their subtrees (node multi-selection's Delete).
- * The index is REBUILT from the live collection before each
- * `removeNode`, so the sibling-chain relink reads accurate state: deleting a run
- * of contiguous siblings off ONE stale snapshot would dangle the chain (each
- * delete repoints the follower to the just-deleted node's prev). Order-agnostic
- * with the rebuild. Wrap in `runStructural` so the whole set is one atomic batch.
+ * Use the same plan as sliced deletes. Wrap in `runStructural` for atomicity.
  * Focus handling is the caller's (computed before deletion).
  */
 export function removeManyNodes(ids: string[]): void {
   if (ids.length === 0) return;
 
-  for (const id of ids) {
-    removeNode(buildTreeIndex(getLiveNodes()), id);
-  }
+  const plan = planRemoveSubtrees(buildTreeIndex(getLiveNodes()), ids);
+  for (const { id, prevSiblingId } of plan.repoints)
+    update(id, { prevSiblingId });
+  if (plan.deleteIds.length) nodesCollection.delete(plan.deleteIds);
 }
 
 export function setText(nodeId: string, text: string, onRollback?: () => void) {

@@ -165,21 +165,13 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
       removeChildId(key, prev.id);
       dirty.add(key);
       if (prev.mirrorOf) {
-        removeMirror(prev.mirrorOf, prev.id);
+        removeFromBucket(index.mirrorsBySource, prev.mirrorOf, prev.id);
         mirrorsChanged = true;
       }
-      for (const target of parseNodeLinks(prev.text)) {
-        removeLink(target, prev.id);
-        linksChanged = true;
-      }
-      for (const dateKey of parseDateLinkKeys(prev.text)) {
-        removeDateMention(dateKey, prev.id);
+      if (updateLinks(prev.id, prev.text, undefined)) linksChanged = true;
+      if (updateDates(prev.id, prev.text, undefined))
         dateMentionsChanged = true;
-      }
-      for (const tag of parseTags(prev.text)) {
-        removeTagOccurrence(tag);
-        tagsChanged = true;
-      }
+      if (updateTags(prev.id, prev.text, undefined)) tagsChanged = true;
       continue;
     }
     const next = change.value;
@@ -195,54 +187,10 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
       }
     }
     if ((prev?.text ?? "") !== next.text) {
-      const before = prev ? parseNodeLinks(prev.text) : [];
-      const after = parseNodeLinks(next.text);
-      if (before.length > 0 || after.length > 0) {
-        for (const t of before) {
-          if (!after.includes(t)) {
-            removeLink(t, next.id);
-            linksChanged = true;
-          }
-        }
-        for (const t of after) {
-          if (!before.includes(t)) {
-            addLink(t, next.id);
-            linksChanged = true;
-          }
-        }
-      }
-      const datesBefore = prev ? parseDateLinkKeys(prev.text) : [];
-      const datesAfter = parseDateLinkKeys(next.text);
-      if (datesBefore.length > 0 || datesAfter.length > 0) {
-        for (const k of datesBefore) {
-          if (!datesAfter.includes(k)) {
-            removeDateMention(k, next.id);
-            dateMentionsChanged = true;
-          }
-        }
-        for (const k of datesAfter) {
-          if (!datesBefore.includes(k)) {
-            addDateMention(k, next.id);
-            dateMentionsChanged = true;
-          }
-        }
-      }
-      const tagsBefore = prev ? parseTags(prev.text) : [];
-      const tagsAfter = parseTags(next.text);
-      if (tagsBefore.length > 0 || tagsAfter.length > 0) {
-        for (const t of tagsBefore) {
-          if (!tagsAfter.includes(t)) {
-            removeTagOccurrence(t);
-            tagsChanged = true;
-          }
-        }
-        for (const t of tagsAfter) {
-          if (!tagsBefore.includes(t)) {
-            addTagOccurrence(t);
-            tagsChanged = true;
-          }
-        }
-      }
+      if (updateLinks(next.id, prev?.text, next.text)) linksChanged = true;
+      if (updateDates(next.id, prev?.text, next.text))
+        dateMentionsChanged = true;
+      if (updateTags(next.id, prev?.text, next.text)) tagsChanged = true;
     }
     if (
       prev &&
@@ -252,8 +200,10 @@ function applyChanges(changes: ReadonlyArray<ChangeMessage<Node>>) {
     }
     if ((prev?.mirrorOf ?? null) !== (next.mirrorOf ?? null)) {
       // null<->id or id<->id: leave the old source's bucket, join the new one.
-      if (prev?.mirrorOf) removeMirror(prev.mirrorOf, next.id);
-      if (next.mirrorOf) addMirror(next.mirrorOf, next.id);
+      if (prev?.mirrorOf)
+        removeFromBucket(index.mirrorsBySource, prev.mirrorOf, next.id);
+      if (next.mirrorOf)
+        addToBucket(index.mirrorsBySource, next.mirrorOf, next.id);
       mirrorsChanged = true;
     }
     if ((prev?.locked ?? false) !== next.locked) locksChanged = true;
@@ -358,76 +308,74 @@ function addChildId(key: string, id: string) {
   }
 }
 
-/** Drop an id from a parent's child list; prune the entry when it empties. The
- *  caller marks the parent dirty so it's re-sorted from the settled byId (a
- *  mid-batch removal can leave a transient fan -- see applyChanges). */
+/** The caller marks the parent dirty for a re-sort from the settled byId. */
 function removeChildId(key: string, id: string) {
-  const ids = index.childrenByParent.get(key);
-  if (!ids) return;
-  const i = ids.indexOf(id);
-  if (i !== -1) ids.splice(i, 1);
-  if (ids.length === 0) index.childrenByParent.delete(key);
+  removeFromBucket(index.childrenByParent, key, id);
 }
 
-/** Register a mirror id under its source in the reverse index.
- *  Guards against a duplicate from a redelivered change. */
-function addMirror(sourceId: string, id: string) {
-  const ids = index.mirrorsBySource.get(sourceId);
+/** Reverse indexes guard against duplicate ids from redelivered changes. */
+function addToBucket(buckets: Map<string, string[]>, key: string, id: string) {
+  const ids = buckets.get(key);
   if (ids) {
     if (!ids.includes(id)) ids.push(id);
   } else {
-    index.mirrorsBySource.set(sourceId, [id]);
+    buckets.set(key, [id]);
   }
 }
 
-/** Drop a mirror id from its source's bucket; prune the entry when it empties. */
-function removeMirror(sourceId: string, id: string) {
-  const ids = index.mirrorsBySource.get(sourceId);
+function removeFromBucket(
+  buckets: Map<string, string[]>,
+  key: string,
+  id: string,
+) {
+  const ids = buckets.get(key);
   if (!ids) return;
   const i = ids.indexOf(id);
   if (i !== -1) ids.splice(i, 1);
-  if (ids.length === 0) index.mirrorsBySource.delete(sourceId);
+  if (ids.length === 0) buckets.delete(key);
 }
 
-/** Register a referring node under a link target in the backlink reverse index.
- *  Guards against a duplicate from a redelivered change. */
-function addLink(targetId: string, referrerId: string) {
-  const ids = index.linksByTarget.get(targetId);
-  if (ids) {
-    if (!ids.includes(referrerId)) ids.push(referrerId);
-  } else {
-    index.linksByTarget.set(targetId, [referrerId]);
-  }
+/** Bind callbacks once, not per keystroke. Compare exact spellings before
+ * folding tag keys so a case-only edit still updates the corpus. */
+function membershipUpdater(
+  parse: (text: string) => string[],
+  add: (key: string, id: string) => void,
+  remove: (key: string, id: string) => void,
+) {
+  return (id: string, from: string | undefined, to: string | undefined) => {
+    const before = from ? parse(from) : EMPTY_IDS;
+    const after = to ? parse(to) : EMPTY_IDS;
+    if (!before.length && !after.length) return false;
+    let changed = false;
+    for (const key of before) {
+      if (after.includes(key)) continue;
+      remove(key, id);
+      changed = true;
+    }
+    for (const key of after) {
+      if (before.includes(key)) continue;
+      add(key, id);
+      changed = true;
+    }
+    return changed;
+  };
 }
 
-/** Drop a referrer from a target's backlink bucket; prune when it empties. */
-function removeLink(targetId: string, referrerId: string) {
-  const ids = index.linksByTarget.get(targetId);
-  if (!ids) return;
-  const i = ids.indexOf(referrerId);
-  if (i !== -1) ids.splice(i, 1);
-  if (ids.length === 0) index.linksByTarget.delete(targetId);
-}
-
-/** Register a referring node under a date key in the date-mention reverse
- *  index. Guards against a duplicate from a redelivered change. */
-function addDateMention(dateKey: string, referrerId: string) {
-  const ids = index.dateMentionsByKey.get(dateKey);
-  if (ids) {
-    if (!ids.includes(referrerId)) ids.push(referrerId);
-  } else {
-    index.dateMentionsByKey.set(dateKey, [referrerId]);
-  }
-}
-
-/** Drop a referrer from a date key's mention bucket; prune when it empties. */
-function removeDateMention(dateKey: string, referrerId: string) {
-  const ids = index.dateMentionsByKey.get(dateKey);
-  if (!ids) return;
-  const i = ids.indexOf(referrerId);
-  if (i !== -1) ids.splice(i, 1);
-  if (ids.length === 0) index.dateMentionsByKey.delete(dateKey);
-}
+const updateLinks = membershipUpdater(
+  parseNodeLinks,
+  (key, id) => addToBucket(index.linksByTarget, key, id),
+  (key, id) => removeFromBucket(index.linksByTarget, key, id),
+);
+const updateDates = membershipUpdater(
+  parseDateLinkKeys,
+  (key, id) => addToBucket(index.dateMentionsByKey, key, id),
+  (key, id) => removeFromBucket(index.dateMentionsByKey, key, id),
+);
+const updateTags = membershipUpdater(
+  parseTags,
+  addTagOccurrence,
+  removeTagOccurrence,
+);
 
 /** Register one occurrence of `tag` in the maintained corpus (the tags.ts
  *  split): first-seen casing wins the entry's display `tag`, same rule
@@ -671,6 +619,15 @@ export function useHasNodes(): boolean {
     subscribeTree,
     () => getTreeIndex().byId.size > 0,
     () => false,
+  );
+}
+
+/** All live rows, including the daily scaffold, as counted by the free-tier limit. */
+export function useNodeCount(): number {
+  return useSyncExternalStore(
+    subscribeTree,
+    () => getTreeIndex().byId.size,
+    () => 0,
   );
 }
 

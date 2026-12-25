@@ -25,6 +25,8 @@ import { OPML_APP_MAX_NODES } from "./opml-import";
 import { QUOTE_MARKER } from "./quote";
 import { childrenOf, type NodeKind, type TreeIndex } from "./tree";
 
+export { countForest } from "./forest";
+
 /** The paste ceiling, shared with the OPML app import (one number,
  *  one place). Over it, the paste is rejected outright -- nothing inserted. */
 export const PASTE_MAX_NODES = OPML_APP_MAX_NODES;
@@ -319,18 +321,6 @@ export function paragraphRoundTrips(text: string): boolean {
   if (FENCE_RE.test(text) || HEADING_RE.test(text)) return false;
   const [stripped, , , kind] = stripLine(text);
   return kind === "paragraph" && stripped === text;
-}
-
-/** Total nodes in the forest -- what the ceiling counts. */
-export function countForest(forest: readonly MdNode[]): number {
-  let n = 0;
-  const stack = [...forest];
-  while (stack.length) {
-    const node = stack.pop()!;
-    n++;
-    for (const child of node.children) stack.push(child);
-  }
-  return n;
 }
 
 // --- Forest + caret -> a landing plan ---------------------------------------
