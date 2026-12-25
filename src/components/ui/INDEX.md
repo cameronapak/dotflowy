@@ -23,7 +23,7 @@ Use Button for standard actions. A calendar day or outline bullet owns its own h
 
 - Command: keyboard search and command results.
 - Dialog: a modal with a title and optional actions. The recovery appearance keeps long drafts scrollable and actions reachable at large text sizes.
-- Drawer: a swipeable panel.
+- Drawer: a swipeable panel. The capture appearance keeps Quick add above the keyboard and leaves room for typing suggestions.
 - DropdownMenu: a menu anchored to a trigger.
 - Menu: Base UI menu parts for editor selections and virtual anchors.
 - MenuSheet: mobile trigger and lazy entry point.

@@ -94,6 +94,8 @@ Use the app font so the Allo experiment works alongside the Geist default. The l
 
 **Below 768px:** Keep Today, Search and More together, without a header rule or persistent bottom bar. Omit Today when Daily is off or the editor is in a narrow inline embed. Back returns to Home one level down. Deeper in the tree, put Home first in the ancestor menu. More → Quick add captures a thought; the inline + adds a row in place. Keep the keyboard toolbar independent of navigation.
 
+Quick add opens a phone sheet with the destination and Done above the draft. Focus the draft during the opening tap. Keep Save & add another above the keyboard and leave focus in the editor between captures. Swiping down or tapping outside keeps nonempty text. Desktop keeps its keyboard shortcuts.
+
 Give temporary context, such as Back to search with its query, a subheader outside the editable tree. On short screens, collapse the week strip for the keyboard and keep the Focus timer compact. Leave room for the caret, safe areas and installed window controls. In presentation mode, keep links usable and hide edit pencils.
 
 ## Elevation & Depth

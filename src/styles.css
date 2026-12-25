@@ -992,6 +992,7 @@ body:has([data-recovery-review]) .recovery-notice {
   .glass-header-solid-group,
   .mobile-actions-solid,
   [data-recovery-review],
+  .capture-sheet,
   .menu-sheet {
     outline: 1px solid CanvasText;
   }
@@ -1146,7 +1147,7 @@ body:has([data-recovery-review]) .recovery-notice {
    menu-sheet-content.tsx sets the space a docked keyboard covers below it and
    the visible top, so a panned or shrunken viewport keeps the whole sheet in
    view. */
-.menu-sheet {
+:is(.menu-sheet, .capture-sheet) {
   --drawer-inset: 8px;
   --sheet-room: calc(
     100dvh - var(--sheet-below, 0px) -
@@ -1161,7 +1162,7 @@ body:has([data-recovery-review]) .recovery-notice {
   max-height: var(--sheet-room);
 }
 
-.dark .menu-sheet {
+.dark :is(.menu-sheet, .capture-sheet) {
   background: var(--chrome-surface);
 }
 
@@ -1169,17 +1170,17 @@ body:has([data-recovery-review]) .recovery-notice {
   height: var(--sheet-room);
 }
 
-.menu-sheet::after {
+:is(.menu-sheet, .capture-sheet)::after {
   display: none;
 }
 
 /* A taller grab area, and a handle that reads on every theme's popover. */
-.menu-sheet [data-slot="drawer-swipe-handle"] {
+:is(.menu-sheet, .capture-sheet) [data-slot="drawer-swipe-handle"] {
   height: 20px;
   align-items: center;
 }
 
-.menu-sheet [data-slot="drawer-swipe-handle"]::after {
+:is(.menu-sheet, .capture-sheet) [data-slot="drawer-swipe-handle"]::after {
   width: 36px;
   height: 5px;
   background: color-mix(in oklab, var(--foreground) 22%, transparent);
@@ -1282,16 +1283,78 @@ body:has([data-recovery-review]) .recovery-notice {
   }
 }
 
-@media (pointer: coarse) {
-  .quick-add-popup {
-    max-height: min(85vh, calc(var(--capture-viewport-height) - 2rem));
+.capture-sheet {
+  bottom: max(var(--sheet-below), env(safe-area-inset-bottom));
+  max-height: calc(
+    var(--sheet-room) -
+      max(0px, env(safe-area-inset-bottom) - var(--sheet-below))
+  );
+  max-width: 32rem;
+  margin-inline: auto;
+  width: calc(
+    100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px
+  );
+  transition-duration: 150ms;
+  transition-property: transform;
+}
+
+.capture-input {
+  min-height: 2.75rem;
+  padding: 8px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.capture-input .node-text {
+  font-size: max(17px, var(--reading-font-size));
+  min-height: 3lh;
+}
+
+.capture-sheet .capture-list {
+  max-height: min(9rem, calc(var(--capture-viewport-height) - 210px));
+  overscroll-behavior: contain;
+}
+
+.capture-sheet .capture-list li {
+  padding-block: 0;
+}
+
+.capture-sheet .capture-list button {
+  min-height: 44px;
+}
+
+/* A sideways keyboard can leave only one line between the two action rows. */
+.capture-sheet[data-compact] {
+  [data-slot="drawer-swipe-handle"],
+  .capture-list {
+    display: none;
+  }
+  .capture-actions,
+  .capture-input {
+    padding-block: 0;
+  }
+  .capture-input {
+    min-height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capture-sheet {
+    transition: none;
   }
 }
 
 /* Quick-add's draft stays above suggestions, including while the keyboard pans. */
-@media (width < 768px) {
+@media (width < 768px), (pointer: coarse) and (max-height: 500px) {
+  .capture-sheet:has([data-typing-menu-open]) [data-slot="drawer-content"] {
+    flex: none;
+    overflow: visible;
+  }
   .quick-add-popup:has([data-typing-menu-open]) {
-    top: calc(var(--capture-viewport-top) + 1rem);
+    /* Fixed suggestions must anchor to the viewport, not the swipe layer. */
+    will-change: auto;
+    transition: none;
+    top: calc(var(--sheet-top) + 8px);
     bottom: auto;
     overflow-y: auto;
     overscroll-behavior: contain;

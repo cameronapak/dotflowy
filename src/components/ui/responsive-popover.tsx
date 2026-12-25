@@ -50,17 +50,14 @@ export function ResponsivePopoverContent({
   side,
   sideOffset,
   className,
-  onAfterClose,
   ...props
 }: Omit<
   ComponentProps<typeof PopoverContent>,
   "render" | "className" | "style"
-> & { className?: string; style?: CSSProperties; onAfterClose?: () => void }) {
+> & { className?: string; style?: CSSProperties }) {
   const title = useContext(MobileTitle);
   return title ? (
-    <MenuSheetContent title={title} onAfterClose={onAfterClose}>
-      {props.children}
-    </MenuSheetContent>
+    <MenuSheetContent title={title}>{props.children}</MenuSheetContent>
   ) : (
     <PopoverContent
       align={align}

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { imageSize } from "image-size";
 
 import {
@@ -6,6 +6,7 @@ import {
   openSeededOutline,
   seedOutline,
   STANDARD_TREE,
+  waitForHistoryIdle,
 } from "./fixtures";
 
 const dialog = (page: Page) =>
@@ -451,6 +452,8 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   await page.unroute(firstPreview);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(options(2)).toBeVisible();
+  // The optimistic image and focus return before Undo accepts keystrokes.
+  await waitForHistoryIdle(page);
   await expect(editor(page)).toBeFocused();
   await commitNext(page);
   await expect(editor(page)).toHaveText("");
@@ -1010,12 +1013,35 @@ test("rapid-fire Cmd+Enter preserves order under a slow resolve (bug 6)", async 
     .toEqual(["alpha-cap", "beta-cap"]);
 });
 
-// Touch capture is a coarse-pointer surface, so drive it in
-// Chromium mobile emulation where `(pointer: coarse)` actually matches. The
+// Chromium and WebKit emulate touch with a coarse pointer. The
 // overlay's geometry is checked with synthetic visualViewport events; real
 // keyboard animation remains on the manual iPhone checklist.
 test.describe("quick-add on touch (coarse pointer)", () => {
   test.use({ hasTouch: true, isMobile: true });
+
+  async function tapIntoDraft(page: Page, trigger: Locator) {
+    // Eventual DOM focus alone cannot catch iOS's keyboard activation boundary.
+    await page.evaluate(() => {
+      delete document.body.dataset.quickAddFocusedInTap;
+      document.addEventListener(
+        "click",
+        () => {
+          document.body.dataset.quickAddFocusedInTap = String(
+            document.activeElement?.matches(
+              '[role="textbox"][aria-label="Quick add"]',
+            ) ?? false,
+          );
+        },
+        { once: true },
+      );
+    });
+    await trigger.tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-quick-add-focused-in-tap",
+      "true",
+    );
+    await expect(editor(page)).toBeFocused();
+  }
 
   test("More → Quick add focuses the draft synchronously without a floating button", async ({
     page,
@@ -1039,29 +1065,14 @@ test.describe("quick-add on touch (coarse pointer)", () => {
         exact: true,
       });
       await expect(trigger).toBeVisible();
-      // Observe at the end of the same click dispatch, before promises or rAF.
-      // Eventual DOM focus alone cannot catch iOS's keyboard activation boundary.
-      await page.evaluate(() => {
-        document.addEventListener(
-          "click",
-          () => {
-            document.body.dataset.quickAddFocusedInTap = String(
-              document.activeElement?.matches(
-                '[role="textbox"][aria-label="Quick add"]',
-              ) ?? false,
-            );
-          },
-          { once: true },
-        );
-      });
-      await trigger.tap();
-      await expect(page.locator("body")).toHaveAttribute(
-        "data-quick-add-focused-in-tap",
-        "true",
-      );
-      await expect(editor(page)).toBeFocused();
+      await tapIntoDraft(page, trigger);
       await page.keyboard.type(`Thought at ${width}`);
       await expect(editor(page)).toHaveText(`Thought at ${width}`);
+      await destChip(page).tap();
+      await page.getByPlaceholder("Capture into…").fill("Bravo");
+      await tapIntoDraft(page, page.getByRole("option", { name: "Bravo" }));
+      await page.keyboard.type(" continued");
+      await expect(editor(page)).toHaveText(`Thought at ${width} continued`);
       await page.keyboard.press("Enter");
       await expect(dialog(page)).toBeHidden();
     }
@@ -1089,7 +1100,7 @@ test.describe("quick-add on touch (coarse pointer)", () => {
       .poll(() =>
         dialog(page).evaluate((el) => el.getBoundingClientRect().bottom),
       )
-      .toBe(624); // 103 + 537 visible bottom, minus the existing 16px inset.
+      .toBe(632); // 103 + 537 visible bottom, minus the sheet's 8px inset.
 
     await page.evaluate(() => {
       const vv = window.visualViewport!;
@@ -1103,6 +1114,76 @@ test.describe("quick-add on touch (coarse pointer)", () => {
       .poll(() =>
         dialog(page).evaluate((el) => el.getBoundingClientRect().bottom),
       )
-      .toBe(884);
+      .toBe(892);
+  });
+
+  test("save another keeps focus on a small screen and dismissal keeps the last note", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await load(page);
+    await page.getByRole("button", { name: /^More/ }).tap();
+    await page.getByRole("menuitem", { name: "Quick add", exact: true }).tap();
+    await expect(editor(page)).toBeFocused();
+    await page.evaluate(() => {
+      const vv = window.visualViewport!;
+      Object.defineProperty(vv, "height", { configurable: true, value: 260 });
+      vv.dispatchEvent(new Event("resize"));
+    });
+    const another = dialog(page).getByRole("button", {
+      name: "Save & add another",
+    });
+    const gate = await holdDailyClaims(page);
+    for (const note of ["Buy lemons", "Call Lou"]) {
+      await page.keyboard.type(note);
+      await expect(editor(page)).toHaveText(note);
+      await expect
+        .poll(() => another.evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(252);
+      await tapIntoDraft(page, another);
+      await expect(editor(page)).toHaveText("");
+    }
+    await page.keyboard.type("Pack lunch");
+    await expect(editor(page)).toHaveText("Pack lunch");
+    gate.release();
+    // With only the 8px gutter exposed, touch hit testing snaps to the
+    // handle. Retract the keyboard before tapping the backdrop.
+    await page.evaluate(() => {
+      const vv = window.visualViewport!;
+      Reflect.deleteProperty(vv, "height");
+      vv.dispatchEvent(new Event("resize"));
+    });
+    await expect
+      .poll(() => dialog(page).evaluate((el) => el.getBoundingClientRect().top))
+      .toBeGreaterThan(100);
+    await page.touchscreen.tap(160, 60);
+    await expect(dialog(page)).toBeHidden();
+    await todayButton(page).tap();
+    for (const note of ["Buy lemons", "Call Lou", "Pack lunch"])
+      await expect(rowWithText(page, note)).toHaveCount(1);
+  });
+
+  test("a rejected capture stays in Review text after Done", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedOutline(page, STANDARD_TREE, { failStructuralWrites: true });
+    await openSeededOutline(page, { anchorId: "alpha" });
+    const gate = await holdDailyClaims(page);
+    await page.getByRole("button", { name: /^More/ }).tap();
+    await page.getByRole("menuitem", { name: "Quick add", exact: true }).tap();
+    await page.keyboard.type("Reserve the campsite");
+    await gate.seen;
+    await dialog(page).getByRole("button", { name: "Done" }).tap();
+    await expect(dialog(page)).toBeHidden();
+    gate.release();
+    await expect(
+      page.getByRole("button", { name: "Review text" }),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Review text" }).tap();
+    await expect(page.getByRole("dialog")).toContainText(
+      "Reserve the campsite",
+    );
   });
 });

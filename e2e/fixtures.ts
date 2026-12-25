@@ -72,21 +72,23 @@ export async function mockKeyboardViewport(page: Page) {
 
 // Rows update before history finishes restoring focus and selection. The editor
 // intentionally blocks input during that interval, including clicks on rows.
+export async function waitForHistoryIdle(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const path = "/src/data/history.ts";
+        return (await import(path)).getHistoryState().busy;
+      }),
+    )
+    .toBe(false);
+}
+
 export async function replay(page: Page, kind: "undo" | "redo") {
-  const idle = () =>
-    expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const path = "/src/data/history.ts";
-          return (await import(path)).getHistoryState().busy;
-        }),
-      )
-      .toBe(false);
-  await idle();
+  await waitForHistoryIdle(page);
   await page.keyboard.press(
     kind === "undo" ? "ControlOrMeta+z" : "ControlOrMeta+Shift+z",
   );
-  await idle();
+  await waitForHistoryIdle(page);
 }
 
 /**
