@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Finish the active run. GitHub replaces intermediate pending runs; the next
+# Never interrupt a promoted release. GitHub replaces pending runs; the next
 # run selects current main, including on a rerun of an older failed workflow.
 concurrency:
   group: app-production
@@ -32,8 +32,36 @@ jobs:
     with:
       ref: ${{ needs.select.outputs.ref }}
 
+  # Keep cancellation authority out of the jobs running tests. Deployment
+  # waits for this watcher to exit so it cannot cancel a promoted release.
+  watch-main:
+    needs: select
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.select.outputs.ref }}
+      - name: Cancel superseded quality runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BASE: ${{ needs.select.outputs.ref }}
+        run: |
+          # Polling is only an early stop. The deploy job independently
+          # verifies main even if this attempt's job list is unavailable.
+          for _ in {1..90}; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100") || break
+            if jq -e 'any(.jobs[]; .conclusion == "failure" or (.name == "quality / quality" and .status == "completed"))' <<< "$jobs" >/dev/null; then
+              break
+            fi
+            bash scripts/ci-current-main.sh --poll
+            sleep 20
+          done
+
   deploy:
-    needs: [select, quality]
+    needs: [select, quality, watch-main]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -49,11 +77,9 @@ jobs:
           ref: ${{ needs.select.outputs.ref }}
           fetch-depth: 0
       - name: Reject a superseded base before release work
-        run: |
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_BASE" || {
-            echo "::error::Main advanced during quality checks; the queued run will validate current main."
-            exit 1
-          }
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-current-main.sh
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -140,10 +166,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_BASE" || {
-            echo "::error::Main advanced during builds; do not dispatch a stale candidate."
-            exit 1
-          }
+          bash scripts/ci-current-main.sh
           candidate=$(git rev-parse HEAD)
           branch="release-candidate/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "CANDIDATE_SHA=$candidate" >> "$GITHUB_ENV"
@@ -163,10 +186,7 @@ jobs:
           run_error=$(mktemp)
           trap 'rm -f "$run_error"' EXIT
           while (( SECONDS < deadline )); do
-            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_BASE" || {
-              echo "::error::Main advanced during candidate validation; stop before promotion."
-              exit 1
-            }
+            bash scripts/ci-current-main.sh
             if ! run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" 2> "$run_error"); then
               if grep -qx 'gh: Not Found (HTTP 404)' "$run_error"; then
                 sleep 15
@@ -236,9 +256,11 @@ jobs:
           done
           (( SECONDS < deadline )) || { echo "::error::CLI candidate validation timed out"; exit 1; }
       - name: Push release commit and tag atomically
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_BASE"
+          bash scripts/ci-current-main.sh
           test "$(git ls-remote origin "refs/heads/$CANDIDATE_BRANCH" | cut -f1)" = "$CANDIDATE_SHA"
           tag="v$(bun -p 'require("./package.json").version')"
           # A concurrent merge rejects this push. Never force or rebase a built
