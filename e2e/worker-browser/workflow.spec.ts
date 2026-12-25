@@ -1025,11 +1025,13 @@ test("an installed app prepares offline access once and respects turning it off"
   await trust.click();
   await expect(trust).not.toBeChecked();
   await expect(trust).toBeEnabled();
-  const snapshot = page.waitForResponse(
-    (r) => new URL(r.url()).pathname === "/api/nodes",
-  );
+  // Reconnecting can leave an old read in flight. Its headers can arrive
+  // during reload even though navigation discards the body.
+  const snapshot = page.waitForRequest(`${origin}/api/nodes`);
   await page.reload();
-  expect(await (await snapshot).finished()).toBeNull();
+  const response = await (await snapshot).response();
+  expect(response?.status()).toBe(200);
+  expect(await response?.finished()).toBeNull();
   await expect(trust).toBeEnabled();
   await expect(trust).not.toBeChecked();
   await trust.click();
