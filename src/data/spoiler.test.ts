@@ -1,20 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { redactSpoilers, SPOILER_PATTERN, stripSpoilers } from "./spoiler";
-
-test.each([
-  ["the killer is ||Bob|| ok", ["||Bob||"]],
-  ["||a|| ||b||", ["||a||", "||b||"]],
-  ["||unclosed", []],
-  ["||a|b||", []], // interior may not contain `|` (flat, like emphasis)
-  ["||||", []], // interior must be non-empty
-  ["a || b || c", ["|| b ||"]], // liberal edge spaces, like emphasis
-])("SPOILER_PATTERN in %p matches %p", (text, expected) => {
-  const runs = [...text.matchAll(new RegExp(SPOILER_PATTERN, "gu"))].map(
-    (m) => m[0],
-  );
-  expect(runs).toEqual(expected);
-});
+import { redactSpoilers, stripSpoilers } from "./spoiler";
 
 // Strip (in-app) keeps the interior so your own search finds inside; redact
 // (MCP egress) replaces the whole run with a fixed sentinel, so the interior
@@ -26,10 +12,19 @@ test.each([
     "the killer is [spoiler] ok",
   ],
   ["||a|| and ||b||", "a and b", "[spoiler] and [spoiler]"],
+  ["||a|| ||b||", "a b", "[spoiler] [spoiler]"],
+  ["a || b || c", "a  b  c", "a [spoiler] c"],
   ["||x||", "x", "[spoiler]"],
   ["||a much longer secret||", "a much longer secret", "[spoiler]"],
-  ["plain text", "plain text", "plain text"],
 ])("%p strips to %p and redacts to %p", (text, stripped, redacted) => {
   expect(stripSpoilers(text)).toBe(stripped);
   expect(redactSpoilers(text)).toBe(redacted);
 });
+
+test.each(["plain text", "||unclosed", "||a|b||", "||||"])(
+  "%p stays literal for both audiences",
+  (text) => {
+    expect(stripSpoilers(text)).toBe(text);
+    expect(redactSpoilers(text)).toBe(text);
+  },
+);

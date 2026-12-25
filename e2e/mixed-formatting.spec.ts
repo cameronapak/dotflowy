@@ -41,26 +41,32 @@ const children = [
   },
 ];
 
-for (const wrapper of wrappers) {
-  test(`${wrapper.marker} composes with other inline types without losing source`, async ({
-    page,
-  }) => {
-    const cases = children.filter((child) => child.name !== wrapper.name);
-    const rows = cases.map((child, i) => ({
-      id: `case-${i}`,
-      parentId: null,
-      prevSiblingId: i ? `case-${i - 1}` : null,
-      text: `${wrapper.marker}before ${child.source} after${wrapper.marker}`,
-    }));
-    rows.push({
-      id: "plain",
-      parentId: null,
-      prevSiblingId: rows.at(-1)!.id,
-      text: "plain",
-    });
-    await seedOutline(page, rows);
-    await openSeededOutline(page, { anchorId: "case-0" });
-    for (const [i, child] of cases.entries()) {
+test("each wrapper composes with other inline types without losing source", async ({
+  page,
+}) => {
+  const cases = wrappers.flatMap((wrapper) =>
+    children
+      .filter((child) => child.name !== wrapper.name)
+      .map((child) => ({ wrapper, child })),
+  );
+  // Keep the whole matrix mounted, including the blur target for spoilers.
+  await page.setViewportSize({ width: 1280, height: 4000 });
+  const rows = cases.map(({ wrapper, child }, i) => ({
+    id: `case-${i}`,
+    parentId: null,
+    prevSiblingId: i ? `case-${i - 1}` : null,
+    text: `${wrapper.marker}before ${child.source} after${wrapper.marker}`,
+  }));
+  rows.push({
+    id: "plain",
+    parentId: null,
+    prevSiblingId: rows.at(-1)!.id,
+    text: "plain",
+  });
+  await seedOutline(page, rows);
+  await openSeededOutline(page, { anchorId: "case-0" });
+  for (const [i, { wrapper, child }] of cases.entries()) {
+    await test.step(rows[i]!.text, async () => {
       const editor = text(page, `case-${i}`);
       if (wrapper.name === "spoiler") {
         await expect(editor.locator("[data-spoiler] > *")).toHaveCount(0);
@@ -84,17 +90,17 @@ for (const wrapper of wrappers) {
           await expect(chip).toHaveCSS("text-decoration-line", "underline");
       }
       await expect(editor).toHaveAttribute("aria-label", rows[i]!.text);
-      await text(page, "plain").click();
       if (wrapper.name === "spoiler") {
+        await text(page, "plain").click();
         await expect(editor.locator("[data-spoiler]")).toHaveAttribute(
           "data-src",
           rows[i]!.text,
         );
         await expect(editor.locator("[data-spoiler] > *")).toHaveCount(0);
       }
-    }
-  });
-}
+    });
+  }
+});
 
 test("shared delimiters and underscore aliases compose, edit, and persist", async ({
   page,

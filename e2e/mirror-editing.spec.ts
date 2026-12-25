@@ -78,6 +78,9 @@ for (const mirrored of [false, true]) {
     await openSeededOutline(page, { anchorId: target });
     await placeCaret(text(page, target), "end");
     await page.keyboard.press("Shift+ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: /^Copy as Markdown/ }),
+    ).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(
       page.getByRole("menuitem", { name: /^Copy link/ }),

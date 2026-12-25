@@ -19,19 +19,28 @@ const CLIENT = join(OUT, "client");
 const VITE = join(ROOT, "node_modules/vite/bin/vite.js");
 const port = Number(process.env.E2E_PORT ?? 3210);
 
-const build = Bun.spawn(["node", VITE, "build", "--mode", "development"], {
-  cwd: ROOT,
-  stdio: ["ignore", "inherit", "inherit"],
-  env: {
-    ...process.env,
-    NODE_ENV: "development",
-    // `vite.config.ts` writes the bundle here and emits the source modules
-    // that specs import by URL.
-    DOTFLOWY_E2E_BUNDLE: OUT,
-  },
-});
-const buildExit = await build.exited;
-if (buildExit !== 0) process.exit(buildExit);
+// Only the app shard's test step can use the build from its own setup step.
+// Ordinary invocations always rebuild, even if an earlier run left files here.
+const buildOnly = process.argv.includes("--build-only");
+const prebuilt =
+  process.env.GITHUB_ACTIONS === "true" && process.env.E2E_PREBUILT === "true";
+if (buildOnly || !prebuilt) {
+  const build = Bun.spawn(["node", VITE, "build", "--mode", "development"], {
+    cwd: ROOT,
+    stdio: ["ignore", "inherit", "inherit"],
+    env: {
+      ...process.env,
+      NODE_ENV: "development",
+      // `vite.config.ts` writes the bundle here and emits the source modules
+      // that specs import by URL.
+      DOTFLOWY_E2E_BUNDLE: OUT,
+    },
+  });
+  const buildExit = await build.exited;
+  if (buildExit !== 0 || buildOnly) process.exit(buildExit);
+} else if (!(await Bun.file(join(CLIENT, "_shell.html")).exists())) {
+  throw new Error("Missing app browser bundle from the install step");
+}
 
 Bun.serve({
   port,

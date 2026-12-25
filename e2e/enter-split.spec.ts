@@ -164,7 +164,7 @@ test("Enter removes selected prefixes, suffixes, and whole text, including an ex
   }
 });
 
-test("caret at the start: inserts an empty bullet above, leaves this one alone", async ({
+test("caret at the start: Enter inserts a blank above and typing continues in the original bullet", async ({
   page,
 }) => {
   await load(page, [
@@ -181,17 +181,7 @@ test("caret at the start: inserts an empty bullet above, leaves this one alone",
   // Focus never left the text the user was editing.
   await expect(focused(page)).toHaveText("alpha");
   await expect.poll(() => orderedTexts(page)).toEqual(["", "alpha"]);
-});
 
-test("caret at the start: the caret stays put, so typing continues the thought", async ({
-  page,
-}) => {
-  await load(page, [
-    { id: "n", parentId: null, prevSiblingId: null, text: "alpha" },
-  ]);
-
-  await caretAt(page, "n", 0);
-  await page.keyboard.press("Enter");
   // Caret is still at the START of the ORIGINAL node -- a deliberate
   // divergence from Workflowy, which parks it in the new blank line.
   await page.keyboard.type("X");
