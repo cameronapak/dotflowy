@@ -1,4 +1,4 @@
-import { Pdf01Icon } from "@hugeicons/core-free-icons";
+import Pdf01Icon from "@hugeicons/core-free-icons/Pdf01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 
