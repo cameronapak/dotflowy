@@ -401,10 +401,12 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
   await expect(
     mark(page, "stream").locator('[style*="sandbar.svg"]'),
   ).toHaveCount(1);
-  for (const id of ["shortcut", "cli"])
-    await expect(
-      mark(page, id).locator("svg path").first(),
-    ).not.toHaveAttribute("d", SPARKLE_GLYPH);
+  await expect(
+    mark(page, "shortcut").locator('[style*="apple-shortcuts.svg"]'),
+  ).toBeVisible();
+  await expect(
+    mark(page, "cli").locator("svg path").first(),
+  ).not.toHaveAttribute("d", SPARKLE_GLYPH);
   await mark(page, "ai").hover();
   await expect(page.getByText(/^Created by Claude ·/)).toBeVisible();
   await page.locator('li[data-node-id="ai"] .bullet').first().click();

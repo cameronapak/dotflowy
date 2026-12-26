@@ -24,7 +24,6 @@ import {
 import {
   BotIcon,
   AudioWaveIcon,
-  SmartphoneIcon,
   SparklesIcon,
   TerminalIcon,
 } from "@/lib/icons";
@@ -104,7 +103,7 @@ const GENERIC_AI_MARK: Mark = { icon: SparklesIcon, stroke: true };
 const CAPTURE_MARKS = {
   Voicenotes: { icon: AudioWaveIcon, stroke: true },
   "Sandbar Stream": { mask: "sandbar", wide: true },
-  "Apple Shortcut": { icon: SmartphoneIcon, stroke: true },
+  "Apple Shortcut": { mask: "apple-shortcuts" },
 } satisfies Record<CaptureSource, Mark>;
 
 export function markFor(origin: string, showAppIcons: boolean): Mark {
