@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.5
+
+### Patch Changes
+
+- 32fc7f7: Notes sent from Apple Shortcuts now show a stacked diamond icon instead of a phone.
+
 ## 4.6.4
 
 ### Patch Changes
