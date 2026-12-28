@@ -475,7 +475,7 @@ static BOOL safeURL(NSString *url) {
 }
 @end
 
-#import "probe.inc"
+#import "probe.h"
 
 @interface NodeController : UIViewController <UITextViewDelegate>
 @end
