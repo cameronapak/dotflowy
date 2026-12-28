@@ -66,6 +66,13 @@ export function transform(code, path) {
       }`;
       break;
     case "src/components/MobileActionsBar.tsx":
+      // A handled paste can update the bullet without a browser input event.
+      for (const method of ["addEventListener", "removeEventListener"]) {
+        replace(
+          `document.${method}("input", schedule);`,
+          `$&\n    document.${method}("paste", schedule, true);`,
+        );
+      }
       replace("function BarButton({", "function BarButton({ actionId,");
       replace(
         "const moved = useRef(false);",

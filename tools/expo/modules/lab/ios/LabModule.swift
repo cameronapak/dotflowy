@@ -190,7 +190,8 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
       // Lists without fixed fields can scroll behind the bar, keeping the
       // same visible row as the sheet's safe area settles during presentation.
       let top = title == "Commands" ? rect.minY - view.bounds.minY : rows.first?.day.isEmpty == false ? 10 : 0
-      let bottom = max(0, view.bounds.maxY - rect.maxY)
+      // In Find, measure the space for results above the keyboard only.
+      let bottom = title == "Find" ? 0 : max(0, view.bounds.maxY - rect.maxY)
       let delta = top - list.contentInset.top
       list.frame = CGRect(
         x: rect.minX, y: rect.minY - top, width: rect.width, height: rect.height + bottom + top)
@@ -704,10 +705,21 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     }
     // Resigning the search field can synchronously lay out visible cells. Publish
     // the new index map and rows together before changing the keyboard.
+    let revealMatch = title == "Find" && traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      && items.first?.value?.isEmpty == false && next.first?.indexes.isEmpty == false
+      && (rows.first?.value != items.first?.value || next.first?.header != sections.first?.header)
     rows = items
     sections = next
     list?.reloadData()
     if changed, let list { list.contentOffset = CGPoint(x: 0, y: -list.contentInset.top) }
+    // At large text sizes the first section heading can fill the space above the keyboard.
+    if revealMatch, let list, list.window != nil {
+      list.layoutIfNeeded()
+      let first = list.rectForRow(at: IndexPath(row: 0, section: 0))
+      if first.minY + UIFont.preferredFont(forTextStyle: .body).lineHeight > list.bounds.height {
+        list.setContentOffset(CGPoint(x: 0, y: first.minY), animated: false)
+      }
+    }
     centerDay = nil
     if changed, let selected = next.first?.indexes.firstIndex(where: {
       !items[$0].day.isEmpty && items[$0].checked == true

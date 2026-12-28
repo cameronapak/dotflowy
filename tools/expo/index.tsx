@@ -10,6 +10,7 @@ import {
   ScrollView,
   Section,
   SecureField,
+  type SecureFieldRef,
   Spacer,
   Text as Label,
   TextField,
@@ -39,11 +40,13 @@ import {
   labelStyle,
   lineLimit,
   monospacedDigit,
+  multilineTextAlignment,
   navigationBarTitleDisplayMode,
   onSubmit,
   padding,
   presentationDetents,
   presentationDragIndicator,
+  scrollDismissesKeyboard,
   submitLabel,
   textContentType,
   textFieldStyle,
@@ -180,6 +183,9 @@ function SignIn({
 }) {
   const username = useNativeState("");
   const secret = useNativeState("");
+  const [passwordField, setPasswordField] = useState<SecureFieldRef | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (busy) return;
@@ -196,59 +202,63 @@ function SignIn({
   };
   return (
     <Host style={{ flex: 1 }} alignment="center">
-      <ScrollView>
-        <VStack
-          spacing={18}
-          modifiers={[
-            padding({ horizontal: 24, top: 48 }),
-            controlSize("large"),
-            disabled(busy),
-          ]}
-        >
-          <Image systemName="list.bullet" size={38} />
-          <Label modifiers={[font({ textStyle: "title2", weight: "bold" })]}>
-            Sign in to Dotflowy
-          </Label>
-          <Label
-            modifiers={[
-              foregroundStyle("secondary"),
-              font({ textStyle: "subheadline" }),
-            ]}
+      <VStack spacing={0} modifiers={[controlSize("large"), disabled(busy)]}>
+        <ScrollView modifiers={[scrollDismissesKeyboard("interactively")]}>
+          <VStack
+            spacing={18}
+            modifiers={[padding({ horizontal: 24, top: 32, bottom: 12 })]}
           >
-            {origin.startsWith("https:")
-              ? "Changes sync with your Dotflowy account."
-              : "Local simulator accounts only"}
-          </Label>
-          <TextField
-            placeholder="Email"
-            text={username}
-            modifiers={[
-              accessibilityLabel("Email"),
-              textFieldStyle("roundedBorder"),
-              keyboardType("email-address"),
-              textContentType("username"),
-              textInputAutocapitalization("never"),
-              autocorrectionDisabled(true),
-            ]}
-          />
-          <SecureField
-            placeholder="Password"
-            text={secret}
-            modifiers={[
-              accessibilityLabel("Password"),
-              textFieldStyle("roundedBorder"),
-              textContentType("password"),
-              submitLabel("go"),
-              onSubmit(submit),
-            ]}
-          />
-          <Action
-            label={busy ? "Signing in…" : "Sign in"}
-            onPress={submit}
-            modifiers={[buttonStyle("glassProminent")]}
-          />
-        </VStack>
-      </ScrollView>
+            <VStack spacing={8} modifiers={[multilineTextAlignment("center")]}>
+              <Label
+                modifiers={[font({ textStyle: "title2", weight: "bold" })]}
+              >
+                Sign in to Dotflowy
+              </Label>
+              <Label
+                modifiers={[
+                  foregroundStyle("secondary"),
+                  font({ textStyle: "subheadline" }),
+                ]}
+              >
+                {origin.startsWith("https:")
+                  ? "Changes sync with your Dotflowy account."
+                  : "Local simulator accounts only"}
+              </Label>
+            </VStack>
+            <TextField
+              placeholder="Email"
+              text={username}
+              modifiers={[
+                accessibilityLabel("Email"),
+                textFieldStyle("roundedBorder"),
+                keyboardType("email-address"),
+                textContentType("username"),
+                submitLabel("next"),
+                onSubmit(() => void passwordField?.focus()),
+                textInputAutocapitalization("never"),
+                autocorrectionDisabled(true),
+              ]}
+            />
+            <SecureField
+              ref={setPasswordField}
+              placeholder="Password"
+              text={secret}
+              modifiers={[
+                accessibilityLabel("Password"),
+                textFieldStyle("roundedBorder"),
+                textContentType("password"),
+                submitLabel("go"),
+                onSubmit(submit),
+              ]}
+            />
+          </VStack>
+        </ScrollView>
+        <Action
+          label={busy ? "Signing in…" : "Sign in"}
+          onPress={submit}
+          modifiers={[buttonStyle("glassProminent"), padding({ vertical: 12 })]}
+        />
+      </VStack>
     </Host>
   );
 }
@@ -575,7 +585,7 @@ function Outline({
       ]}
       onPress={() => press("week:month")}
     >
-      <HStack spacing={5}>
+      <HStack spacing={5} modifiers={[frame({ minHeight: 44 }), hitArea]}>
         <Label>{month.text}</Label>
         <Image systemName="chevron.down" size={12} />
       </HStack>
@@ -595,6 +605,15 @@ function Outline({
         onPress={() => press(`week:${item.id}`)}
       />
     ));
+  const breadcrumbs = trail && (
+    <Item placement="topBarLeading">
+      <NavAction
+        label="Show breadcrumbs"
+        systemImage="chevron.down"
+        onPress={() => press("trail")}
+      />
+    </Item>
+  );
   const navigation = (
     <>
       {landscapeMonth && showWeek && (
@@ -602,16 +621,9 @@ function Outline({
           {destinationLink || monthButton}
         </ToolbarItem>
       )}
-      {/* Expo nests toolbar modifiers, so the last item sits at the leading edge. */}
-      {trail && (
-        <Item placement="topBarLeading">
-          <NavAction
-            label="Show breadcrumbs"
-            systemImage="chevron.down"
-            onPress={() => press("trail")}
-          />
-        </Item>
-      )}
+      {/* Expo reverses leading items. On the rail, keep Back, More and Search
+          anchored when the keyboard pushes breadcrumbs into More. */}
+      {!rail && breadcrumbs}
       {chrome?.back && (
         <Item placement="topBarLeading">
           <NavAction
@@ -711,6 +723,7 @@ function Outline({
           />
         </Item>
       )}
+      {rail && breadcrumbs}
       {rail && reading && (
         <Item>
           <NavAction
@@ -1004,6 +1017,10 @@ function Outline({
                             <Image
                               systemName={i ? "chevron.right" : "chevron.left"}
                               size={15}
+                              modifiers={[
+                                frame({ width: 44, height: 44 }),
+                                hitArea,
+                              ]}
                             />
                           )}
                         </Action>

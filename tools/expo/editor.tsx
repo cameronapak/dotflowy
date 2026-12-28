@@ -102,7 +102,6 @@ function Outline({ rootId }: { rootId: string | null }) {
   function resetPull() {
     start.current = null;
     hint.current?.style.removeProperty("--pull");
-    hint.current?.removeAttribute("data-ready");
   }
   const [collapsed, setCollapsed] = useState(false);
   useNativeChrome({ collapsed });
@@ -112,6 +111,8 @@ function Outline({ rootId }: { rootId: string | null }) {
       onTouchStart={(event) => {
         event.currentTarget.dataset.touch = "";
         resetPull();
+        // Keep the release label through the fade, then reset for the next drag.
+        hint.current?.removeAttribute("data-ready");
         const touch = event.touches[0];
         if (!touch || event.touches.length !== 1) return;
         if (!(event.target instanceof Element)) return;
@@ -404,9 +405,11 @@ export async function mount(
               @media (min-width:500px) and (max-height:450px){[data-image-expanded] button > img{max-height:38dvh;max-width:min(100%,50dvh)}}
               .pull-search{pointer-events:none;position:absolute;align-self:center;top:20px;display:flex;align-items:center;gap:7px;padding:10px 16px;border-radius:99px;font:600 15px system-ui;background:var(--muted);color:var(--foreground);opacity:var(--pull,0);transform:translateY(calc(32px * (var(--pull,0) - 1)))}
               [data-underlap] .pull-search{top:86px}
-              .pull-search::after{content:"Pull down to search"}
+              .pull-search::after{content:"Pull down to search";min-width:10em;text-align:center}
               .pull-search[data-ready]{background:var(--foreground);color:var(--background)}
               .pull-search[data-ready]::after{content:"Release to search"}
+              /* Track the finger directly. Only ease the return on release. */
+              @media (prefers-reduced-motion:no-preference){.pull-search:not([style*="--pull"]){transition:opacity 120ms ease-out,transform 150ms ease-out}}
               @media (prefers-reduced-motion:reduce){.pull-search{transform:none}}
               .outline-scroll{scroll-padding-bottom:96px}
               .outline-scroll > [role=region]{padding-bottom:96px}
