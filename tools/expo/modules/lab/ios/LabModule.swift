@@ -1004,6 +1004,9 @@ public final class LabModule: Module {
     Events("action")
     View(BarRegion.self) { Events("onRegion") }
     Constant("origin") { EditorServices.origin }
+    AsyncFunction("searchReady") {
+      UISelectionFeedbackGenerator().selectionChanged()
+    }.runOnQueue(.main)
     AsyncFunction("bindAccount") { (account: String) async throws in
       try await self.services.bind(account)
     }

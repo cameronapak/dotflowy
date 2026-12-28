@@ -65,6 +65,7 @@ type Props = Bridge & {
   openingLink: boolean;
   copy: Parameters<typeof mount>[2];
   theme: Parameters<typeof mount>[3];
+  searchReady: () => Promise<void>;
   command: Command | null;
   chrome: (state: Chrome) => Promise<void>;
   finish: (error: string | null) => Promise<void>;
@@ -79,6 +80,7 @@ export default function Editor({
   openingLink,
   copy,
   theme,
+  searchReady,
   plugins,
   cancelUpload,
   present,
@@ -99,6 +101,12 @@ export default function Editor({
   const busy = useRef(false);
   const bridge = useRef<ReturnType<typeof connect> | null>(null);
   const update = useEffectEvent(chrome);
+  useEffect(() => {
+    const element = host.current;
+    const feedback = () => void searchReady();
+    element?.addEventListener("search-ready", feedback);
+    return () => element?.removeEventListener("search-ready", feedback);
+  }, [searchReady]);
   useEffect(() => {
     document.documentElement.style.setProperty(
       "--lab-scale",

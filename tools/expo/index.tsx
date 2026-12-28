@@ -99,6 +99,7 @@ import {
 
 const lab = requireNativeModule<{
   panel: Present;
+  searchReady: () => Promise<void>;
   pdf: (token: string, data: string) => Promise<boolean>;
   addListener: (
     name: "action",
@@ -473,7 +474,6 @@ function Outline({
   const essential =
     1 + Number(!!chrome?.back) + Number(!!chrome?.spotlight) + Number(reading);
   const search = slots > essential;
-  const calendar = !rail && chrome?.today && !chrome.spotlight;
   const trail = chrome?.trail && slots > essential + Number(search);
   const completion = chrome?.buttons.find((b) => b.id === "toggleComplete");
   const visible =
@@ -641,7 +641,7 @@ function Outline({
               onPress={() => press("search")}
             />
           )}
-          {chrome?.today && !calendar && (
+          {chrome?.today && (
             <Action
               label="Today"
               systemImage="sun.max"
@@ -708,15 +708,6 @@ function Outline({
             systemImage="lightbulb.fill"
             modifiers={[tint(PlatformColor("systemBlueColor"))]}
             onPress={() => press("spotlight")}
-          />
-        </Item>
-      )}
-      {calendar && (
-        <Item placement="topBarTrailing">
-          <NavAction
-            label="Today"
-            systemImage="sun.max"
-            onPress={() => press("today")}
           />
         </Item>
       )}
@@ -1191,6 +1182,7 @@ function Outline({
           theme={async (mode) =>
             Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)
           }
+          searchReady={async () => lab.searchReady()}
           plugins={async (request) => services.service(user.id, request)}
           cancelUpload={async (id) => services.cancelUpload(user.id, id)}
           present={async (...args) => {

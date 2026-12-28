@@ -21,6 +21,7 @@ import { HistoryRestoreDialog } from "@/components/history-restore";
 import { MirrorPlaces } from "@/components/mirror-places";
 import { MoveDialog } from "@/components/move-dialog";
 import { NodeSwitcher } from "@/components/node-switcher";
+import { openNodeSwitcher } from "@/components/node-switcher-opener";
 import { OpmlImportDialog } from "@/components/opml-import-dialog";
 import { OutlineEditor } from "@/components/OutlineEditor";
 import { PluginEditorAppearance } from "@/components/plugin-editor-appearance";
@@ -52,6 +53,7 @@ import { runStructuralTracked } from "@/data/structural";
 import { validateOutlineSearch } from "@/data/tags";
 import { childrenOf } from "@/data/tree";
 import { getTreeIndex } from "@/data/tree-store";
+import { SearchIcon } from "@/lib/icons";
 import { configureAccount } from "@/plugins/focus/store";
 import { TagColorStyles } from "@/plugins/tags/tag-color-menu";
 import {
@@ -87,10 +89,21 @@ const root = createRootRoute({
     </MembershipProvider>
   ),
 });
+// Measured after WebKit's rubber-banding, not raw finger travel.
+const searchThreshold = 80;
+
 function Outline({ rootId }: { rootId: string | null }) {
   // The daily stream can start several screens down. Collapse on a deliberate
   // swipe, never on initial positioning, caret scrolling or row measurement.
-  const start = useRef(0);
+  const start = useRef<{ x: number; y: number; scroll: Element | null } | null>(
+    null,
+  );
+  const hint = useRef<HTMLDivElement>(null);
+  function resetPull() {
+    start.current = null;
+    hint.current?.style.removeProperty("--pull");
+    hint.current?.removeAttribute("data-ready");
+  }
   const [collapsed, setCollapsed] = useState(false);
   useNativeChrome({ collapsed });
   return (
@@ -98,19 +111,64 @@ function Outline({ rootId }: { rootId: string | null }) {
       className="outline-shell"
       onTouchStart={(event) => {
         event.currentTarget.dataset.touch = "";
-        start.current = event.touches[0]?.clientY ?? 0;
+        resetPull();
+        const touch = event.touches[0];
+        if (!touch || event.touches.length !== 1) return;
+        if (!(event.target instanceof Element)) return;
+        const scroll =
+          !window.getSelection()?.isCollapsed ||
+          document.querySelector("[data-lab-selection], [role=dialog]")
+            ? null
+            : event.target.closest(".outline-scroll");
+        start.current = { x: touch.clientX, y: touch.clientY, scroll };
       }}
+      onTouchMove={(event) => {
+        const drag = start.current;
+        const touch = event.touches[0];
+        const pill = hint.current;
+        if (!drag?.scroll || !touch || !pill) return;
+        const dy = touch.clientY - drag.y;
+        const dx = Math.abs(drag.x - touch.clientX);
+        if (dx > 10 && dx > Math.abs(dy)) return resetPull();
+        // WebKit owns scrolling, resistance and the rebound. Only a finger
+        // pulling below the top edge can arm Search, never inertial scrolling.
+        const pull = Math.max(0, Math.min(dy, -drag.scroll.scrollTop));
+        if (!pull && !pill.style.length) return;
+        pill.style.setProperty(
+          "--pull",
+          String(Math.min(1, pull / searchThreshold)),
+        );
+        const ready = pull >= searchThreshold;
+        if (ready && !pill.hasAttribute("data-ready")) {
+          pill.dispatchEvent(new Event("search-ready", { bubbles: true }));
+        }
+        pill.toggleAttribute("data-ready", ready);
+      }}
+      onTouchCancel={resetPull}
       // Resizing WebKit under the finger can stall its scroll gesture.
       onTouchEnd={(event) => {
-        const delta =
-          start.current - (event.changedTouches[0]?.clientY ?? start.current);
-        if (Math.abs(delta) > 48) setCollapsed(delta > 0);
+        const drag = start.current;
+        if (!drag) return;
+        const delta = (event.changedTouches[0]?.clientY ?? drag.y) - drag.y;
+        const ready = hint.current?.hasAttribute("data-ready");
+        resetPull();
+        if (
+          ready &&
+          delta >= searchThreshold &&
+          !document.querySelector("[data-lab-selection], [role=dialog]") &&
+          window.getSelection()?.isCollapsed
+        )
+          return openNodeSwitcher();
+        if (Math.abs(delta) > 48) setCollapsed(delta < 0);
       }}
       onKeyDownCapture={(event) => {
         delete event.currentTarget.dataset.touch;
       }}
     >
       <OutlineEditor rootId={rootId} />
+      <div ref={hint} className="pull-search" aria-hidden="true">
+        <SearchIcon size={18} />
+      </div>
     </main>
   );
 }
@@ -344,6 +402,12 @@ export async function mount(
               /* Fit the bitmap itself to the landscape height cap, not a letterboxed button. */
               [data-image-expanded] button > img{width:auto;max-width:100%;border-radius:inherit;margin-inline:0 auto}
               @media (min-width:500px) and (max-height:450px){[data-image-expanded] button > img{max-height:38dvh;max-width:min(100%,50dvh)}}
+              .pull-search{pointer-events:none;position:absolute;align-self:center;top:20px;display:flex;align-items:center;gap:7px;padding:10px 16px;border-radius:99px;font:600 15px system-ui;background:var(--muted);color:var(--foreground);opacity:var(--pull,0);transform:translateY(calc(32px * (var(--pull,0) - 1)))}
+              [data-underlap] .pull-search{top:86px}
+              .pull-search::after{content:"Pull down to search"}
+              .pull-search[data-ready]{background:var(--foreground);color:var(--background)}
+              .pull-search[data-ready]::after{content:"Release to search"}
+              @media (prefers-reduced-motion:reduce){.pull-search{transform:none}}
               .outline-scroll{scroll-padding-bottom:96px}
               .outline-scroll > [role=region]{padding-bottom:96px}
               /* Narrow editor beside a system bar: spend less width on gutters
