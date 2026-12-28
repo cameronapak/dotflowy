@@ -50,6 +50,7 @@ export function transform(code, path) {
       replace("const isMobile = useIsMobile();", "const isMobile = true;");
       code =
         `import {labDayHeading} from "../data/date-links";
+        import {useElementScrollRestoration} from "@tanstack/react-router";
         import {useScaffoldKey} from "../plugins/daily/daily-index";\n` + code;
       replace(
         'aria-label="Title"',
@@ -59,6 +60,22 @@ export function transform(code, path) {
         'aria-label="Outline"',
         '$& data-lab-stream={stream ? "" : undefined}',
       );
+      // A deep return can exceed the list's estimated height. Mount the saved
+      // window first and restore its offset once wrapped rows have real sizes.
+      replace(
+        'className="outline-scroll"',
+        '$& data-scroll-restoration-id="outline"',
+      );
+      replace(
+        "const pivotId = useLocation().state.pivotId ?? null;",
+        `const routePivot = useLocation().state.pivotId ?? null;
+        const savedOffset = useElementScrollRestoration({id: "outline"})?.scrollY;
+        const pivotId = savedOffset == null ? routePivot : null;`,
+      );
+      replace(
+        "initialOffset: () => {",
+        "$&\n      if (!stream && savedOffset != null) return savedOffset;",
+      );
       // Initial refs measure empty spans. After decoration, settle only the
       // first mounted window before WebKit paints overlapping wrapped rows.
       replace(
@@ -67,13 +84,24 @@ export function transform(code, path) {
         const landing = !stream && virtualItems.length > 0;
         useLayoutEffect(() => {
           if (!landing) return;
+          const scroller = scrollRef.current;
+          if (!scroller) return;
           queueMicrotask(() => {
-            if (!listRef.current) return;
+            if (!listRef.current || !scroller.isConnected) return;
             const sizes = Array.from(virtualizer.elementsCache.values(),
               row => [Number(row.dataset.index), row.offsetHeight]);
             flushSync(() => {
               for (const [index, height] of sizes) virtualizer.resizeItem(index, height);
             });
+            if (savedOffset != null) {
+              // Leaving an edit drops keyboard padding. Use a floor rather
+              // than extra margin so late attachment sizes consume the gap.
+              const missing = savedOffset + scroller.clientHeight - scroller.scrollHeight;
+              const region = scroller.firstElementChild;
+              if (region && missing > 0 && missing <= window.innerHeight / 2)
+                region.style.minHeight = 'max(50vh, ' + (region.offsetHeight + missing) + 'px)';
+              scroller.scrollTop = savedOffset;
+            }
           });
         }, [landing, virtualizer]);`,
       );
@@ -111,32 +139,44 @@ export function transform(code, path) {
         "const unseen = useUnseenReleaseCount();",
         `
         $&
-        useChrome({header: {search: {label: "Search", run: () => openNodeSwitcher()}}});`,
+        const router = useRouter();
+        const canBack = useCanGoBack();
+        const previous = useLocation({select: location => location.state.findReturn});
+        useChrome({header: {
+          search: {label: "Search", run: () => openNodeSwitcher()},
+          ...(canBack && {back: {label: previous ? "Back to search" : "Back", run: () => {
+            router.history.back();
+            if (previous) openNodeSwitcher(previous);
+          }}}),
+        }});`,
       );
-      // When Back returns to Find, keep the parent available in the trail.
+      // A cold start has no previous visit. Only then does Back go up the tree.
       replace(
         "const parent = ancestors.at(-1);",
         `
         $&
         const [open, setOpen] = useState(false);
         const close = () => setOpen(false);
-        const previous = useLocation({select: location => location.state.findReturn});
-        const router = useRouter();
+        const canBack = useCanGoBack();
+        const key = useScaffoldKey(parent?.id ?? "");
+        const label = key?.startsWith("week:") && parent.label === weekLabel(key)
+          ? parent.label.replace(/, \\d{4}/g, "") : parent?.label || "Home";
         useChrome({header: {
-          back: previous
-            ? {label: "Back to search", run: () => { router.history.back(); openNodeSwitcher(previous); }}
-            : {label: "Back to " + (parent?.label ?? "Home"), run: () => onNavigate(parent?.id ?? null)},
-          ...((parent || previous) && {trail: {label: "Show breadcrumbs", run: () => setOpen(true)}}),
+          ...(!canBack && {back: {label: "Back to " + (parent?.label ?? "Home"), run: () => onNavigate(parent?.id ?? null)}}),
+          trail: {label, run: () => setOpen(true)},
         }});
-        useSurface(open && (parent || previous) ? {
+        useSurface(open ? {
           title: "Breadcrumbs", close,
-          rows: [{label: "Home", id: null}, ...(previous ? ancestors : ancestors.slice(0, -1))].map(({label, id}) => ({
+          rows: [{label: "Home", id: null}, ...ancestors].map(({label, id}) => ({
             label, run: () => { close(); onNavigate(id); }
           })),
         } : null, 40);`,
       );
       code =
-        `import {useState} from "react";\nimport {useLocation, useRouter} from "@tanstack/react-router";\n` +
+        `import {useState} from "react";
+        import {useScaffoldKey} from "../plugins/daily/daily-index";
+        import {weekLabel} from "../data/date-links";
+        import {useCanGoBack, useLocation, useRouter} from "@tanstack/react-router";\n` +
         code;
       break;
 

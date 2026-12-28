@@ -181,9 +181,10 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     }
     rect.origin.y += height
     rect.size.height = max(0, rect.height - height)
-    // Keep WebKit at composer size under the destination list so returning
-    // doesn't briefly expose an unpainted strip above the keyboard.
-    if title != "Capture destination" { web?.frame = rect }
+    // Only visible web content belongs at sheet size. Resizing a hidden
+    // outline clamps deep scroll positions even when Browse is cancelled.
+    // The destination list also keeps the composer's previous viewport.
+    if let web, !web.isHidden, title != "Capture destination" { web.frame = rect }
     grid?.frame = CGRect(
       x: rect.minX + 10, y: rect.minY, width: rect.width - 20, height: min(rect.height, 370))
     if let list {
@@ -542,6 +543,8 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     switch title {
     // Opening at a short detent would lift the sheet again when focus arrives.
     case "Quick add": height = nil
+    case "Browse", "Breadcrumbs":
+      height = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? nil : min(590, 160 + CGFloat(items.count) * 72)
     case "Attach file", "Rename file", "How did it go?": height = 230
     case "Focus sound", "Add link", "Edit link", "Commands": height = 390
     default:
@@ -859,6 +862,12 @@ extension Panel: UITableViewDataSource, UITableViewDelegate {
     if ["Settings", "Data", "Attach file"].contains(title ?? ""), let symbol = symbols[row.label] {
       content.image = UIImage(systemName: symbol)
     }
+    if title == "Browse" {
+      let places = ["Home": "house", "Today": "sun.max", "Search": "magnifyingglass"]
+      let symbol = indexPath.section == 0 ? places[row.label] :
+        (sections[indexPath.section].header == "Bookmarks" ? "bookmark" : "clock")
+      content.image = symbol.flatMap { UIImage(systemName: $0) }
+    }
     content.textProperties.numberOfLines = 0
     cell.contentConfiguration = content
     cell.isUserInteractionEnabled = !row.disabled
@@ -961,9 +970,42 @@ private func editor(in view: UIView) -> WKWebView? {
 }
 
 // The editor and SwiftUI controls are siblings, so they need the same bar geometry.
-private final class BarRegion: ExpoView {
+private final class BarRegion: ExpoView, UIGestureRecognizerDelegate {
   let onRegion = EventDispatcher()
+  let onBack = EventDispatcher()
+  private lazy var edgePan = UIPanGestureRecognizer(target: self, action: #selector(back(_:)))
   private var previous = CGRect.zero
+
+  var backEnabled = false {
+    didSet { edgePan.isEnabled = backEnabled }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    // This view only measures geometry. Observe the editor's edge on its window.
+    edgePan.view?.removeGestureRecognizer(edgePan)
+    edgePan.delegate = self
+    edgePan.maximumNumberOfTouches = 1
+    edgePan.cancelsTouchesInView = false
+    edgePan.isEnabled = backEnabled
+    window?.addGestureRecognizer(edgePan)
+  }
+
+  // Match the editor's reserved 24pt band. WebKit's scroll recognizer may
+  // begin first, especially on Duo, so observe without taking over scrolling.
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    touch.location(in: window).x < 24 && window?.rootViewController?.presentedViewController == nil
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    true
+  }
+
+  @objc private func back(_ pan: UIPanGestureRecognizer) {
+    guard pan.state == .ended, window?.rootViewController?.presentedViewController == nil else { return }
+    let delta = pan.translation(in: window)
+    if delta.x > 60 && delta.x > abs(delta.y) * 1.5 { onBack([:]) }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -1014,7 +1056,10 @@ public final class LabModule: Module {
   public func definition() -> ModuleDefinition {
     Name("Lab")
     Events("action")
-    View(BarRegion.self) { Events("onRegion") }
+    View(BarRegion.self) {
+      Events("onRegion", "onBack")
+      Prop("backEnabled") { (view: BarRegion, enabled: Bool) in view.backEnabled = enabled }
+    }
     Constant("origin") { EditorServices.origin }
     AsyncFunction("searchReady") {
       UISelectionFeedbackGenerator().selectionChanged()

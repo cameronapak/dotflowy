@@ -61,6 +61,46 @@ function nodeLabel(index: TreeIndex, node: Node, flatten: boolean) {
   };
 }
 
+export function browseSheet(
+  index: TreeIndex,
+  bookmarks: Node[],
+  recent: Node[],
+  close: () => void,
+  navigate: (id: string | null) => void,
+  search: () => void,
+): Surface {
+  const rows: Item[] = [
+    {
+      label: "Home",
+      run: () => {
+        close();
+        navigate(null);
+      },
+    },
+    {
+      label: "Search",
+      run: () => {
+        close();
+        search();
+      },
+    },
+  ];
+  for (const [header, nodes] of [
+    ["Bookmarks", bookmarks],
+    ["Recent", recent],
+  ] as const)
+    for (const node of nodes)
+      rows.push({
+        header: node === nodes[0] ? header : undefined,
+        ...nodeLabel(index, node, true),
+        run: () => {
+          close();
+          navigate(node.id);
+        },
+      });
+  return { title: "Browse", rows, close };
+}
+
 type Picker = {
   query: string;
   setQuery: (text: string) => void;

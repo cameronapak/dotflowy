@@ -119,6 +119,8 @@ const capsule = glassEffect({ glass: { variant: "regular" } });
 const BarRegion = requireNativeView<
   ViewProps & {
     onRegion: (event: { nativeEvent: LayoutRectangle }) => void;
+    backEnabled: boolean;
+    onBack: () => void;
   }
 >("Lab");
 
@@ -483,8 +485,10 @@ function Outline({
   const slots = rail ? Math.floor((railHeight - 6) / 46) : Infinity;
   const essential =
     1 + Number(!!chrome?.back) + Number(!!chrome?.spotlight) + Number(reading);
-  const search = slots > essential;
-  const trail = chrome?.trail && slots > essential + Number(search);
+  const browse = slots > essential;
+  const search = rail ? slots > essential + 1 : !reading;
+  const trail =
+    chrome?.trail && slots > essential + Number(browse) + Number(search);
   const completion = chrome?.buttons.find((b) => b.id === "toggleComplete");
   const visible =
     chrome?.buttons.filter(({ id }) => !chrome.selection || symbols.has(id)) ??
@@ -607,11 +611,33 @@ function Outline({
     ));
   const breadcrumbs = trail && (
     <Item placement="topBarLeading">
-      <NavAction
-        label="Show breadcrumbs"
-        systemImage="chevron.down"
-        onPress={() => press("trail")}
-      />
+      {rail || largeText || landscapeMonth || screenWidth < 360 || editing ? (
+        <NavAction
+          label={`Show breadcrumbs, ${chrome.trail}`}
+          systemImage="chevron.down"
+          onPress={() => press("trail")}
+        />
+      ) : (
+        <Action
+          onPress={() => press("trail")}
+          modifiers={[accessibilityLabel(`Show breadcrumbs, ${chrome.trail}`)]}
+        >
+          <HStack
+            spacing={4}
+            modifiers={[frame({ maxWidth: 140, minHeight: 44 }), hitArea]}
+          >
+            <Label
+              modifiers={[
+                lineLimit(1),
+                font({ textStyle: "subheadline", weight: "semibold" }),
+              ]}
+            >
+              {chrome.trail}
+            </Label>
+            <Image systemName="chevron.down" size={11} />
+          </HStack>
+        </Action>
+      )}
     </Item>
   );
   const navigation = (
@@ -621,7 +647,7 @@ function Outline({
           {destinationLink || monthButton}
         </ToolbarItem>
       )}
-      {/* Expo reverses leading items. On the rail, keep Back, More and Search
+      {/* Expo reverses leading items. On the rail, keep Back, More and Browse
           anchored when the keyboard pushes breadcrumbs into More. */}
       {!rail && breadcrumbs}
       {chrome?.back && (
@@ -646,6 +672,13 @@ function Outline({
             />
           }
         >
+          {!browse && (
+            <Action
+              label="Browse"
+              systemImage="sidebar.left"
+              onPress={() => press("browse")}
+            />
+          )}
           {!search && (
             <Action
               label="Search"
@@ -704,6 +737,15 @@ function Outline({
           />
         </Menu>
       </Item>
+      {browse && (
+        <Item placement="topBarTrailing">
+          <NavAction
+            label="Browse"
+            systemImage="sidebar.left"
+            onPress={() => press("browse")}
+          />
+        </Item>
+      )}
       {search && (
         <Item placement="topBarTrailing">
           <NavAction
@@ -748,6 +790,15 @@ function Outline({
       <BarRegion
         pointerEvents="none"
         style={StyleSheet.absoluteFill}
+        backEnabled={
+          !!chrome?.back &&
+          !chrome.blocked &&
+          !chrome.selection &&
+          !chrome.settings &&
+          draft === null &&
+          !command
+        }
+        onBack={() => press("back")}
         onRegion={({ nativeEvent }) => setRegion(nativeEvent)}
       />
       <View
@@ -1553,6 +1604,28 @@ function Outline({
             {destinationLink}
           </Host>
         </View>
+      )}
+      {!rail && reading && !chrome?.blocked && draft === null && (
+        <Host
+          style={{
+            position: "absolute",
+            left: start + 12,
+            bottom: bottom + 4,
+            width: 136,
+            height: 82,
+          }}
+        >
+          <Action
+            label="Search"
+            systemImage="magnifyingglass"
+            onPress={() => press("search")}
+            modifiers={[
+              buttonStyle("glass"),
+              controlSize("large"),
+              dynamicTypeSize({ max: "large" }),
+            ]}
+          />
+        </Host>
       )}
       {!rail && reading && !chrome?.blocked && draft === null && (
         <Host

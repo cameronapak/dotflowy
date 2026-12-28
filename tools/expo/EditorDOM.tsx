@@ -44,7 +44,7 @@ export type Chrome = {
   today: boolean;
   settings: boolean;
   back: string | null;
-  trail: boolean;
+  trail: string | null;
   blocked: boolean;
   row: string | null;
   completed: boolean;

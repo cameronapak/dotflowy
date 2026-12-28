@@ -91,6 +91,9 @@ const root = createRootRoute({
 });
 // Measured after WebKit's rubber-banding, not raw finger travel.
 const searchThreshold = 80;
+// Restore the calendar with the scroll position. Reopening it on Back shifts
+// every visible row even when the router restores the exact pixel offset.
+const collapsedVisits = new Set<string>();
 
 function Outline({ rootId }: { rootId: string | null }) {
   // The daily stream can start several screens down. Collapse on a deliberate
@@ -103,7 +106,15 @@ function Outline({ rootId }: { rootId: string | null }) {
     start.current = null;
     hint.current?.style.removeProperty("--pull");
   }
-  const [collapsed, setCollapsed] = useState(false);
+  const visit = useLocation({ select: (location) => location.state.__TSR_key });
+  const [collapsed, setCollapsed] = useState(
+    () => !!visit && collapsedVisits.has(visit),
+  );
+  useEffect(() => {
+    if (!visit) return;
+    if (collapsed) collapsedVisits.add(visit);
+    else collapsedVisits.delete(visit);
+  }, [visit, collapsed]);
   useNativeChrome({ collapsed });
   return (
     <main
@@ -224,6 +235,8 @@ const today = createRoute({
 const router = createRouter({
   routeTree: root.addChildren([home, zoom, settings, today]),
   history: createMemoryHistory({ initialEntries: ["/"] }),
+  scrollRestoration: true,
+  scrollToTopSelectors: [".outline-scroll"],
 });
 const origin = "https://app.dotflowy.com";
 export function openNode(url: string) {
@@ -425,7 +438,7 @@ export async function mount(
               .outline-scroll > [role=region]{margin-bottom:calc(var(--lab-outline-height,100vh) / 2)}
               /* Keep the caret reveal boundary at the bottom of the floating toolbar. */
               [data-underlap] .outline-chrome{min-height:58px;margin-bottom:-58px;pointer-events:none}
-              [data-underlap] .outline-scroll{scroll-padding-top:66px;mask-image:linear-gradient(transparent,#000 68px,#000 calc(100% - var(--edge,0px)),transparent calc(100% - var(--edge,0px) + 48px))}
+              [data-underlap] .outline-scroll{--edge:122px;scroll-padding-top:66px;mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
               [data-underlap] .outline-scroll > [role=region]{margin-top:82px}
               /* At scrollTop zero, align the first day with subsequent 66px stream jumps. */
               [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has([data-daily-date])){margin-top:66px;padding-top:0}

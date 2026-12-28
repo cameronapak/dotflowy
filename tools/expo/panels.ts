@@ -46,7 +46,14 @@ type Contribution = {
   resumeEditing?: () => void;
   header?: Partial<
     Record<
-      "back" | "today" | "trail" | "search" | "more" | "spotlight" | "scribble",
+      | "back"
+      | "browse"
+      | "today"
+      | "trail"
+      | "search"
+      | "more"
+      | "spotlight"
+      | "scribble",
       { label: string; run: (editingRow: string | null) => void }
     >
   >;
@@ -155,7 +162,7 @@ export function connect(
       collapsed: parts.some((p) => p.collapsed),
       buttons: buttons.map(button),
       back: header.back?.label ?? null,
-      trail: !!header.trail,
+      trail: header.trail?.label ?? null,
       today: !!header.today,
       spotlight: !!header.spotlight,
       scribble: !!header.scribble,
@@ -195,6 +202,17 @@ export function connect(
     };
     if (!surface && !owner) return;
     const entries = [...(surface?.rows ?? [])];
+    // Today is registered only when Daily is available. Browsing a day should
+    // not seed a new entry or open the keyboard.
+    const today = header.today;
+    if (surface?.title === "Browse" && today)
+      entries.splice(1, 0, {
+        label: "Today",
+        run: () => {
+          surface.close?.();
+          today.run(null);
+        },
+      });
     const tools = [...(surface?.tools ?? [])];
     if (surface?.menuId)
       for (const part of parts)

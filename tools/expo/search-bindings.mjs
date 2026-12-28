@@ -24,12 +24,20 @@ export function transform(code, path) {
     code = code.replace(anchor, () => replacement);
   }
   owners[path](replace);
-  return `import { useSurface } from 'virtual:lab';
+  return `import { useSurface, useChrome as useLabHeader } from 'virtual:lab';
     import * as nativeSearch from '../../tools/expo/search';
     ${code}`;
 }
 
 function find(replace) {
+  replace(
+    "const nodes = useMemo(\n    () =>\n      open",
+    `const [browseOpen, setBrowseOpen] = useState(false);
+    const nodes = useMemo(
+    () =>
+      open || browseOpen`,
+  );
+  replace("[open, index],", "[open, browseOpen, index],");
   replace(
     "import { activeFilterLabels, QueryFilterChips }",
     "import { activeFilterLabels, QueryFilterChips, labShortcuts }",
@@ -66,7 +74,13 @@ function find(replace) {
   );
   replace(
     "return mobile ? (\n    <MenuSheetContent",
-    `const sheets = open ? nativeSearch.findSheets({
+    `useLabHeader({header: {browse: {label: 'Browse', run: () => setBrowseOpen(true)}}});
+    useSurface(browseOpen ? nativeSearch.browseSheet(index, bookmarks, recent, () => setBrowseOpen(false), id => {
+      if (id === rootId) return;
+      if (id === null) void navigate({to:'/', search:{}});
+      else void navigate({to:'/$nodeId', params:{nodeId:id}, search:{}});
+    }, openNodeSwitcher) : null, 40);
+    const sheets = open ? nativeSearch.findSheets({
       query, changeQuery, insertQuery, selection, close: () => changeOpen(false),
       scope, scopeOptions, chooseScope, canShowInOutline, filterInPlace,
       filters, filtersOpen, setFiltersOpen, shortcuts: () => labShortcuts(query), child, setChild,
