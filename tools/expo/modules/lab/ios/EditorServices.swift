@@ -23,7 +23,7 @@ actor EditorServices {
     #if targetEnvironment(simulator)
     if Bundle.main.bundleIdentifier == "local.dotflowy.lab" { return "http://localhost:8787" }
     #endif
-    return "https://app.dotflowy.com"
+    return Bundle.main.bundleIdentifier == "com.dotflowy.app" ? "https://app.dotflowy.com" : ""
   }()
   private let client: URLSession = {
     let config = URLSessionConfiguration.ephemeral
@@ -32,12 +32,19 @@ actor EditorServices {
     return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
   }()
   private var session: (id: String, cookie: String)?
+  private var uploads: [String: Task<(Data, URLResponse), Error>] = [:]
+
+  func cancelUpload(_ account: String, _ id: String) {
+    if session?.id == account { uploads[id]?.cancel() }
+  }
 
   // KV and week-start don't enforce expected-account. Freeze the exact native
   // cookie we verified so a late request can't follow a switch of accounts.
   func bind(_ account: String) async throws {
+    for upload in uploads.values { upload.cancel() }
     session = nil
     if account.isEmpty { return }
+    guard !Self.origin.isEmpty else { throw URLError(.unsupportedURL) }
     let url = URL(string: Self.origin + "/api/auth/get-session")!
     let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
     guard let cookie = HTTPCookie.requestHeaderFields(with: cookies)["Cookie"] else {
@@ -90,12 +97,23 @@ actor EditorServices {
     }
     if archive {
       let (temp, response) = try await client.download(for: request)
+      defer { try? FileManager.default.removeItem(at: temp) }
+      guard self.session?.cookie == session.cookie else { throw URLError(.cancelled) }
       guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "application/zip" else { throw URLError(.badServerResponse) }
       let destination = URL.cachesDirectory.appendingPathComponent(UUID().uuidString + ".zip")
       try FileManager.default.moveItem(at: temp, to: destination)
       return ["status": 200, "body": destination.absoluteString]
     }
-    let (data, response) = try await client.data(for: request)
+    let (data, response): (Data, URLResponse)
+    if let id = input.upload {
+      guard uploads[id] == nil else { throw URLError(.requestBodyStreamExhausted) }
+      let task = Task { [request] in try await client.data(for: request) }
+      uploads[id] = task
+      defer { uploads[id] = nil }
+      (data, response) = try await task.value
+    } else {
+      (data, response) = try await client.data(for: request)
+    }
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     let binary = file && input.method == "GET" && http.statusCode == 200
     return ["status": http.statusCode, "type": http.mimeType ?? "application/octet-stream",

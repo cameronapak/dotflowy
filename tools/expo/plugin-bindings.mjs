@@ -173,11 +173,14 @@ export function transform(code, path) {
         /\{editor && edit && \(\s*<Dialog\b[\s\S]*?<\/Dialog>\s*\)\}/,
         `{expanded && createPortal(
           <div className="fixed inset-0 bg-background touch-none" style={{zIndex: 100}}>
-            <img src={src} alt={alt || label} draggable={false} className="size-full object-contain"
+            <PrivateImage src={src} alt={alt || label} draggable={false} className="size-full object-contain"
               style={{transform: editor === "resize" ? "scale(" + Number(size) / 100 + ")" : undefined}} />
           </div>, document.body
         )}`,
       );
+      code =
+        `import { PrivateImage } from "/tools/expo/PrivateImage";\n` + code;
+      replace(/<img\b/g, "<PrivateImage");
       break;
 
     case "src/plugins/links/link-edit-popover.tsx":

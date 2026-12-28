@@ -142,8 +142,10 @@ edit in the browser after terminating on `before` and before relaunching.
 Native owns the iOS session cookie, socket and account-checked node transport.
 The Swift module checks the session against the signed-in account and pins
 that cookie for allowlisted editor services. WebKit never receives the cookie.
-Images use temporary blob URLs. Uploads retain receipt checks but don't show
-byte progress. ZIP exports transfer directly to native cache. The paperclip opens
+Images use temporary blob URLs. Uploads show “Uploading…” and retain receipt
+checks. Cancel stops a pending transfer but cannot undo a server commit. Check
+Manage storage if the connection drops during cancellation. Signing out blocks
+late ZIP exports from opening the share sheet. The paperclip opens
 Photos or Files through Expo because WebKit's file menu competed with the
 keyboard. Tap a downloaded document to open the iOS share sheet and save a
 copy to Files. Picker and share transfers use base64 over Expo's JSON bridge,
@@ -158,7 +160,7 @@ The DOM owns the tree, editor, sync cursor and mutations. The Vite build fixes
 Better Auth's client origin for file URLs. Only the bundled DOM page may load.
 The lab uses Expo's react-native-webview option and the existing draft watcher,
 without starting the PWA offline worker. A single in-flight receipted write per
-account can replay exactly. Stale and locked requests stay local for review.
+account can replay exactly. Stale, locked and node-limit refusals stay local for review.
 Later typed words may need manual copying. Other ambiguous failures can block
 boot. Seed writes, queued structural actions and unsubmitted native drafts have
 no crash guarantee. Local copies survive sign-out, scoped by account.

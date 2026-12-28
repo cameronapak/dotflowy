@@ -960,6 +960,9 @@ public final class LabModule: Module {
     AsyncFunction("bindAccount") { (account: String) async throws in
       try await self.services.bind(account)
     }
+    AsyncFunction("cancelUpload") { (account: String, id: String) async in
+      await self.services.cancelUpload(account, id)
+    }
     AsyncFunction("service") { (account: String, request: ServiceRequest) async throws -> [String: Any] in
       try await self.services.send(account, request)
     }

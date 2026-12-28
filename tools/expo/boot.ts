@@ -18,6 +18,7 @@ export type Bridge = {
   confirmDelete: (name: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   plugins: (request: ServiceRequest) => ReturnType<typeof services.service>;
+  cancelUpload: (id: string) => Promise<void>;
   archive: () => Promise<void>;
   pdf: (token: string, data: string) => Promise<boolean>;
   share: (name: string, data: string) => Promise<void>;
@@ -44,6 +45,7 @@ export async function boot({
   write,
   stream,
   plugins,
+  cancelUpload,
   archive,
   pdf,
   pick,
@@ -156,6 +158,7 @@ export async function boot({
     if (status === 200 && Number.isInteger(JSON.parse(text).seq)) {
       localStorage.removeItem(key);
     } else if (
+      (status === 403 && JSON.parse(text).error === "node_limit") ||
       (status === 409 && JSON.parse(text).error === "stale_outline") ||
       (status === 423 && JSON.parse(text).error === "node_locked")
     ) {
@@ -182,7 +185,7 @@ export async function boot({
     if (path !== "/api/nodes" && path.startsWith("/api/")) {
       request.signal.throwIfAborted();
       const upload = request.headers.get("x-dotflowy-upload-id") ?? undefined;
-      const reply = await plugins({
+      const input: ServiceRequest = {
         path: path + search,
         method: request.method,
         upload,
@@ -194,8 +197,20 @@ export async function boot({
             : upload
               ? await base64(await request.blob())
               : await request.text(),
-      });
+      };
+      // Encoding large files yields to the Cancel button. Never start an
+      // upload that was cancelled while WebKit was reading the blob.
       request.signal.throwIfAborted();
+      const cancel = () => {
+        if (upload) void cancelUpload(upload);
+      };
+      if (upload)
+        request.signal.addEventListener("abort", cancel, { once: true });
+      const reply = await plugins(input).finally(() =>
+        request.signal.removeEventListener("abort", cancel),
+      );
+      // A late success after Cancel belongs to the queue's storage warning.
+      if (!upload) request.signal.throwIfAborted();
       const body = reply.binary
         ? await (
             await network(`data:application/octet-stream;base64,${reply.body}`)

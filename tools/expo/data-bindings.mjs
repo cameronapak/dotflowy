@@ -113,6 +113,9 @@ export function transform(code, path) {
       // The existing image transform tags the download button.
       break;
     case "src/plugins/images/settings.tsx":
+      code =
+        `import { PrivateImage } from "/tools/expo/PrivateImage";\n` + code;
+      replace(/<img\b/g, "<PrivateImage");
       replace(
         /function purge\(name: string, filename\?: string\) \{\s*if \(\s*!window\.confirm\([\s\S]*?return;/,
         `async function purge(name: string, filename?: string) {

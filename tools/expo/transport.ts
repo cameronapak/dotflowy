@@ -17,6 +17,7 @@ export type ServiceRequest = {
 export const services = requireNativeModule<{
   origin: string;
   bindAccount: (account: string) => Promise<void>;
+  cancelUpload: (account: string, id: string) => Promise<void>;
   service: (
     account: string,
     request: ServiceRequest,

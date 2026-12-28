@@ -236,7 +236,7 @@ function App() {
     }
   }
   useEffect(() => {
-    if (!deviceDemo) void resolveSession("get-session");
+    if (!deviceDemo && origin) void resolveSession("get-session");
   }, []);
   return (
     <SafeAreaProvider>
@@ -247,7 +247,11 @@ function App() {
           backgroundColor: PlatformColor("systemBackgroundColor"),
         }}
       >
-        {waiting ? (
+        {!deviceDemo && !origin ? (
+          <Text style={{ padding: 24, color: PlatformColor("labelColor") }}>
+            Local test accounts require the iOS Simulator.
+          </Text>
+        ) : waiting ? (
           <Text style={{ padding: 24, color: PlatformColor("labelColor") }}>
             Checking session…
           </Text>
@@ -282,6 +286,7 @@ function Outline({
   reset: () => void;
 }) {
   const editor = useRef<EditorHandle>(null);
+  const signingOut = useRef(false);
   const reduceMotion = useRef(true);
   useEffect(() => {
     const update = (enabled: boolean) => {
@@ -1043,6 +1048,7 @@ function Outline({
             Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)
           }
           plugins={async (request) => services.service(user.id, request)}
+          cancelUpload={async (id) => services.cancelUpload(user.id, id)}
           present={async (...args) => {
             closingSheet.current = args[0] ? null : args[3];
             if (args[0] && !sheetKeyboard.current) {
@@ -1065,21 +1071,25 @@ function Outline({
             });
             const file = new File(result.body);
             try {
+              // A ZIP can finish after this editor has been replaced.
+              if (signingOut.current || !editor.current) return;
               await Share.share({ url: file.uri });
             } finally {
               file.delete();
             }
           }}
           share={async (name, data) => {
+            if (signingOut.current || !editor.current) return;
+            const filename = name.replaceAll("%", "_").replace(/^\./, "_");
             if (
-              !/^[^./\\%:][^/\\%:]{0,149}$/.test(name) ||
+              !/^[^./\\%:][^/\\%:]{0,149}$/u.test(filename) ||
               data.length > 33_333_336
             )
               throw new Error("Invalid attachment");
             const folder = new Directory(Paths.cache, `export-${Date.now()}`);
             folder.create();
             try {
-              const file = new File(folder, name);
+              const file = new File(folder, filename);
               file.write(data, { encoding: "base64" });
               await Share.share({ url: file.uri });
             } finally {
@@ -1173,7 +1183,10 @@ function Outline({
               setFollowed(false);
             setChrome(state);
           }}
-          signOut={async () => signOut()}
+          signOut={async () => {
+            signingOut.current = true;
+            signOut();
+          }}
           confirmDelete={async (name) =>
             new Promise<boolean>((resolve) =>
               Alert.alert(
