@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.expo/
+generated/
+package-lock.json
+/ios/

@@ -1,0 +1,214 @@
+import type { DOMImperativeFactory } from "expo/dom";
+
+import * as z from "zod/mini";
+
+import type { nodes } from "./transport";
+
+const writeSchema = z.object({
+  method: z.enum(["POST", "PATCH"]),
+  body: z.string(),
+  timeline: z.nullable(z.string()),
+});
+export type Write = z.infer<typeof writeSchema>;
+
+export type Bridge = {
+  account: string;
+  confirmDelete: (name: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
+  plugins: () => Promise<string>;
+  archive: (key: string) => Promise<void>;
+  pdf: (token: string, data: string) => Promise<boolean>;
+  share: (name: string, data: string) => Promise<void>;
+  pick: (
+    photos: boolean,
+    multiple: boolean,
+  ) => Promise<{ name: string; type: string; data: string }[]>;
+  write: (entry: Write) => ReturnType<typeof nodes>;
+  stream: (
+    ...args:
+      | [id: string, action: "open" | "close"]
+      | [id: string, action: "send", data: string]
+  ) => Promise<void>;
+};
+// The editor owns the hello, cursor and reconnect loop. Native owns the socket.
+let receive: DOMImperativeFactory[string] | undefined;
+export const frame: DOMImperativeFactory[string] = (...args) =>
+  receive?.(...args);
+
+export async function boot({
+  account,
+  confirmDelete,
+  signOut,
+  write,
+  stream,
+  plugins,
+  archive,
+  pdf,
+  pick,
+  share,
+}: Bridge) {
+  const serviceKey = await plugins();
+  const services = `http://localhost:8788/${serviceKey}`;
+  async function select(photos: boolean, multiple: boolean) {
+    const selected = await pick(photos, multiple);
+    return Promise.all(
+      selected.map(async ({ name, type, data }) => {
+        const bytes = await network(
+          `data:application/octet-stream;base64,${data}`,
+        );
+        return new File([await bytes.blob()], name, { type });
+      }),
+    );
+  }
+  Object.defineProperty(window, "labPick", { value: select });
+  Object.defineProperty(window, "labDelete", { value: confirmDelete });
+  Object.defineProperty(window, "labSignOut", { value: signOut });
+  // Images use <img> and XHR (upload progress), not the fetch adapter.
+  Object.defineProperty(window, "labServices", { value: services });
+  const network = window.fetch.bind(window);
+  // WKWebView does not implement the browser download shelf. Only export
+  // blobs from the file viewer and this session's own attachment URLs.
+  async function encoded(url: string) {
+    if (!url.startsWith("blob:") && !url.startsWith(services + "/api/images/"))
+      throw new Error("Invalid file");
+    const response = await network(url, { redirect: "error" });
+    if (!response.ok) throw new Error("Download failed");
+    const blob = await response.blob();
+    const reader = new FileReader();
+    return new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function download(link: { href: string; download?: string }) {
+    if (new URL(link.href).pathname === "/api/images/export.zip")
+      return archive(serviceKey);
+    await share(
+      link.download ||
+        new URL(link.href).pathname.split("/").pop() ||
+        "Attachment",
+      await encoded(link.href),
+    );
+  }
+  Object.defineProperty(window, "labDownload", { value: download });
+  const policy = document.createElement("meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content =
+    "script-src 'self'; object-src 'none'; frame-src 'none'; connect-src http://localhost:8788 blob: data:";
+  document.head.append(policy);
+  class SyncSocket extends EventTarget {
+    static OPEN = 1;
+    readyState = 0;
+    id = crypto.randomUUID();
+    constructor(url: string) {
+      super();
+      if (!url.includes("/api/sync")) throw new Error("Unexpected socket");
+      receive = (id, type, data) => {
+        if (
+          id !== this.id ||
+          (type !== "open" && type !== "message" && type !== "close")
+        )
+          return;
+        if (type === "open") this.readyState = 1;
+        if (type === "close") this.readyState = 3;
+        this.dispatchEvent(
+          type === "message"
+            ? new MessageEvent(type, { data })
+            : type === "close"
+              ? new CloseEvent(type, { code: 1006 })
+              : new Event(type),
+        );
+      };
+      void stream(this.id, "open");
+    }
+    send(data: string) {
+      void stream(this.id, "send", data);
+    }
+    close() {
+      this.readyState = 3;
+      void stream(this.id, "close");
+    }
+  }
+  Object.defineProperty(window, "WebSocket", {
+    value: SyncSocket,
+    configurable: true,
+  });
+  // Only retry the exact live request with the original Worker receipt. The
+  // editor serializes sends. Never replace an unresolved write with a newer one.
+  const key = `probe:${account}`;
+  async function send(entry: Write) {
+    const { status, text } = await write(entry);
+    if (status === 200 && Number.isInteger(JSON.parse(text).seq)) {
+      localStorage.removeItem(key);
+    } else if (
+      (status === 409 && JSON.parse(text).error === "stale_outline") ||
+      (status === 423 && JSON.parse(text).error === "node_locked")
+    ) {
+      localStorage.setItem(`${key}:refused:${crypto.randomUUID()}`, entry.body);
+      localStorage.removeItem(key);
+    }
+    return new Response(text, { status });
+  }
+  const pending = localStorage.getItem(key);
+  if (pending) {
+    await send(writeSchema.parse(JSON.parse(pending)));
+    if (localStorage.getItem(key))
+      throw new Error("Unresolved save. Review before continuing.");
+  }
+  window.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const { pathname: path, search, protocol } = new URL(request.url);
+    if (
+      request.url === services + "/api/images" ||
+      request.url.startsWith(services + "/api/images?") ||
+      request.url.startsWith(services + "/api/images/") ||
+      protocol === "blob:" ||
+      protocol === "data:"
+    )
+      return network(request);
+    if (protocol !== "file:") return new Response(null, { status: 403 });
+    if (path !== "/api/nodes" && path.startsWith("/api/")) {
+      return network(services + path + search, {
+        method: request.method,
+        signal: request.signal,
+        redirect: "error",
+        credentials: "omit",
+        headers: { "content-type": "application/json" },
+        body: request.method === "GET" ? undefined : await request.text(),
+      });
+    }
+    if (
+      path !== "/api/nodes" ||
+      (request.method !== "POST" && request.method !== "PATCH")
+    )
+      return new Response("{}", { status: 404 });
+    const body = await request.text();
+    const parsed = JSON.parse(body);
+    const entry: Write = {
+      method: request.method,
+      body,
+      timeline: request.headers.get("x-dotflowy-timeline"),
+    };
+    const prior = localStorage.getItem(key);
+    if (prior && prior !== JSON.stringify(entry))
+      throw new Error("Previous save pending");
+    if (!parsed.batchId && !parsed.receipt?.id) {
+      // History restores use a sequence guard instead of a receipt. Send
+      // once, never journal: a replay after commit would look stale.
+      const restore =
+        Array.isArray(parsed.ops) &&
+        Number.isSafeInteger(parsed.expectedSeq) &&
+        parsed.expectedSeq >= 0;
+      if (entry.method !== "POST" || !(restore || Array.isArray(parsed.nodes)))
+        throw new Error("Missing receipt");
+      const { status, text } = await write(entry);
+      return new Response(text, { status });
+    }
+    localStorage.setItem(key, JSON.stringify(entry));
+    return send(entry);
+  };
+  return async (token: string, url: string) => {
+    if (!(await pdf(token, await encoded(url)))) throw new Error("Invalid PDF");
+  };
+}

@@ -1,0 +1,1330 @@
+import {
+  BottomSheet,
+  Button as Action,
+  Host,
+  HStack,
+  Image,
+  Menu,
+  NavigationStack,
+  ScrollView,
+  Section,
+  Spacer,
+  Text as Label,
+  TextField,
+  Toolbar,
+  ToolbarItem,
+  VStack,
+  ZStack,
+} from "@expo/ui/swift-ui";
+import {
+  accessibilityLabel,
+  background,
+  buttonStyle,
+  containerBackground,
+  controlSize,
+  cornerRadius,
+  disabled,
+  dynamicTypeSize,
+  font,
+  foregroundStyle,
+  frame,
+  glassEffect,
+  interactiveDismissDisabled,
+  labelStyle,
+  lineLimit,
+  monospacedDigit,
+  navigationBarTitleDisplayMode,
+  onSubmit,
+  padding,
+  presentationDetents,
+  presentationDragIndicator,
+  submitLabel,
+  tint,
+} from "@expo/ui/swift-ui/modifiers";
+import { registerRootComponent, requireNativeModule } from "expo";
+import { setStringAsync } from "expo-clipboard";
+import { getDocumentAsync } from "expo-document-picker";
+import { Directory, File, Paths } from "expo-file-system";
+import { launchImageLibraryAsync } from "expo-image-picker";
+import { getLinkingURL } from "expo-linking";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  AccessibilityInfo,
+  Alert,
+  Appearance,
+  Keyboard,
+  LayoutAnimation,
+  Linking,
+  PlatformColor,
+  Share,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import type { Command } from "./editor";
+import type { Present } from "./panels";
+
+import Editor, { type Chrome, type EditorHandle } from "./EditorDOM";
+import {
+  auth,
+  connect,
+  nodes,
+  pluginSession,
+  type AuthRequest,
+  type User,
+} from "./transport";
+
+const lab = requireNativeModule<{
+  panel: Present;
+  pdf: (token: string, data: string) => Promise<boolean>;
+  addListener: (
+    name: "action",
+    handler: (event: { token: string; index: number; value?: string }) => void,
+  ) => { remove(): void };
+}>("Lab");
+const glass = [
+  controlSize("large"),
+  labelStyle("iconOnly"),
+  buttonStyle("glass"),
+];
+const lens = glassEffect({ glass: { variant: "regular", interactive: true } });
+const capsule = glassEffect({ glass: { variant: "regular" } });
+const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
+  Object.entries({
+    "sel-copy": "doc.on.doc",
+    "sel-copy-link": "link",
+    "sel-move": "folder",
+    "sel-complete": "checkmark.circle",
+    "sel-move-up": "arrow.up",
+    "sel-move-down": "arrow.down",
+    outdent: "decrease.indent",
+    indent: "increase.indent",
+    undo: "arrow.uturn.backward",
+    redo: "arrow.uturn.forward",
+    toggleComplete: "checkmark.square",
+    insertSlash: "plus.circle",
+    attach: "paperclip",
+    select: "checklist",
+    bold: "bold",
+    italic: "italic",
+    strike: "strikethrough",
+    underline: "underline",
+    highlight: "highlighter",
+    spoiler: "eye.slash",
+    link: "link",
+  } as const),
+);
+function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [version, restart] = useState(0);
+  const [waiting, setWaiting] = useState(true);
+  const [link, setLink] = useState(getLinkingURL);
+  useEffect(() => {
+    const listener = Linking.addEventListener("url", ({ url }) => setLink(url));
+    return () => listener.remove();
+  }, []);
+  function change(...request: AuthRequest) {
+    setWaiting(true);
+    return resolveSession(...request);
+  }
+  async function resolveSession(...request: AuthRequest) {
+    try {
+      setUser(await auth(...request));
+    } catch (error) {
+      Alert.alert(
+        "Check local Worker",
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setWaiting(false);
+    }
+  }
+  useEffect(() => {
+    void resolveSession("get-session");
+  }, []);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={["top", "left", "right"]}
+        style={{
+          flex: 1,
+          backgroundColor: PlatformColor("systemBackgroundColor"),
+        }}
+      >
+        {waiting ? (
+          <Text style={{ padding: 24, color: PlatformColor("labelColor") }}>
+            Checking session…
+          </Text>
+        ) : user ? (
+          <Outline
+            key={version}
+            user={user}
+            link={link}
+            clearLink={() => setLink(null)}
+            signOut={() => change("sign-out", {})}
+            reset={() => restart((n) => n + 1)}
+          />
+        ) : (
+          <Host style={{ flex: 1 }} alignment="center">
+            <VStack
+              spacing={20}
+              modifiers={[
+                padding({ horizontal: 20 }),
+                dynamicTypeSize({ max: "accessibility2" }),
+              ]}
+            >
+              <Label modifiers={[font({ textStyle: "headline" })]}>
+                Local test accounts
+              </Label>
+              {["Ada", "Bo"].map((name) => (
+                <Action
+                  key={name}
+                  label={`Sign in as ${name}`}
+                  modifiers={[buttonStyle("glass"), controlSize("large")]}
+                  onPress={() =>
+                    change("sign-in/email", {
+                      email: `${name.toLowerCase()}@expo.test`,
+                      password: "dotflowy-dev",
+                    })
+                  }
+                />
+              ))}
+            </VStack>
+          </Host>
+        )}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+function Outline({
+  user,
+  link,
+  clearLink,
+  signOut,
+  reset,
+}: {
+  user: User;
+  link: string | null;
+  clearLink: () => void;
+  signOut: () => void;
+  reset: () => void;
+}) {
+  const editor = useRef<EditorHandle>(null);
+  const reduceMotion = useRef(true);
+  useEffect(() => {
+    const update = (enabled: boolean) => {
+      reduceMotion.current = enabled;
+    };
+    const listener = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      update,
+    );
+    void AccessibilityInfo.isReduceMotionEnabled().then(update);
+    return () => listener.remove();
+  }, []);
+  // The plugin closes its menu as it opens Files. Dismissing the presenting
+  // controller then would also dismiss the system picker above it.
+  const picking = useRef(false);
+  const pendingClose = useRef(false);
+  // Presenting a sheet dismisses the keyboard. Keep the backing outline in
+  // its editing layout until the sheet hands focus back to the editor.
+  const [keyboard, setKeyboard] = useState(0);
+  const [hidingKeyboard, setHidingKeyboard] = useState(false);
+  const [editingSheet, setEditingSheet] = useState(false);
+  const closingSheet = useRef<string | null>(null);
+  const sheetKeyboard = useRef(false);
+  useEffect(() => {
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const listener = lab.addListener("action", ({ token, index, value }) => {
+      if (index === -1001 && closingSheet.current === token) {
+        sheetKeyboard.current = false;
+        // WebKit restores focus after the sheet is gone. A command may also
+        // delete its target or navigate away, in which case no keyboard follows.
+        clearTimeout(release);
+        release = setTimeout(() => {
+          if (closingSheet.current === token) setEditingSheet(false);
+        }, 450);
+      }
+      editor.current?.panelAction(token, index, value ?? null);
+    });
+    return () => {
+      clearTimeout(release);
+      listener.remove();
+      void lab.panel("", [], false, "", [], false, false);
+    };
+  }, []);
+  const socket = useRef<{ id: string; ws: WebSocket } | null>(null);
+  useEffect(() => () => socket.current?.ws.close(), []);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [command, send] = useState<Command | null>(null);
+  const [chrome, setChrome] = useState<Chrome | null>(null);
+  const [followed, setFollowed] = useState(false);
+  const capture = chrome?.bands.find((band) => band.kind === "capture");
+  const captured = capture?.title;
+  const go = capture?.actions[0];
+  useEffect(() => {
+    if (captured && !chrome?.blocked)
+      AccessibilityInfo.announceForAccessibility(captured);
+  }, [captured, chrome?.blocked]);
+  const active = chrome?.row;
+  const [session, setSession] = useState<string | null>(null);
+  useEffect(() => {
+    if (
+      !session ||
+      !link ||
+      !editor.current ||
+      draft !== null ||
+      chrome?.blocked ||
+      command
+    )
+      return;
+    editor.current.press(session, "node", link);
+    clearLink();
+  }, [session, link, clearLink, draft, chrome?.blocked, command]);
+  const press = (label: string) =>
+    editor.current?.press(
+      session,
+      label,
+      (label === "more" || label === "today") && !keyboard
+        ? null
+        : (active ?? null),
+      chrome?.selection ?? null,
+    );
+  const saving = !!command && draft !== null;
+  const { top, bottom, left, right } = useSafeAreaInsets();
+  const { width: screenWidth, height, fontScale } = useWindowDimensions();
+  const width = screenWidth - left - right;
+  const largeText = fontScale > 1.3;
+  const month = chrome?.week.find((item) => item.id === "month");
+  const landscapeMonth = month && height < 450;
+  const compactWeek = month && largeText;
+  const weekHeight = compactWeek ? 64 : 104;
+  const headerInset = top === 0 && height < 450 && !chrome?.settings ? 8 : 0;
+  const headerHeight = chrome?.settings ? 0 : 58 + headerInset;
+  const dismiss = keyboard > 0 && !!active && draft === null;
+  const reading =
+    !keyboard &&
+    !hidingKeyboard &&
+    !editingSheet &&
+    !chrome?.selection &&
+    !chrome?.settings;
+  const [selectionWeek, setSelectionWeek] = useState(false);
+  const showWeek = chrome?.selection
+    ? selectionWeek
+    : reading &&
+      !chrome?.collapsed &&
+      !chrome?.bands.some((b) => b.kind === "focus");
+  const trail = chrome?.trail && (!dismiss || width >= 390);
+  const calendar =
+    chrome?.today && !chrome.spotlight && (width >= 360 || !dismiss);
+  const completion = chrome?.buttons.find((b) => b.id === "toggleComplete");
+  const visible =
+    chrome?.buttons.filter(({ id }) => !chrome.selection || symbols.has(id)) ??
+    [];
+  const history = visible.filter(({ id }) => id === "undo" || id === "redo");
+  const tools = visible.filter((item) => !history.includes(item));
+  const overflow =
+    chrome?.buttons.filter((b) => b.id !== "done" && !symbols.has(b.id)) ?? [];
+  const groups = {
+    "Move or mirror": new Array<Chrome["buttons"][number]>(),
+    Format: new Array<Chrome["buttons"][number]>(),
+    Other: new Array<Chrome["buttons"][number]>(),
+  };
+  for (const item of overflow) {
+    const { id } = item;
+    const group = ["sel-delete", "sel-lock", "sel-unlock"].includes(id)
+      ? "Other"
+      : id.startsWith("sel-move-") ||
+          id.endsWith("-today") ||
+          id === "sel-mirror"
+        ? "Move or mirror"
+        : "Format";
+    groups[group].push(item);
+  }
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardWillShow", (event) => {
+      if (sheetKeyboard.current) return;
+      setHidingKeyboard(false);
+      if (closingSheet.current) setEditingSheet(false);
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboard(event.endCoordinates.height);
+    });
+    const resize = Keyboard.addListener("keyboardWillChangeFrame", (event) => {
+      if (sheetKeyboard.current) return;
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboard(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener("keyboardWillHide", (event) => {
+      if (sheetKeyboard.current) return;
+      Keyboard.scheduleLayoutAnimation(event);
+      setHidingKeyboard(true);
+      setKeyboard(0);
+    });
+    const hidden = Keyboard.addListener("keyboardDidHide", () => {
+      if (sheetKeyboard.current) return;
+      setHidingKeyboard(false);
+    });
+    return () => {
+      show.remove();
+      resize.remove();
+      hide.remove();
+      hidden.remove();
+    };
+  }, []);
+  function save() {
+    if (draft?.trim() && session && !command)
+      send({ text: draft.trim(), session });
+  }
+  const destinationLink = !followed && go && (
+    <Action
+      onPress={() => {
+        // Navigation can publish another frame before the notice disappears.
+        setFollowed(true);
+        press(`band:${go.id}`);
+      }}
+      modifiers={[
+        accessibilityLabel(`${captured}. ${go.label}`),
+        buttonStyle("glass"),
+        dynamicTypeSize({ max: "accessibility1" }),
+        frame({ minHeight: 44 }),
+      ]}
+    >
+      <HStack spacing={8}>
+        <Label modifiers={[font({ textStyle: "subheadline" }), lineLimit(1)]}>
+          {captured}
+        </Label>
+        <Image
+          systemName="arrow.right.circle.fill"
+          size={20}
+          modifiers={[foregroundStyle(PlatformColor("systemBlueColor"))]}
+        />
+      </HStack>
+    </Action>
+  );
+  const monthButton = month && (
+    <Action
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(month.label),
+        frame({ minHeight: 44 }),
+        dynamicTypeSize({ max: landscapeMonth ? "xLarge" : "accessibility1" }),
+      ]}
+      onPress={() => press("week:month")}
+    >
+      <HStack spacing={5}>
+        <Label>{month.text}</Label>
+        <Image systemName="chevron.down" size={12} />
+      </HStack>
+    </Action>
+  );
+  const weekActions = chrome?.week
+    .filter((item) => item !== month)
+    .map((item) => (
+      <Action
+        key={item.id}
+        label={
+          item.label +
+          (item.selected ? ", selected" : "") +
+          (item.marked ? ", has notes" : "")
+        }
+        modifiers={[disabled(item.disabled)]}
+        onPress={() => press(`week:${item.id}`)}
+      />
+    ));
+  return (
+    <>
+      <View
+        style={{
+          height: headerHeight,
+          backgroundColor: chrome?.selection
+            ? PlatformColor("systemBackgroundColor")
+            : undefined,
+          zIndex: 1,
+        }}
+      >
+        <Host
+          key={chrome?.selection ? "selecting" : "browsing"}
+          style={{
+            // The shadow extends beyond the toolbar's interactive bounds.
+            height: chrome?.settings || chrome?.selection ? headerHeight : 132,
+            marginTop:
+              chrome?.settings || chrome?.selection ? 0 : headerInset - 24,
+            overflow: chrome?.settings ? "hidden" : "visible",
+          }}
+          alignment="center"
+        >
+          {chrome?.selection ? (
+            <HStack
+              spacing={6}
+              modifiers={[
+                padding({ horizontal: 16 }),
+                dynamicTypeSize({ max: "accessibility2" }),
+              ]}
+            >
+              <VStack alignment="leading" spacing={2}>
+                <Label modifiers={[font({ textStyle: "headline" })]}>
+                  {chrome.count}
+                </Label>
+                {!largeText && (
+                  <Label modifiers={[font({ textStyle: "caption" })]}>
+                    Tap bullets to add
+                  </Label>
+                )}
+              </VStack>
+              <Spacer />
+              <Action
+                label="Done"
+                systemImage={largeText ? "checkmark" : undefined}
+                modifiers={[
+                  ...(largeText
+                    ? [labelStyle("iconOnly"), accessibilityLabel("Done")]
+                    : []),
+                  buttonStyle("glassProminent"),
+                  controlSize("large"),
+                ]}
+                onPress={() => press("done")}
+              />
+            </HStack>
+          ) : (
+            <NavigationStack>
+              <Toolbar
+                modifiers={[
+                  containerBackground("transparent", "navigation"),
+                  navigationBarTitleDisplayMode("inline"),
+                ]}
+              >
+                <Spacer />
+                <Toolbar.Content>
+                  {landscapeMonth && showWeek && (
+                    <ToolbarItem placement="principal">
+                      {destinationLink || monthButton}
+                    </ToolbarItem>
+                  )}
+                  {/* Expo nests toolbar modifiers, so the last item sits at the leading edge. */}
+                  {trail && (
+                    <ToolbarItem placement="topBarLeading">
+                      <Action
+                        label="Show breadcrumbs"
+                        systemImage="chevron.down"
+                        onPress={() => press("trail")}
+                      />
+                    </ToolbarItem>
+                  )}
+                  {chrome?.back && (
+                    <ToolbarItem placement="topBarLeading">
+                      <Action
+                        label={chrome.back}
+                        systemImage="chevron.left"
+                        onPress={() => press("back")}
+                      />
+                    </ToolbarItem>
+                  )}
+                  <ToolbarItem placement="topBarTrailing">
+                    <Menu
+                      label={
+                        <Image
+                          systemName="ellipsis"
+                          size={19}
+                          modifiers={[accessibilityLabel("More actions")]}
+                        />
+                      }
+                    >
+                      {keyboard > 0 && (
+                        <Action
+                          label="Quick add"
+                          systemImage="plus"
+                          modifiers={[
+                            disabled(
+                              !session || !!command || !!chrome?.blocked,
+                            ),
+                          ]}
+                          onPress={() => press("quick")}
+                        />
+                      )}
+                      <Action
+                        label="Add to Home"
+                        systemImage="house"
+                        modifiers={[disabled(!session || !!command)]}
+                        onPress={() => setDraft("")}
+                      />
+                      {landscapeMonth && showWeek && (
+                        <Menu label="Week actions">{weekActions}</Menu>
+                      )}
+                      {active && completion && (
+                        <Action
+                          label={chrome?.completed ? "Reopen" : "Complete"}
+                          systemImage="checkmark.circle"
+                          modifiers={[
+                            disabled(completion.disabled || !!chrome?.blocked),
+                          ]}
+                          onPress={() => press(completion.id)}
+                        />
+                      )}
+                      <Action
+                        label="Outline options"
+                        systemImage="slider.horizontal.3"
+                        onPress={() => press("more")}
+                      />
+                      {chrome?.today && !calendar && (
+                        <Action
+                          label="Today"
+                          systemImage="sun.max"
+                          onPress={() => press("today")}
+                        />
+                      )}
+                      {chrome?.trail && !trail && (
+                        <Action
+                          label="Show breadcrumbs"
+                          systemImage="list.bullet"
+                          onPress={() => press("trail")}
+                        />
+                      )}
+                      <Action
+                        label="Settings"
+                        systemImage="gearshape"
+                        onPress={() => press("settings")}
+                      />
+                    </Menu>
+                  </ToolbarItem>
+                  <ToolbarItem placement="topBarTrailing">
+                    <Action
+                      label="Search"
+                      systemImage="magnifyingglass"
+                      onPress={() => press("search")}
+                    />
+                  </ToolbarItem>
+                  {chrome?.spotlight && (
+                    <ToolbarItem placement="topBarTrailing">
+                      <Action
+                        label="Exit Spotlight"
+                        systemImage="lightbulb.fill"
+                        modifiers={[tint(PlatformColor("systemBlueColor"))]}
+                        onPress={() => press("spotlight")}
+                      />
+                    </ToolbarItem>
+                  )}
+                  {calendar && (
+                    <ToolbarItem placement="topBarTrailing">
+                      <Action
+                        label="Today"
+                        systemImage="sun.max"
+                        onPress={() => press("today")}
+                      />
+                    </ToolbarItem>
+                  )}
+                  {dismiss && (
+                    <ToolbarItem placement="confirmationAction">
+                      <Action
+                        label="Dismiss keyboard"
+                        systemImage="keyboard.chevron.compact.down"
+                        onPress={() => press("dismiss")}
+                      />
+                    </ToolbarItem>
+                  )}
+                </Toolbar.Content>
+              </Toolbar>
+            </NavigationStack>
+          )}
+          <BottomSheet
+            isPresented={draft !== null}
+            onIsPresentedChange={(open) => {
+              if (!open && !saving) setDraft(null);
+            }}
+          >
+            <VStack
+              spacing={24}
+              modifiers={[
+                padding({ horizontal: 22, top: 24 }),
+                presentationDetents(largeText ? ["large"] : [{ height: 176 }]),
+                presentationDragIndicator("visible"),
+                interactiveDismissDisabled(saving),
+              ]}
+            >
+              <HStack>
+                <Action
+                  label="Cancel"
+                  systemImage="xmark"
+                  onPress={() => setDraft(null)}
+                  modifiers={[...glass, disabled(saving)]}
+                />
+                <Spacer />
+                <Label
+                  modifiers={[
+                    font({ textStyle: "headline" }),
+                    dynamicTypeSize({ max: "accessibility1" }),
+                    accessibilityLabel("Add to Home"),
+                  ]}
+                >
+                  {largeText ? "Home" : "Add to Home"}
+                </Label>
+                <Spacer />
+                <Action
+                  label="Save"
+                  systemImage="checkmark"
+                  onPress={save}
+                  modifiers={[
+                    controlSize("large"),
+                    labelStyle("iconOnly"),
+                    buttonStyle("glassProminent"),
+                    disabled(!draft?.trim() || saving),
+                  ]}
+                />
+              </HStack>
+              <HStack spacing={12}>
+                <Image
+                  systemName="circle.fill"
+                  size={8}
+                  color={PlatformColor("secondaryLabelColor")}
+                />
+                <TextField
+                  autoFocus
+                  placeholder="Add a bullet to Home"
+                  onTextChange={setDraft}
+                  modifiers={[
+                    font({ textStyle: "title3" }),
+                    disabled(saving),
+                    submitLabel("done"),
+                    onSubmit(save),
+                  ]}
+                />
+              </HStack>
+              <Spacer />
+            </VStack>
+          </BottomSheet>
+        </Host>
+      </View>
+      {chrome?.scribble && !chrome.selection && !chrome.settings && (
+        <Host
+          style={{ height: 78, marginVertical: -16, zIndex: 2 }}
+          alignment="center"
+        >
+          <HStack spacing={8}>
+            <Action
+              label="Scribble"
+              systemImage="xmark"
+              modifiers={[
+                buttonStyle("glass"),
+                accessibilityLabel("Exit Scribble"),
+              ]}
+              onPress={() => press("scribble")}
+            />
+          </HStack>
+        </Host>
+      )}
+      {!!chrome?.week.length && !landscapeMonth && (
+        <View
+          style={{
+            // Clip the week as it slides away. Fading its backing would mix
+            // the date labels with photos scrolling underneath.
+            height: showWeek ? weekHeight : 0,
+            justifyContent: "flex-end",
+            overflow: "hidden",
+            zIndex: 2,
+          }}
+          accessibilityElementsHidden={!showWeek}
+        >
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 58,
+              backgroundColor: PlatformColor("systemBackgroundColor"),
+            }}
+          />
+          <Host
+            style={{
+              height: weekHeight + 24,
+              marginTop: -16,
+              marginBottom: -8,
+            }}
+            alignment="center"
+          >
+            {compactWeek ? (
+              <HStack
+                spacing={12}
+                modifiers={[dynamicTypeSize({ max: "accessibility2" })]}
+              >
+                {destinationLink || monthButton}
+                <Menu
+                  label={
+                    <Image
+                      systemName="ellipsis.circle"
+                      size={24}
+                      modifiers={[
+                        accessibilityLabel("Week actions"),
+                        frame({ width: 44, height: 44 }),
+                      ]}
+                    />
+                  }
+                >
+                  {weekActions}
+                </Menu>
+              </HStack>
+            ) : (
+              <VStack
+                spacing={0}
+                modifiers={[dynamicTypeSize({ max: "xLarge" })]}
+              >
+                <HStack spacing={12}>
+                  {destinationLink ||
+                    chrome.week.slice(0, -7).map((item, i) =>
+                      item === month ? (
+                        <HStack key={item.id}>{monthButton}</HStack>
+                      ) : (
+                        <Action
+                          key={item.id}
+                          modifiers={[
+                            buttonStyle("plain"),
+                            accessibilityLabel(item.label),
+                            frame({ minWidth: 44, minHeight: 44 }),
+                          ]}
+                          onPress={() => press(`week:${item.id}`)}
+                        >
+                          {item.text ? (
+                            <Label
+                              modifiers={[font({ textStyle: "subheadline" })]}
+                            >
+                              {item.text}
+                            </Label>
+                          ) : (
+                            <Image
+                              systemName={i ? "chevron.right" : "chevron.left"}
+                              size={15}
+                            />
+                          )}
+                        </Action>
+                      ),
+                    )}
+                </HStack>
+                <HStack spacing={2}>
+                  {chrome.week.slice(-7).map((day) => (
+                    <Action
+                      key={day.id}
+                      onPress={() => press(`week:${day.id}`)}
+                      modifiers={[
+                        buttonStyle("plain"),
+                        accessibilityLabel(
+                          day.label +
+                            (day.today ? ", today" : "") +
+                            (day.selected ? ", selected" : "") +
+                            (day.marked ? ", has notes" : ""),
+                        ),
+                        disabled(day.disabled),
+                      ]}
+                    >
+                      <VStack
+                        spacing={1}
+                        modifiers={[
+                          frame({
+                            width: Math.floor((width - 30) / 7),
+                            height: 50,
+                          }),
+                          ...(day.selected
+                            ? [
+                                background("#0064D2"),
+                                cornerRadius(25),
+                                foregroundStyle("#FFFFFF"),
+                              ]
+                            : day.today
+                              ? [
+                                  foregroundStyle(
+                                    PlatformColor("systemBlueColor"),
+                                  ),
+                                ]
+                              : []),
+                        ]}
+                      >
+                        <Label modifiers={[font({ textStyle: "caption2" })]}>
+                          {day.text.slice(0, 1)}
+                        </Label>
+                        <Label modifiers={[font({ textStyle: "headline" })]}>
+                          {day.text.slice(1)}
+                        </Label>
+                        <Label
+                          modifiers={[font({ size: 8 }), frame({ height: 6 })]}
+                        >
+                          {day.marked ? "•" : " "}
+                        </Label>
+                      </VStack>
+                    </Action>
+                  ))}
+                </HStack>
+              </VStack>
+            )}
+          </Host>
+        </View>
+      )}
+      {!chrome?.settings &&
+        chrome?.bands.map(({ title, actions, kind }, i) =>
+          kind !== "capture" && (title || actions.length) ? (
+            <Host
+              key={actions[0]?.id ?? i}
+              style={{ height: 80, marginVertical: -16, zIndex: 2 }}
+              alignment="center"
+            >
+              {kind === "focus" ? (
+                <HStack
+                  spacing={0}
+                  modifiers={[padding({ horizontal: 12 }), capsule]}
+                >
+                  <Menu
+                    label={
+                      <HStack
+                        spacing={5}
+                        modifiers={[
+                          font({ textStyle: "headline" }),
+                          foregroundStyle(PlatformColor("labelColor")),
+                          frame({ minWidth: 128 }),
+                          padding({ horizontal: 10, vertical: 10 }),
+                          accessibilityLabel(`Focus actions, ${title}`),
+                        ]}
+                      >
+                        <Label modifiers={[monospacedDigit()]}>{title}</Label>
+                        <Image systemName="chevron.down" size={11} />
+                      </HStack>
+                    }
+                  >
+                    {actions
+                      .filter((item) => !item.id.endsWith(":pause"))
+                      .map((item) => (
+                        <Action
+                          key={item.id}
+                          label={item.label}
+                          role={
+                            item.id.endsWith(":end") ? "destructive" : undefined
+                          }
+                          onPress={() => press(`band:${item.id}`)}
+                          modifiers={[disabled(item.disabled)]}
+                        />
+                      ))}
+                  </Menu>
+                  {actions
+                    .filter((item) => item.id.endsWith(":pause"))
+                    .map((item) => (
+                      <Action
+                        key={item.id}
+                        label={item.label}
+                        systemImage={item.pressed ? "play.fill" : "pause.fill"}
+                        modifiers={[
+                          buttonStyle("plain"),
+                          labelStyle("iconOnly"),
+                          frame({ width: 44, height: 44 }),
+                        ]}
+                        onPress={() => press(`band:${item.id}`)}
+                      />
+                    ))}
+                </HStack>
+              ) : (
+                <ScrollView axes="horizontal" showsIndicators={false}>
+                  <HStack
+                    spacing={12}
+                    modifiers={[padding({ horizontal: 16 })]}
+                  >
+                    {!!title && (
+                      <Label modifiers={[font({ textStyle: "headline" })]}>
+                        {title}
+                      </Label>
+                    )}
+                    {actions.map((item, index) => (
+                      <Action
+                        key={item.id}
+                        label={item.label}
+                        systemImage={
+                          kind === "filter" && index
+                            ? index === 1
+                              ? item.pressed
+                                ? "pin.fill"
+                                : "pin"
+                              : "xmark"
+                            : undefined
+                        }
+                        onPress={() => press(`band:${item.id}`)}
+                        modifiers={[
+                          ...(kind === "filter" && index
+                            ? [labelStyle("iconOnly")]
+                            : []),
+                          buttonStyle("glass"),
+                          disabled(item.disabled),
+                        ]}
+                      />
+                    ))}
+                  </HStack>
+                </ScrollView>
+              )}
+            </Host>
+          ) : null,
+        )}
+      <View style={{ flex: 1, marginTop: chrome?.settings ? 0 : -58 }}>
+        <Editor
+          ref={editor}
+          fontScale={fontScale}
+          underlap={!chrome?.settings}
+          account={user.id}
+          openingLink={!!link}
+          copy={async (text) => {
+            if (!(await setStringAsync(text))) throw new Error("Copy failed");
+          }}
+          theme={async (mode) =>
+            Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)
+          }
+          plugins={async () => pluginSession(user.id)}
+          present={async (...args) => {
+            closingSheet.current = args[0] ? null : args[3];
+            if (args[0] && !sheetKeyboard.current) {
+              sheetKeyboard.current = true;
+              if (keyboard > 0) setEditingSheet(true);
+              setKeyboard(0);
+              setHidingKeyboard(false);
+            }
+            pendingClose.current = picking.current && !args[0];
+            const presented =
+              pendingClose.current || (await lab.panel(...args));
+            if (!presented) sheetKeyboard.current = false;
+            return presented;
+          }}
+          pdf={async (token, data) => lab.pdf(token, data)}
+          archive={async (key) => {
+            if (!/^[a-f0-9-]{36}$/.test(key))
+              throw new Error("Invalid session");
+            const folder = new Directory(Paths.cache, `archive-${Date.now()}`);
+            folder.create();
+            try {
+              const file = await File.downloadFileAsync(
+                `http://localhost:8788/${key}/api/images/export.zip?expectedAccount=${encodeURIComponent(user.id)}`,
+                new File(folder, "dotflowy.zip"),
+              );
+              await Share.share({ url: file.uri });
+            } finally {
+              folder.delete();
+            }
+          }}
+          share={async (name, data) => {
+            if (
+              !/^[^./\\%:][^/\\%:]{0,149}$/.test(name) ||
+              data.length > 33_333_336
+            )
+              throw new Error("Invalid attachment");
+            const folder = new Directory(Paths.cache, `export-${Date.now()}`);
+            folder.create();
+            try {
+              const file = new File(folder, name);
+              file.write(data, { encoding: "base64" });
+              await Share.share({ url: file.uri });
+            } finally {
+              folder.delete();
+            }
+          }}
+          pick={async (photos, multiple) => {
+            picking.current = true;
+            const result = await (
+              photos
+                ? launchImageLibraryAsync({
+                    allowsMultipleSelection: multiple,
+                    quality: 1,
+                  })
+                : getDocumentAsync({ multiple, copyToCacheDirectory: true })
+            ).finally(() => {
+              picking.current = false;
+              if (pendingClose.current)
+                return lab.panel(
+                  "",
+                  [],
+                  false,
+                  closingSheet.current ?? "",
+                  [],
+                  false,
+                  false,
+                );
+            });
+            if (result.canceled) return [];
+            const files = result.assets.map((asset) => ({
+              file: new File(asset.uri),
+              name: "name" in asset ? asset.name : asset.fileName,
+            }));
+            // Bound the lab's JSON transfer before allocating any base64 strings.
+            if (
+              files.reduce((sum, item) => sum + item.file.size, 0) > 25_000_000
+            )
+              throw new Error("Select up to 25 MB at a time.");
+            return Promise.all(
+              files.map(async ({ file, name }) => ({
+                name: name || file.name,
+                type: file.type,
+                data: await file.base64(),
+              })),
+            );
+          }}
+          write={async (entry) => nodes(user.id, entry)}
+          stream={async (...[id, action, data]) => {
+            if (action === "open") {
+              socket.current?.ws.close();
+              socket.current = { id, ws: connect(user.id, editor, id) };
+            } else if (socket.current?.id === id) {
+              if (action === "send") socket.current.ws.send(data);
+              else socket.current.ws.close();
+            }
+          }}
+          dom={{
+            onContentProcessDidTerminate: reset,
+            onShouldStartLoadWithRequest: ({ url }) =>
+              url.startsWith("file:") && url.includes("/www.bundle/"),
+            useExpoDOMWebView: false,
+            // The shell and sheet already size WebKit to their safe areas.
+            contentInsetAdjustmentBehavior: "never",
+            automaticallyAdjustContentInsets: false,
+            hideKeyboardAccessoryView: true,
+            scrollEnabled: false,
+            style: { flex: 1 },
+          }}
+          ready={async (token) => {
+            setSession(token);
+          }}
+          command={command}
+          chrome={async (state) => {
+            if (state.selection && !chrome?.selection)
+              setSelectionWeek(showWeek);
+            if (
+              !reduceMotion.current &&
+              chrome &&
+              !state.selection &&
+              (chrome.selection || state.collapsed !== chrome.collapsed)
+            )
+              LayoutAnimation.configureNext({
+                duration: 240,
+                update: { type: "easeInEaseOut" },
+              });
+            if (
+              !state.bands.some(
+                (band) => band.kind === "capture" && band.actions.length,
+              )
+            )
+              setFollowed(false);
+            setChrome(state);
+          }}
+          signOut={async () => signOut()}
+          confirmDelete={async (name) =>
+            new Promise<boolean>((resolve) =>
+              Alert.alert(
+                "Delete permanently?",
+                `“${name}” can’t be recovered, even by restoring an older outline.`,
+                [
+                  {
+                    text: "Cancel",
+                    style: "cancel",
+                    onPress: () => resolve(false),
+                  },
+                  {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: () => resolve(true),
+                  },
+                ],
+              ),
+            )
+          }
+          finish={async (error) => {
+            send(null);
+            if (error) Alert.alert("Could not save", error);
+            else setDraft(null);
+          }}
+        />
+      </View>
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: keyboard || bottom,
+          height: 56,
+        }}
+      >
+        {(keyboard > 0 || !!chrome?.selection) &&
+          !!chrome?.buttons.length &&
+          !chrome.blocked &&
+          draft === null && (
+            <Host ignoreSafeArea="all" alignment="center" style={{ flex: 1 }}>
+              <HStack spacing={6} modifiers={[padding({ horizontal: 4 })]}>
+                {!!history.length && (
+                  <HStack spacing={0} modifiers={[capsule]}>
+                    {history.map(({ id, label, disabled: off }) => (
+                      <Action
+                        key={id}
+                        onPress={() => press(id)}
+                        modifiers={[
+                          buttonStyle("plain"),
+                          accessibilityLabel(label),
+                          disabled(off),
+                        ]}
+                      >
+                        <Image
+                          systemName={symbols.get(id)}
+                          size={19}
+                          modifiers={[frame({ width: 44, height: 52 })]}
+                        />
+                      </Action>
+                    ))}
+                  </HStack>
+                )}
+                <ScrollView
+                  axes="horizontal"
+                  showsIndicators={false}
+                  modifiers={[
+                    frame({
+                      maxWidth:
+                        (tools.length + Number(!!chrome.selection)) * 44 + 8,
+                    }),
+                    frame({ height: 52 }),
+                    capsule,
+                  ]}
+                >
+                  <HStack spacing={0} modifiers={[padding({ horizontal: 4 })]}>
+                    {tools.map(({ id, label, disabled: off, pressed }) => {
+                      return (
+                        <Action
+                          key={id}
+                          onPress={() => press(id)}
+                          modifiers={[
+                            buttonStyle("plain"),
+                            accessibilityLabel(
+                              pressed ? `${label}, selected` : label,
+                            ),
+                            disabled(off),
+                          ]}
+                        >
+                          <Image
+                            systemName={symbols.get(id) ?? "ellipsis"}
+                            size={19}
+                            color={
+                              pressed
+                                ? PlatformColor("systemBlueColor")
+                                : undefined
+                            }
+                            modifiers={[frame({ width: 44, height: 52 })]}
+                          />
+                        </Action>
+                      );
+                    })}
+                    {chrome.selection && (
+                      <Menu
+                        label={
+                          <Image
+                            systemName="ellipsis"
+                            color={PlatformColor("labelColor")}
+                            size={21}
+                            modifiers={[
+                              frame({ width: 44, height: 52 }),
+                              accessibilityLabel("More selection actions"),
+                            ]}
+                          />
+                        }
+                      >
+                        {Object.entries(groups).map(([group, items]) => {
+                          if (!items.length) return null;
+                          const actions = items.map((b) => (
+                            <Action
+                              key={b.id}
+                              label={b.label}
+                              role={
+                                b.id === "sel-delete"
+                                  ? "destructive"
+                                  : undefined
+                              }
+                              onPress={() => press(b.id)}
+                            />
+                          ));
+                          return group === "Format" ? (
+                            <Menu
+                              key={group}
+                              label={group}
+                              systemImage="textformat"
+                            >
+                              {actions}
+                            </Menu>
+                          ) : (
+                            <Section
+                              key={group}
+                              title={group === "Other" ? undefined : group}
+                            >
+                              {actions}
+                            </Section>
+                          );
+                        })}
+                      </Menu>
+                    )}
+                  </HStack>
+                </ScrollView>
+              </HStack>
+            </Host>
+          )}
+      </View>
+      {destinationLink && !(showWeek && month) && !chrome?.blocked && (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            top: top + 55,
+            zIndex: 3,
+            alignItems: "center",
+            left: 12,
+            right: 12,
+          }}
+        >
+          <Host fitContents alignment="center">
+            {destinationLink}
+          </Host>
+        </View>
+      )}
+      {reading && !chrome?.blocked && draft === null && (
+        <Host
+          style={{
+            position: "absolute",
+            right: 12,
+            bottom: bottom + 4,
+            width: 82,
+            height: 82,
+          }}
+        >
+          <Action
+            onPress={() => press("quick")}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel("Quick add"),
+              disabled(!session || !!command),
+            ]}
+          >
+            <ZStack alignment="topTrailing">
+              <Image
+                systemName="plus"
+                size={26}
+                modifiers={[frame({ width: 62, height: 62 }), lens]}
+              />
+              {captured && !go && (
+                <Image
+                  systemName="checkmark.circle.fill"
+                  size={21}
+                  modifiers={[
+                    foregroundStyle(PlatformColor("systemBlueColor")),
+                    background(PlatformColor("systemBackgroundColor")),
+                    cornerRadius(12),
+                  ]}
+                />
+              )}
+            </ZStack>
+          </Action>
+        </Host>
+      )}
+    </>
+  );
+}
+registerRootComponent(App);

@@ -1,0 +1,138 @@
+# Dotflowy iOS lab
+
+Disposable simulator accounts only. All source changes live here. No hosted
+page, Expo Go, production credentials, signing or upload required.
+
+## Run the packaged editor
+
+1. Use a fresh local Worker per CONTRIBUTING.md (`bun run cf:dev`, port 8787)
+   with local signup enabled and no outbound mail credentials. Pin
+   `BETTER_AUTH_URL=http://localhost:8787` in local `.dev.vars` before starting
+   it. Without that exact origin the Worker returns 404 for version history
+   in both the browser and the simulator. Create Ada and
+   Bo at `ada@expo.test` and `bo@expo.test` via local email signup using the
+   public development password from CONTRIBUTING.md used by index.tsx. Verify
+   only those two fixtures in local D1 (`user.emailVerified = 1`, `--local`).
+   Open each in a separate browser profile and give them distinct bullets.
+2. From the repo root with dependencies installed run `npm --prefix tools/expo install`,
+   `npm --prefix tools/expo run typecheck` and `node tools/expo/build.mjs`.
+   Start `node tools/expo/gate.mjs` on loopback port 8788 for editor services.
+   The build generates the real editor, styles and plugins as one JS module. For a
+   satellite, forward 8787 and 8788 and copy `generated/editor.js` separately
+   if ignored files don't mirror. Rebuild it after web changes.
+3. On the Mac, in `tools/expo`, run `npm install`, `npx expo prebuild -p ios`,
+   then `npx expo run:ios --configuration Release --no-bundler`. Alternatively
+   build the generated DotflowyLab workspace and scheme with Xcode for a booted
+   simulator in Release and install the .app with `xcrun simctl install booted`.
+   Use a clean Release build after bundle changes. Tested with Xcode 26.6,
+   SDK 58 and the iOS 26.5 iPhone 17 Pro simulator.
+4. Launch `local.dotflowy.lab` on iOS 26 or newer for SwiftUI Liquid Glass.
+   Compare typing in both directions with the signed-in browser. The floating
+   plus opens the shared Quick add editor with its destination picker, rich
+   editing, attachments and consecutive captures. It hides while typing;
+   the ellipsis menu keeps Quick add available. Sign out is in Settings.
+   The header check dismisses the keyboard. The boxed check and More →
+   Complete or Reopen toggle the bullet immediately. Try Undo, then open
+   Commands after a word and cancel. The caret should return without a slash.
+   Select a word to switch the bar to formatting. Try Bold twice, then zoom
+   into a bullet and use Back. In Find, switch to Commands to browse actions.
+
+The SwiftUI keyboard and selection bars send action IDs to the original editor
+handlers. Keep the DOM layout box for caret scrolling. Try selecting two rows,
+opening the overflow menu, then Done. The row circles, editable title, rich
+text, inline attachments and caret suggestions stay with the document.
+
+`surface.ts` describes a sheet and its callbacks. `panels.ts` sends only the
+display data to Swift and routes taps back to the current snapshot. A new
+snapshot invalidates old taps. While typing, a small window of previous field
+tokens stays valid within the same form so a results refresh won't drop keys.
+This is a typed lab adapter, not yet a public editor API. `build.mjs` binds
+handlers by replacing source snippets in this bundle only. React components
+register their current actions and values on commit and unregister on unmount.
+Native controls no longer look up elements or simulate clicks. Rebuild and
+exercise affected controls after web changes: source transforms and layout CSS
+still depend on the web implementation and are outside the type checker.
+
+Use More → Settings for Appearance, Editor, Plugins and Data. Change Show indent
+guides, reopen and check the other account. Enable Daily notes to show the
+calendar button. The Start on Today preference also applies on cold launch.
+Cold launch and Today while reading open at the day heading without creating a
+blank bullet. Using Today while editing keeps the last-entry landing. Try a first
+capture on an empty day, then reopen Quick Add, search for another destination
+and cancel with text in the draft. The keyboard should stay up. Saving here
+badges the plus. Saving elsewhere offers a link to the destination in the month
+row or below the navigation bar. At accessibility text sizes or in landscape,
+tap the month to choose a date or use Week actions to page through weeks.
+More → Add to Home keeps the plain SwiftUI capture sheet as a shortcut.
+Turn on Spotlight or Scribble in Outline options and tap its named pill to exit.
+Search for a word, choose Show in outline, and tap the filter to edit it.
+
+The local Expo module in `modules/lab` requires a native build. Run `pod install`
+in `ios` if reusing a prebuild created before this module was added. The module
+hosts the live WKWebView in a UIKit sheet for Settings and the shared dialog,
+drawer and side-sheet components. UIKit owns navigation items, search fields,
+results, switches, steppers, sliders, calendar and action lists. SwiftUI owns the week
+strip, filter, Focus controls and outline notices. The document still runs
+queries, validation and mutations. It draws rich drafts, slide content, theme
+previews and the custom color canvas. New forms need explicit registrations.
+Closing a sheet delegates
+to the original handler so it can refuse dismissal during a write. Nested panels
+reuse the controller. This depends on React Native WebView's view hierarchy,
+the editor's markup and the lab having one local document. Recheck focus,
+rotation, picker handoffs and accessibility on device before considering a port.
+
+In Data, import a small nested OPML fixture from Files, confirm the count and
+open the imported branch. Copy as Markdown uses the iOS pasteboard. Save OPML
+and ZIP to Files and inspect both. ZIP downloads the synced outline straight
+to native cache and bypasses the JSON bridge. Check removed files in Manage
+storage. Restore uses the original Home action. Delete now is permanent and
+requires confirmation. Open a PDF attachment to preview it in PDFKit.
+Locked or invalid PDFs still have the download action.
+
+Copy link uses the normal `https://app.dotflowy.com/<id>` format. A local
+fixture ID only resolves in the lab. Do not open fixture URLs on production.
+Test incoming links with `xcrun simctl openurl booted dotflowy-lab://node/<id>`
+using a real local ID. Only nodes in the current outline can open. Universal
+Links require a signed app and associated domain configuration outside the lab.
+
+## Interrupt one save
+
+To send node writes through the same gate, set `EXPO_PUBLIC_GATE=1`
+**before building Release**. Create `.amp/in/orb-backup/` then touch `before`
+or `after` inside it. The gate consumes one marker per phone write and holds
+the request before forwarding or after commit. Terminate the app as soon as
+the gate logs the hold (`xcrun simctl terminate booted local.dotflowy.lab`),
+then `xcrun simctl launch booted local.dotflowy.lab`. Compare body hashes,
+sequence numbers and browser rows. Try typing more while held. For a stale Add,
+edit in the browser after terminating on `before` and before relaunching.
+
+## Boundaries
+
+Native owns the local session cookie, socket and account-checked node transport.
+The gate holds a copy of the cookie in memory and checks it against the pinned
+account on each plugin request. WebKit gets a temporary URL limited to editor
+services. Treat the URL as a credential. Don't expose the gate through a portal.
+Relaunch after restarting the gate or after 30 minutes of plugin inactivity.
+Image elements and upload XHRs use that path directly. The paperclip opens
+Photos or Files through Expo because WebKit's file menu competed with the
+keyboard. Tap a downloaded document to open the iOS share sheet and save a
+copy to Files. Picker and share transfers use base64 over Expo's JSON bridge,
+limited to 25 MB per selection before encoding. Use small disposable files.
+For production, stream from disk and avoid the extra in-memory copies.
+The build also exposes just the web Settings sections
+used by the editor. Billing, account management and external scripts and frames
+are deliberately excluded. A link preview request can still reach the network
+through the local Worker.
+
+The DOM owns the tree, editor, sync cursor and mutations. The Vite build fixes
+Better Auth's client origin for file URLs. Only the bundled DOM page may load.
+The lab uses Expo's react-native-webview option and the existing draft watcher,
+without starting the PWA offline worker. A single in-flight receipted write per
+account can replay exactly. Stale and locked requests stay local for review.
+Later typed words may need manual copying. Other ambiguous failures can block
+boot. Seed writes, queued structural actions and unsubmitted native drafts have
+no crash guarantee. Local copies survive sign-out, scoped by account.
+
+This is not a secure storage or offline design. Use disposable outlines and
+test files only. Remove this directory and uninstall the simulator app to retire
+the lab. Local Worker fixtures are separate from simulator storage.

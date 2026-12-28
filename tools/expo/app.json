@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Dotflowy Lab",
+    "slug": "dotflowy-lab",
+    "scheme": "dotflowy-lab",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "local.dotflowy.lab",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take a photo to attach to a bullet.",
+        "NSPhotoLibraryUsageDescription": "Choose a photo to attach to a bullet.",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    }
+  }
+}
