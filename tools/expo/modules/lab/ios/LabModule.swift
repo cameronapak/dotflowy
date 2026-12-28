@@ -951,10 +951,18 @@ private func editor(in view: UIView) -> WKWebView? {
 public final class LabModule: Module {
   private var panel: Panel?
   private var pendingOutline: UIView?
+  private let services = EditorServices()
 
   public func definition() -> ModuleDefinition {
     Name("Lab")
     Events("action")
+    Constant("origin") { EditorServices.origin }
+    AsyncFunction("bindAccount") { (account: String) async throws in
+      try await self.services.bind(account)
+    }
+    AsyncFunction("service") { (account: String, request: ServiceRequest) async throws -> [String: Any] in
+      try await self.services.send(account, request)
+    }
     AsyncFunction("panel") {
       (title: String, rows: [Row], canClose: Bool, token: String, tools: [Row], back: Bool, waitingForEditor: Bool) -> Bool
       in

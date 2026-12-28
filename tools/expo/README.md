@@ -1,7 +1,21 @@
 # Dotflowy iOS lab
 
-Use disposable data only. Both modes bundle the real editor without a hosted
-page, Expo Go or production credentials.
+The default build (`com.dotflowy.app`) signs in to **production**. Edits,
+imports, restores and deletes affect the same outline as the web app. Use
+email and password. Google sign-in is not included. All builds bundle the
+editor locally, without a hosted page or Expo Go.
+
+## Internal TestFlight build
+
+Unset `EXPO_PUBLIC_LOCAL`, `EXPO_PUBLIC_GATE` and `EXPO_PUBLIC_DEVICE_DEMO`.
+With repo dependencies installed, run `npm --prefix tools/expo install` and
+`node tools/expo/build.mjs` at the root. From `tools/expo`, run
+`npx expo prebuild -p ios --clean` in a disposable checkout. Open the generated
+workspace, select the signing team and build Release. Check the simulator
+shows “Changes sync with your Dotflowy account.” Verify the archive's bundle
+ID and build number before distributing. Never test fixtures against this build.
+Verify your first small edit in the browser before relying on the beta. Use
+the web app for offline work and keep a separate backup.
 
 ## Standalone iPhone demo
 
@@ -16,8 +30,7 @@ The phone uses the landing demo backend with a small WebKit local storage
 snapshot for the outline and plugin data. No account, Worker or network sync.
 Server history, attachments and ZIP downloads need the simulator setup below.
 Export OPML before uninstalling or changing builds. Storage can be cleared or
-fill up, and this is not a backup. Unset `EXPO_PUBLIC_DEVICE_DEMO` to return
-to the simulator account flow.
+fill up, and this is not a backup.
 
 ## Run the packaged editor with simulator accounts
 
@@ -27,14 +40,14 @@ to the simulator account flow.
    it. Without that exact origin the Worker returns 404 for version history
    in both the browser and the simulator. Create Ada and
    Bo at `ada@expo.test` and `bo@expo.test` via local email signup using the
-   public development password from CONTRIBUTING.md used by index.tsx. Verify
+   public development password from CONTRIBUTING.md. Verify
    only those two fixtures in local D1 (`user.emailVerified = 1`, `--local`).
    Open each in a separate browser profile and give them distinct bullets.
 2. From the repo root with dependencies installed run `npm --prefix tools/expo install`,
    `npm --prefix tools/expo run typecheck` and `node tools/expo/build.mjs`.
-   Start `node tools/expo/gate.mjs` on loopback port 8788 for editor services.
+   Unset the demo and gate flags. Export `EXPO_PUBLIC_LOCAL=1` before prebuild.
    The build generates the real editor, styles and plugins as one JS module. For a
-   satellite, forward 8787 and 8788 and copy `generated/editor.js` separately
+   satellite, forward 8787 and copy `generated/editor.js` separately
    if ignored files don't mirror. Rebuild it after web changes.
 3. On the Mac, in `tools/expo`, run `npm install`, `npx expo prebuild -p ios`,
    then `npx expo run:ios --configuration Release --no-bundler`. Alternatively
@@ -43,6 +56,7 @@ to the simulator account flow.
    Use a clean Release build after bundle changes. Tested with Xcode 26.6,
    SDK 58 and the iOS 26.5 iPhone 17 Pro simulator.
 4. Launch `local.dotflowy.lab` on iOS 26 or newer for SwiftUI Liquid Glass.
+   Confirm “Local simulator accounts only” before entering fixture credentials.
    Compare typing in both directions with the signed-in browser. The floating
    plus opens the shared Quick add editor with its destination picker, rich
    editing, attachments and consecutive captures. It hides while typing;
@@ -113,7 +127,8 @@ Links require a signed app and associated domain configuration outside the lab.
 
 ## Interrupt one save
 
-To send node writes through the same gate, set `EXPO_PUBLIC_GATE=1`
+Start `node tools/expo/gate.mjs` on loopback port 8788 in the local simulator
+setup. To send node writes through this fault injector, set `EXPO_PUBLIC_GATE=1`
 **before building Release**. Create `.amp/in/orb-backup/` then touch `before`
 or `after` inside it. The gate consumes one marker per phone write and holds
 the request before forwarding or after commit. Terminate the app as soon as
@@ -124,21 +139,20 @@ edit in the browser after terminating on `before` and before relaunching.
 
 ## Boundaries
 
-Native owns the local session cookie, socket and account-checked node transport.
-The gate holds a copy of the cookie in memory and checks it against the pinned
-account on each plugin request. WebKit gets a temporary URL limited to editor
-services. Treat the URL as a credential. Don't expose the gate through a portal.
-Relaunch after restarting the gate or after 30 minutes of plugin inactivity.
-Image elements and upload XHRs use that path directly. The paperclip opens
+Native owns the iOS session cookie, socket and account-checked node transport.
+The Swift module checks the session against the signed-in account and pins
+that cookie for allowlisted editor services. WebKit never receives the cookie.
+Images use temporary blob URLs. Uploads retain receipt checks but don't show
+byte progress. ZIP exports transfer directly to native cache. The paperclip opens
 Photos or Files through Expo because WebKit's file menu competed with the
 keyboard. Tap a downloaded document to open the iOS share sheet and save a
 copy to Files. Picker and share transfers use base64 over Expo's JSON bridge,
-limited to 25 MB per selection before encoding. Use small disposable files.
-For production, stream from disk and avoid the extra in-memory copies.
+limited to 25 MB per selection before encoding. Prefer small files due to
+the extra in-memory copies.
 The build also exposes just the web Settings sections
 used by the editor. Billing, account management and external scripts and frames
 are deliberately excluded. A link preview request can still reach the network
-through the local Worker.
+through the Worker.
 
 The DOM owns the tree, editor, sync cursor and mutations. The Vite build fixes
 Better Auth's client origin for file URLs. Only the bundled DOM page may load.
@@ -149,6 +163,6 @@ Later typed words may need manual copying. Other ambiguous failures can block
 boot. Seed writes, queued structural actions and unsubmitted native drafts have
 no crash guarantee. Local copies survive sign-out, scoped by account.
 
-This is not a secure storage or offline design. Use disposable outlines and
-test files only. Remove this directory and uninstall the simulator app to retire
-the lab. Local Worker fixtures are separate from simulator storage.
+Use only on a trusted personal device. Local recovery copies in WebKit are
+not separately encrypted or cleared on logout. Delete the app to remove them
+only after verifying all edits synced. Local fixtures use a separate app ID.

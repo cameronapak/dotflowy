@@ -2,7 +2,7 @@ import type { DOMImperativeFactory } from "expo/dom";
 
 import * as z from "zod/mini";
 
-import type { nodes } from "./transport";
+import type { nodes, ServiceRequest, services } from "./transport";
 
 import { installDemoBackend } from "./generated/editor";
 
@@ -17,8 +17,8 @@ export type Bridge = {
   account: string;
   confirmDelete: (name: string) => Promise<boolean>;
   signOut: () => Promise<void>;
-  plugins: () => Promise<string>;
-  archive: (key: string) => Promise<void>;
+  plugins: (request: ServiceRequest) => ReturnType<typeof services.service>;
+  archive: () => Promise<void>;
   pdf: (token: string, data: string) => Promise<boolean>;
   share: (name: string, data: string) => Promise<void>;
   pick: (
@@ -50,8 +50,8 @@ export async function boot({
   share,
 }: Bridge) {
   const demo = account === "demo";
-  const serviceKey = demo ? "" : await plugins();
-  const services = demo ? "" : `http://localhost:8788/${serviceKey}`;
+  // Give URL constructors an absolute base. Only the bridge resolves it.
+  const services = "https://editor.invalid";
   async function select(photos: boolean, multiple: boolean) {
     if (demo) {
       window.alert("Attachments need the simulator’s local server.");
@@ -70,7 +70,6 @@ export async function boot({
   Object.defineProperty(window, "labPick", { value: select });
   Object.defineProperty(window, "labDelete", { value: confirmDelete });
   Object.defineProperty(window, "labSignOut", { value: signOut });
-  // Images use <img> and XHR (upload progress), not the fetch adapter.
   Object.defineProperty(window, "labServices", { value: services });
   const network = window.fetch.bind(window);
   // WKWebView does not implement the browser download shelf. Only export
@@ -78,9 +77,11 @@ export async function boot({
   async function encoded(url: string) {
     if (!url.startsWith("blob:") && !url.startsWith(services + "/api/images/"))
       throw new Error("Invalid file");
-    const response = await network(url, { redirect: "error" });
+    const response = await fetch(url, { redirect: "error" });
     if (!response.ok) throw new Error("Download failed");
-    const blob = await response.blob();
+    return base64(await response.blob());
+  }
+  function base64(blob: Blob) {
     const reader = new FileReader();
     return new Promise<string>((resolve, reject) => {
       reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
@@ -90,7 +91,7 @@ export async function boot({
   }
   async function download(link: { href: string; download?: string }) {
     if (new URL(link.href).pathname === "/api/images/export.zip")
-      return archive(serviceKey);
+      return archive();
     await share(
       link.download ||
         new URL(link.href).pathname.split("/").pop() ||
@@ -101,7 +102,8 @@ export async function boot({
   Object.defineProperty(window, "labDownload", { value: download });
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = `script-src 'self'; object-src 'none'; frame-src 'none'; connect-src ${demo ? "" : "http://localhost:8788"} blob: data:`;
+  policy.content =
+    "script-src 'self'; object-src 'none'; frame-src 'none'; connect-src blob: data:";
   document.head.append(policy);
   if (demo) {
     installDemoBackend();
@@ -171,23 +173,37 @@ export async function boot({
   window.fetch = async (input, init) => {
     const request = new Request(input, init);
     const { pathname: path, search, protocol } = new URL(request.url);
+    if (protocol === "blob:" || protocol === "data:") return network(request);
     if (
-      request.url === services + "/api/images" ||
-      request.url.startsWith(services + "/api/images?") ||
-      request.url.startsWith(services + "/api/images/") ||
-      protocol === "blob:" ||
-      protocol === "data:"
+      protocol !== "file:" &&
+      !request.url.startsWith(services + "/api/images")
     )
-      return network(request);
-    if (protocol !== "file:") return new Response(null, { status: 403 });
+      return new Response(null, { status: 403 });
     if (path !== "/api/nodes" && path.startsWith("/api/")) {
-      return network(services + path + search, {
+      request.signal.throwIfAborted();
+      const upload = request.headers.get("x-dotflowy-upload-id") ?? undefined;
+      const reply = await plugins({
+        path: path + search,
         method: request.method,
-        signal: request.signal,
-        redirect: "error",
-        credentials: "omit",
-        headers: { "content-type": "application/json" },
-        body: request.method === "GET" ? undefined : await request.text(),
+        upload,
+        type: request.headers.get("content-type") ?? undefined,
+        filename: request.headers.get("x-dotflowy-filename") ?? undefined,
+        body:
+          request.method === "GET"
+            ? undefined
+            : upload
+              ? await base64(await request.blob())
+              : await request.text(),
+      });
+      request.signal.throwIfAborted();
+      const body = reply.binary
+        ? await (
+            await network(`data:application/octet-stream;base64,${reply.body}`)
+          ).blob()
+        : reply.body;
+      return new Response(reply.status === 204 ? null : body, {
+        status: reply.status,
+        headers: { "content-type": reply.type },
       });
     }
     if (

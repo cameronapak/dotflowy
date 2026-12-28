@@ -8,16 +8,19 @@ import {
   NavigationStack,
   ScrollView,
   Section,
+  SecureField,
   Spacer,
   Text as Label,
   TextField,
   Toolbar,
   ToolbarItem,
+  useNativeState,
   VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
+  autocorrectionDisabled,
   background,
   buttonStyle,
   containerBackground,
@@ -30,6 +33,7 @@ import {
   frame,
   glassEffect,
   interactiveDismissDisabled,
+  keyboardType,
   labelStyle,
   lineLimit,
   monospacedDigit,
@@ -39,6 +43,9 @@ import {
   presentationDetents,
   presentationDragIndicator,
   submitLabel,
+  textContentType,
+  textFieldStyle,
+  textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { registerRootComponent, requireNativeModule } from "expo";
@@ -75,7 +82,8 @@ import {
   auth,
   connect,
   nodes,
-  pluginSession,
+  origin,
+  services,
   type AuthRequest,
   type User,
 } from "./transport";
@@ -121,6 +129,85 @@ const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
   } as const),
 );
 const deviceDemo = process.env.EXPO_PUBLIC_DEVICE_DEMO === "1";
+function SignIn({
+  change,
+}: {
+  change: (...request: AuthRequest) => Promise<void>;
+}) {
+  const username = useNativeState("");
+  const secret = useNativeState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (busy) return;
+    // Submit the fields as displayed, even if text change events are still queued.
+    const email = username.get().trim();
+    const password = secret.get();
+    if (!email || !password) {
+      Alert.alert("Enter your email and password");
+      return;
+    }
+    setBusy(true);
+    await change("sign-in/email", { email, password });
+    setBusy(false);
+  };
+  return (
+    <Host style={{ flex: 1 }} alignment="center">
+      <ScrollView>
+        <VStack
+          spacing={18}
+          modifiers={[
+            padding({ horizontal: 24, top: 48 }),
+            controlSize("large"),
+            disabled(busy),
+          ]}
+        >
+          <Image systemName="list.bullet" size={38} />
+          <Label modifiers={[font({ textStyle: "title2", weight: "bold" })]}>
+            Sign in to Dotflowy
+          </Label>
+          <Label
+            modifiers={[
+              foregroundStyle("secondary"),
+              font({ textStyle: "subheadline" }),
+            ]}
+          >
+            {origin.startsWith("https:")
+              ? "Changes sync with your Dotflowy account."
+              : "Local simulator accounts only"}
+          </Label>
+          <TextField
+            placeholder="Email"
+            text={username}
+            modifiers={[
+              accessibilityLabel("Email"),
+              textFieldStyle("roundedBorder"),
+              keyboardType("email-address"),
+              textContentType("username"),
+              textInputAutocapitalization("never"),
+              autocorrectionDisabled(true),
+            ]}
+          />
+          <SecureField
+            placeholder="Password"
+            text={secret}
+            modifiers={[
+              accessibilityLabel("Password"),
+              textFieldStyle("roundedBorder"),
+              textContentType("password"),
+              submitLabel("go"),
+              onSubmit(submit),
+            ]}
+          />
+          <Action
+            label={busy ? "Signing in…" : "Sign in"}
+            onPress={submit}
+            modifiers={[buttonStyle("glassProminent")]}
+          />
+        </VStack>
+      </ScrollView>
+    </Host>
+  );
+}
 function App() {
   const [user, setUser] = useState<User | null>(
     deviceDemo ? { id: "demo", name: "On this iPhone" } : null,
@@ -133,7 +220,7 @@ function App() {
     return () => listener.remove();
   }, []);
   function change(...request: AuthRequest) {
-    setWaiting(true);
+    if (request[0] !== "sign-in/email") setWaiting(true);
     return resolveSession(...request);
   }
   async function resolveSession(...request: AuthRequest) {
@@ -141,7 +228,7 @@ function App() {
       setUser(await auth(...request));
     } catch (error) {
       Alert.alert(
-        "Check local Worker",
+        request[0] === "sign-out" ? "Couldn’t sign out" : "Couldn’t sign in",
         error instanceof Error ? error.message : String(error),
       );
     } finally {
@@ -174,32 +261,7 @@ function App() {
             reset={() => restart((n) => n + 1)}
           />
         ) : (
-          <Host style={{ flex: 1 }} alignment="center">
-            <VStack
-              spacing={20}
-              modifiers={[
-                padding({ horizontal: 20 }),
-                dynamicTypeSize({ max: "accessibility2" }),
-              ]}
-            >
-              <Label modifiers={[font({ textStyle: "headline" })]}>
-                Local test accounts
-              </Label>
-              {["Ada", "Bo"].map((name) => (
-                <Action
-                  key={name}
-                  label={`Sign in as ${name}`}
-                  modifiers={[buttonStyle("glass"), controlSize("large")]}
-                  onPress={() =>
-                    change("sign-in/email", {
-                      email: `${name.toLowerCase()}@expo.test`,
-                      password: "dotflowy-dev",
-                    })
-                  }
-                />
-              ))}
-            </VStack>
-          </Host>
+          <SignIn change={change} />
         )}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -980,7 +1042,7 @@ function Outline({
           theme={async (mode) =>
             Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)
           }
-          plugins={async () => pluginSession(user.id)}
+          plugins={async (request) => services.service(user.id, request)}
           present={async (...args) => {
             closingSheet.current = args[0] ? null : args[3];
             if (args[0] && !sheetKeyboard.current) {
@@ -996,19 +1058,16 @@ function Outline({
             return presented;
           }}
           pdf={async (token, data) => lab.pdf(token, data)}
-          archive={async (key) => {
-            if (!/^[a-f0-9-]{36}$/.test(key))
-              throw new Error("Invalid session");
-            const folder = new Directory(Paths.cache, `archive-${Date.now()}`);
-            folder.create();
+          archive={async () => {
+            const result = await services.service(user.id, {
+              method: "GET",
+              path: `/api/images/export.zip?expectedAccount=${encodeURIComponent(user.id)}`,
+            });
+            const file = new File(result.body);
             try {
-              const file = await File.downloadFileAsync(
-                `http://localhost:8788/${key}/api/images/export.zip?expectedAccount=${encodeURIComponent(user.id)}`,
-                new File(folder, "dotflowy.zip"),
-              );
               await Share.share({ url: file.uri });
             } finally {
-              folder.delete();
+              file.delete();
             }
           }}
           share={async (name, data) => {
@@ -1137,7 +1196,16 @@ function Outline({
           }
           finish={async (error) => {
             send(null);
-            if (error) Alert.alert("Could not save", error);
+            if (error && !session)
+              Alert.alert(
+                "Couldn’t open outline",
+                "Check your connection or sign in again. Pending saves stay on this phone.",
+                [
+                  { text: "Retry", onPress: reset },
+                  { text: "Sign out", onPress: signOut },
+                ],
+              );
+            else if (error) Alert.alert("Could not save", error);
             else setDraft(null);
           }}
         />

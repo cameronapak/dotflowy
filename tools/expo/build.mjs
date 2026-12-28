@@ -79,10 +79,36 @@ await build({
             /const a = document.createElement[\s\S]*?URL.revokeObjectURL\(url\);/,
             `window.labDownload({href:url,download:filename}).catch(() => window.alert('Could not save OPML.')).finally(() => URL.revokeObjectURL(url));`,
           );
+        if (id === resolve("src/plugins/images/upload.tsx"))
+          code = code.replace(
+            /const xhr = new XMLHttpRequest\(\);[\s\S]*?xhr.send\(check \? null : item.payload\);/,
+            `const controller = new AbortController();
+            item.request = controller;
+            const headers = new Headers();
+            if (!check) {
+              headers.set("x-dotflowy-upload-id", item.uploadId);
+              if (!isImage(item.file)) headers.set("x-dotflowy-filename", encodeURIComponent(cleanFileName(item.file.name)));
+            }
+            fetch(check ? \`/api/images?attemptId=\${item.uploadId}\` : "/api/images", {
+              method: check ? "GET" : "POST", headers, body: check ? undefined : item.payload,
+              signal: AbortSignal.any([signal,controller.signal,AbortSignal.timeout(60000)])
+            }).then(async response => ({status:response.status, body:await response.json().catch(()=>null)})).then(resolve,reject);`,
+          );
         if (id === resolve("src/plugins/images/settings.tsx"))
           code = code
             .replace('loading="lazy"', 'crossOrigin="anonymous"')
             .replace("(storageRefused || warn) && (", "false && (");
+        if (
+          [
+            resolve("src/plugins/images/settings.tsx"),
+            resolve("src/plugins/images/index.tsx"),
+          ].includes(id)
+        )
+          code =
+            `import { PrivateImage } from "/tools/expo/PrivateImage";\n` +
+            code
+              .replaceAll("<img ", "<PrivateImage ")
+              .replaceAll("<img\n", "<PrivateImage\n");
         if (id.startsWith(resolve("src/plugins/images") + "/"))
           return code
             .replace(
@@ -98,7 +124,7 @@ await build({
         if (id === resolve("src/lib/auth-client.ts"))
           return code.replace(
             "createAuthClient({",
-            'createAuthClient({baseURL:"http://localhost:8787",',
+            'createAuthClient({baseURL:"https://editor.invalid",',
           );
       },
       resolveId(id) {

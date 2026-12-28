@@ -7,11 +7,11 @@
     "scheme": "dotflowy-lab",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "local.dotflowy.lab",
+      "bundleIdentifier": "com.dotflowy.app",
       "infoPlist": {
         "NSCameraUsageDescription": "Take a photo to attach to a bullet.",
         "NSPhotoLibraryUsageDescription": "Choose a photo to attach to a bullet.",
-        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+        "ITSAppUsesNonExemptEncryption": false
       }
     }
   }

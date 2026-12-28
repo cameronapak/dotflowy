@@ -1,13 +1,33 @@
 import type { RefObject } from "react";
 
+import { requireNativeModule } from "expo";
 import * as z from "zod/mini";
 
 import type { Write } from "./boot";
 import type { EditorHandle } from "./EditorDOM";
 
-// Only the simulator talks to loopback. Never give WebKit a cookie or a
-// general-purpose authenticated fetch primitive.
-const origin = "http://localhost:8787";
+export type ServiceRequest = {
+  method: string;
+  path: string;
+  body?: string;
+  type?: string;
+  upload?: string;
+  filename?: string;
+};
+export const services = requireNativeModule<{
+  origin: string;
+  bindAccount: (account: string) => Promise<void>;
+  service: (
+    account: string,
+    request: ServiceRequest,
+  ) => Promise<{
+    status: number;
+    type: string;
+    binary: boolean;
+    body: string;
+  }>;
+}>("Lab");
+export const origin = services.origin;
 const userSchema = z.object({ id: z.string(), name: z.string() });
 export type User = z.infer<typeof userSchema>;
 export type AuthRequest =
@@ -24,19 +44,16 @@ export async function auth(
     credentials: "include",
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`Session: ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      response.status === 401
+        ? "Check your email and password."
+        : `Dotflowy returned ${response.status}. Please try again.`,
+    );
   const user = (await response.json())?.user;
-  return user == null ? null : userSchema.parse(user);
-}
-
-export async function pluginSession(account: string) {
-  const response = await fetch("http://localhost:8788/session", {
-    method: "POST",
-    credentials: "include",
-    headers: { origin, "x-dotflowy-expected-account": account },
-  });
-  if (!response.ok) throw new Error(`Editor services: ${response.status}`);
-  return z.uuid().parse(await response.text());
+  const current = user == null ? null : userSchema.parse(user);
+  await services.bindAccount(current?.id ?? "");
+  return current;
 }
 
 export async function nodes(
@@ -45,7 +62,9 @@ export async function nodes(
 ) {
   if (!["PATCH", "POST"].includes(method)) throw new Error("Unsupported write");
   const host =
-    process.env.EXPO_PUBLIC_GATE === "1" ? "http://localhost:8788" : origin;
+    origin === "http://localhost:8787" && process.env.EXPO_PUBLIC_GATE === "1"
+      ? "http://localhost:8788"
+      : origin;
   const headers = new Headers({
     origin,
     "content-type": "application/json",
@@ -68,7 +87,7 @@ export function connect(
   id: string,
 ) {
   const ws = new WebSocket(
-    `ws://localhost:8787/api/sync?expectedAccount=${encodeURIComponent(account)}`,
+    `${origin.replace(/^http/, "ws")}/api/sync?expectedAccount=${encodeURIComponent(account)}`,
   );
   ws.onopen = () => editor.current?.frame(id, "open");
   ws.onmessage = (event) => editor.current?.frame(id, "message", event.data);
