@@ -4,6 +4,8 @@ import * as z from "zod/mini";
 
 import type { nodes } from "./transport";
 
+import { installDemoBackend } from "./generated/editor";
+
 const writeSchema = z.object({
   method: z.enum(["POST", "PATCH"]),
   body: z.string(),
@@ -47,9 +49,14 @@ export async function boot({
   pick,
   share,
 }: Bridge) {
-  const serviceKey = await plugins();
-  const services = `http://localhost:8788/${serviceKey}`;
+  const demo = account === "demo";
+  const serviceKey = demo ? "" : await plugins();
+  const services = demo ? "" : `http://localhost:8788/${serviceKey}`;
   async function select(photos: boolean, multiple: boolean) {
+    if (demo) {
+      window.alert("Attachments need the simulator’s local server.");
+      return [];
+    }
     const selected = await pick(photos, multiple);
     return Promise.all(
       selected.map(async ({ name, type, data }) => {
@@ -94,9 +101,14 @@ export async function boot({
   Object.defineProperty(window, "labDownload", { value: download });
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content =
-    "script-src 'self'; object-src 'none'; frame-src 'none'; connect-src http://localhost:8788 blob: data:";
+  policy.content = `script-src 'self'; object-src 'none'; frame-src 'none'; connect-src ${demo ? "" : "http://localhost:8788"} blob: data:`;
   document.head.append(policy);
+  if (demo) {
+    installDemoBackend();
+    return async () => {
+      throw new Error("PDF attachments need the simulator’s local server.");
+    };
+  }
   class SyncSocket extends EventTarget {
     static OPEN = 1;
     readyState = 0;

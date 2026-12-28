@@ -2,6 +2,8 @@
   "expo": {
     "name": "Dotflowy Lab",
     "slug": "dotflowy-lab",
+    "version": "1.0.0",
+    "icon": "./icon.png",
     "scheme": "dotflowy-lab",
     "userInterfaceStyle": "automatic",
     "ios": {

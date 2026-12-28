@@ -1,5 +1,6 @@
 // Metro loads Vite's output. Check its exports against the TSX entry.
 declare module "*/generated/editor" {
+  export const installDemoBackend: typeof import("@/demo/backend").installDemoBackend;
   export const connect: typeof import("./panels").connect;
   export const mount: typeof import("./editor").mount;
   export const apply: typeof import("./editor").apply;

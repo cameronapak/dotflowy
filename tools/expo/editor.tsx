@@ -65,6 +65,7 @@ import css from "@/styles.css?inline";
 
 export { openSettings } from "@/components/settings-nav";
 export { openQuickAdd } from "@/components/quick-add-opener";
+export { installDemoBackend } from "@/demo/backend";
 
 const root = createRootRoute({
   component: () => (

@@ -19,6 +19,7 @@ import {
   type ColorThemeId,
 } from "@/components/color-theme";
 import { setDailyToggle } from "@/data/editor-features";
+import { isDemoBoot } from "@/demo/backend";
 
 import type { Item, Surface } from "./surface";
 
@@ -60,12 +61,19 @@ export function useSettings(hash: string, close: Back) {
         disclosure: true,
         run: () => select(label),
       })),
-      {
-        header: "Account",
-        label: "Sign out",
-        destructive: true,
-        run: () => window.labSignOut(),
-      },
+      isDemoBoot()
+        ? {
+            header: "On this iPhone",
+            label:
+              "Disposable demo. Changes stay on this device. Use Export OPML to keep a copy.",
+            note: true,
+          }
+        : {
+            header: "Account",
+            label: "Sign out",
+            destructive: true,
+            run: () => window.labSignOut(),
+          },
     ],
   };
   return { section, root, back: () => select(undefined) };

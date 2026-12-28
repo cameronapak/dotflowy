@@ -120,10 +120,13 @@ const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
     link: "link",
   } as const),
 );
+const deviceDemo = process.env.EXPO_PUBLIC_DEVICE_DEMO === "1";
 function App() {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(
+    deviceDemo ? { id: "demo", name: "On this iPhone" } : null,
+  );
   const [version, restart] = useState(0);
-  const [waiting, setWaiting] = useState(true);
+  const [waiting, setWaiting] = useState(!deviceDemo);
   const [link, setLink] = useState(getLinkingURL);
   useEffect(() => {
     const listener = Linking.addEventListener("url", ({ url }) => setLink(url));
@@ -146,7 +149,7 @@ function App() {
     }
   }
   useEffect(() => {
-    void resolveSession("get-session");
+    if (!deviceDemo) void resolveSession("get-session");
   }, []);
   return (
     <SafeAreaProvider>

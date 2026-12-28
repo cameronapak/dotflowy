@@ -1,9 +1,25 @@
 # Dotflowy iOS lab
 
-Disposable simulator accounts only. All source changes live here. No hosted
-page, Expo Go, production credentials, signing or upload required.
+Use disposable data only. Both modes bundle the real editor without a hosted
+page, Expo Go or production credentials.
 
-## Run the packaged editor
+## Standalone iPhone demo
+
+With repo dependencies installed, run `npm --prefix tools/expo install` and
+`node tools/expo/build.mjs` from the repo root. In `tools/expo`, export
+`EXPO_PUBLIC_DEVICE_DEMO=1` before prebuild and keep it set for the Release
+build or archive. Use `npx expo prebuild -p ios` to generate the workspace.
+Check that the installed app opens the demo outline without a sign-in screen.
+Save a bullet, quit and reopen. Do not distribute the simulator account build.
+
+The phone uses the landing demo backend with a small WebKit local storage
+snapshot for the outline and plugin data. No account, Worker or network sync.
+Server history, attachments and ZIP downloads need the simulator setup below.
+Export OPML before uninstalling or changing builds. Storage can be cleared or
+fill up, and this is not a backup. Unset `EXPO_PUBLIC_DEVICE_DEMO` to return
+to the simulator account flow.
+
+## Run the packaged editor with simulator accounts
 
 1. Use a fresh local Worker per CONTRIBUTING.md (`bun run cf:dev`, port 8787)
    with local signup enabled and no outbound mail credentials. Pin
