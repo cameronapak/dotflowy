@@ -1,0 +1,237 @@
+// Run with `node compare.mjs <preview origin>` against the built comparison.
+import assert from "node:assert/strict";
+import { chromium, webkit } from "playwright";
+
+for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch();
+  try {
+    const mobile = engine === webkit;
+    const page = await browser.newPage({
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1160, height: 640 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(process.argv[2]);
+    await page.waitForSelector("#candidate strong");
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator("footer input[type=checkbox]").check();
+    for (const [index, id] of ["reference", "candidate"].entries()) {
+      const editor = page.locator("#" + id);
+      const source = () => page.locator("output").nth(index).textContent();
+      const initial = await source();
+      assert.equal(initial, "Take a **quiet** walk before sunset.");
+      await editor.locator("strong").first().click();
+      await editor.locator(".marker, .md-punct").first().waitFor();
+      await page.keyboard.type("X");
+      const changed = await source();
+      assert.equal(changed.replace("X", ""), initial);
+      assert.notEqual(changed, initial);
+      if (id === "candidate") assert.match(changed, /\*\*\w+X\w+\*\*/);
+      await page.keyboard.press("Meta+z");
+      assert.equal(await source(), initial);
+      await page.keyboard.press("Meta+Shift+z");
+      assert.equal(await source(), changed);
+      await page.keyboard.press("Meta+a");
+      await page.keyboard.insertText("Café 🌿 **green** tea");
+      await editor.blur();
+      assert.equal(await editor.locator("strong").textContent(), "green");
+      assert.equal(await source(), "Café 🌿 **green** tea");
+      await page.locator("#reset").click();
+    }
+    await page.locator("footer input[type=checkbox]").uncheck();
+    const candidate = page.locator("#candidate");
+    await candidate.locator("strong").click();
+    await candidate.locator(".marker").first().waitFor();
+    await page.keyboard.press("Shift+ArrowRight");
+    await candidate.locator(".marker").first().waitFor({ state: "detached" });
+    assert.equal(
+      await page.evaluate(() => getSelection().toString().length),
+      1,
+    );
+    await page.keyboard.press("Meta+a");
+    assert.equal(
+      await page.evaluate(() => getSelection().toString()),
+      await candidate.textContent(),
+    );
+    // Walk both directions before the reveal transition has time to finish.
+    await candidate.evaluate((editor) => {
+      editor.focus();
+      getSelection().collapse(editor.firstChild.firstChild, 6);
+    });
+    let position = 6;
+    for (const direction of [1, -1, 1, -1]) {
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press(direction > 0 ? "ArrowRight" : "ArrowLeft");
+        position += direction;
+        const { offset, height } = await candidate.evaluate((editor) => {
+          const caret = getSelection().getRangeAt(0);
+          const prefix = caret.cloneRange();
+          prefix.setStart(editor, 0);
+          return {
+            offset: prefix.toString().length,
+            height: caret.getBoundingClientRect().height,
+          };
+        });
+        assert.equal(offset, position);
+        assert.ok(height >= 17, `Caret shrank to ${height}px at ${position}`);
+      }
+    }
+    await page.keyboard.type("X");
+    assert.equal(
+      await candidate.textContent(),
+      "Take aX **quiet** walk before sunset.",
+    );
+    await page.locator("#reset").click();
+    await page.click("#examples");
+    assert.equal(
+      await candidate.locator("strong.italic").textContent(),
+      "morning",
+    );
+    assert.deepEqual(await candidate.locator(".tag").allTextContents(), [
+      "#outside",
+      "#morning",
+    ]);
+    if (mobile) {
+      await page.tap('[data-action="tag"]');
+      await page.tap("#suggestions button");
+      assert.ok(
+        (await candidate.textContent()).endsWith(" #morning #outside "),
+      );
+    }
+    await candidate.focus();
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.insertText(
+      "#café #123 #ff5733 `#skip` [#label](https://example.org) #ca",
+    );
+    assert.deepEqual(await candidate.locator(".tag").allTextContents(), [
+      "#café",
+      "#ca",
+    ]);
+    await page.keyboard.press("Enter");
+    assert.ok((await candidate.textContent()).endsWith(" #café "));
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.insertText("walk");
+    await candidate.evaluate((editor) =>
+      getSelection().setBaseAndExtent(
+        editor.firstChild.firstChild,
+        4,
+        editor.firstChild.firstChild,
+        0,
+      ),
+    );
+    await page.keyboard.press("Meta+b");
+    await page.click('[data-action="i"]');
+    assert.equal(await candidate.textContent(), "***walk***");
+    await page.click('[data-action="undo"]');
+    await page.keyboard.press("Meta+z");
+    assert.equal(
+      await candidate.evaluate(() => getSelection().anchorOffset),
+      4,
+    );
+    await candidate.evaluate((editor) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "https://example.org");
+      editor.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+      );
+    });
+    assert.equal(await candidate.textContent(), "[walk](https://example.org)");
+    const pencil = candidate.getByRole("button", { name: "Edit link" });
+    await pencil.waitFor();
+    for (const [key, offsets] of [
+      ["ArrowLeft", [26, 7, 6, 5]],
+      ["ArrowRight", [6, 7, 26, 27]],
+    ]) {
+      for (const expected of offsets) {
+        await page.keyboard.press(key);
+        assert.equal(
+          await candidate.evaluate((editor) => {
+            const s = getSelection(),
+              range = document.createRange();
+            range.setStart(editor, 0);
+            range.setEnd(s.focusNode, s.focusOffset);
+            return range.toString().length;
+          }),
+          expected,
+        );
+      }
+    }
+    await pencil.click();
+    assert.equal(
+      await page.inputValue("[name=address]"),
+      "https://example.org",
+    );
+    await page.fill("[name=address]", "https://example.net/new");
+    await page.click("[type=submit]");
+    assert.equal(
+      await candidate.textContent(),
+      "[walk](https://example.net/new)",
+    );
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), "[walk](https://example.org)");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" X");
+    assert.equal(
+      await candidate.textContent(),
+      "[walk](https://example.org) X",
+    );
+    await candidate.locator(".link").click();
+    assert.equal(
+      await page.getAttribute("#link-actions a", "href"),
+      "https://example.org/",
+    );
+    await page.keyboard.press("Meta+k");
+    assert.equal(
+      await page.inputValue("[name=address]"),
+      "https://example.org",
+    );
+    await page.click("#remove");
+    assert.equal(await candidate.textContent(), "walk X");
+    await page.keyboard.press("Meta+z");
+    assert.equal(
+      await candidate.textContent(),
+      "[walk](https://example.org) X",
+    );
+    await candidate.locator(".link").click();
+    await page.click("#edit-link");
+    await page.fill("[name=address]", "javascript:alert(1)");
+    assert.equal(await page.locator("dialog a").isVisible(), false);
+    await page.fill("[name=address]", "https://example.net/path");
+    await page.check("[name=plain]");
+    await page.click("[type=submit]");
+    assert.equal(await candidate.textContent(), "https://example.net/path X");
+    await candidate.locator(".link").click();
+    await page.click("#edit-link");
+    await page.uncheck("[name=plain]");
+    await page.fill("[name=label]", "hike");
+    await page.click("[type=submit]");
+    assert.equal(
+      await candidate.textContent(),
+      "[hike](https://example.net/path) X",
+    );
+    await page.click("#unlink");
+    assert.equal(await candidate.textContent(), "hike X");
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.insertText(
+      "See [a [nested] title](https://example.org) here.",
+    );
+    await candidate.blur();
+    assert.equal(
+      await candidate.locator(".link").textContent(),
+      "a [nested] title",
+    );
+    await candidate.locator(".link").click();
+    await page.click("#edit-link");
+    assert.equal(await page.inputValue("[name=label]"), "a [nested] title");
+    await page.click("#cancel");
+    assert.deepEqual(errors, []);
+    console.log(`${engine.name()}: editor checks passed`);
+  } finally {
+    await browser.close();
+  }
+}

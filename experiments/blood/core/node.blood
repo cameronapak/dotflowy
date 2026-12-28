@@ -1,0 +1,165 @@
+namespace node
+
+// Per UTF-16 unit. Content flags combine; markers and destinations are
+// exclusive so their metrics never inherit a nested font or decoration.
+const BOLD: u16 = 1
+const ITALIC: u16 = 2
+const UNDERLINE: u16 = 4
+const STRIKE: u16 = 8
+const HIGHLIGHT: u16 = 16
+const CODE: u16 = 32
+const LINK: u16 = 64
+const FOLD: u16 = 128
+const MARK: u16 = 256
+const URL: u16 = 512
+const TAG: u16 = 8192
+const MASK: u16 = 16384
+const QUOTE: u16 = 32768
+
+@derive(Copy)
+struct Fence { start: u64, width: u64, ch: u16 }
+
+fn scalar(t: [u16], i: u64) -> std.text.Char {
+    let c = t[i].to_u32()
+    if c >= 0xd800 && c <= 0xdbff && i + 1 < t.len() {
+        let low = t[i+1].to_u32()
+        if low >= 0xdc00 && low <= 0xdfff { return std.text.Char(65536 + (c - 0xd800) * 1024 + (low - 0xdc00)) }
+    }
+    std.text.Char.check(c) ?? std.text.Char(0xfffd)
+}
+
+fn tags(t: [u16], mut s: [u16]) {
+    let i: u64 = 0
+    while i < t.len() {
+        let start = i
+        i += 1
+        if t[start] != 35 || (s[start] & (LINK | CODE | URL)) != 0 { continue }
+        if start > 0 && !std.text.is_whitespace(scalar(t,start-1)) &&
+            s[start-1] != FOLD && s[start-1] != MARK { continue }
+        let letter = false
+        let digit = false
+        let hex = true
+        while i < t.len() && s[i] == s[start] {
+            let c = scalar(t, i)
+            if c != 95 && c != 45 && !std.text.is_alphanumeric(c) { break }
+            if std.text.is_alphabetic(c) { letter = true }
+            if c >= 48 && c <= 57 { digit = true }
+            else if !(c >= 65 && c <= 70) && !(c >= 97 && c <= 102) { hex = false }
+            i += if c > 65535 { 2 } else { 1 }
+        }
+        if letter && !(hex && digit && (i-start == 7 || i-start == 9)) {
+            for j in start..i { s[j] |= TAG }
+        }
+    }
+}
+
+fn marker(a: u64, b: u64, start: u64, end: u64) -> u16 {
+    if (a >= start && a <= end) || (b >= start && b <= end) { MARK } else { FOLD }
+}
+
+fn decorate(t: [u16], mut s: [u16], f: Fence, close: u64, fence: u16) {
+    let body = f.start + f.width
+    let style: u16 = match f.ch {
+        96 => CODE
+        91 => LINK
+        61 => HIGHLIGHT
+        124 => if fence == FOLD { MASK } else { 0 }
+        126 => if f.width == 2 { STRIKE } else { UNDERLINE }
+        _ => if f.width == 2 { BOLD } else { ITALIC }
+    }
+    if style == HIGHLIGHT && body + 2 < close {
+        let color: u16 = match scalar(t, body) {
+            0x1f534 => 1
+            0x1f7e0 => 2
+            0x1f7e1 => 3
+            0x1f7e2 => 4
+            0x1f535 => 5
+            0x1f7e3 => 6
+            _ => 0
+        }
+        if color != 0 { style |= color << 10; body += 2 }
+    }
+    for j in f.start..body { s[j] = fence }
+    for j in body..close {
+        if (s[j] & (FOLD | MARK | URL)) == 0 { s[j] |= style }
+    }
+    for j in close..close+f.width { s[j] = fence }
+}
+
+// Unmatched delimiters stay editable. Bound nesting even for malformed paste.
+@export("node_layout")
+pub fn layout(text: [u16], anchor: u32, focus: u32, mut styles: [u16]) -> u32 {
+    let n = text.len()
+    if styles.len() != n || n > 4294967295 { return 0 }
+    let a = anchor.to_u64()
+    let b = focus.to_u64()
+    let quote = n > 2 && text[0] == 62 && text[1] == 32
+    for j in 0..n { styles[j] = if quote { QUOTE } else { 0 } }
+    if quote { styles[0] = marker(a,b,0,2); styles[1] = styles[0] }
+    let stack = [Fence { start: 0, width: 0, ch: 0 }; 64]
+    let depth: u64 = 0
+    let i: u64 = 0
+    let brackets = [n; 64]
+    let opened: u64 = 0
+    while i < n {
+        let ch = text[i]
+        if ch == 10 { depth = 0; opened = 0 }
+        if ch == 92 { i += 2; continue }
+        if ch == 96 {
+            let j = i+1
+            while j < n && text[j] != 96 && text[j] != 10 { j += 1 }
+            if j < n && text[j] == 96 && j > i+1 {
+                decorate(text, mut styles, Fence { start:i, width:1, ch }, j, marker(a,b,i,j+1))
+                i = j+1
+                continue
+            }
+        }
+        if ch == 91 && opened < brackets.len() { brackets[opened] = i; opened += 1 }
+        if ch == 93 && opened > 0 {
+            opened -= 1
+            let bracket = brackets[opened]
+            if i+1 >= n || text[i+1] != 40 { i += 1; continue }
+            let j = i+2
+            let balance: u64 = 1
+            while j < n && text[j] > 32 && text[j] != 93 {
+                if text[j] == 40 { balance += 1 }
+                if text[j] == 41 { balance -= 1; if balance == 0 { break } }
+                j += 1
+            }
+            if balance == 0 && j > i+2 {
+                while depth > 0 && stack[depth-1].start > bracket { depth -= 1 }
+                decorate(text, mut styles, Fence {start:bracket, width:1, ch:91}, i, marker(a,b,bracket,j+1))
+                for k in i+1..j+1 { styles[k] = URL }
+                opened = 0
+                i = j+1
+                continue
+            }
+        }
+        if ch != 42 && ch != 95 && ch != 126 && ch != 61 && ch != 124 { i += 1; continue }
+        let end = i+1
+        while end < n && text[end] == ch { end += 1 }
+        let pair = ch == 61 || ch == 124
+        let before = i > 0 && text[i-1] > 32
+        let after = end < n && text[end] > 32
+        if ch == 95 && before && after && std.text.is_alphanumeric(scalar(text,i-1)) && std.text.is_alphanumeric(scalar(text,end)) { i = end; continue }
+        while (before || pair) && depth > 0 && i < end {
+            let f = stack[depth-1]
+            if f.ch != ch || end-i < f.width || f.start + f.width >= i { break }
+            decorate(text, mut styles, f, i, marker(a,b,f.start,i+f.width))
+            depth -= 1
+            i += f.width
+        }
+        while (after || pair) && i < end && depth < stack.len() {
+            let width: u64 = if end-i >= 2 { 2 } else { 1 }
+            if pair && width != 2 { break }
+            stack[depth] = Fence {start:i, width, ch}
+            depth += 1
+            i += width
+        }
+        i = end
+    }
+    tags(text, mut styles)
+    let visible: u32 = 0
+    for style in styles { if style != FOLD && style != URL { visible += 1 } }
+    visible
+}
