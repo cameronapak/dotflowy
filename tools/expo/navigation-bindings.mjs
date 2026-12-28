@@ -41,7 +41,13 @@ export function transform(code, path) {
         "$& data-day-heading={labDayHeading(section, title)}",
       );
       return `import {labDayHeading} from "../data/date-links";\n` + code;
+    // The native toolbar still needs the mobile Search, breadcrumb and menu
+    // registrations when the unfolded screen crosses the web breakpoint.
+    case "src/components/Header.tsx":
+      replace("const mobile = useIsMobile();", "const mobile = true;");
+      return code;
     case "src/components/OutlineEditor.tsx":
+      replace("const isMobile = useIsMobile();", "const isMobile = true;");
       code =
         `import {labDayHeading} from "../data/date-links";
         import {useScaffoldKey} from "../plugins/daily/daily-index";\n` + code;
@@ -136,6 +142,7 @@ export function transform(code, path) {
 
     case "src/components/ui/responsive-menu.tsx":
       // The build's HeaderMoreMenu replacement keeps this controlled sheet.
+      replace("const mobile = useIsMobile();", "const mobile = true;");
       code =
         `import {getSelectionRange,setSelectionOffsets} from '../inline-code';
         import {holdSpotlightScroll} from '../../data/spotlight';\n` + code;

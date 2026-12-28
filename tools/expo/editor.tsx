@@ -346,6 +346,14 @@ export async function mount(
               @media (min-width:500px) and (max-height:450px){[data-image-expanded] button > img{max-height:38dvh;max-width:min(100%,50dvh)}}
               .outline-scroll{scroll-padding-bottom:96px}
               .outline-scroll > [role=region]{padding-bottom:96px}
+              /* Narrow editor beside a system bar: spend less width on gutters
+                 before nested bullets need to scroll. Keep Dynamic Type intact. */
+              @media (max-width:350px){
+                .outline-scroll > [role=region]{padding-inline:8px;--outline-node-min-width:min(224px,calc(100vw - 16px))}
+                .outline-list{--indent-step:18px!important}
+                .outline-node{padding-inline-start:calc(var(--depth,0) * var(--indent-step))!important;width:max(100cqw,calc(var(--depth,0) * var(--indent-step) + min(100cqw,var(--outline-node-min-width))))!important}
+                .zoomed-title-text{font-size:min(10vw,calc(var(--reading-font-size) * 1.25))}
+              }
               .outline-shell{height:var(--lab-outline-height,100%)}
               .outline-scroll > [role=region]{margin-bottom:calc(var(--lab-outline-height,100vh) / 2)}
               /* Keep the caret reveal boundary at the bottom of the floating toolbar. */

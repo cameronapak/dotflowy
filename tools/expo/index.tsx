@@ -1,6 +1,7 @@
 import {
   BottomSheet,
   Button as Action,
+  Divider,
   Host,
   HStack,
   Image,
@@ -18,6 +19,7 @@ import {
   VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
+import * as SwiftUI from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityLabel,
   autocorrectionDisabled,
@@ -48,7 +50,11 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { registerRootComponent, requireNativeModule } from "expo";
+import {
+  registerRootComponent,
+  requireNativeModule,
+  requireNativeView,
+} from "expo";
 import { setStringAsync } from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
@@ -62,11 +68,14 @@ import {
   Keyboard,
   LayoutAnimation,
   Linking,
+  type LayoutRectangle,
   PlatformColor,
   Share,
+  StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  type ViewProps,
 } from "react-native";
 import {
   SafeAreaProvider,
@@ -103,6 +112,40 @@ const glass = [
 ];
 const lens = glassEffect({ glass: { variant: "regular", interactive: true } });
 const capsule = glassEffect({ glass: { variant: "regular" } });
+const BarRegion = requireNativeView<
+  ViewProps & {
+    onRegion: (event: { nativeEvent: LayoutRectangle }) => void;
+  }
+>("Lab");
+
+const hitArea = SwiftUI["contentShape"](SwiftUI["shapes"].rectangle(), [
+  "interaction",
+  "accessibility",
+]);
+function SideAction({
+  label,
+  systemImage,
+  modifiers = [],
+  onPress,
+}: ComponentProps<typeof Action>) {
+  return (
+    <Action
+      onPress={onPress}
+      modifiers={[...modifiers, accessibilityLabel(label ?? "")]}
+    >
+      <Image
+        systemName={systemImage}
+        size={19}
+        modifiers={[frame({ width: 44, height: 44 }), hitArea]}
+      />
+    </Action>
+  );
+}
+
+function SideItem({ children }: ComponentProps<typeof ToolbarItem>) {
+  return <>{children}</>;
+}
+
 const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
   Object.entries({
     "sel-copy": "doc.on.doc",
@@ -241,7 +284,7 @@ function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView
-        edges={["top", "left", "right"]}
+        edges={user && !waiting ? [] : ["top", "left", "right"]}
         style={{
           flex: 1,
           backgroundColor: PlatformColor("systemBackgroundColor"),
@@ -370,14 +413,29 @@ function Outline({
   const saving = !!command && draft !== null;
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width: screenWidth, height, fontScale } = useWindowDimensions();
-  const width = screenWidth - left - right;
+  const [region, setRegion] = useState<LayoutRectangle>();
+  const rail =
+    region &&
+    region.width > 0 &&
+    region.height > 0 &&
+    !chrome?.settings &&
+    !chrome?.selection
+      ? region
+      : null;
+  const Item = rail ? SideItem : ToolbarItem;
+  const NavAction = rail ? SideAction : Action;
+  const atLeft = rail && rail.x < screenWidth / 2;
+  // The safe area can already include the system bar. Reserve only the overlap.
+  const start = rail && atLeft ? Math.max(left, rail.x + rail.width) : left;
+  const end = rail && !atLeft ? Math.max(right, screenWidth - rail.x) : right;
+  const width = screenWidth - start - end;
   const largeText = fontScale > 1.3;
   const month = chrome?.week.find((item) => item.id === "month");
-  const landscapeMonth = month && height < 450;
-  const compactWeek = month && largeText;
+  const landscapeMonth = month && !rail && height < 450;
+  const compactWeek = month && (largeText || width < 338 || height < 450);
   const weekHeight = compactWeek ? 64 : 104;
   const headerInset = top === 0 && height < 450 && !chrome?.settings ? 8 : 0;
-  const headerHeight = chrome?.settings ? 0 : 58 + headerInset;
+  const headerHeight = chrome?.settings || rail ? 0 : 58 + headerInset;
   const dismiss = keyboard > 0 && !!active && draft === null;
   const reading =
     !keyboard &&
@@ -391,15 +449,44 @@ function Outline({
     : reading &&
       !chrome?.collapsed &&
       !chrome?.bands.some((b) => b.kind === "focus");
-  const trail = chrome?.trail && (!dismiss || width >= 390);
-  const calendar =
-    chrome?.today && !chrome.spotlight && (width >= 360 || !dismiss);
+  const editing = keyboard > 0 && !chrome?.selection;
+  const showActions =
+    (editing || !!chrome?.selection) &&
+    (!!chrome?.buttons.length || dismiss) &&
+    !chrome?.blocked &&
+    draft === null;
+  const stripHeight = 48;
+  const railHeight = rail
+    ? Math.max(
+        0,
+        Math.min(
+          rail.height,
+          height -
+            keyboard -
+            rail.y -
+            (editing && showActions ? stripHeight : 0),
+        ),
+      )
+    : 0;
+  // Two points between 44pt targets and four points at each end.
+  const slots = rail ? Math.floor((railHeight - 6) / 46) : Infinity;
+  const essential =
+    1 + Number(!!chrome?.back) + Number(!!chrome?.spotlight) + Number(reading);
+  const search = slots > essential;
+  const calendar = !rail && chrome?.today && !chrome.spotlight;
+  const trail = chrome?.trail && slots > essential + Number(search);
   const completion = chrome?.buttons.find((b) => b.id === "toggleComplete");
   const visible =
     chrome?.buttons.filter(({ id }) => !chrome.selection || symbols.has(id)) ??
     [];
   const history = visible.filter(({ id }) => id === "undo" || id === "redo");
   const tools = visible.filter((item) => !history.includes(item));
+  // Show whole actions at rest, including on a narrow outer display.
+  const stripWidth = rail ? screenWidth : width;
+  const toolSpace = stripWidth - 16 - history.length * 44 - (dismiss ? 49 : 0);
+  const toolWidth = editing
+    ? Math.min(52, toolSpace / Math.max(1, Math.floor(toolSpace / 44)))
+    : 44;
   const overflow =
     chrome?.buttons.filter((b) => b.id !== "done" && !symbols.has(b.id)) ?? [];
   const groups = {
@@ -508,29 +595,212 @@ function Outline({
         onPress={() => press(`week:${item.id}`)}
       />
     ));
-  return (
+  const navigation = (
     <>
+      {landscapeMonth && showWeek && (
+        <ToolbarItem placement="principal">
+          {destinationLink || monthButton}
+        </ToolbarItem>
+      )}
+      {/* Expo nests toolbar modifiers, so the last item sits at the leading edge. */}
+      {trail && (
+        <Item placement="topBarLeading">
+          <NavAction
+            label="Show breadcrumbs"
+            systemImage="chevron.down"
+            onPress={() => press("trail")}
+          />
+        </Item>
+      )}
+      {chrome?.back && (
+        <Item placement="topBarLeading">
+          <NavAction
+            label={chrome.back}
+            systemImage="chevron.left"
+            onPress={() => press("back")}
+          />
+        </Item>
+      )}
+      <Item placement="topBarTrailing">
+        <Menu
+          label={
+            <Image
+              systemName="ellipsis"
+              size={19}
+              modifiers={[
+                accessibilityLabel("More actions"),
+                ...(rail ? [frame({ width: 44, height: 44 }), hitArea] : []),
+              ]}
+            />
+          }
+        >
+          {!search && (
+            <Action
+              label="Search"
+              systemImage="magnifyingglass"
+              onPress={() => press("search")}
+            />
+          )}
+          {chrome?.today && !calendar && (
+            <Action
+              label="Today"
+              systemImage="sun.max"
+              onPress={() => press("today")}
+            />
+          )}
+          {keyboard > 0 && (
+            <Action
+              label="Quick add"
+              systemImage="plus"
+              modifiers={[disabled(!session || !!command || !!chrome?.blocked)]}
+              onPress={() => press("quick")}
+            />
+          )}
+          <Action
+            label="Add to Home"
+            systemImage="house"
+            modifiers={[disabled(!session || !!command)]}
+            onPress={() => setDraft("")}
+          />
+          {landscapeMonth && showWeek && (
+            <Menu label="Week actions">{weekActions}</Menu>
+          )}
+          {active && completion && (
+            <Action
+              label={chrome?.completed ? "Reopen" : "Complete"}
+              systemImage="checkmark.circle"
+              modifiers={[disabled(completion.disabled || !!chrome?.blocked)]}
+              onPress={() => press(completion.id)}
+            />
+          )}
+          <Action
+            label="Outline options"
+            systemImage="slider.horizontal.3"
+            onPress={() => press("more")}
+          />
+          {chrome?.trail && !trail && (
+            <Action
+              label="Show breadcrumbs"
+              systemImage="list.bullet"
+              onPress={() => press("trail")}
+            />
+          )}
+          <Action
+            label="Settings"
+            systemImage="gearshape"
+            onPress={() => press("settings")}
+          />
+        </Menu>
+      </Item>
+      {search && (
+        <Item placement="topBarTrailing">
+          <NavAction
+            label="Search"
+            systemImage="magnifyingglass"
+            onPress={() => press("search")}
+          />
+        </Item>
+      )}
+      {chrome?.spotlight && (
+        <Item placement="topBarTrailing">
+          <NavAction
+            label="Exit Spotlight"
+            systemImage="lightbulb.fill"
+            modifiers={[tint(PlatformColor("systemBlueColor"))]}
+            onPress={() => press("spotlight")}
+          />
+        </Item>
+      )}
+      {calendar && (
+        <Item placement="topBarTrailing">
+          <NavAction
+            label="Today"
+            systemImage="sun.max"
+            onPress={() => press("today")}
+          />
+        </Item>
+      )}
+      {rail && reading && (
+        <Item>
+          <NavAction
+            label={captured && !go ? "Saved. Quick add" : "Quick add"}
+            systemImage={captured && !go ? "checkmark" : "plus"}
+            modifiers={[disabled(!session || !!command || !!chrome?.blocked)]}
+            onPress={() => press("quick")}
+          />
+        </Item>
+      )}
+    </>
+  );
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: top,
+        paddingLeft: start,
+        paddingRight: end,
+      }}
+    >
+      <BarRegion
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+        onRegion={({ nativeEvent }) => setRegion(nativeEvent)}
+      />
       <View
-        style={{
-          height: headerHeight,
-          backgroundColor: chrome?.selection
-            ? PlatformColor("systemBackgroundColor")
-            : undefined,
-          zIndex: 1,
-        }}
+        style={
+          rail
+            ? {
+                position: "absolute",
+                left: rail.x,
+                top: rail.y,
+                width: rail.width,
+                height: railHeight,
+                zIndex: 3,
+              }
+            : {
+                height: headerHeight,
+                backgroundColor: chrome?.selection
+                  ? PlatformColor("systemBackgroundColor")
+                  : undefined,
+                zIndex: 1,
+              }
+        }
       >
         <Host
           key={chrome?.selection ? "selecting" : "browsing"}
-          style={{
-            // The shadow extends beyond the toolbar's interactive bounds.
-            height: chrome?.settings || chrome?.selection ? headerHeight : 132,
-            marginTop:
-              chrome?.settings || chrome?.selection ? 0 : headerInset - 24,
-            overflow: chrome?.settings ? "hidden" : "visible",
-          }}
+          ignoreSafeArea={rail ? "all" : undefined}
+          style={
+            rail
+              ? { flex: 1 }
+              : {
+                  // The shadow extends beyond the toolbar's interactive bounds.
+                  height:
+                    chrome?.settings || chrome?.selection ? headerHeight : 132,
+                  marginTop:
+                    chrome?.settings || chrome?.selection
+                      ? 0
+                      : headerInset - 24,
+                  overflow: chrome?.settings ? "hidden" : "visible",
+                }
+          }
           alignment="center"
         >
-          {chrome?.selection ? (
+          {rail ? (
+            <ScrollView showsIndicators={false}>
+              <VStack
+                spacing={2}
+                modifiers={[
+                  controlSize("large"),
+                  labelStyle("iconOnly"),
+                  buttonStyle("plain"),
+                  padding({ vertical: 4 }),
+                  capsule,
+                ]}
+              >
+                {navigation}
+              </VStack>
+            </ScrollView>
+          ) : chrome?.selection ? (
             <HStack
               spacing={6}
               modifiers={[
@@ -571,134 +841,7 @@ function Outline({
                 ]}
               >
                 <Spacer />
-                <Toolbar.Content>
-                  {landscapeMonth && showWeek && (
-                    <ToolbarItem placement="principal">
-                      {destinationLink || monthButton}
-                    </ToolbarItem>
-                  )}
-                  {/* Expo nests toolbar modifiers, so the last item sits at the leading edge. */}
-                  {trail && (
-                    <ToolbarItem placement="topBarLeading">
-                      <Action
-                        label="Show breadcrumbs"
-                        systemImage="chevron.down"
-                        onPress={() => press("trail")}
-                      />
-                    </ToolbarItem>
-                  )}
-                  {chrome?.back && (
-                    <ToolbarItem placement="topBarLeading">
-                      <Action
-                        label={chrome.back}
-                        systemImage="chevron.left"
-                        onPress={() => press("back")}
-                      />
-                    </ToolbarItem>
-                  )}
-                  <ToolbarItem placement="topBarTrailing">
-                    <Menu
-                      label={
-                        <Image
-                          systemName="ellipsis"
-                          size={19}
-                          modifiers={[accessibilityLabel("More actions")]}
-                        />
-                      }
-                    >
-                      {keyboard > 0 && (
-                        <Action
-                          label="Quick add"
-                          systemImage="plus"
-                          modifiers={[
-                            disabled(
-                              !session || !!command || !!chrome?.blocked,
-                            ),
-                          ]}
-                          onPress={() => press("quick")}
-                        />
-                      )}
-                      <Action
-                        label="Add to Home"
-                        systemImage="house"
-                        modifiers={[disabled(!session || !!command)]}
-                        onPress={() => setDraft("")}
-                      />
-                      {landscapeMonth && showWeek && (
-                        <Menu label="Week actions">{weekActions}</Menu>
-                      )}
-                      {active && completion && (
-                        <Action
-                          label={chrome?.completed ? "Reopen" : "Complete"}
-                          systemImage="checkmark.circle"
-                          modifiers={[
-                            disabled(completion.disabled || !!chrome?.blocked),
-                          ]}
-                          onPress={() => press(completion.id)}
-                        />
-                      )}
-                      <Action
-                        label="Outline options"
-                        systemImage="slider.horizontal.3"
-                        onPress={() => press("more")}
-                      />
-                      {chrome?.today && !calendar && (
-                        <Action
-                          label="Today"
-                          systemImage="sun.max"
-                          onPress={() => press("today")}
-                        />
-                      )}
-                      {chrome?.trail && !trail && (
-                        <Action
-                          label="Show breadcrumbs"
-                          systemImage="list.bullet"
-                          onPress={() => press("trail")}
-                        />
-                      )}
-                      <Action
-                        label="Settings"
-                        systemImage="gearshape"
-                        onPress={() => press("settings")}
-                      />
-                    </Menu>
-                  </ToolbarItem>
-                  <ToolbarItem placement="topBarTrailing">
-                    <Action
-                      label="Search"
-                      systemImage="magnifyingglass"
-                      onPress={() => press("search")}
-                    />
-                  </ToolbarItem>
-                  {chrome?.spotlight && (
-                    <ToolbarItem placement="topBarTrailing">
-                      <Action
-                        label="Exit Spotlight"
-                        systemImage="lightbulb.fill"
-                        modifiers={[tint(PlatformColor("systemBlueColor"))]}
-                        onPress={() => press("spotlight")}
-                      />
-                    </ToolbarItem>
-                  )}
-                  {calendar && (
-                    <ToolbarItem placement="topBarTrailing">
-                      <Action
-                        label="Today"
-                        systemImage="sun.max"
-                        onPress={() => press("today")}
-                      />
-                    </ToolbarItem>
-                  )}
-                  {dismiss && (
-                    <ToolbarItem placement="confirmationAction">
-                      <Action
-                        label="Dismiss keyboard"
-                        systemImage="keyboard.chevron.compact.down"
-                        onPress={() => press("dismiss")}
-                      />
-                    </ToolbarItem>
-                  )}
-                </Toolbar.Content>
+                <Toolbar.Content>{navigation}</Toolbar.Content>
               </Toolbar>
             </NavigationStack>
           )}
@@ -896,9 +1039,10 @@ function Outline({
                         spacing={1}
                         modifiers={[
                           frame({
-                            width: Math.floor((width - 30) / 7),
+                            width: Math.min(54, Math.floor((width - 30) / 7)),
                             height: 50,
                           }),
+                          hitArea,
                           ...(day.selected
                             ? [
                                 background("#0064D2"),
@@ -1034,11 +1178,11 @@ function Outline({
             </Host>
           ) : null,
         )}
-      <View style={{ flex: 1, marginTop: chrome?.settings ? 0 : -58 }}>
+      <View style={{ flex: 1, marginTop: chrome?.settings || rail ? 0 : -58 }}>
         <Editor
           ref={editor}
           fontScale={fontScale}
-          underlap={!chrome?.settings}
+          underlap={!chrome?.settings && !rail}
           account={user.id}
           openingLink={!!link}
           copy={async (text) => {
@@ -1227,141 +1371,173 @@ function Outline({
         pointerEvents="box-none"
         style={{
           position: "absolute",
-          left: 0,
-          right: 0,
+          left: editing && rail ? 0 : start,
+          right: editing && rail ? 0 : end,
           bottom: keyboard || bottom,
-          height: 56,
+          height: editing ? stripHeight : 56,
+          ...(editing &&
+            showActions && {
+              backgroundColor: PlatformColor("secondarySystemBackgroundColor"),
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: PlatformColor("separatorColor"),
+            }),
         }}
       >
-        {(keyboard > 0 || !!chrome?.selection) &&
-          !!chrome?.buttons.length &&
-          !chrome.blocked &&
-          draft === null && (
-            <Host ignoreSafeArea="all" alignment="center" style={{ flex: 1 }}>
-              <HStack spacing={6} modifiers={[padding({ horizontal: 4 })]}>
-                {!!history.length && (
-                  <HStack spacing={0} modifiers={[capsule]}>
-                    {history.map(({ id, label, disabled: off }) => (
+        {showActions && (
+          <Host ignoreSafeArea="all" alignment="center" style={{ flex: 1 }}>
+            <HStack
+              spacing={editing ? 0 : 6}
+              modifiers={[padding({ horizontal: 4 })]}
+            >
+              {!!history.length && (
+                <HStack spacing={0} modifiers={editing ? [] : [capsule]}>
+                  {history.map(({ id, label, disabled: off }) => (
+                    <Action
+                      key={id}
+                      onPress={() => press(id)}
+                      modifiers={[
+                        buttonStyle("plain"),
+                        accessibilityLabel(label),
+                        disabled(off),
+                      ]}
+                    >
+                      <Image
+                        systemName={symbols.get(id)}
+                        size={19}
+                        modifiers={[
+                          frame({ width: 44, height: editing ? 46 : 52 }),
+                          hitArea,
+                        ]}
+                      />
+                    </Action>
+                  ))}
+                </HStack>
+              )}
+              <ScrollView
+                axes="horizontal"
+                showsIndicators={false}
+                modifiers={
+                  editing
+                    ? [frame({ height: 46 })]
+                    : [
+                        frame({ maxWidth: (tools.length + 1) * 44 + 8 }),
+                        frame({ height: 52 }),
+                        capsule,
+                      ]
+                }
+              >
+                <HStack spacing={0} modifiers={[padding({ horizontal: 4 })]}>
+                  {tools.map(({ id, label, disabled: off, pressed }) => {
+                    return (
                       <Action
                         key={id}
                         onPress={() => press(id)}
                         modifiers={[
                           buttonStyle("plain"),
-                          accessibilityLabel(label),
+                          accessibilityLabel(
+                            pressed ? `${label}, selected` : label,
+                          ),
                           disabled(off),
                         ]}
                       >
                         <Image
-                          systemName={symbols.get(id)}
+                          systemName={symbols.get(id) ?? "ellipsis"}
                           size={19}
-                          modifiers={[frame({ width: 44, height: 52 })]}
+                          color={
+                            pressed
+                              ? PlatformColor("systemBlueColor")
+                              : undefined
+                          }
+                          modifiers={[
+                            frame({
+                              width: toolWidth,
+                              height: editing ? 46 : 52,
+                            }),
+                            hitArea,
+                          ]}
                         />
                       </Action>
-                    ))}
-                  </HStack>
-                )}
-                <ScrollView
-                  axes="horizontal"
-                  showsIndicators={false}
+                    );
+                  })}
+                  {chrome?.selection && (
+                    <Menu
+                      label={
+                        <Image
+                          systemName="ellipsis"
+                          color={PlatformColor("labelColor")}
+                          size={21}
+                          modifiers={[
+                            frame({ width: 44, height: 52 }),
+                            accessibilityLabel("More selection actions"),
+                          ]}
+                        />
+                      }
+                    >
+                      {Object.entries(groups).map(([group, items]) => {
+                        if (!items.length) return null;
+                        const actions = items.map((b) => (
+                          <Action
+                            key={b.id}
+                            label={b.label}
+                            role={
+                              b.id === "sel-delete" ? "destructive" : undefined
+                            }
+                            onPress={() => press(b.id)}
+                          />
+                        ));
+                        return group === "Format" ? (
+                          <Menu
+                            key={group}
+                            label={group}
+                            systemImage="textformat"
+                          >
+                            {actions}
+                          </Menu>
+                        ) : (
+                          <Section
+                            key={group}
+                            title={group === "Other" ? undefined : group}
+                          >
+                            {actions}
+                          </Section>
+                        );
+                      })}
+                    </Menu>
+                  )}
+                </HStack>
+              </ScrollView>
+              {editing && dismiss && (
+                <Divider modifiers={[frame({ height: 24 })]} />
+              )}
+              {editing && dismiss && (
+                <Action
+                  onPress={() => press("dismiss")}
                   modifiers={[
-                    frame({
-                      maxWidth:
-                        (tools.length + Number(!!chrome.selection)) * 44 + 8,
-                    }),
-                    frame({ height: 52 }),
-                    capsule,
+                    buttonStyle("plain"),
+                    accessibilityLabel("Dismiss keyboard"),
                   ]}
                 >
-                  <HStack spacing={0} modifiers={[padding({ horizontal: 4 })]}>
-                    {tools.map(({ id, label, disabled: off, pressed }) => {
-                      return (
-                        <Action
-                          key={id}
-                          onPress={() => press(id)}
-                          modifiers={[
-                            buttonStyle("plain"),
-                            accessibilityLabel(
-                              pressed ? `${label}, selected` : label,
-                            ),
-                            disabled(off),
-                          ]}
-                        >
-                          <Image
-                            systemName={symbols.get(id) ?? "ellipsis"}
-                            size={19}
-                            color={
-                              pressed
-                                ? PlatformColor("systemBlueColor")
-                                : undefined
-                            }
-                            modifiers={[frame({ width: 44, height: 52 })]}
-                          />
-                        </Action>
-                      );
-                    })}
-                    {chrome.selection && (
-                      <Menu
-                        label={
-                          <Image
-                            systemName="ellipsis"
-                            color={PlatformColor("labelColor")}
-                            size={21}
-                            modifiers={[
-                              frame({ width: 44, height: 52 }),
-                              accessibilityLabel("More selection actions"),
-                            ]}
-                          />
-                        }
-                      >
-                        {Object.entries(groups).map(([group, items]) => {
-                          if (!items.length) return null;
-                          const actions = items.map((b) => (
-                            <Action
-                              key={b.id}
-                              label={b.label}
-                              role={
-                                b.id === "sel-delete"
-                                  ? "destructive"
-                                  : undefined
-                              }
-                              onPress={() => press(b.id)}
-                            />
-                          ));
-                          return group === "Format" ? (
-                            <Menu
-                              key={group}
-                              label={group}
-                              systemImage="textformat"
-                            >
-                              {actions}
-                            </Menu>
-                          ) : (
-                            <Section
-                              key={group}
-                              title={group === "Other" ? undefined : group}
-                            >
-                              {actions}
-                            </Section>
-                          );
-                        })}
-                      </Menu>
-                    )}
-                  </HStack>
-                </ScrollView>
-              </HStack>
-            </Host>
-          )}
+                  <Image
+                    systemName="keyboard.chevron.compact.down"
+                    size={21}
+                    modifiers={[frame({ width: 48, height: 46 }), hitArea]}
+                  />
+                </Action>
+              )}
+            </HStack>
+          </Host>
+        )}
       </View>
       {destinationLink && !(showWeek && month) && !chrome?.blocked && (
         <View
           pointerEvents="box-none"
           style={{
             position: "absolute",
-            top: top + 55,
+            top: top + (rail ? 4 : 55),
             zIndex: 3,
             alignItems: "center",
-            left: 12,
-            right: 12,
+            left: start + 12,
+            right: end + 12,
           }}
         >
           <Host fitContents alignment="center">
@@ -1369,11 +1545,11 @@ function Outline({
           </Host>
         </View>
       )}
-      {reading && !chrome?.blocked && draft === null && (
+      {!rail && reading && !chrome?.blocked && draft === null && (
         <Host
           style={{
             position: "absolute",
-            right: 12,
+            right: end + 12,
             bottom: bottom + 4,
             width: 82,
             height: 82,
@@ -1408,7 +1584,7 @@ function Outline({
           </Action>
         </Host>
       )}
-    </>
+    </View>
   );
 }
 registerRootComponent(App);

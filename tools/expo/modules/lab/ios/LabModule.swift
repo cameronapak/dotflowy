@@ -948,6 +948,52 @@ private func editor(in view: UIView) -> WKWebView? {
   return nil
 }
 
+// The editor and SwiftUI controls are siblings, so they need the same bar geometry.
+private final class BarRegion: ExpoView {
+  let onRegion = EventDispatcher()
+  private var previous = CGRect.zero
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    #if compiler(>=6.4)
+    if #available(iOS 27.1, *) {
+      registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
+        (view: BarRegion, _) in view.setNeedsLayout()
+      }
+    }
+    #endif
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    #if compiler(>=6.4)
+    guard #available(iOS 27.1, *), window != nil else { return }
+    let edge: NSDirectionalRectEdge
+    switch traitCollection.verticalBarEdge {
+    case .leading: edge = .leading
+    case .trailing: edge = .trailing
+    default: edge = []
+    }
+    let region: CGRect
+    if edge.isEmpty {
+      region = .zero
+    } else if #available(iOS 27.2, *) {
+      region = layoutGuide(for: .bar(onEdge: edge)).layoutFrame
+    } else {
+      region = layoutGuide(for: .bar(onEdge: edge, extent: 52)).layoutFrame
+    }
+    guard region != previous else { return }
+    previous = region
+    onRegion(["x": region.minX, "y": region.minY, "width": region.width, "height": region.height])
+    #endif
+  }
+}
+
 public final class LabModule: Module {
   private var panel: Panel?
   private var pendingOutline: UIView?
@@ -956,6 +1002,7 @@ public final class LabModule: Module {
   public func definition() -> ModuleDefinition {
     Name("Lab")
     Events("action")
+    View(BarRegion.self) { Events("onRegion") }
     Constant("origin") { EditorServices.origin }
     AsyncFunction("bindAccount") { (account: String) async throws in
       try await self.services.bind(account)
