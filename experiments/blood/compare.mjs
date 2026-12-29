@@ -305,6 +305,12 @@ for (const engine of [chromium, webkit]) {
       await page.getAttribute("#link-actions a", "href"),
       "https://example.org:8443/",
     );
+    await enter("***https://example.org/a*b*c***");
+    await candidate.locator("strong.italic.link").click();
+    assert.equal(
+      await page.getAttribute("#link-actions a", "href"),
+      "https://example.org/a*b*c",
+    );
     const path = "https://example.org/*https://other.org/x*/tail";
     await enter(`**${path}**`);
     await candidate.locator("strong.link").click();

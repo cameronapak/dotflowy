@@ -135,7 +135,7 @@ const {
 );
 core.__wasm_call_ctors?.();
 
-function layout(text, anchor, focus) {
+function layout(text, anchor, focus, addresses) {
   const n = text.length;
   spans = [];
   if (!n) return [];
@@ -147,6 +147,15 @@ function layout(text, anchor, focus) {
   }
   const input = new Uint16Array(core.memory.buffer, ptr, n);
   for (let i = 0; i < n; i++) input[i] = text.charCodeAt(i);
+  // A delimiter inside a URL path cannot close the surrounding emphasis.
+  // Substitute punctuation only in the parser input, never in the source.
+  for (const { index, 0: token } of addresses) {
+    let end = token.length;
+    while (end && "*_~=.,;:!?)".includes(token[end - 1])) end--;
+    for (let i = 0; i < end; i++) {
+      if ("*_~".includes(token[i])) input[index + i] = "/".charCodeAt(0);
+    }
+  }
   const count = core.node_layout(
     ptr,
     n,
@@ -247,7 +256,13 @@ function paint({ text, anchor, focus }) {
   // A range selects the rendered words. Only a caret reveals their syntax.
   const selecting = anchor !== focus;
   el.classList.toggle("selecting", selecting);
-  const styles = selecting ? layout(text, -1, -1) : layout(text, anchor, focus);
+  const addresses = Array.from(text.matchAll(/https?:\/\/[^\s<>`|[\]]+/gi));
+  const styles = layout(
+    text,
+    selecting ? -1 : anchor,
+    selecting ? -1 : focus,
+    addresses,
+  );
   if (linkSource !== text) {
     linkSource = text;
     links = [];
@@ -262,11 +277,11 @@ function paint({ text, anchor, focus }) {
         plain: false,
       });
     }
-    if (text.includes("://")) {
+    if (addresses.length) {
       // Hide closing fences before URL validation (e.g. :8443** is not a
       // port). Preserve UTF-16 offsets and literal punctuation inside paths.
       const prose = text.split("");
-      for (const { index } of text.matchAll(/https?:\/\/[^\s<>`|[\]]+/gi)) {
+      for (const { index } of addresses) {
         if (linkAt(index) || styles[index] & (32 | 16384 | 512)) continue;
         const wrapper = spans.find((s) => s.body <= index && index < s.close);
         if (wrapper && wrapper.key !== "shift+s") prose[wrapper.close] = " ";
