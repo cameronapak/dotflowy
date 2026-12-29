@@ -14,10 +14,6 @@ const sample = "Take a **quiet** walk before sunset.";
 const status = document.querySelector("#status");
 const el = document.querySelector("#candidate");
 const ref = document.querySelector("#reference");
-const baseline = mount(ref, () => {
-  referenceHistory.remember();
-  queueMicrotask(showSource);
-});
 const floating = document.querySelector("#selection-tools");
 const palette = document.querySelector("#palette");
 const outputs = document.querySelectorAll("output");
@@ -266,22 +262,29 @@ function paint({ text, anchor, focus }) {
         plain: false,
       });
     }
-    if (text.includes("://"))
-      for (const { start, end: limit, token } of unfurlLinks(text)) {
+    if (text.includes("://")) {
+      // Hide closing fences before URL validation (e.g. :8443** is not a
+      // port). Preserve UTF-16 offsets and literal punctuation inside paths.
+      const prose = text.split("");
+      for (const { key, body, close, end } of spans) {
+        if (
+          key !== "k" &&
+          key !== "e" &&
+          key !== "shift+s" &&
+          text.slice(body, close).includes("://")
+        )
+          prose.fill(" ", close, end);
+      }
+      for (const { start, end, token } of unfurlLinks(prose.join(""))) {
         if (
           token.startsWith("[") ||
           linkAt(start) ||
           styles[start] & (32 | 16384)
         )
           continue;
-        // The prose scanner accepts asterisks in URLs. Only Blood knows
-        // which ones actually close formatting around the address.
-        const wrapper = spans.find((s) => s.body <= start && start < s.close);
-        const end = Math.min(limit, wrapper?.close ?? limit);
-        const url = text.slice(start, end);
-        if (webAddress(url))
-          links.push({ start, end, label: "", url, plain: true });
+        links.push({ start, end, label: "", url: token, plain: true });
       }
+    }
   }
   for (const link of links) {
     if (link.plain) {
@@ -967,6 +970,10 @@ el.addEventListener("blur", (event) => {
   )
     return;
   paint({ text: el.textContent, anchor: -1, focus: -1 });
+});
+const baseline = mount(ref, () => {
+  referenceHistory.remember();
+  queueMicrotask(showSource);
 });
 ref.addEventListener("input", showSource);
 const referenceHistory = localHistory(ref, baseline.snapshot, baseline.restore);

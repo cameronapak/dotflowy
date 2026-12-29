@@ -96,6 +96,7 @@ fn link(t: [u16], start: u64) -> Run {
     let i = start+1
     let inner = start
     let legacy = Run {}
+    let pairedClose = start
     let path = false
     let slash = false
     while i < t.len() {
@@ -116,10 +117,13 @@ fn link(t: [u16], start: u64) -> Run {
         if c == 93 {
             if i+1 < t.len() && t[i+1] == 40 {
                 if inner != start && inner+1 != i && (inner != start+1 || slash) { break }
-                if legacy.end != 0 && (inner != start || t[i-1] == 93) { break }
+                // Only a neighboring bracket pair can steal a legacy link.
+                // A literal escaped ']' at the end belongs to this label.
+                if legacy.end != 0 && (inner != start || pairedClose+1 == i) { break }
                 return destination(t,i)
             }
             if inner == start && !(i+2 < t.len() && t[i+1] == 93 && t[i+2] == 40) { break }
+            if inner != start { pairedClose = i }
             inner = start
         }
         i += 1

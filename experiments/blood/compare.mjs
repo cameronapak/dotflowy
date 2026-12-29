@@ -299,6 +299,12 @@ for (const engine of [chromium, webkit]) {
     await page.keyboard.press("Meta+z");
     assert.equal(await candidate.textContent(), "/bold");
     const linked = "[walk](https://example.org)";
+    await enter("**https://example.org:8443**");
+    await candidate.locator("strong.link").click();
+    assert.equal(
+      await page.getAttribute("#link-actions a", "href"),
+      "https://example.org:8443/",
+    );
     await enter("**https://example.org/a*b*c**");
     await candidate.locator("strong.link").click();
     assert.equal(

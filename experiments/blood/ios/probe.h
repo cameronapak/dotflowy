@@ -56,6 +56,13 @@ static void runProbe(NodeEditor *editor) {
     editor.selectedRange = NSMakeRange(0, title.length);
     [editor pasteString:@"https://example.org"];
     CHECK([editor.text isEqual:@"[[nested] title](https://example.org)"]);
+    title = @"](x)]";
+    load(title);
+    editor.selectedRange = NSMakeRange(0, title.length);
+    [editor pasteString:@"https://example.org"];
+    editor.selectedRange = [editor.text rangeOfString:@"https://example.org"];
+    [editor deleteBackward];
+    CHECK([editor.text isEqual:title]);
     title = @"C:\\folder\\file ](";
     load(title);
     editor.selectedRange = NSMakeRange(0, title.length);
