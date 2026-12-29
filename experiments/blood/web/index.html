@@ -27,7 +27,14 @@
     main {
       width: min(1040px, 92%);
       margin: 0 auto;
-      padding: clamp(32px, 10vh, 130px) 0 50px;
+      padding: clamp(32px, 10vh, 130px) 0 24px;
+    }
+    body {
+      height: calc(100dvh - 66px - env(safe-area-inset-bottom));
+      overflow: auto;
+    }
+    html {
+      overflow: hidden;
     }
     header,
     section,
@@ -142,7 +149,7 @@
       min-width: 0;
       min-height: 44px;
       padding: 3px 0;
-      font-size: 17px;
+      font-size: 1.0625rem;
       line-height: 1.5;
       outline: none;
       white-space: pre-wrap;
@@ -211,7 +218,7 @@
       border-top: 1px solid #eee;
       min-height: 34px;
     }
-    main:not(:has(:checked)) output {
+    main:not(:has(footer :checked)) output {
       display: none;
     }
     .node-text .tag,
@@ -305,6 +312,10 @@
     .link-url-chip:hover {
       outline: 1px solid currentColor;
     }
+    .node-text .link-url-chip.selected {
+      background: Highlight;
+      color: HighlightText;
+    }
     .link-url-chip::before {
       content: "";
       display: block;
@@ -343,8 +354,8 @@
       background: #94b7e0;
       color: transparent;
     }
-    #tools,
-    #suggestions {
+    #suggestions,
+    #palette:not([hidden]) {
       display: flex;
       flex-wrap: wrap;
       justify-content: flex-start;
@@ -355,7 +366,7 @@
       padding-top: 6px;
       margin: 0 -5px;
       display: grid;
-      grid-template-columns: repeat(12, 1fr);
+      grid-template-columns: repeat(12, minmax(0, 1fr));
     }
     #tools button,
     #suggestions button {
@@ -374,8 +385,75 @@
       padding: 0 10px;
       color: #225fa7;
       font-size: 14px;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+      text-align: start;
     }
-    #tools mark {
+    #tools [aria-pressed="true"],
+    #selection-tools [aria-pressed="true"] {
+      background: #205fb7;
+      color: white;
+    }
+    #selection-tools:not([hidden]) {
+      position: fixed;
+      display: flex;
+      padding: 4px;
+      z-index: 3;
+      background: white;
+      border: 1px solid #dededc;
+      box-shadow: 0 4px 18px #1827481c;
+      border-radius: 14px;
+    }
+    #selection-tools button {
+      border: 0;
+      padding: 0;
+      width: 36px;
+      min-height: 36px;
+    }
+    #palette button {
+      border: 0;
+      width: 44px;
+      padding: 0;
+    }
+    #palette button::before {
+      content: "";
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--swatch);
+      vertical-align: middle;
+    }
+    #palette button[aria-pressed="true"]::before {
+      outline: 1px solid #555;
+      outline-offset: 3px;
+    }
+    #datasets {
+      position: fixed;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      background: #eaeae8;
+      padding: 3px;
+      border-radius: 24px;
+      display: flex;
+      max-width: 98%;
+      box-shadow: 0 1px 5px #0001;
+    }
+    #datasets button {
+      font: 500 12px system-ui;
+      border-radius: 22px;
+      background: transparent;
+      border: none;
+      padding: 0 9px;
+      min-width: 44px;
+    }
+    #datasets [aria-pressed="true"] {
+      background: white;
+      color: #17191d;
+    }
+    #tools mark,
+    #selection-tools mark {
       background: #cfe6ff;
       color: #384e6b;
       padding: 0 3px;
@@ -492,7 +570,7 @@
       text-decoration: underline;
       text-underline-offset: 3px;
     }
-    @media (max-width: 1000px), (pointer: coarse) {
+    @media (max-width: 1010px), (pointer: coarse) {
       #tools {
         grid-template-columns: repeat(6, 1fr);
       }
@@ -522,6 +600,11 @@
       footer {
         margin-top: 8px;
         gap: 0 10px;
+      }
+    }
+    @media (max-width: 331px) {
+      #tools {
+        grid-template-columns: repeat(4, 1fr);
       }
     }
   </style>
@@ -555,7 +638,10 @@
           <div
             id="candidate"
             class="node-text"
+            dir="auto"
             aria-labelledby="next"
+            aria-controls="suggestions"
+            aria-autocomplete="list"
             role="textbox"
             spellcheck="false"
           ></div>
@@ -567,10 +653,12 @@
           <button id="edit-link">Edit</button>
           <button id="unlink">Unlink</button>
         </div>
+        <div id="suggestions" role="listbox" aria-label="Suggestions"></div>
         <div
-          id="suggestions"
-          role="listbox"
-          aria-label="Tags in this node"
+          id="palette"
+          role="group"
+          aria-label="Highlight color"
+          hidden
         ></div>
         <div id="tools" role="group" aria-label="Format Blood node">
           <button data-action="b" title="Bold" aria-label="Bold">
@@ -630,6 +718,19 @@
       ><span id="status">Loading editors…</span>
     </footer>
   </main>
+  <div
+    id="selection-tools"
+    role="group"
+    aria-label="Format selection"
+    hidden
+  ></div>
+  <div id="datasets" role="group" aria-label="Example text">
+    <button data-set="demo">Demo data</button>
+    <button data-set="worst">Worst case</button>
+    <button data-set="empty">Empty</button>
+    <button data-set="one">One</button>
+    <button data-set="many">1,000</button>
+  </div>
   <dialog aria-label="Edit link">
     <form>
       <label

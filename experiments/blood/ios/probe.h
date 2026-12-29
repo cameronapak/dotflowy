@@ -18,8 +18,8 @@ static void runProbe(NodeEditor *editor) {
     [editor.undoManager redo];
     CHECK([editor.text containsString:@"*walk*"]);
     [editor.undoManager undo];
-    [editor pasteString:@"https://example.org/a"];
-    CHECK([editor.text containsString:@"[walk](https://example.org/a)"]);
+    [editor pasteString:@"https://example.org/a_(b)"];
+    CHECK([editor.text containsString:@"[walk](https://example.org/a_%28b%29)"]);
     [editor.undoManager undo];
     CHECK([editor.text isEqual:sample]);
     [editor pasteString:@"🌅"];
@@ -27,6 +27,61 @@ static void runProbe(NodeEditor *editor) {
     [editor.undoManager undo];
     CHECK([editor.text isEqual:sample]);
 
+    void (^load)(NSString *) = ^(NSString *source) {
+        editor.text = source;
+        [editor render];
+        [editor.undoManager removeAllActions];
+    };
+    UIButton *bold = nil;
+    for (UIButton *button in editor.inputAccessoryView.subviews) {
+        if ([button.accessibilityLabel isEqual:@"Bold"]) bold = button;
+    }
+    load(@"**one** and *two*");
+    editor.selectedRange = NSMakeRange(0, editor.text.length);
+    [editor navigate];
+    CHECK([bold.accessibilityValue isEqual:@"Mixed"]);
+    [editor format:@"b"];
+    CHECK([editor.text isEqual:@"**one and *two***"] && bold.selected);
+    [editor format:@"undo"];
+    CHECK([editor.text isEqual:@"**one** and *two*"] && !bold.selected);
+    load(@"***walk***");
+    editor.selectedRange = NSMakeRange(5, 0);
+    [editor navigate];
+    CHECK(bold.selected);
+    [editor format:@"b"];
+    CHECK([editor.text isEqual:@"*walk*"] && editor.selectedRange.location == 3);
+    load(@"==🟢ab🌅cd==");
+    editor.selectedRange = [editor.text rangeOfString:@"🌅"];
+    [editor format:@"🔴"];
+    CHECK([editor.text isEqual:@"==🔴ab🌅cd=="] && NSEqualRanges(editor.selectedRange, NSMakeRange(6, 2)));
+    [editor format:@"h"];
+    CHECK([editor.text isEqual:@"ab🌅cd"] && NSEqualRanges(editor.selectedRange, NSMakeRange(2, 2)));
+    load(@"[**walk**](https://example.org) next");
+    NSString *linked = editor.text.copy;
+    NSRange destination = [linked rangeOfString:@"https://example.org"];
+    editor.selectedRange = NSMakeRange(destination.location, 0);
+    [editor navigate];
+    editor.selectedRange = NSMakeRange(destination.location, 1);
+    [editor navigate];
+    CHECK(NSEqualRanges(editor.selectedRange, destination));
+    editor.selectedRange = NSMakeRange(NSMaxRange(destination), 0);
+    [editor deleteBackward];
+    CHECK([editor.text isEqual:@"**walk** next"] && editor.selectedRange.location == 8);
+    [editor.undoManager undo];
+    CHECK([editor.text isEqual:linked] && editor.selectedRange.location == NSMaxRange(destination));
+    load(@"");
+    CHECK(editor.intrinsicContentSize.height >= 44);
+    [editor setMarkedText:@"に" selectedRange:NSMakeRange(1, 0)];
+    [editor format:@"b"];
+    [editor pasteString:@"not committed"];
+    CHECK(editor.markedTextRange && [editor.text isEqual:@"に"]);
+    [editor unmarkText];
+    [editor pasteString:@"🌅\r\nlong\u2028line"];
+    CHECK([editor.text isEqual:@"に🌅 long line"]);
+    [editor pasteString:[@"" stringByPaddingToLength:5000 withString:@" long content" startingAtIndex:0]];
+    [editor.superview layoutIfNeeded];
+    CHECK(editor.contentSize.height > editor.bounds.size.height && editor.selectedRange.location == editor.text.length);
+    load(sample);
     NSUInteger marker = [sample rangeOfString:@"**"].location;
     BOOL (^visible)(void) = ^BOOL{
         UIFont *font = [editor.textStorage attribute:NSFontAttributeName atIndex:marker effectiveRange:NULL];
@@ -75,10 +130,11 @@ static void runProbe(NodeEditor *editor) {
                 CHECK(![editor.accessibilityAttributedValue.string containsString:@"example.org"]);
                 CHECK(![editor.accessibilityAttributedValue.string containsString:@"example.net"]);
                 [editor becomeFirstResponder];
-                editor.selectedRange = NSMakeRange([editor.text rangeOfString:@"label"].location, 0);
+                editor.selectedRange = [editor.text rangeOfString:@"label"];
                 [editor render];
                 CHECK([editor.subviews filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"accessibilityLabel == 'Edit link'"]].count == 1);
-                report(@"PASS: formatting, undo/redo, link and emoji paste, marker hold/fold, reading privacy");
+                CHECK([[editor.accessibilityCustomActions valueForKey:@"name"] containsObject:@"Edit link"]);
+                report(@"PASS: mixed and nested styles, colors, undo/redo, pencil selection and deletion, IME, paste, empty and long content, marker hold/fold, reading privacy");
             });
         });
     });

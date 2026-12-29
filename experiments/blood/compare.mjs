@@ -229,6 +229,75 @@ for (const engine of [chromium, webkit]) {
     await page.click("#edit-link");
     assert.equal(await page.inputValue("[name=label]"), "a [nested] title");
     await page.click("#cancel");
+    async function enter(text) {
+      await candidate.focus();
+      await page.keyboard.press("Meta+a");
+      await page.keyboard.insertText(text);
+    }
+    for (const source of ["**walk**", "__walk__"]) {
+      await enter(source);
+      await page.keyboard.press("Meta+a");
+      await page.keyboard.press("Meta+b");
+      assert.equal(await candidate.textContent(), "walk");
+    }
+    await enter("Review tomorrow");
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.press("Meta+Shift+h");
+    await page.click('#palette [title="Highlight green"]');
+    assert.equal(await candidate.textContent(), "==🟢Review tomorrow==");
+    assert.equal(
+      await page.evaluate(() => getSelection().toString()),
+      "Review tomorrow",
+    );
+    await page.keyboard.press("Meta+Shift+h");
+    assert.equal(await candidate.textContent(), "Review tomorrow");
+    await enter("==**nested**==");
+    await page.keyboard.press("Meta+a");
+    await page.click('#palette [title="Highlight green"]');
+    assert.equal(await candidate.textContent(), "==🟢**nested**==");
+    await enter("/bold");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Hello");
+    assert.equal(await candidate.textContent(), "**Hello**");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), "****");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), "/bold");
+    const linked = "[walk](https://example.org)";
+    await enter(linked);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Backspace");
+    assert.equal(await candidate.textContent(), "walk");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), linked);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await pencil.waitFor();
+    for (const action of ["copy", "cut"]) {
+      const copied = await candidate.evaluate((editor, type) => {
+        const clipboardData = new DataTransfer();
+        editor.dispatchEvent(
+          new ClipboardEvent(type, { clipboardData, cancelable: true }),
+        );
+        return clipboardData.getData("text/plain");
+      }, action);
+      assert.equal(copied, "https://example.org");
+      assert.equal(
+        await candidate.textContent(),
+        action === "cut" ? "walk" : linked,
+      );
+    }
+    await enter("[walk]()");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("X");
+    assert.equal(await candidate.textContent(), "[walk]X()");
+    await enter("||[hidden](https://example.org) #secret|| after");
+    await candidate.blur();
+    assert.equal(await candidate.locator(".link, .tag, button").count(), 0);
+    assert.equal(
+      await candidate.locator(".concealed").textContent(),
+      "[hidden](https://example.org) #secret",
+    );
     assert.deepEqual(errors, []);
     console.log(`${engine.name()}: editor checks passed`);
   } finally {

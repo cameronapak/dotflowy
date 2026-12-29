@@ -19,7 +19,21 @@ import {
 
 export { pasteReplacement };
 export { unfurlLinks } from "../../../src/data/link-unfurl";
-export { encodeUrlForMarkdown } from "../../../src/data/links";
+export {
+  encodeUrlForMarkdown,
+  encodeLinkLabel,
+  decodeLinkLabel,
+} from "../../../src/data/links";
+export {
+  planMarkerToggle,
+  detectMarkerWrap,
+} from "../../../src/data/inline-wrap";
+export {
+  HIGHLIGHT_EMOJI,
+  buildHighlightRun,
+  parseHighlight,
+  HIGHLIGHT_PATTERN,
+} from "../../../src/data/highlight";
 
 const shortcuts = new Map([
   ["b", "**"],

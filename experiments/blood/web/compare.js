@@ -3,6 +3,14 @@ import {
   pasteReplacement,
   unfurlLinks,
   encodeUrlForMarkdown,
+  encodeLinkLabel,
+  decodeLinkLabel,
+  detectMarkerWrap,
+  planMarkerToggle,
+  HIGHLIGHT_EMOJI,
+  HIGHLIGHT_PATTERN,
+  parseHighlight,
+  buildHighlightRun,
 } from "./reference.js";
 
 const sample = "Take a **quiet** walk before sunset.";
@@ -10,6 +18,8 @@ const status = document.querySelector("#status");
 const el = document.querySelector("#candidate");
 const ref = document.querySelector("#reference");
 const baseline = mount(ref);
+const floating = document.querySelector("#selection-tools");
+const palette = document.querySelector("#palette");
 const outputs = document.querySelectorAll("output");
 const toggle = document.querySelector("footer input[type=checkbox]");
 const actions = document.querySelector("#link-actions");
@@ -32,6 +42,63 @@ const fences = new Map(
     "shift+s": "||",
   }),
 );
+const commands = new Map();
+for (const button of tools.querySelectorAll("button")) {
+  const key = button.dataset.action;
+  if (key === "undo" || key === "redo") continue;
+  commands.set(key, key === "k" ? "Link" : button.title);
+  if (["b", "i", "u", "shift+x", "shift+h", "k"].includes(key)) {
+    const clone = button.cloneNode(true);
+    clone.removeAttribute("data-action");
+    clone.dataset.format = key;
+    floating.append(clone);
+  }
+}
+let highlight;
+for (const { color } of HIGHLIGHT_EMOJI) {
+  const button = document.createElement("button");
+  button.title = `Highlight ${color}`;
+  button.setAttribute("aria-label", button.title);
+  button.style.setProperty(
+    "--swatch",
+    {
+      red: "#df5759",
+      orange: "#eb8b39",
+      yellow: "#e6c232",
+      green: "#32a461",
+      blue: "#337ad5",
+      purple: "#9358d8",
+    }[color],
+  );
+  button.onclick = () => {
+    if (!highlight || highlight.color === color) return;
+    const { start, end, interior } = highlight;
+    const value = buildHighlightRun(color, interior);
+    const delta = value.length - (end - start);
+    const shift = (i) => (i < start + 2 ? i : Math.max(start + 2, i + delta));
+    replace(last, start, end, value, shift(last.anchor), shift(last.focus));
+  };
+  palette.append(button);
+}
+function positionSelection() {
+  const selection = getSelection();
+  floating.hidden = true;
+  if (
+    !matchMedia("(pointer: fine)").matches ||
+    selection.isCollapsed ||
+    !el.contains(selection.anchorNode) ||
+    !el.contains(selection.focusNode) ||
+    document.activeElement !== el
+  )
+    return;
+  const box = selection.getRangeAt(0).getBoundingClientRect();
+  if (box.bottom < 0 || box.top > innerHeight) return;
+  floating.hidden = false;
+  floating.style.left = `${Math.max(6, Math.min(innerWidth - floating.offsetWidth - 6, box.left + (box.width - floating.offsetWidth) / 2))}px`;
+  floating.style.top = `${box.top > floating.offsetHeight + 8 ? box.top - floating.offsetHeight - 6 : Math.min(box.bottom + 6, innerHeight - floating.offsetHeight - 6)}px`;
+}
+window.addEventListener("scroll", positionSelection, true);
+window.addEventListener("resize", positionSelection);
 let last,
   activeTag = 0,
   tagQuery;
@@ -139,7 +206,7 @@ function paint({ text, anchor, focus }) {
   const selecting = anchor !== focus;
   el.classList.toggle("selecting", selecting);
   const styles = selecting ? layout(text, -1, -1) : layout(text, anchor, focus);
-  if (linkSource !== text) {
+  if (linkSource !== text || text.includes("||")) {
     linkSource = text;
     links = [];
     for (let i = 0; i < text.length; i++) {
@@ -152,7 +219,7 @@ function paint({ text, anchor, focus }) {
       links.push({
         start,
         end,
-        label: text.slice(start + 1, i - 1),
+        label: decodeLinkLabel(text.slice(start + 1, i - 1)),
         url: text.slice(i + 1, end - 1),
         labelEnd: i - 1,
         plain: false,
@@ -180,6 +247,48 @@ function paint({ text, anchor, focus }) {
   if (focus >= 0) showLink(selecting ? null : linkAt(focus));
   else if (!actions.contains(document.activeElement)) showLink(null);
   if (anchor >= 0 && focus >= 0) last = { text, anchor, focus };
+  const a = Math.min(anchor, focus),
+    b = Math.max(anchor, focus);
+  highlight = undefined;
+  if (a >= 0 && text.includes("==")) {
+    for (const match of text.matchAll(new RegExp(HIGHLIGHT_PATTERN, "gu"))) {
+      const start = match.index,
+        end = start + match[0].length;
+      if (
+        start <= a &&
+        b <= end &&
+        styles[start] & (128 | 256) &&
+        styles[end - 1] & (128 | 256)
+      ) {
+        highlight = { start, end, ...parseHighlight(match[0]) };
+        break;
+      }
+    }
+  }
+  palette.hidden = !highlight;
+  if (highlight)
+    HIGHLIGHT_EMOJI.forEach(({ color }, i) =>
+      palette.children[i].setAttribute(
+        "aria-pressed",
+        String(color === highlight.color),
+      ),
+    );
+  for (const [key, fence] of fences) {
+    const pressed =
+      a >= 0 &&
+      (key === "shift+h"
+        ? !!highlight
+        : !!detectMarkerWrap(text, a, b, { pre: fence, post: fence }));
+    tools
+      .querySelector(`[data-action="${key}"]`)
+      .setAttribute("aria-pressed", String(pressed));
+    floating
+      .querySelector(`[data-format="${key}"]`)
+      ?.setAttribute("aria-pressed", String(pressed));
+  }
+  tools
+    .querySelector('[data-action="quote"]')
+    .setAttribute("aria-pressed", String(text.startsWith("> ")));
   const tags = new Set();
   el.classList.toggle("quoted", text.startsWith("> "));
   let run = 0,
@@ -217,14 +326,16 @@ function paint({ text, anchor, focus }) {
     if (fence) {
       const glyph = String.fromCodePoint(value.codePointAt(0));
       if (!widths.has(glyph))
-        widths.set(glyph, `-${metrics.measureText(glyph).width}px`);
+        widths.set(glyph, `-${metrics.measureText(glyph).width / 17}em`);
       child.style.setProperty("--fold-width", widths.get(glyph));
       classes = hold || style === 256 ? "marker" : "fold";
     } else if (style === 512) {
       classes =
-        child.previousSibling?.className === "marker"
-          ? "link-url-chip"
-          : "destination";
+        a === start && b === end
+          ? "link-url-chip selected"
+          : child.previousSibling?.className === "marker"
+            ? "link-url-chip"
+            : "destination";
       child.type = "button";
       child.setAttribute("aria-label", "Edit link");
       child.contentEditable = "false";
@@ -250,6 +361,9 @@ function paint({ text, anchor, focus }) {
     }
     if (child.className !== classes) {
       child.className = classes;
+      if (style & 16384 || classes === "fold")
+        child.setAttribute("aria-hidden", "true");
+      else child.removeAttribute("aria-hidden");
     }
     start = end;
     run++;
@@ -265,28 +379,44 @@ function paint({ text, anchor, focus }) {
     anchor === focus &&
     !(styles[focus - 1] & (32 | 64 | 512)) &&
     !/[\p{L}\p{N}_-]/u.test(text.slice(focus, focus + 1)) &&
-    text.slice(0, focus).match(/(?:^|\s)(#[\p{L}\p{N}_-]*)$/u)?.[1];
+    text.slice(0, focus).match(/(?:^|\s)(#[\p{L}\p{N}_-]*|\/[a-z]*)$/iu)?.[1];
   if (query !== tagQuery) {
     tagQuery = query;
     activeTag = 0;
     suggestions.replaceChildren();
-    if (query)
-      for (const tag of tags) {
-        if (tag === query || !tag.toLowerCase().startsWith(query.toLowerCase()))
+    el.removeAttribute("aria-activedescendant");
+    if (query) {
+      const slash = query.startsWith("/");
+      const entries = slash ? commands : Array.from(tags, (tag) => [tag, tag]);
+      for (const [key, name] of entries) {
+        if (
+          (!slash && name === query) ||
+          !name
+            .toLowerCase()
+            .startsWith(query.slice(slash ? 1 : 0).toLowerCase())
+        )
           continue;
         const option = document.createElement("button");
-        option.textContent = tag;
+        option.id = `option-${suggestions.childElementCount}`;
+        option.textContent = name;
         option.setAttribute("role", "option");
         option.setAttribute(
           "aria-selected",
           String(!suggestions.childElementCount),
         );
-        option.onclick = () =>
-          replace(last, last.focus - query.length, last.focus, tag + " ");
+        option.onclick = () => {
+          const start = last.focus - query.length;
+          if (!slash) return replace(last, start, last.focus, name + " ");
+          format(key, last, start, last.focus);
+        };
         suggestions.append(option);
-        if (suggestions.childElementCount === 5) break;
+        if (!slash && suggestions.childElementCount === 5) break;
       }
+      if (suggestions.firstChild)
+        el.setAttribute("aria-activedescendant", suggestions.firstChild.id);
+    }
   }
+  positionSelection();
   showSource();
 }
 // Neither side uses the outline's history. Give each isolated node the
@@ -294,17 +424,27 @@ function paint({ text, anchor, focus }) {
 function localHistory(editor, capture, restore) {
   const undo = [],
     redo = [];
-  let marked = false;
+  let marked = false,
+    typing;
+  function update() {
+    if (editor !== el) return;
+    tools.querySelector('[data-action="undo"]').disabled = !undo.length;
+    tools.querySelector('[data-action="redo"]').disabled = !redo.length;
+  }
   function remember(state = capture()) {
+    typing = undefined;
     undo.push(state);
     if (undo.length > 100) undo.shift();
     redo.length = 0;
+    update();
   }
   function replay(event, forward) {
     event.preventDefault();
     const target = (forward ? redo : undo).pop();
     if (!target) return;
     (forward ? undo : redo).push(capture());
+    typing = undefined;
+    update();
     restore(target);
     showSource();
   }
@@ -319,14 +459,32 @@ function localHistory(editor, capture, restore) {
     if (marked || event.isComposing || event.defaultPrevented) return;
     if (event.inputType.startsWith("history"))
       replay(event, event.inputType === "historyRedo");
-    else remember();
+    else if (
+      event.inputType === "insertText" &&
+      event.data &&
+      getSelection().isCollapsed
+    ) {
+      const before = capture();
+      const caret = before.focus ?? before.selection?.end;
+      if (
+        !typing ||
+        typing.end !== caret ||
+        event.timeStamp - typing.time > 750
+      )
+        remember(before);
+      typing = { end: caret + event.data.length, time: event.timeStamp };
+    } else remember();
+  });
+  editor.addEventListener("blur", () => {
+    typing = undefined;
   });
   editor.addEventListener(
     "keydown",
     (event) => {
       if (marked || !(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
-      if (key === "z") replay(event, event.shiftKey);
+      if (key === "z" || (key === "y" && event.ctrlKey))
+        replay(event, key === "y" || event.shiftKey);
       else if (
         editor === ref &&
         fences.has((event.shiftKey ? "shift+" : "") + key) &&
@@ -343,7 +501,9 @@ function localHistory(editor, capture, restore) {
     remember,
     replay,
     clear() {
+      typing = undefined;
       undo.length = redo.length = 0;
+      update();
     },
   };
 }
@@ -355,24 +515,70 @@ el.addEventListener("compositionend", () => {
   composing = false;
   paint(snapshot());
 });
+// The pencil is one editing unit. Removing it keeps the label and drops
+// the surrounding link syntax, just like the native editor's Unlink action.
+function deletePencil(state, type) {
+  const a = Math.min(state.anchor, state.focus);
+  const b = Math.max(state.anchor, state.focus);
+  const link = linkAt(a, b);
+  if (!link || link.plain || !link.url) return false;
+  const left = link.labelEnd + 2,
+    right = link.end - 1;
+  if (
+    a === b
+      ? !(
+          (type === "deleteContentBackward" && a === right) ||
+          (type === "deleteContentForward" && a === left)
+        )
+      : a !== left || b !== right
+  )
+    return false;
+  replace(state, link.start, link.end, link.label);
+  return true;
+}
 el.addEventListener("beforeinput", (event) => {
   if (composing || event.isComposing) return;
+  if (
+    event.inputType.startsWith("deleteContent") &&
+    deletePencil(snapshot(), event.inputType)
+  )
+    event.preventDefault();
   if (["insertParagraph", "insertLineBreak"].includes(event.inputType)) {
     event.preventDefault();
   }
 });
 el.addEventListener("input", () => paint(snapshot()));
+for (const type of ["copy", "cut"])
+  el.addEventListener(type, (event) => {
+    if (!event.clipboardData || composing) return;
+    const state = snapshot();
+    const a = Math.min(state.anchor, state.focus),
+      b = Math.max(state.anchor, state.focus);
+    if (a < 0 || a === b) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", state.text.slice(a, b));
+    if (type === "cut" && !deletePencil(state, type)) replace(state, a, b, "");
+  });
+let literalPaste = false;
+el.addEventListener("keyup", () => {
+  literalPaste = false;
+});
 el.addEventListener("paste", (event) => {
   event.preventDefault();
+  if (!event.clipboardData || composing) return;
   const text = event.clipboardData
     .getData("text/plain")
+    .replace(/(?:\r\n?|\n)$/, "")
     .replace(/\r\n?|\n/g, " ");
-  if (composing) return;
   const state = snapshot();
   const a = Math.min(state.anchor, state.focus),
     b = Math.max(state.anchor, state.focus);
   const link = linkAt(a, b);
-  if (link && !link.plain && a > link.labelEnd && b < link.end) {
+  if (
+    literalPaste ||
+    (link && !link.plain && a > link.labelEnd && b < link.end)
+  ) {
+    literalPaste = false;
     if (text) replace(state, a, b, text);
     return;
   }
@@ -389,17 +595,27 @@ el.addEventListener("paste", (event) => {
 });
 el.addEventListener("keydown", (event) => {
   if (composing || event.isComposing) return;
+  literalPaste =
+    (event.ctrlKey || event.metaKey) &&
+    event.shiftKey &&
+    event.key.toLowerCase() === "v";
   const count = suggestions.childElementCount;
   if (
     count &&
     ["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)
   ) {
     event.preventDefault();
-    if (event.key === "Escape") suggestions.replaceChildren();
-    else if (event.key === "Enter") suggestions.children[activeTag].click();
+    if (event.key === "Escape") {
+      suggestions.replaceChildren();
+      el.removeAttribute("aria-activedescendant");
+    } else if (event.key === "Enter") suggestions.children[activeTag].click();
     else {
       activeTag =
         (activeTag + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+      el.setAttribute(
+        "aria-activedescendant",
+        suggestions.children[activeTag].id,
+      );
       Array.from(suggestions.children).forEach((item, i) =>
         item.setAttribute("aria-selected", String(i === activeTag)),
       );
@@ -415,7 +631,7 @@ el.addEventListener("keydown", (event) => {
     if (!event.altKey && !event.metaKey && !event.ctrlKey) {
       const { anchor, focus } = snapshot();
       const link = linkAt(focus);
-      if (link && !link.plain && (anchor === focus || event.shiftKey)) {
+      if (link?.url && !link.plain && (anchor === focus || event.shiftKey)) {
         const left = link.labelEnd + 2,
           right = link.end - 1;
         const next =
@@ -456,25 +672,31 @@ function replace(
     focus,
   });
 }
-function format(key, state) {
-  const { text, anchor, focus } = state;
+function format(key, state, commandStart, commandEnd) {
+  const command = commandStart !== undefined;
+  const text = command
+    ? state.text.slice(0, commandStart) + state.text.slice(commandEnd)
+    : state.text;
+  const anchor = commandStart ?? state.anchor,
+    focus = commandStart ?? state.focus;
   const a = Math.min(anchor, focus),
     b = Math.max(anchor, focus);
   if (a < 0) return;
-  if (key === "k") return editLink(state, a, b);
+  if (key === "k") return editLink(state, a, commandEnd ?? b, command);
   if (key === "quote") {
     const remove = text.startsWith("> ");
     const shift = (i) => Math.max(0, i + (remove ? -2 : 2));
     return replace(
       state,
       0,
-      remove ? 2 : 0,
-      remove ? "" : "> ",
+      state.text.length,
+      remove ? text.slice(2) : "> " + text,
       shift(anchor),
       shift(focus),
     );
   }
   if (key === "tag") {
+    if (command) return replace(state, a, commandEnd, "#");
     if (text[a] === "#") return replace(state, a, a + 1, "");
     if (text[a - 1] === "#") return replace(state, a - 1, a, "");
     return replace(
@@ -484,35 +706,35 @@ function format(key, state) {
       (a && !/\s/.test(text[a - 1]) ? " " : "") + "#" + text.slice(a, b),
     );
   }
+  if (key === "shift+h" && highlight && !command) {
+    const { start, end, interior, emoji } = highlight;
+    const shift = (i) =>
+      Math.min(
+        start + interior.length,
+        Math.max(start, i - 2 - (emoji?.length ?? 0)),
+      );
+    return replace(state, start, end, interior, shift(anchor), shift(focus));
+  }
   const fence = fences.get(key);
-  const n = fence.length;
-  const wrapped =
-    a >= n &&
-    text.slice(a - n, a) === fence &&
-    text.slice(b, b + n) === fence &&
-    !(
-      n === 1 &&
-      text[a - 2] === fence &&
-      text[b + 1] === fence &&
-      text[a - 3] !== fence
-    );
-  const delta = wrapped ? -n : n;
-  const body = text.slice(a, b);
+  const { next, range } = planMarkerToggle(text, a, b, {
+    pre: fence,
+    post: fence,
+  });
   replace(
     state,
-    wrapped ? a - n : a,
-    wrapped ? b + n : b,
-    wrapped ? body : fence + body + fence,
-    anchor + delta,
-    focus + delta,
+    0,
+    state.text.length,
+    next,
+    anchor > focus ? range.end : range.start,
+    anchor > focus ? range.start : range.end,
   );
 }
-function editLink(state, a, b) {
+function editLink(state, a, b, command = false) {
   const { text } = state;
   const form = dialog.querySelector("form");
   const { label, address, plain } = form.elements;
   const link = linkAt(a, b);
-  label.value = link?.label ?? text.slice(a, b);
+  label.value = command ? "" : (link?.label ?? text.slice(a, b));
   address.value = link?.url ?? "";
   plain.checked = !!link?.plain;
   plain.onchange = () => {
@@ -555,16 +777,9 @@ function editLink(state, a, b) {
     apply(
       plain.checked
         ? url
-        : `[${label.value.trim() || url}](${encodeUrlForMarkdown(url)})`,
+        : `[${encodeLinkLabel(label.value.trim() || url)}](${encodeUrlForMarkdown(url)})`,
     );
   };
-  label.oninput = () =>
-    label.setCustomValidity(
-      /[[\]\\]/.test(label.value.replace(/\[[^[\]]*\]/g, ""))
-        ? "Choose text without brackets or backslashes."
-        : "",
-    );
-  label.oninput();
   dialog.showModal();
   (label.value || plain.checked ? address : label).focus();
 }
@@ -593,10 +808,11 @@ actions.addEventListener("focusout", (event) => {
   if (!actions.contains(event.relatedTarget) && event.relatedTarget !== el)
     showLink(null);
 });
-for (const container of [tools, suggestions, actions])
+for (const container of [tools, floating, palette, suggestions, actions])
   container.onmousedown = (event) => event.preventDefault();
-tools.onclick = (event) => {
-  const key = event.target.closest("button")?.dataset.action;
+tools.onclick = floating.onclick = (event) => {
+  const data = event.target.closest("button")?.dataset;
+  const key = data?.action ?? data?.format;
   if (!key || composing) return;
   restore(last);
   if (key === "undo" || key === "redo")
@@ -607,9 +823,14 @@ document.addEventListener("selectionchange", () => {
   if (document.activeElement === el) paint(snapshot());
 });
 el.addEventListener("blur", (event) => {
+  literalPaste = false;
   clearTimeout(arrowPause);
   arrowPause = undefined;
-  if (actions.contains(event.relatedTarget) || el.contains(event.relatedTarget))
+  if (
+    [actions, el, palette, suggestions, floating, tools].some((container) =>
+      container.contains(event.relatedTarget),
+    )
+  )
     return;
   paint({ text: el.textContent, anchor: -1, focus: -1 });
 });
@@ -630,19 +851,35 @@ for (const row of document.querySelectorAll(".row"))
   row.onclick = (event) => {
     if (event.target === row) row.firstElementChild.focus();
   };
-function reset(text = sample) {
+const fixtures = {
+  demo: sample,
+  worst:
+    "**Aleksandra Wiśniewska-Kowalczyk** · 李小龍 · مرحبا بالعالم · 👩🏽‍💻 · bartholomew.fitzgerald@northwind-industries-holdings.example.com · [Q4 accessibility review [final]](https://engineering.northwind-industries-holdings.example.com/reports/2026/quarterly?review=accessibility&lang=vi) · ==🟢Đã duyệt== · ||Private meeting location|| #InternationalizationAndLocalizationWorkingGroup #東京 #café #",
+  empty: "",
+  one: "Å",
+  many: Array.from({ length: 1000 }, (_, i) => `#issue-${i + 1}`).join(" "),
+  spoiler: "Meet at ||the garden|| before sunset.",
+  rich: "Take a **quiet *morning* walk** by the ~river~. Bring ==water==, ~~email~~ `notes` and [a map](https://example.com). #outside #morning",
+};
+function reset(name) {
+  const text = fixtures[name];
+  const url = new URL(location.href);
+  if (name === "demo") url.searchParams.delete("data");
+  else url.searchParams.set("data", name);
+  history.replaceState(null, "", url);
+  for (const button of document.querySelectorAll("[data-set]"))
+    button.setAttribute("aria-pressed", String(button.dataset.set === name));
   referenceHistory.clear();
   candidateHistory.clear();
   baseline.restore({ text, selection: null });
   last = { text, anchor: text.length, focus: text.length };
   paint({ text, anchor: -1, focus: -1 });
 }
-document.querySelector("#reset").onclick = () => reset();
-document.querySelector("#spoiler").onclick = () =>
-  reset("Meet at ||the garden|| before sunset.");
-document.querySelector("#examples").onclick = () =>
-  reset(
-    "Take a **quiet *morning* walk** by the ~river~. Bring ==water==, ~~email~~ `notes` and [a map](https://example.com). #outside #morning",
-  );
-reset();
+for (const button of document.querySelectorAll("[data-set]"))
+  button.onclick = () => reset(button.dataset.set);
+document.querySelector("#reset").onclick = () => reset("demo");
+document.querySelector("#spoiler").onclick = () => reset("spoiler");
+document.querySelector("#examples").onclick = () => reset("rich");
+const preset = new URL(location.href).searchParams.get("data");
+reset(Object.hasOwn(fixtures, preset) ? preset : "demo");
 status.textContent = "Local edits only. Reload to start over.";
