@@ -202,7 +202,8 @@ fn emphasis(t: [u16], base: u64, start: u64, opening: Delimiter) -> Run {
 
 // Resolve the outer token first, then scan only its interior. Absolute
 // positions preserve caret offsets even inside shared closing fences.
-fn render(t: [u16], mut s: [u16], base: u64, a: u64, b: u64, inherited: u16, depth: u64) {
+fn render(t: [u16], mut s: [u16], mut ranges: [u32], base: u64, a: u64, b: u64, inherited: u16, depth: u64) -> u64 {
+    let used: u64 = 0
     let i = base
     let escaped = false
     while i < t.len() {
@@ -260,22 +261,29 @@ fn render(t: [u16], mut s: [u16], base: u64, a: u64, b: u64, inherited: u16, dep
         if style == CODE || style == MASK {
             for j in body..run.close { s[j] = inherited | style }
         } else {
-            render(t[..run.close], mut s, body, a, b, inherited | style, depth+1)
+            used += render(t[..run.close], mut s, mut ranges[used..], body, a, b, inherited | style, depth+1)
         }
+        // Innermost first. Hosts can toggle exactly one style without
+        // reparsing adjacent delimiters or touching a link destination.
+        ranges[used] = start.to_u32()
+        ranges[used+1] = body.to_u32()
+        ranges[used+2] = run.close.to_u32()
+        ranges[used+3] = run.end.to_u32()
+        used += 4
         i = run.end
     }
+    used
 }
 
 @export("node_layout")
-pub fn layout(text: [u16], anchor: u32, focus: u32, mut styles: [u16]) -> u32 {
+pub fn layout(text: [u16], anchor: u32, focus: u32, mut styles: [u16], mut ranges: [u32]) -> u32 {
     let n = text.len()
-    if styles.len() != n || n > 4294967295 { return 0 }
+    // Each four-offset span owns at least two distinct delimiter units.
+    if styles.len() != n || n > 4294967295 || ranges.len() < 2*n { return 0 }
     let a = anchor.to_u64()
     let b = focus.to_u64()
     let quote = n > 2 && text[0] == 62 && text[1] == 32
     if quote { styles[0] = marker(a,b,0,2); styles[1] = styles[0] }
-    render(text, mut styles, if quote { 2 } else { 0 }, a, b, if quote { QUOTE } else { 0 }, 0)
-    let visible: u32 = 0
-    for style in styles { if style != FOLD && style != URL { visible += 1 } }
-    visible
+    let used = render(text, mut styles, mut ranges, if quote { 2 } else { 0 }, a, b, if quote { QUOTE } else { 0 }, 0)
+    (used / 4).to_u32()
 }

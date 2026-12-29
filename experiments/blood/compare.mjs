@@ -234,12 +234,32 @@ for (const engine of [chromium, webkit]) {
       await page.keyboard.press("Meta+a");
       await page.keyboard.insertText(text);
     }
-    for (const source of ["**walk**", "__walk__"]) {
+    for (const [source, expected] of [
+      ["**walk**", "walk"],
+      ["__walk__", "walk"],
+      ["***walk***", "*walk*"],
+      ["> ***walk***", "> *walk*"],
+      ["**one** and *two*", "**one and *two***"],
+      ["**one** and **two**", "**one and two**"],
+    ]) {
       await enter(source);
       await page.keyboard.press("Meta+a");
       await page.keyboard.press("Meta+b");
-      assert.equal(await candidate.textContent(), "walk");
+      assert.equal(await candidate.textContent(), expected);
+      await page.keyboard.press("Meta+z");
+      assert.equal(await candidate.textContent(), source);
     }
+    await enter("#outside");
+    await candidate
+      .locator(".tag")
+      .evaluate((tag) => getSelection().collapse(tag.firstChild, 2));
+    await page.click('[data-action="tag"]');
+    await page.keyboard.type("X");
+    assert.equal(await candidate.textContent(), "oXutside");
+    await enter("`plain`");
+    await candidate.locator(".inline-code").click();
+    await page.keyboard.press("Meta+i");
+    assert.equal(await candidate.textContent(), "`plain`");
     await enter("Review tomorrow");
     await page.keyboard.press("Meta+a");
     await page.keyboard.press("Meta+Shift+h");
@@ -266,12 +286,29 @@ for (const engine of [chromium, webkit]) {
     const linked = "[walk](https://example.org)";
     await enter(linked);
     await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Meta+b");
+    await page.keyboard.type("X");
+    assert.equal(await candidate.textContent(), linked);
     await page.keyboard.press("Backspace");
     assert.equal(await candidate.textContent(), "walk");
     await page.keyboard.press("Meta+z");
     assert.equal(await candidate.textContent(), linked);
     await page.keyboard.press("Shift+ArrowLeft");
     await pencil.waitFor();
+    await page.keyboard.type("Y");
+    assert.equal(await candidate.textContent(), linked);
+    await candidate.evaluate((editor) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "https://example.net/a_(b)");
+      editor.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+      );
+    });
+    assert.equal(
+      await candidate.textContent(),
+      "[walk](https://example.net/a_%28b%29)",
+    );
+    await page.keyboard.press("Meta+z");
     for (const action of ["copy", "cut"]) {
       const copied = await candidate.evaluate((editor, type) => {
         const clipboardData = new DataTransfer();

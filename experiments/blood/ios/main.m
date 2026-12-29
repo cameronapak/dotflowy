@@ -37,37 +37,17 @@ static UIColor *grain(void) {
 @implementation Span
 @end
 
-static NSArray<Span *> *spans(NSString *text, const uint16_t *styles) {
-    NSMutableArray<Span *> *result = [NSMutableArray array], *stack = [NSMutableArray array];
+static NSArray<Span *> *spans(NSString *text, const uint32_t *ranges, NSUInteger count) {
+    NSMutableArray<Span *> *result = [NSMutableArray arrayWithCapacity:count];
     NSDictionary *keys = @{@"**":@"b", @"__":@"b", @"*":@"i", @"_":@"i", @"~":@"u",
                            @"~~":@"s", @"==":@"h", @"`":@"e", @"||":@"p", @"[":@"k"};
-    for (NSUInteger i = 0; i < text.length;) {
-        NSUInteger start = i++;
-        if (!(styles[start] & (Folded | Revealed))) continue;
-        unichar c = [text characterAtIndex:start];
-        Span *top = stack.lastObject;
-        BOOL pair = i < text.length && [text characterAtIndex:i] == c && (styles[i] & (Folded | Revealed));
-        if (top && (c == ']' ? [top.key isEqual:@"k"] :
-            c != '[' && start > top.body.location && (top.range.length == 1 || pair) &&
-            c == [text characterAtIndex:top.range.location])) {
-            i = start + top.range.length;
-            top.body = NSMakeRange(top.body.location, start - top.body.location);
-            while (i < text.length && styles[i] == Destination) i++;
-            top.range = NSMakeRange(top.range.location, i - top.range.location);
-            [result addObject:top];
-            [stack removeLastObject];
-            continue;
-        }
-        if (pair && c != '[' && c != '`') i++;
-        NSString *key = keys[[text substringWithRange:NSMakeRange(start, i - start)]];
-        if (!key) continue;
+    for (NSUInteger i = 0; i < count; i++, ranges += 4) {
+        NSUInteger start = ranges[0], body = ranges[1], close = ranges[2], end = ranges[3];
         Span *span = [Span new];
-        span.key = key;
-        span.range = NSMakeRange(start, i - start);
-        if ([key isEqual:@"h"] && i+2 <= text.length && (styles[i] & (Folded | Revealed)) &&
-            [colors() containsObject:[text substringWithRange:NSMakeRange(i, 2)]]) i += 2;
-        span.body = NSMakeRange(i, 0);
-        [stack addObject:span];
+        span.key = keys[[text substringWithRange:NSMakeRange(start, MIN(2, body - start))]];
+        span.range = NSMakeRange(start, end - start);
+        span.body = NSMakeRange(body, close - body);
+        [result addObject:span];
     }
     return result;
 }
@@ -233,16 +213,25 @@ static BOOL safeURL(NSString *url) {
     return CGSizeMake(UIViewNoIntrinsicMetric, MAX(46, ceil(height)));
 }
 
+- (NSRange)visibleSelection:(NSRange)range {
+    if (!range.length) return range;
+    if (!range.location && range.length > 2 && [self.textStorage.string hasPrefix:@"> "]) range = NSMakeRange(2, range.length - 2);
+    for (Span *span in _spans.reverseObjectEnumerator) {
+        if (NSEqualRanges(span.range, range)) range = span.body;
+    }
+    return range;
+}
+
 - (void)updateTools:(NSRange)selection styles:(const uint16_t *)styles {
     NSMutableSet *active = [NSMutableSet set], *mixed = [NSMutableSet set];
+    NSRange visible = [self visibleSelection:selection];
     for (Span *span in _spans) {
-        if (contains(span.body, selection) || NSEqualRanges(span.range, selection) ||
+        if (contains(span.body, visible) ||
             ([span.key isEqual:@"k"] && contains(span.range, selection))) [active addObject:span.key];
         else if (NSIntersectionRange(span.body, selection).length) [mixed addObject:span.key];
     }
     if ([self.textStorage.string hasPrefix:@"> "]) [active addObject:@"q"];
-    if ((selection.location < self.textStorage.length && (styles[selection.location] & Tag)) ||
-        (!selection.length && selection.location && selection.location <= self.textStorage.length && (styles[selection.location-1] & Tag))) {
+    if (selection.location < self.textStorage.length && (styles[selection.location] & Tag)) {
         [active addObject:@"t"];
     }
     for (NSString *key in _tools) {
@@ -266,11 +255,12 @@ static BOOL safeURL(NSString *url) {
     NSRange selection = self.selectedRange;
     _lastSelection = selection;
     BOOL editing = self.isFirstResponder && selection.location != NSNotFound;
-    uint32_t visible = node_layout(input.bytes, count, editing ? selection.location : UINT32_MAX,
-                                   editing ? NSMaxRange(selection) : UINT32_MAX, style, count);
+    NSMutableData *ranges = [NSMutableData dataWithLength:MAX(1, 2 * count) * sizeof(uint32_t)];
+    uint32_t spanCount = node_layout(input.bytes, count, editing ? selection.location : UINT32_MAX,
+                                    editing ? NSMaxRange(selection) : UINT32_MAX, style, count, ranges.mutableBytes, 2 * count);
 
     BOOL sameText = [_lastText isEqualToString:text];
-    if (!sameText || ![_lastStyles isEqualToData:styles]) _spans = spans(text, style);
+    if (!sameText || ![_lastStyles isEqualToData:styles]) _spans = spans(text, ranges.bytes, spanCount);
     [self updateTools:selection styles:style];
     const uint16_t *previous = _lastStyles.bytes;
     BOOL folding = NO, concealed = NO;
@@ -299,14 +289,15 @@ static BOOL safeURL(NSString *url) {
 
     UIFont *font = [UIFont systemFontOfSize:17];
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
-    paragraph.minimumLineHeight = paragraph.maximumLineHeight = 25.5;
+    // Leave room between lines for the system's selection handles.
+    paragraph.lineSpacing = 12;
     UIColor *ink = [UIColor colorWithWhite:0.15 alpha:1];
     NSDictionary *base = @{NSFontAttributeName: font, NSForegroundColorAttributeName: ink,
                            NSParagraphStyleAttributeName: paragraph};
     // Preserve the UTF-16 indices UIKit uses for selection and undo.
     NSTextStorage *storage = self.textStorage;
     NSMutableOrderedSet<NSString *> *tags = [NSMutableOrderedSet orderedSet];
-    NSMutableString *reading = [NSMutableString stringWithCapacity:visible];
+    NSMutableString *reading = [NSMutableString stringWithCapacity:count];
     NSArray<UIColor *> *palette = @[UIColor.systemBlueColor, UIColor.systemRedColor,
         UIColor.systemOrangeColor, UIColor.systemYellowColor, UIColor.systemGreenColor,
         UIColor.systemBlueColor, UIColor.systemPurpleColor, UIColor.systemBlueColor];
@@ -574,16 +565,17 @@ static BOOL safeURL(NSString *url) {
     if (!range.length && range.location && range.location < text.length &&
         (flags[range.location-1] & (Folded | Revealed)) && (flags[range.location] & (Folded | Revealed))) return;
     if (!range.location && range.length > 2 && [text hasPrefix:@"> "]) range = NSMakeRange(2, range.length - 2);
+    NSRange visible = [self visibleSelection:range];
     NSMutableIndexSet *remove = [NSMutableIndexSet indexSet];
     for (Span *span in _spans) {
         BOOL match = [key isEqual:span.key];
-        if (match && (contains(span.body, range) || NSEqualRanges(range, span.range))) {
+        if (match && contains(span.body, visible)) {
             NSRange prefix = NSMakeRange(span.range.location, span.body.location - span.range.location);
-            BOOL recolor = color && ![[text substringWithRange:prefix] isEqual:opening];
+            if (color && [[text substringWithRange:prefix] isEqual:opening]) return;
             NSString *body = [text substringWithRange:span.body];
             NSRange selected = contains(span.body, range) ? range : span.body;
-            selected.location = selected.location - prefix.length + (recolor ? opening.length : 0);
-            NSString *value = recolor ? [NSString stringWithFormat:@"%@%@%@", opening, body, fence] : body;
+            selected.location = selected.location - prefix.length + (color ? opening.length : 0);
+            NSString *value = color ? [NSString stringWithFormat:@"%@%@%@", opening, body, fence] : body;
             [self change:span.range to:value select:selected];
             return;
         }
@@ -613,7 +605,7 @@ static BOOL safeURL(NSString *url) {
     [self change:range to:value select:NSMakeRange(range.location + opening.length, body.length)];
 }
 
-- (void)shortcut:(UIKeyCommand *)command { [self format:command.input]; }
+- (void)shortcut:(UIKeyCommand *)command { [self format:command.propertyList]; }
 
 - (NSArray<UIKeyCommand *> *)keyCommands {
     return [(super.keyCommands ?: @[]) arrayByAddingObjectsFromArray:_shortcuts ?: @[]];
@@ -666,10 +658,12 @@ static BOOL safeURL(NSString *url) {
         }
         [bar addSubview:button];
         x += 44;
-        if (key.length > 1) continue;
+        NSString *input = @{@"b":@"b", @"i":@"i", @"u":@"u", @"k":@"k", @"e":@"e", @"s":@"x", @"h":@"h", @"p":@"s"}[key];
+        if (!input) continue;
         UIKeyModifierFlags modifiers = UIKeyModifierCommand;
-        if (![@[@"b", @"i", @"u", @"k"] containsObject:key]) modifiers |= UIKeyModifierShift;
-        UIKeyCommand *command = [UIKeyCommand keyCommandWithInput:key modifierFlags:modifiers action:@selector(shortcut:)];
+        if ([@[@"s", @"h", @"p"] containsObject:key]) modifiers |= UIKeyModifierShift;
+        UIKeyCommand *command = [UIKeyCommand commandWithTitle:item[1] image:nil action:@selector(shortcut:)
+                                                       input:input modifierFlags:modifiers propertyList:key];
         command.discoverabilityTitle = item[1];
         command.wantsPriorityOverSystemBehavior = YES;
         [_shortcuts addObject:command];

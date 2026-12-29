@@ -25,14 +25,9 @@ export {
   decodeLinkLabel,
 } from "../../../src/data/links";
 export {
-  planMarkerToggle,
-  detectMarkerWrap,
-} from "../../../src/data/inline-wrap";
-export {
   HIGHLIGHT_EMOJI,
   buildHighlightRun,
   parseHighlight,
-  HIGHLIGHT_PATTERN,
 } from "../../../src/data/highlight";
 
 const shortcuts = new Map([

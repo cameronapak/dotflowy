@@ -5,10 +5,7 @@ import {
   encodeUrlForMarkdown,
   encodeLinkLabel,
   decodeLinkLabel,
-  detectMarkerWrap,
-  planMarkerToggle,
   HIGHLIGHT_EMOJI,
-  HIGHLIGHT_PATTERN,
   parseHighlight,
   buildHighlightRun,
 } from "./reference.js";
@@ -42,6 +39,25 @@ const fences = new Map(
     "shift+s": "||",
   }),
 );
+const markerKeys = new Map([...fences].map(([key, marker]) => [marker, key]));
+markerKeys.set("_", "i");
+markerKeys.set("__", "b");
+markerKeys.set("[", "k");
+let spans = [],
+  tagStart = -1;
+function activeSpan(key, text, a, b) {
+  // Select-all includes the hidden outer markers. Treat it like dragging
+  // over the same visible word, even for nested styles such as ***walk***.
+  if (a === 0 && b > 2 && text.startsWith("> ")) a = 2;
+  for (let i = spans.length - 1; i >= 0 && a < b; i--) {
+    const s = spans[i];
+    if (s.start === a && s.end === b) {
+      a = s.body;
+      b = s.close;
+    }
+  }
+  return spans.find((s) => s.key === key && s.body <= a && b <= s.close);
+}
 const commands = new Map();
 for (const button of tools.querySelectorAll("button")) {
   const key = button.dataset.action;
@@ -122,16 +138,33 @@ core.__wasm_call_ctors?.();
 
 function layout(text, anchor, focus) {
   const n = text.length;
+  spans = [];
   if (!n) return [];
-  if (4 * n > memorySize) {
+  if (12 * n > memorySize) {
     if (ptr) core.blood_free(ptr, memorySize);
-    memorySize = Math.max(1024, 8 * n);
+    memorySize = Math.max(1024, 24 * n);
     ptr = core.blood_alloc(memorySize, 16) >>> 0;
     if (!ptr) throw new Error("Could not allocate node");
   }
   const input = new Uint16Array(core.memory.buffer, ptr, n);
   for (let i = 0; i < n; i++) input[i] = text.charCodeAt(i);
-  core.node_layout(ptr, n, anchor, focus, ptr + 2 * n, n);
+  const count = core.node_layout(
+    ptr,
+    n,
+    anchor,
+    focus,
+    ptr + 2 * n,
+    n,
+    ptr + 4 * n,
+    2 * n,
+  );
+  const ranges = new Uint32Array(core.memory.buffer, ptr + 4 * n, count * 4);
+  for (let i = 0; i < ranges.length; i += 4) {
+    const start = ranges[i],
+      body = ranges[i + 1];
+    const key = markerKeys.get(text.slice(start, Math.min(body, start + 2)));
+    spans.push({ key, start, body, close: ranges[i + 2], end: ranges[i + 3] });
+  }
   return new Uint16Array(core.memory.buffer, ptr + 2 * n, n);
 }
 
@@ -183,6 +216,11 @@ function webAddress(value) {
 function linkAt(a, b = a) {
   return links.find((link) => link.start <= a && b <= link.end);
 }
+function pencilAt(a, b) {
+  return links.find(
+    (link) => !link.plain && link.url && a >= link.labelEnd + 2 && b < link.end,
+  );
+}
 function showLink(link) {
   if (activeLink === link) return;
   activeLink = link;
@@ -209,22 +247,16 @@ function paint({ text, anchor, focus }) {
   if (linkSource !== text || text.includes("||")) {
     linkSource = text;
     links = [];
-    for (let i = 0; i < text.length; i++) {
-      if (styles[i] !== 512) continue;
-      let start = i - 2;
-      while (start > 0 && !(text[start] === "[" && styles[start] & (128 | 256)))
-        start--;
-      let end = i + 1;
-      while (styles[end] === 512) end++;
+    for (const { key, start, body, close, end } of spans) {
+      if (key !== "k") continue;
       links.push({
         start,
         end,
-        label: decodeLinkLabel(text.slice(start + 1, i - 1)),
-        url: text.slice(i + 1, end - 1),
-        labelEnd: i - 1,
+        label: decodeLinkLabel(text.slice(body, close)),
+        url: text.slice(close + 2, end - 1),
+        labelEnd: close,
         plain: false,
       });
-      i = end - 1;
     }
     if (text.includes("://"))
       for (const { start, end, token } of unfurlLinks(text)) {
@@ -249,22 +281,12 @@ function paint({ text, anchor, focus }) {
   if (anchor >= 0 && focus >= 0) last = { text, anchor, focus };
   const a = Math.min(anchor, focus),
     b = Math.max(anchor, focus);
-  highlight = undefined;
-  if (a >= 0 && text.includes("==")) {
-    for (const match of text.matchAll(new RegExp(HIGHLIGHT_PATTERN, "gu"))) {
-      const start = match.index,
-        end = start + match[0].length;
-      if (
-        start <= a &&
-        b <= end &&
-        styles[start] & (128 | 256) &&
-        styles[end - 1] & (128 | 256)
-      ) {
-        highlight = { start, end, ...parseHighlight(match[0]) };
-        break;
-      }
-    }
-  }
+  el.classList.toggle("quoted", text.startsWith("> "));
+  const marked = activeSpan("shift+h", text, a, b);
+  highlight = marked && {
+    ...marked,
+    ...parseHighlight(text.slice(marked.start, marked.end)),
+  };
   palette.hidden = !highlight;
   if (highlight)
     HIGHLIGHT_EMOJI.forEach(({ color }, i) =>
@@ -273,12 +295,17 @@ function paint({ text, anchor, focus }) {
         String(color === highlight.color),
       ),
     );
-  for (const [key, fence] of fences) {
-    const pressed =
-      a >= 0 &&
-      (key === "shift+h"
-        ? !!highlight
-        : !!detectMarkerWrap(text, a, b, { pre: fence, post: fence }));
+  tagStart = styles[a] & 8192 ? a : -1;
+  while (tagStart > 0 && styles[tagStart - 1] & 8192) tagStart--;
+  tools
+    .querySelector('[data-action="tag"]')
+    .setAttribute("aria-pressed", String(tagStart >= 0));
+  for (const key of [...fences.keys(), "k"]) {
+    const pressed = (key === "k" ? linkAt(a, b) : activeSpan(key, text, a, b))
+      ? "true"
+      : a !== b && spans.some((s) => s.key === key && s.body < b && a < s.close)
+        ? "mixed"
+        : "false";
     tools
       .querySelector(`[data-action="${key}"]`)
       .setAttribute("aria-pressed", String(pressed));
@@ -290,7 +317,6 @@ function paint({ text, anchor, focus }) {
     .querySelector('[data-action="quote"]')
     .setAttribute("aria-pressed", String(text.startsWith("> ")));
   const tags = new Set();
-  el.classList.toggle("quoted", text.startsWith("> "));
   let run = 0,
     changed = false;
   for (let start = 0; start < text.length;) {
@@ -538,6 +564,12 @@ function deletePencil(state, type) {
 }
 el.addEventListener("beforeinput", (event) => {
   if (composing || event.isComposing) return;
+  // Typing next to the pencil would silently edit an invisible address.
+  if (links.length && event.inputType.startsWith("insert")) {
+    const { anchor, focus } = snapshot();
+    if (pencilAt(Math.min(anchor, focus), Math.max(anchor, focus)))
+      event.preventDefault();
+  }
   if (
     event.inputType.startsWith("deleteContent") &&
     deletePencil(snapshot(), event.inputType)
@@ -573,11 +605,18 @@ el.addEventListener("paste", (event) => {
   const state = snapshot();
   const a = Math.min(state.anchor, state.focus),
     b = Math.max(state.anchor, state.focus);
-  const link = linkAt(a, b);
-  if (
-    literalPaste ||
-    (link && !link.plain && a > link.labelEnd && b < link.end)
-  ) {
+  const pencil = pencilAt(a, b);
+  if (pencil) {
+    if (a !== b && webAddress(text))
+      replace(
+        state,
+        pencil.labelEnd + 2,
+        pencil.end - 1,
+        encodeUrlForMarkdown(text),
+      );
+    return;
+  }
+  if (literalPaste) {
     literalPaste = false;
     if (text) replace(state, a, b, text);
     return;
@@ -679,7 +718,7 @@ function format(key, state, commandStart, commandEnd) {
     : state.text;
   const anchor = commandStart ?? state.anchor,
     focus = commandStart ?? state.focus;
-  const a = Math.min(anchor, focus),
+  let a = Math.min(anchor, focus),
     b = Math.max(anchor, focus);
   if (a < 0) return;
   if (key === "k") return editLink(state, a, commandEnd ?? b, command);
@@ -695,38 +734,88 @@ function format(key, state, commandStart, commandEnd) {
       shift(focus),
     );
   }
+  if (
+    !command &&
+    (pencilAt(a, b) ||
+      spans.some(
+        (s) => s.key === "e" && key !== "e" && a >= s.body && b <= s.close,
+      ))
+  )
+    return;
   if (key === "tag") {
     if (command) return replace(state, a, commandEnd, "#");
-    if (text[a] === "#") return replace(state, a, a + 1, "");
-    if (text[a - 1] === "#") return replace(state, a - 1, a, "");
+    const start = tagStart >= 0 ? tagStart : text[a - 1] === "#" ? a - 1 : a;
+    if (text[start] === "#")
+      return replace(
+        state,
+        start,
+        start + 1,
+        "",
+        Math.max(start, anchor - 1),
+        Math.max(start, focus - 1),
+      );
+    const prefix = a && !/\s/.test(text[a - 1]) ? " #" : "#";
     return replace(
       state,
       a,
-      b,
-      (a && !/\s/.test(text[a - 1]) ? " " : "") + "#" + text.slice(a, b),
+      a,
+      prefix,
+      anchor + prefix.length,
+      focus + prefix.length,
     );
   }
-  if (key === "shift+h" && highlight && !command) {
-    const { start, end, interior, emoji } = highlight;
-    const shift = (i) =>
-      Math.min(
-        start + interior.length,
-        Math.max(start, i - 2 - (emoji?.length ?? 0)),
-      );
-    return replace(state, start, end, interior, shift(anchor), shift(focus));
-  }
   const fence = fences.get(key);
-  const { next, range } = planMarkerToggle(text, a, b, {
-    pre: fence,
-    post: fence,
-  });
+  if (command)
+    return replace(state, a, commandEnd, fence + fence, a + fence.length);
+  if (a === 0 && b > 2 && text.startsWith("> ")) a = 2;
+  const current = activeSpan(key, text, a, b);
+  if (current) {
+    const { start, body, close, end } = current;
+    const shift = (i) => start + Math.max(0, Math.min(i, close) - body);
+    return replace(
+      state,
+      start,
+      end,
+      text.slice(body, close),
+      shift(anchor),
+      shift(focus),
+    );
+  }
+  if (a === b) {
+    if (
+      spans.some(
+        (s) => (s.start < a && a < s.body) || (s.close < a && a < s.end),
+      )
+    )
+      return;
+    if (text.slice(0, a).endsWith(fence) && text.startsWith(fence, a))
+      return replace(state, a - fence.length, a + fence.length, "");
+  }
+  // Extend a partial crossing to the full token. Strip only matching
+  // delimiters before wrapping a mixed selection, preserving other styles.
+  const remove = [];
+  for (const s of spans) {
+    if ((a >= s.body && b <= s.close) || b <= s.start || a >= s.end) continue;
+    a = Math.min(a, s.start);
+    b = Math.max(b, s.end);
+    if (s.key === key) remove.push([s.start, s.body], [s.close, s.end]);
+  }
+  let body = "",
+    pos = a;
+  for (const [from, to] of remove.sort((x, y) => x[0] - y[0])) {
+    body += text.slice(pos, from);
+    pos = to;
+  }
+  body += text.slice(pos, b);
+  const left = a + fence.length,
+    right = left + body.length;
   replace(
     state,
-    0,
-    state.text.length,
-    next,
-    anchor > focus ? range.end : range.start,
-    anchor > focus ? range.start : range.end,
+    a,
+    b,
+    fence + body + fence,
+    anchor > focus ? right : left,
+    anchor > focus ? left : right,
   );
 }
 function editLink(state, a, b, command = false) {
