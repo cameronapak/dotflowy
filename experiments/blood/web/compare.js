@@ -266,14 +266,10 @@ function paint({ text, anchor, focus }) {
       // Hide closing fences before URL validation (e.g. :8443** is not a
       // port). Preserve UTF-16 offsets and literal punctuation inside paths.
       const prose = text.split("");
-      for (const { key, body, close, end } of spans) {
-        if (
-          key !== "k" &&
-          key !== "e" &&
-          key !== "shift+s" &&
-          text.slice(body, close).includes("://")
-        )
-          prose.fill(" ", close, end);
+      for (const { index } of text.matchAll(/https?:\/\/[^\s<>`|[\]]+/gi)) {
+        if (linkAt(index) || styles[index] & (32 | 16384 | 512)) continue;
+        const wrapper = spans.find((s) => s.body <= index && index < s.close);
+        if (wrapper && wrapper.key !== "shift+s") prose[wrapper.close] = " ";
       }
       for (const { start, end, token } of unfurlLinks(prose.join(""))) {
         if (
