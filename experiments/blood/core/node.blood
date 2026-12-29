@@ -257,11 +257,12 @@ fn render(t: [u16], mut s: [u16], mut ranges: [u32], base: u64, a: u64, b: u64, 
         for j in start..body { s[j] = fence }
         for j in run.close..run.close+run.width { s[j] = fence }
         if c == 91 { for j in run.close+1..run.end { s[j] = URL } }
-        // Folded spoilers are opaque, including nested URLs and code ticks.
+        // Folding a spoiler hides its contents, not their editing boundaries.
+        if style != CODE {
+            used += render(t[..run.close], mut s, mut ranges[used..], body, a, b, inherited | style, depth+1)
+        }
         if style == CODE || style == MASK {
             for j in body..run.close { s[j] = inherited | style }
-        } else {
-            used += render(t[..run.close], mut s, mut ranges[used..], body, a, b, inherited | style, depth+1)
         }
         // Innermost first. Hosts can toggle exactly one style without
         // reparsing adjacent delimiters or touching a link destination.

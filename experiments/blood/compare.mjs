@@ -42,6 +42,21 @@ for (const engine of [chromium, webkit]) {
       assert.equal(await source(), "Café 🌿 **green** tea");
       await page.locator("#reset").click();
     }
+    const reference = page.locator("#reference");
+    await reference.click();
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.insertText("Hello");
+    await page.keyboard.press("Meta+b");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await reference.textContent(), "Hello");
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.press("Meta+e");
+    await page.keyboard.press("Meta+Shift+z");
+    assert.equal(
+      await page.locator("output").first().textContent(),
+      "Hello****",
+    );
+    await page.locator("#reset").click();
     await page.locator("footer input[type=checkbox]").uncheck();
     const candidate = page.locator("#candidate");
     await candidate.locator("strong").click();
@@ -284,6 +299,44 @@ for (const engine of [chromium, webkit]) {
     await page.keyboard.press("Meta+z");
     assert.equal(await candidate.textContent(), "/bold");
     const linked = "[walk](https://example.org)";
+    await enter("**https://example.org/a*b*c**");
+    await candidate.locator("strong.link").click();
+    assert.equal(
+      await page.getAttribute("#link-actions a", "href"),
+      "https://example.org/a*b*c",
+    );
+    await page.click("#edit-link");
+    await page.fill("[name=address]", "https://example.net/new");
+    await page.click("[type=submit]");
+    assert.equal(await candidate.textContent(), "**https://example.net/new**");
+    await enter("one walk two");
+    await candidate.evaluate((editor) =>
+      getSelection().setBaseAndExtent(
+        editor.firstChild.firstChild,
+        4,
+        editor.firstChild.firstChild,
+        9,
+      ),
+    );
+    await page.keyboard.press("Meta+k");
+    await page.fill("[name=address]", "https://example.org");
+    await page.click("[type=submit]");
+    assert.equal(await candidate.textContent(), `one ${linked} two`);
+    await page.keyboard.press("Meta+z");
+    assert.equal(await page.evaluate(() => getSelection().toString()), "walk ");
+    await enter(`${linked} next`);
+    for (let i = 0; i < 7; i++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Meta+k");
+    assert.equal(await page.locator("dialog").isVisible(), false);
+    await enter(`||${linked}||`);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+    await pencil.waitFor();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await candidate.locator(".concealed").waitFor();
+    await page.keyboard.type("X");
+    assert.equal(await candidate.textContent(), `||${linked}||`);
+    await page.keyboard.press("Backspace");
+    assert.equal(await candidate.textContent(), "||walk||");
     await enter(linked);
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Meta+b");

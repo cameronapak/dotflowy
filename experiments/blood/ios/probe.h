@@ -32,10 +32,44 @@ static void runProbe(NodeEditor *editor) {
         [editor render];
         [editor.undoManager removeAllActions];
     };
-    UIButton *bold = nil;
+    UIButton *bold = nil, *tag = nil;
     for (UIButton *button in editor.inputAccessoryView.subviews) {
         if ([button.accessibilityLabel isEqual:@"Bold"]) bold = button;
+        if ([button.accessibilityLabel isEqual:@"Tag"]) tag = button;
     }
+    load(@"#public ||x|| outside");
+    editor.selectedRange = [editor.text rangeOfString:@"x"];
+    [editor pasteString:@"#secret"];
+    NSRange inside = [editor.text rangeOfString:@"secret"];
+    editor.selectedRange = inside;
+    [editor navigate];
+    CHECK([[tag.menu.children valueForKey:@"title"] containsObject:@"#secret"]);
+    editor.selectedRange = NSMakeRange(editor.text.length, 0);
+    [editor navigate];
+    CHECK([[tag.menu.children valueForKey:@"title"] isEqual:@[@"#public"]]);
+    editor.selectedRange = inside;
+    [editor navigate];
+    CHECK([[tag.menu.children valueForKey:@"title"] containsObject:@"#secret"]);
+
+    NSString *title = @"[nested] title";
+    load(title);
+    editor.selectedRange = NSMakeRange(0, title.length);
+    [editor pasteString:@"https://example.org"];
+    CHECK([editor.text isEqual:@"[[nested] title](https://example.org)"]);
+    title = @"C:\\folder\\file ](";
+    load(title);
+    editor.selectedRange = NSMakeRange(0, title.length);
+    [editor pasteString:@"https://example.org"];
+    CHECK([editor.text isEqual:@"[C:\\\\folder\\\\file \\](](https://example.org)"]);
+    [editor pasteString:@"https://example.net"];
+    CHECK([editor.text isEqual:@"[C:\\\\folder\\\\file \\](](https://example.net)"]);
+    editor.selectedRange = [editor.text rangeOfString:@"https://example.net"];
+    [editor deleteBackward];
+    CHECK([editor.text isEqual:title] && editor.selectedRange.location == title.length);
+    NSString *pathLabel = @"C:\\[Archive]\\report";
+    CHECK([decodeLinkLabel(pathLabel) isEqual:pathLabel]);
+    CHECK([decodeLinkLabel(encodeLinkLabel(pathLabel)) isEqual:pathLabel]);
+
     load(@"**one** and *two*");
     editor.selectedRange = NSMakeRange(0, editor.text.length);
     [editor navigate];
@@ -160,7 +194,7 @@ static void runProbe(NodeEditor *editor) {
                 [editor render];
                 CHECK([editor.subviews filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"accessibilityLabel == 'Edit link'"]].count == 1);
                 CHECK([[editor.accessibilityCustomActions valueForKey:@"name"] containsObject:@"Edit link"]);
-                report(@"PASS: mixed and nested styles, colors, undo/redo, pencil selection and deletion, IME, paste, empty and long content, marker hold/fold, reading privacy");
+                report(@"PASS: mixed and nested styles, colors, undo/redo, pencil selection and deletion, IME, paste, escaped link labels, spoiler tag menu, empty and long content, marker hold/fold, reading privacy");
             });
         });
     });

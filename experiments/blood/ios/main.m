@@ -61,6 +61,28 @@ static NSString *markdownURL(NSString *url) {
             stringByReplacingOccurrencesOfString:@")" withString:@"%29"];
 }
 
+// Match src/data/links.ts: ordinary bracket pairs stay readable, but a
+// nested, unmatched or destination-opening bracket needs escaping.
+static NSString *encodeLinkLabel(NSString *title) {
+    NSString *label = [title stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    NSString *pairs = @"^(?:[^\\[\\]]|\\[[^\\[\\]]*\\](?!\\())*$";
+    if ([title rangeOfString:pairs options:NSRegularExpressionSearch].location != NSNotFound) return label;
+    return [[label stringByReplacingOccurrencesOfString:@"[" withString:@"\\["]
+            stringByReplacingOccurrencesOfString:@"]" withString:@"\\]"];
+}
+
+static NSString *decodeLinkLabel(NSString *label) {
+    if (![label containsString:@"\\"]) return label;
+    // Legacy paths like C:\[Archive]\report used literal backslashes.
+    // Only an odd number of backslashes escapes the opening bracket.
+    NSString *escapedOpen = @"(?<!\\\\)(?:\\\\\\\\)*\\\\\\[";
+    NSString *literalPairs = @"^(?:[^\\[\\]]|\\[[^\\[\\]]*(?<!\\\\)\\](?!\\())*$";
+    if ([label rangeOfString:escapedOpen options:NSRegularExpressionSearch].location != NSNotFound &&
+        [label rangeOfString:literalPairs options:NSRegularExpressionSearch].location != NSNotFound) return label;
+    return [label stringByReplacingOccurrencesOfString:@"\\\\([\\\\\\[\\]])" withString:@"$1"
+        options:NSRegularExpressionSearch range:NSMakeRange(0, label.length)];
+}
+
 static BOOL safeURL(NSString *url) {
     // Reject delimiters that could terminate the Markdown destination early.
     if (!url.length || [url rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound ||
@@ -88,6 +110,7 @@ static BOOL safeURL(NSString *url) {
     NSString *_readingText;
     NSTimer *_foldTimer;
     UIButton *_tagButton;
+    NSOrderedSet<NSString *> *_visibleTags;
     NSMutableArray<UIButton *> *_pencils;
     NSArray<Span *> *_spans;
     NSMutableArray<NSValue *> *_spoilers;
@@ -371,7 +394,9 @@ static BOOL safeURL(NSString *url) {
     [storage endEditing];
     for (UIButton *button in _pencils) [self addSubview:button];
     [self setNeedsLayout];
-    if (!sameText) {
+    // Moving the caret can reveal or conceal spoiler tags without editing.
+    if (![_visibleTags isEqualToOrderedSet:tags]) {
+        _visibleTags = tags.copy;
         NSMutableArray *options = [NSMutableArray array];
         __weak NodeEditor *editor = self;
         for (NSString *tag in tags) {
@@ -443,8 +468,8 @@ static BOOL safeURL(NSString *url) {
         if (address.length && !range.length && contains(address, range)) return NO;
         if (!NSIntersectionRange(address, range).length || contains(range, span.range)) continue;
         if (!value.length && contains(address, range)) {
-            [self change:span.range to:[_lastText substringWithRange:span.body]
-                  select:NSMakeRange(span.range.location + span.body.length, 0)];
+            NSString *title = decodeLinkLabel([_lastText substringWithRange:span.body]);
+            [self change:span.range to:title select:NSMakeRange(span.range.location + title.length, 0)];
         }
         return NO;
     }
@@ -453,8 +478,10 @@ static BOOL safeURL(NSString *url) {
 
 - (void)setLink:(NSString *)url range:(NSRange)range label:(NSString *)label {
     if (!safeURL(url)) return;
-    if (!label.length) label = url;
+    // A larger replacement range includes the existing Markdown wrapper.
+    if (range.length == label.length) label = encodeLinkLabel(label.length ? label : url);
     NSString *link = [NSString stringWithFormat:@"[%@](%@)", label, url];
+    if (![self allowChange:range replacement:link]) return;
     [self change:range to:link select:NSMakeRange(range.location + 1, label.length)];
 }
 
@@ -462,7 +489,7 @@ static BOOL safeURL(NSString *url) {
     NSRange selection = self.selectedRange, labelRange = target;
     NSRange range = [self linkAt:target label:&labelRange];
     NSString *label = [self.textStorage.string substringWithRange:labelRange];
-    if (range.length == labelRange.length && [label rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"[]\\\r\n"]].location != NSNotFound) {
+    if (range.length == labelRange.length && [label rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound) {
         UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, @"Select a single link label");
         return;
     }
@@ -501,7 +528,8 @@ static BOOL safeURL(NSString *url) {
     if (existing) [alert addAction:[UIAlertAction actionWithTitle:@"Remove link" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         (void)action;
         resume();
-        [self change:range to:label select:NSMakeRange(range.location, label.length)];
+        NSString *title = decodeLinkLabel(label);
+        [self change:range to:title select:NSMakeRange(range.location, title.length)];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
         (void)action;
@@ -515,12 +543,10 @@ static BOOL safeURL(NSString *url) {
     string = [string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     string = [[string componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
     NSRange selection = self.selectedRange;
-    NSString *label = [self.textStorage.string substringWithRange:selection];
     NSRange inner = selection;
     NSRange range = [self linkAt:selection label:&inner];
     NSString *url = markdownURL(string);
-    if (selection.length && safeURL(url) && (range.length != inner.length ||
-        [label rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"[]\\\r\n"]].location == NSNotFound)) {
+    if (selection.length && safeURL(url)) {
         [self setLink:url range:range label:[self.textStorage.string substringWithRange:inner]];
         return;
     }

@@ -38,7 +38,7 @@ const shortcuts = new Map([
   ["shift+s", "||"],
 ]);
 
-export function mount(el: HTMLElement) {
+export function mount(el: HTMLElement, beforeChange: () => void) {
   el.contentEditable = "true";
   el.spellcheck = false;
   el.setAttribute("role", "textbox");
@@ -99,7 +99,9 @@ export function mount(el: HTMLElement) {
     // Splice source offsets, not rendered labels, even across folded atoms.
     const line = inserted.replace(/\r\n?|\n/g, " ");
     const caret = start + line.length;
-    decorate(el, text.slice(0, start) + line + text.slice(end), caret, false);
+    const next = text.slice(0, start) + line + text.slice(end);
+    if (next !== text) beforeChange();
+    decorate(el, next, caret, false);
     setCaretOffset(el, caret);
     el.dispatchEvent(
       new InputEvent("input", {
@@ -114,13 +116,13 @@ export function mount(el: HTMLElement) {
     const key = event.key.toLowerCase();
     if (event.shiftKey && key === "h") {
       event.preventDefault();
-      toggleHighlightSelection("local", () => {});
+      toggleHighlightSelection("local", beforeChange);
       return;
     }
     const marker = shortcuts.get(event.shiftKey ? `shift+${key}` : key);
     if (!marker) return;
     event.preventDefault();
-    toggleWrapSelection("local", { pre: marker, post: marker }, () => {});
+    toggleWrapSelection("local", { pre: marker, post: marker }, beforeChange);
   });
 
   function snapshot() {

@@ -14,7 +14,10 @@ const sample = "Take a **quiet** walk before sunset.";
 const status = document.querySelector("#status");
 const el = document.querySelector("#candidate");
 const ref = document.querySelector("#reference");
-const baseline = mount(ref);
+const baseline = mount(ref, () => {
+  referenceHistory.remember();
+  queueMicrotask(showSource);
+});
 const floating = document.querySelector("#selection-tools");
 const palette = document.querySelector("#palette");
 const outputs = document.querySelectorAll("output");
@@ -249,7 +252,7 @@ function paint({ text, anchor, focus }) {
   const selecting = anchor !== focus;
   el.classList.toggle("selecting", selecting);
   const styles = selecting ? layout(text, -1, -1) : layout(text, anchor, focus);
-  if (linkSource !== text || text.includes("||")) {
+  if (linkSource !== text) {
     linkSource = text;
     links = [];
     for (const { key, start, body, close, end } of spans) {
@@ -264,19 +267,27 @@ function paint({ text, anchor, focus }) {
       });
     }
     if (text.includes("://"))
-      for (const { start, end, token } of unfurlLinks(text)) {
+      for (const { start, end: limit, token } of unfurlLinks(text)) {
         if (
           token.startsWith("[") ||
           linkAt(start) ||
           styles[start] & (32 | 16384)
         )
           continue;
-        links.push({ start, end, label: "", url: token, plain: true });
+        // The prose scanner accepts asterisks in URLs. Only Blood knows
+        // which ones actually close formatting around the address.
+        const wrapper = spans.find((s) => s.body <= start && start < s.close);
+        const end = Math.min(limit, wrapper?.close ?? limit);
+        const url = text.slice(start, end);
+        if (webAddress(url))
+          links.push({ start, end, label: "", url, plain: true });
       }
   }
   for (const link of links) {
-    if (link.plain) styles.fill(64, link.start, link.end);
-    else {
+    if (link.plain) {
+      // Keep the enclosing style, but render punctuation inside the URL literally.
+      styles.fill(styles[link.start] | 64, link.start, link.end);
+    } else {
       // Only the URL is atomic. Both parentheses remain source characters.
       styles[link.labelEnd + 1] = styles[link.end - 1] = styles[link.labelEnd];
     }
@@ -554,18 +565,9 @@ function localHistory(editor, capture, restore) {
       const key = event.key.toLowerCase();
       if (key === "z" || (key === "y" && event.ctrlKey))
         replay(event, key === "y" || event.shiftKey);
-      else if (
-        editor === ref &&
-        fences.has((event.shiftKey ? "shift+" : "") + key) &&
-        !getSelection().isCollapsed
-      ) {
-        remember();
-        queueMicrotask(showSource);
-      }
     },
     true,
   );
-  if (editor === ref) editor.addEventListener("paste", () => remember(), true);
   return {
     remember,
     replay,
@@ -705,17 +707,19 @@ el.addEventListener("keydown", (event) => {
     }, 150);
     if (!event.altKey && !event.metaKey && !event.ctrlKey) {
       const { anchor, focus } = snapshot();
-      const link = linkAt(focus);
+      // A rapid key repeat can arrive while the pencil is still hidden.
+      // Cross each parenthesis separately even before selectionchange paints.
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const link = linkAt(
+        Math.min(focus, focus + step),
+        Math.max(focus, focus + step),
+      );
       if (link?.url && !link.plain && (anchor === focus || event.shiftKey)) {
         const left = link.labelEnd + 2,
           right = link.end - 1;
-        const next =
-          event.key === "ArrowLeft" && focus === right
-            ? left
-            : event.key === "ArrowRight" && focus === left
-              ? right
-              : null;
-        if (next !== null) {
+        if (focus >= left - 1 && focus + step >= left - 1) {
+          let next = focus + step;
+          if (left < next && next < right) next = step < 0 ? left : right;
           event.preventDefault();
           getSelection().setBaseAndExtent(
             ...point(event.shiftKey ? anchor : next),
@@ -859,6 +863,11 @@ function editLink(state, a, b, command = false) {
   const form = dialog.querySelector("form");
   const { label, address, plain } = form.elements;
   const link = linkAt(a, b);
+  if (!link && pencilAt(a, b)) return;
+  if (!command && !link) {
+    while (a < b && /\s/.test(text[a])) a++;
+    while (b > a && /\s/.test(text[b - 1])) b--;
+  }
   label.value = command ? "" : (link?.label ?? text.slice(a, b));
   address.value = link?.url ?? "";
   plain.checked = !!link?.plain;
@@ -902,7 +911,7 @@ function editLink(state, a, b, command = false) {
     apply(
       plain.checked
         ? url
-        : `[${encodeLinkLabel(label.value.trim() || url)}](${encodeUrlForMarkdown(url)})`,
+        : `[${encodeLinkLabel(label.value || url)}](${encodeUrlForMarkdown(url)})`,
     );
   };
   dialog.showModal();
