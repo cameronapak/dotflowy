@@ -217,9 +217,14 @@ function linkAt(a, b = a) {
   return links.find((link) => link.start <= a && b <= link.end);
 }
 function pencilAt(a, b) {
-  return links.find(
-    (link) => !link.plain && link.url && a >= link.labelEnd + 2 && b < link.end,
-  );
+  // Allow replacing a whole link, but don't leave a fragment of its hidden URL.
+  return links.find((link) => {
+    if (link.plain || !link.url || (a <= link.start && b >= link.end))
+      return false;
+    const left = link.labelEnd + 2,
+      right = link.end - 1;
+    return a === b ? left <= a && a <= right : a < right && b > left;
+  });
 }
 function showLink(link) {
   if (activeLink === link) return;
@@ -450,8 +455,7 @@ function paint({ text, anchor, focus }) {
 function localHistory(editor, capture, restore) {
   const undo = [],
     redo = [];
-  let marked = false,
-    typing;
+  let marked, pending, typing;
   function update() {
     if (editor !== el) return;
     tools.querySelector('[data-action="undo"]').disabled = !undo.length;
@@ -475,31 +479,70 @@ function localHistory(editor, capture, restore) {
     showSource();
   }
   editor.addEventListener("compositionstart", () => {
-    remember();
-    marked = true;
+    marked = capture();
+    if (editor === el) composing = true;
   });
-  editor.addEventListener("compositionend", () => {
-    marked = false;
+  editor.addEventListener("compositionend", (event) => {
+    const before = marked;
+    marked = undefined;
+    if (editor === el) composing = false;
+    if (!before) return;
+    const after = capture();
+    if (editor === el) {
+      // insertCompositionText isn't cancelable. Protect the pencil and
+      // restore a canceled replacement without taking over a live IME.
+      const a = Math.min(before.anchor, before.focus),
+        b = Math.max(before.anchor, before.focus);
+      if (
+        pencilAt(a, b) ||
+        (event.data === "" &&
+          after.text === before.text.slice(0, a) + before.text.slice(b))
+      ) {
+        restore(before);
+        return;
+      }
+      paint(after);
+    }
+    if (after.text !== before.text) remember(before);
   });
   editor.addEventListener("beforeinput", (event) => {
+    pending = undefined;
     if (marked || event.isComposing || event.defaultPrevented) return;
     if (event.inputType.startsWith("history"))
       replay(event, event.inputType === "historyRedo");
-    else if (
-      event.inputType === "insertText" &&
-      event.data &&
-      getSelection().isCollapsed
-    ) {
-      const before = capture();
-      const caret = before.focus ?? before.selection?.end;
-      if (
-        !typing ||
-        typing.end !== caret ||
-        event.timeStamp - typing.time > 750
-      )
-        remember(before);
-      typing = { end: caret + event.data.length, time: event.timeStamp };
-    } else remember();
+    else pending = capture();
+  });
+  editor.addEventListener("input", (event) => {
+    const before = pending;
+    pending = undefined;
+    if (!before || marked || event.isComposing) return;
+    const after = capture();
+    if (before.text === after.text) return;
+    const type = event.inputType;
+    const start =
+      before.selection?.start ?? Math.min(before.anchor, before.focus);
+    const end = before.selection?.end ?? Math.max(before.anchor, before.focus);
+    const continuous = [
+      "insertText",
+      "deleteContentBackward",
+      "deleteContentForward",
+    ].includes(type);
+    if (
+      !continuous ||
+      start !== end ||
+      typing?.type !== type ||
+      typing.end !== start ||
+      event.timeStamp - typing.time > 750
+    )
+      remember(before);
+    // Use the actual post-edit caret: a single Backspace can remove a whole
+    // grapheme, and the first character may have replaced a selection.
+    if (continuous && (type === "insertText" || start === end))
+      typing = {
+        type,
+        end: after.focus ?? after.selection?.end,
+        time: event.timeStamp,
+      };
   });
   editor.addEventListener("blur", () => {
     typing = undefined;
@@ -534,31 +577,24 @@ function localHistory(editor, capture, restore) {
   };
 }
 el.contentEditable = "plaintext-only";
-el.addEventListener("compositionstart", () => {
-  composing = true;
-});
-el.addEventListener("compositionend", () => {
-  composing = false;
-  paint(snapshot());
-});
 // The pencil is one editing unit. Removing it keeps the label and drops
 // the surrounding link syntax, just like the native editor's Unlink action.
 function deletePencil(state, type) {
   const a = Math.min(state.anchor, state.focus);
   const b = Math.max(state.anchor, state.focus);
-  const link = linkAt(a, b);
-  if (!link || link.plain || !link.url) return false;
+  const link = pencilAt(a, b);
+  if (!link) return false;
   const left = link.labelEnd + 2,
     right = link.end - 1;
   if (
-    a === b
-      ? !(
-          (type === "deleteContentBackward" && a === right) ||
-          (type === "deleteContentForward" && a === left)
-        )
-      : a !== left || b !== right
+    a === b &&
+    !(
+      (type.endsWith("Backward") && a === right) ||
+      (type.endsWith("Forward") && a === left)
+    )
   )
     return false;
+  if (a !== b && (a !== left || b !== right)) return true;
   replace(state, link.start, link.end, link.label);
   return true;
 }
@@ -571,7 +607,7 @@ el.addEventListener("beforeinput", (event) => {
       event.preventDefault();
   }
   if (
-    event.inputType.startsWith("deleteContent") &&
+    event.inputType.startsWith("delete") &&
     deletePencil(snapshot(), event.inputType)
   )
     event.preventDefault();
@@ -607,7 +643,7 @@ el.addEventListener("paste", (event) => {
     b = Math.max(state.anchor, state.focus);
   const pencil = pencilAt(a, b);
   if (pencil) {
-    if (a !== b && webAddress(text))
+    if (a === pencil.labelEnd + 2 && b === pencil.end - 1 && webAddress(text))
       replace(
         state,
         pencil.labelEnd + 2,

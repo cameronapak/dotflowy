@@ -323,6 +323,12 @@ for (const engine of [chromium, webkit]) {
         action === "cut" ? "walk" : linked,
       );
     }
+    await enter(linked);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("X");
+    assert.equal(await candidate.textContent(), linked);
     await enter("[walk]()");
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
@@ -335,6 +341,46 @@ for (const engine of [chromium, webkit]) {
       await candidate.locator(".concealed").textContent(),
       "[hidden](https://example.org) #secret",
     );
+    await enter("original");
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.type("Tomorrow");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+    assert.equal(await candidate.textContent(), "Tomor");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), "Tomorrow");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await candidate.textContent(), "original");
+    if (engine === chromium) {
+      // Use the browser's IME so the DOM changes between composition events.
+      const ime = await page.context().newCDPSession(page);
+      const mark = (text) =>
+        ime.send("Input.imeSetComposition", {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+      await mark("にほ");
+      await mark("");
+      assert.equal(await candidate.textContent(), "original");
+      await page.keyboard.press("Meta+Shift+z");
+      assert.equal(await candidate.textContent(), "Tomorrow");
+      await enter(linked);
+      await page.keyboard.press("ArrowLeft");
+      await mark("にほ");
+      await ime.send("Input.insertText", { text: "日本" });
+      assert.equal(await candidate.textContent(), linked);
+      await page.keyboard.press("Alt+Backspace");
+      assert.equal(await candidate.textContent(), "walk");
+      await enter("**quiet**");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await mark("に");
+      await mark("にほ");
+      await ime.send("Input.insertText", { text: "日本" });
+      assert.equal(await candidate.textContent(), "**quiet日本**");
+      await page.keyboard.press("Meta+z");
+      assert.equal(await candidate.textContent(), "**quiet**");
+    }
     assert.deepEqual(errors, []);
     console.log(`${engine.name()}: editor checks passed`);
   } finally {

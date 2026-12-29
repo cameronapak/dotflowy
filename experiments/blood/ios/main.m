@@ -129,6 +129,13 @@ static BOOL safeURL(NSString *url) {
     return resigned;
 }
 
+// UIKit can start composition without calling shouldChangeTextInRange.
+// Check the original selection once, before the keyboard owns the range.
+- (void)setMarkedText:(NSString *)text selectedRange:(NSRange)range {
+    if (!self.markedTextRange && text.length && ![self allowChange:self.selectedRange replacement:text]) return;
+    [super setMarkedText:text selectedRange:range];
+}
+
 - (void)unmarkText {
     [super unmarkText];
     [self render];
