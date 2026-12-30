@@ -1213,6 +1213,11 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       const anchor = titleAnchorRef.current;
       const keep = [
         hasWindow() ? findFocusedId() : null,
+        // Empty-day drafts have no registered node yet. Their shell can
+        // change index during a prepend, so keep it by its stable key.
+        hasWindow()
+          ? document.activeElement?.getAttribute("data-entry-key")
+          : null,
         heldRef.current?.key,
         anchor?.focusKey,
       ]
@@ -2174,6 +2179,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         >
           <StreamPlaceholderTitle stream={stream} section={item.section} />
           <StreamEntryLine
+            entryKey={item.key}
             section={item.section}
             title={stream.placeholderTitle(item.section)}
             drafts={drafts}
@@ -2203,6 +2209,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         >
           {item.emptyNodeId ? (
             <StreamEntryLine
+              entryKey={item.key}
               section={item.section}
               title={stream.placeholderTitle(item.section)}
               drafts={drafts}

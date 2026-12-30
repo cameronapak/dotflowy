@@ -82,11 +82,13 @@ export const StreamPlaceholderTitle = memo(function StreamPlaceholderTitle({
  * The editor owns creation and retains drafts across rollback and windowing.
  */
 export const StreamEntryLine = memo(function StreamEntryLine({
+  entryKey,
   section,
   title,
   drafts,
   onWrite,
 }: {
+  entryKey: string;
   section: string;
   title: string;
   drafts: Map<string, string>;
@@ -116,6 +118,7 @@ export const StreamEntryLine = memo(function StreamEntryLine({
         aria-label={`Write something for ${title}`}
         data-placeholder="Write something…"
         data-stream-entry={section}
+        data-entry-key={entryKey}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.preventDefault();
         }}
