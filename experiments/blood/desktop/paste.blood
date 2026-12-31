@@ -64,10 +64,22 @@ pub fn paste_history(h: u64, undone: bool, mut out: [u32]) -> u32 {
     if (undone && book.cursor == book.steps.len()) || (!undone && book.cursor == 0) { return 0 }
     let step = book.steps[if undone { book.cursor } else { book.cursor-1 }]
     if out.len() < 2+step.paste_path.len() { return 0 }
-    out[1] = step.paste_path.len().to_u32()
-    for i in 0..step.paste_path.len() { out[i+2] = step.paste_path[i] }
+    let projected = !step.paste_path.is_empty()
     for patch in step.patches {
-        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { out[0] += patch.pasted.len().to_u32() }
+        if patch.pasted.is_empty() || patch.pasted[0].mirror != WIRE_NULL { continue }
+        out[0] += patch.pasted.len().to_u32()
+        // A sibling of a mirror heading belongs beside its source, outside
+        // this projection. Undo still returns to the original occurrence.
+        if projected && !undone {
+            let slot = account_index(book.wire,step.paste_path[step.paste_path.len()-1])
+            if slot == book.wire.rows.len() { return 0 }
+            let source = book.wire.rows[slot].source
+            if slot != source && patch.pasted[0].parent != source { projected = false }
+        }
+    }
+    if projected {
+        out[1] = step.paste_path.len().to_u32()
+        for i in 0..step.paste_path.len() { out[i+2] = step.paste_path[i] }
     }
     if out[0] != 0 || out[1] != 0 { step.before.id } else { 0 }
 }

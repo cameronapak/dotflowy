@@ -2234,20 +2234,34 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     uint32_t added=history[0],length=history[1],owner=history[2];
     activeMirror=0;mirrorPath=nil;
     [self indexRowsKeeping:owner?:anchor];
-    if(owner && [visibleKeys containsObject:@(owner)] && expandedMirrors[@(owner)]){
-        // Prefer the edited occurrence. Another mirror can expose the very
-        // same tail, so require the original branch above the edited row.
+    if(owner && [visibleKeys containsObject:@(owner)]){
+        // A hidden tail must never become an invisible text input. Prefer
+        // the last visible insert in this occurrence, then its anchor.
         uint32_t records[1280],path[256];
-        uint32_t n=blood_ios_mirror_children(bookHandle,owner,records,1280);
+        uint32_t n=expandedMirrors[@(owner)]?blood_ios_mirror_children(bookHandle,owner,records,1280):0;
+        const uint32_t *completed=completedRows.bytes;
         NSUInteger prefix=length>1?length-2:0;
+        uint32_t target=owner;
+        BOOL exact=(undone || !added) && owner==anchor;
         for(uint32_t i=0;i<n;i++){
             const uint32_t *item=records+5*i;
             path[item[3]]=item[0];
-            if(item[1]!=tail || (item[4]&4) || item[3]<prefix || memcmp(path,history+3,prefix*4))continue;
-            if((undone || !added) && (item[3]+2!=length || item[0]!=history[length+1]))continue;
+            if((item[4]&4) || (hideCompleted && ((item[4]&8) || completed[item[2]])))continue;
+            if(item[3]<prefix || memcmp(path,history+3,prefix*4))continue;
+            BOOL original=item[3]+2==length && item[0]==history[length+1];
+            if(!original){
+                if(undone || item[0]>tail || tail-item[0]>=added)continue;
+                // Children must be below the edited instance, not a second
+                // mirror of the same heading earlier in this projection.
+                if(length>1 && item[3]>prefix && path[prefix]!=history[length+1] && path[prefix]<tail-added+1)continue;
+            }
+            target=item[1];exact=undone || !added || target==tail;
             activeMirror=owner;mirrorPath=[NSData dataWithBytes:path length:(item[3]+1)*4];
-            [self loadRow:tail selection:selection];return;
+            if(exact)break;
         }
+        [self loadRow:target selection:exact?selection:NSMakeRange(NSNotFound,0)];
+        if(!exact && !local.unsaved)[self showReceipt:undone?@"The edited bullet is hidden in this view.":@"The end of the paste is hidden in this view." key:nil action:ViewNotice];
+        return;
     }
     if(undone || !added){[self loadRow:anchor selection:selection];return;}
     [self leaveZoomIfOutside:tail];
@@ -3884,10 +3898,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(disclosure){
             UIButton *fold=[UIButton buttonWithType:UIButtonTypeSystem];fold.tintColor=UIColor.secondaryLabelColor;
             fold.frame=CGRectMake(width-(large?44:51),firstLine,44,RowMinimum);fold.accessibilityLabel=[(d[2]?@"Expand ":@"Collapse ") stringByAppendingString:[dot.accessibilityLabel substringFromIndex:5]];
-            [fold setImage:[UIImage systemImageNamed:d[2]?@"chevron.right":@"chevron.up" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
+            BOOL closed=projected?!expanded:d[2];
+            [fold setImage:[UIImage systemImageNamed:closed?@"chevron.right":@"chevron.up" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
             if(projected){
                 fold.accessibilityLabel=[(expanded?@"Hide mirror contents of ":@"Show mirror contents of ") stringByAppendingString:name];
-                [fold setImage:[UIImage systemImageNamed:expanded?@"chevron.down":@"chevron.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
                 [fold addAction:[UIAction actionWithHandler:^(UIAction *a){
                     Editor *e=owner;if(!e||e->field.markedTextRange)return;
                     if(expanded && e->activeMirror==key){[e->field resignFirstResponder];[e visitRow:key];}
@@ -4043,6 +4057,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         NSString *symbol=slot==2?(done?@"checkmark.square.fill":@"square"):slot==1?@"lock.fill":(flags&3)==3?@"chevron.right":paragraph?@"text.alignleft":@"circle.fill";
                         UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:slot==2?21:slot?14:paragraph?12:DotSize]]];
                         icon.tintColor=slot?UIColor.secondaryLabelColor:dotInk;icon.center=CGPointMake(slot?step+11+(slot==2&&locked?26:0):step-dotInset,center);[child addSubview:icon];
+                        if(!slot && field.isFirstResponder && childText!=field && !UIAccessibilityDarkerSystemColorsEnabled())icon.tintColor=[dotInk colorWithAlphaComponent:.45];
                         if(slot){
                             UIButton *action=[UIButton buttonWithType:UIButtonTypeCustom];
                             action.frame=CGRectMake(icon.center.x-(locked&&todo?13:18),center-RowMinimum/2,locked&&todo?26:36,RowMinimum);

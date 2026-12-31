@@ -29,12 +29,16 @@ test "pasting into a folded branch rolls back both gaps and preserves Redo on re
     let owner = mirror(h,key,physical_key(h,"c"),x,43)
     assert owner != 0
     let forest = std.utf16.utf8_to_utf16("Q\n  Child\nSibling")
-    let sibling = paste_markdown(h,owner,0,forest[..],"$y$z",44,mut p[..])
+    let through = [1u32,2,0,0,owner]
+    let sibling = paste_markdown(h,owner,0,forest[..],"$y$z",44,mut through[..])
     assert sibling != 0 && sibling == physical_key(h,z)
+    let history_path = [0u32;3]
+    assert paste_history(h,false,mut history_path[..]) == owner && history_path[1] == 0
     let scope = [0u32;4]
     assert branch_scope(h,physical_key(h,y),mut scope[..]) != 0 && scope[3] == key
     assert branch_scope(h,physical_key(h,z),mut scope[..]) != 0 && scope[3] == 0
     assert edit(h,0,9,[],mut p[..]) == owner && p[2] == 1 && p[3] == 2
+    assert paste_history(h,true,mut history_path[..]) == owner && history_path == [2u32,1,owner]
     assert edit(h,0,10,[],mut p[..]) == physical_key(h,z) && drop_book(h)
 }
 
