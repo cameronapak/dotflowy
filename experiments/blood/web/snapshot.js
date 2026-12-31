@@ -4718,8 +4718,12 @@ export function snapshotEditor(w, book, host) {
     "(max-width:767px), (pointer:coarse) and (max-height:500px)",
   );
   let menu;
+  // A wrapped row above the editor can change height after the virtual list
+  // positions the popup. Only observe those shifts while a popup is open.
+  const followRows = new MutationObserver(() => positionChoices());
   function closeChoices() {
     if (!menu) return;
+    followRows.disconnect();
     menu.calendar?.remove();
     menu.field.removeAttribute("aria-controls");
     menu.field.removeAttribute("aria-activedescendant");
@@ -4905,6 +4909,12 @@ export function snapshotEditor(w, book, host) {
   function showChoices(request, label) {
     if (!choices.childElementCount) return;
     menu = request;
+    followRows.observe(tree, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
     choices.ariaLabel = label;
     request.field.setAttribute("aria-controls", choices.id);
     request.field.ariaAutoComplete = "list";
