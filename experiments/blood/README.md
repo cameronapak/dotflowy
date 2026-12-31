@@ -1,6 +1,6 @@
 # Dotflowy in Blood
 
-This experiment runs the same outline editor in a browser and an iPhone simulator. Use synthetic notes only. Neither host signs in to Dotflowy. The sync tests create disposable accounts in a local Worker. Opening an external link or loading a media player contacts its provider.
+This experiment runs the same Blood outline editor in a browser, on an Apple silicon Mac, and in iPhone and iPad simulators. Use synthetic notes only. None of these apps signs in to Dotflowy. The sync tests create disposable accounts in a local Worker. Opening an external link or loading a media player contacts its provider.
 
 Run the commands below from the repository root. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang 16 or later, Bun 1.5.0 and Node 22.12 or later. The first build fetches pinned packages.
 
@@ -18,11 +18,24 @@ Open [the pilot](http://127.0.0.1:4666/?pilot) for a fresh outline or [Expeditio
 
 ## Run the native editor
 
-On an Apple silicon Mac with Xcode, build the browser dependencies first. The simulator build uses the same sound definitions. Boot one disposable iPhone simulator before installing. Installing replaces any app with this experiment's bundle ID on that simulator.
+On an Apple silicon Mac with Xcode, build the browser dependencies first. The native targets use the same sound definitions. To run the sandboxed Mac Catalyst app locally:
+
+```sh
+bash experiments/blood/ios/build.sh mac
+open 'experiments/blood/dist/Dotflowy Blood.app'
+```
+
+For iPhone or iPad, boot one disposable simulator before installing. Installing replaces any app with this experiment's bundle ID on that simulator.
 
 ```sh
 bash experiments/blood/ios/build.sh
 xcrun simctl install booted experiments/blood/dist/Note.app
+xcrun simctl launch --terminate-running-process booted dev.dotflowy.bloodnote
+```
+
+The native app opens a saved Home outline with one empty bullet on first launch. Each installation has its own SQLite store. Press Command-N for Quick add or Command-K for Find when no text is selected. To open the separate sample outline instead:
+
+```sh
 xcrun simctl launch --terminate-running-process booted dev.dotflowy.bloodnote -Pilot YES -Local YES -Scale 5 -Messy NO
 ```
 

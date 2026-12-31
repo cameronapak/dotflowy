@@ -418,6 +418,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     NSTimer *ticker;
     __weak UIAlertController *clockPanel;
     UIScrollView *paper;
+    UILayoutGuide *readingColumn;
     NSMutableArray<UIView *> *lines;
     NSString *storedText;
     NSRange beforeText;
@@ -490,6 +491,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    BOOL home = ![NSUserDefaults.standardUserDefaults objectForKey:@"Pilot"];
+    BOOL outline = home || [NSUserDefaults.standardUserDefaults boolForKey:@"Pilot"];
     disabledPlugins = [[NSUserDefaults standardUserDefaults] integerForKey:@"DisabledPlugins"];
     if([NSUserDefaults.standardUserDefaults boolForKey:@"DisableEmbeds"])disabledPlugins|=EmbedsOff;
     // Only the editable overlay needs to shrink. Resizing the Metal backing
@@ -497,13 +500,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     for (NSLayoutConstraint *c in self.view.constraints) {
         if (c.secondItem != self.view.keyboardLayoutGuide || c.firstAttribute != NSLayoutAttributeBottom) continue;
         UIView *surface = c.firstItem;
-        if([NSUserDefaults.standardUserDefaults boolForKey:@"Pilot"])surface.hidden=YES;
+        if(outline)surface.hidden=YES;
         c.active = NO;
         [surface.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor].active = YES;
     }
     // BloodSurface paints its superview behind the safe area on each frame.
     // Give the native editor its own paper, including below the home indicator.
-    if([NSUserDefaults.standardUserDefaults boolForKey:@"Pilot"]){
+    if(outline){
         UIView *backdrop=[[UIView alloc] initWithFrame:self.view.bounds];
         backdrop.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         backdrop.backgroundColor=PageColor(); backdrop.userInteractionEnabled=NO;
@@ -549,22 +552,28 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     [field addGestureRecognizer:tap];
     field.font = ReadingFont();
     field.text = @"Pack the **telescope** ==tonight== and bring the *star chart* for our walk up the hill. 🌙 #trips";
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"Pilot"]) {
+    if (outline) {
+        NSInteger count=[NSUserDefaults.standardUserDefaults integerForKey:@"Scale"];
+        if(home){
+            field.text=@"";
+            NSData *uuid=[NSUUID.UUID.UUIDString.lowercaseString dataUsingEncoding:NSASCIIStringEncoding];
+            bookHandle=blood_ios_blank_outline(uuid.bytes,uuid.length,(uint64_t)(NSDate.date.timeIntervalSince1970*1000));
+        }else{
         field.text = @"Meet at dusk [[2027-01-12 19:30]]\nPack the **telescope** #trips\nBring ==🟢both maps== and a flashlight.\n[Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf \"42\")\nRead John 3:16\nSee [[n_ab_12]]\n![Trail](images/12345678-1234-1234-1234-123456789012.png \"60% 720x405\")";
         tagColors[@"#trips"] = @4;
         NSData *initial = [field.text dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
         bookHandle = blood_ios_book(initial.bytes,initial.length/2);
-        NSInteger count=[NSUserDefaults.standardUserDefaults integerForKey:@"Scale"];
         if (count>5 && count<=10000) {
             if ([NSUserDefaults.standardUserDefaults boolForKey:@"Messy"]) blood_ios_seed_messy(bookHandle,(uint32_t)count);
             else blood_ios_seed_rows(bookHandle,(uint32_t)count);
         }
+        }
         maxUnits = 16384;
         activeRow = 1;
-        BOOL litany=[NSUserDefaults.standardUserDefaults boolForKey:@"Litany"] && blood_ios_seed_litany(bookHandle);
-        if([NSUserDefaults.standardUserDefaults boolForKey:@"Local"]){
+        BOOL litany=!home && [NSUserDefaults.standardUserDefaults boolForKey:@"Litany"] && blood_ios_seed_litany(bookHandle);
+        if(home || [NSUserDefaults.standardUserDefaults boolForKey:@"Local"]){
             local=[LocalBook new];
-            NSString *name=[NSString stringWithFormat:@"Outline-%ld-%d.sqlite",(long)(count>5&&count<=10000?count:5),[NSUserDefaults.standardUserDefaults boolForKey:@"Messy"]];
+            NSString *name=home?@"Home.sqlite":[NSString stringWithFormat:@"Outline-%ld-%d.sqlite",(long)(count>5&&count<=10000?count:5),[NSUserDefaults.standardUserDefaults boolForKey:@"Messy"]];
             if(litany)name=[@"Litany-" stringByAppendingString:name];
             originalFile=name;
             NSString *lastKey=[name stringByAppendingString:@".lastCopy"];
@@ -589,7 +598,19 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     field.delegate = self;
     field.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:field];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    // Keep the toolbar, rows and recovery actions aligned as a window resizes.
+    UILayoutGuide *screen = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *safe = readingColumn = [UILayoutGuide new];
+    [self.view addLayoutGuide:safe];
+    NSLayoutConstraint *fill = [safe.widthAnchor constraintEqualToAnchor:screen.widthAnchor];
+    fill.priority = UILayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [safe.topAnchor constraintEqualToAnchor:screen.topAnchor],
+        [safe.bottomAnchor constraintEqualToAnchor:screen.bottomAnchor],
+        [safe.centerXAnchor constraintEqualToAnchor:screen.centerXAnchor],
+        [safe.widthAnchor constraintLessThanOrEqualToAnchor:screen.widthAnchor],
+        [safe.widthAnchor constraintLessThanOrEqualToConstant:760], fill
+    ]];
     if (bookHandle) {
         storedText=field.text.copy;
         paper=[UIScrollView new]; paper.translatesAutoresizingMaskIntoConstraints=NO;
@@ -611,7 +632,19 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         hideCompleted=[NSUserDefaults.standardUserDefaults boolForKey:@"HideCompleted"];
         spotlight=[NSUserDefaults.standardUserDefaults boolForKey:@"Spotlight"];
         [self indexRows];
-        [self.view addSubview:paper];
+        // Scroll from either margin without widening the text column. Keep
+        // the toolbar and command list outside this gesture's view hierarchy.
+        UIView *viewport=[UIView new];
+        viewport.translatesAutoresizingMaskIntoConstraints=NO;
+        [self.view addSubview:viewport];
+        [viewport addSubview:paper];
+        [viewport addGestureRecognizer:paper.panGestureRecognizer];
+        [NSLayoutConstraint activateConstraints:@[
+            [viewport.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [viewport.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+            [viewport.topAnchor constraintEqualToAnchor:paper.topAnchor],
+            [viewport.bottomAnchor constraintEqualToAnchor:paper.bottomAnchor]
+        ]];
         pageTop=[paper.topAnchor constraintEqualToAnchor:safe.topAnchor constant:61];
         pageBottom=[paper.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor];
         // After interactive dismissal UIKit can retain the accessory's 64pt
@@ -708,7 +741,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     commands.delegate=self;
     commands.backgroundColor = Palette(0xffffff,0x2c2c2c);
     commands.layer.cornerRadius = 16;
-    commands.layer.borderWidth=1/UIScreen.mainScreen.scale;
+    commands.layer.borderWidth=1/self.traitCollection.displayScale;
     commands.layer.borderColor=UIColor.separatorColor.CGColor;
     commands.hidden = YES;
     [self.view addSubview:commands];
@@ -887,7 +920,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(trash)saveStatus.accessibilityHint=@"Review Trash";
     if(refused||copied||filtered)saveStatus.accessibilityHint=@"Dismiss";
     if(review)saveStatus.accessibilityHint=@"Review sync";
-    CGFloat width=self.view.safeAreaLayoutGuide.layoutFrame.size.width;
+    CGFloat width=readingColumn.layoutFrame.size.width;
     BOOL compact=hasDestination && (receiptAction==Moved || receiptAction==Mirrored) &&
         !UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) &&
         restoreDestination.intrinsicContentSize.width+undoMove.intrinsicContentSize.width+150<=width;
@@ -1270,14 +1303,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(bookHandle){
         UIView *header=[UIView new]; header.backgroundColor=PageColor();
         header.translatesAutoresizingMaskIntoConstraints=NO;
-        [self.view insertSubview:header belowSubview:paper];
+        [self.view insertSubview:header belowSubview:paper.superview];
         [NSLayoutConstraint activateConstraints:@[[header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[header.topAnchor constraintEqualToAnchor:self.view.topAnchor],[header.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:110]]];
     }
     UIStackView *tools = [UIStackView new];
     tools.spacing = 8;
     tools.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:tools];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *safe = readingColumn;
     [NSLayoutConstraint activateConstraints:@[[tools.topAnchor constraintEqualToAnchor:safe.topAnchor constant:3],[tools.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],[scriptTitle.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:19],[scriptTitle.topAnchor constraintEqualToAnchor:safe.topAnchor constant:48],[scriptTitle.widthAnchor constraintEqualToConstant:170],[scriptTitle.heightAnchor constraintEqualToConstant:40]]];
     player = SheetAction(@"Media options",@"play.rectangle",NO,^{ [owner offerPlayer]; });
     player.hidden = YES;
@@ -1322,6 +1355,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     [tools addArrangedSubview:backButton];
     [tools setCustomSpacing:12 afterView:backButton];
     pathButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    pathButton.preferredBehavioralStyle=UIBehavioralStylePad;
     pathButton.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;
     pathButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
     pathButton.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
@@ -1354,7 +1388,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     queryTop=[queryBar.topAnchor constraintEqualToAnchor:safe.topAnchor constant:55];
     queryHeight=[queryButton.heightAnchor constraintEqualToConstant:44];
     [NSLayoutConstraint activateConstraints:@[queryTop,queryHeight,[queryBar.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],[queryBar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16]]];
-    [tools.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16].active=YES;
+    NSLayoutConstraint *leading=[tools.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16];
+    leading.priority=UILayoutPriorityRequired-1;
+    leading.active=YES;
+    if (@available(iOS 26.0, macCatalyst 26.0, *)) {
+        UILayoutGuide *clear=[self.view layoutGuideForLayoutRegion:[UIViewLayoutRegion safeAreaLayoutRegionWithCornerAdaptation:UIViewLayoutRegionAdaptivityAxisHorizontal]];
+        [tools.leadingAnchor constraintGreaterThanOrEqualToAnchor:clear.leadingAnchor constant:8].active=YES;
+    }
     timerButton.hidden=YES;
     timerButton.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:timerButton];
@@ -1386,6 +1426,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     }]]];
     [actions addArrangedSubview:list];
     for(UIButton *button in actions.arrangedSubviews){
+        button.preferredBehavioralStyle=UIBehavioralStylePad;
         UIButtonConfiguration *plain=UIButtonConfiguration.plainButtonConfiguration;
         plain.image=button.configuration.image;
         plain.contentInsets=NSDirectionalEdgeInsetsZero;
@@ -1414,7 +1455,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     selectionTools=[UIStackView new]; selectionTools.spacing=5; selectionTools.hidden=YES;
     selectionTools.backgroundColor=PageColor(); selectionTools.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:selectionTools];
-    [NSLayoutConstraint activateConstraints:@[[selectionTools.topAnchor constraintEqualToAnchor:tools.topAnchor],[selectionTools.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],[selectionTools.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12]]];
+    [NSLayoutConstraint activateConstraints:@[[selectionTools.topAnchor constraintEqualToAnchor:tools.topAnchor],[selectionTools.leadingAnchor constraintEqualToAnchor:tools.leadingAnchor constant:-4],[selectionTools.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12]]];
     selectionCount=[UILabel new]; selectionCount.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]; selectionCount.adjustsFontSizeToFitWidth=YES;
     [selectionTools addArrangedSubview:selectionCount];
     if(snapshotMode){
@@ -1515,7 +1556,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     config.title=@"Local copy · Won’t sync · Review";config.image=nil;config.baseForegroundColor=WarningInk();
     copyMenu.configuration=config;copyMenu.showsMenuAsPrimaryAction=NO;
     [copyMenu addAction:action forControlEvents:UIControlEventTouchUpInside];
-    copyMenu.accessibilityHint=@"Compare with the shared copy. Your changes stay on this iPhone.";
+    copyMenu.accessibilityHint=@"Compare with the shared copy. Your changes stay on this device.";
 }
 - (void)showReviews:(NSArray *)reviews {
     __weak Editor *owner=self;
@@ -3130,10 +3171,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [paper.superview layoutIfNeeded];
     if (paper && !switching && (measuredWidth!=paper.bounds.size.width || measuredHeight!=paper.bounds.size.height)) {
         // Newly made preview views must not inherit the keyboard's frame animation.
         [UIView performWithoutAnimation:^{ [self rebuildRows]; [self revealCaret]; }];
     }
+    if (mask && matches.count) [self layoutCommands];
 }
 - (void)revealCaret {
     if (!paper || !field.isFirstResponder || !field.selectedTextRange) return;
@@ -3594,6 +3637,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         NSUInteger firstControl=lines.count;
         if (key==activeRow && !activeMirror) {
             h=[self layoutEditorAt:CGPointMake(x,y) width:w completed:!!d[3] muted:i<mutedUntil places:places];
+            if(!field.text.length && !field.isFirstResponder && field.editable && !rootKey && scope[1]==1 && [local.name isEqual:@"Home.sqlite"]){
+                UILabel *hint=[[UILabel alloc] initWithFrame:CGRectInset(field.frame,field.textContainerInset.left+field.textContainer.lineFragmentPadding,0)];
+                hint.font=field.font;hint.textColor=DetailInk();hint.isAccessibilityElement=NO;
+                hint.text=@"Start writing…";field.accessibilityHint=hint.text;
+                [paper addSubview:hint];[lines addObject:hint];
+            }
             field.alpha=roles && roles[i]==1 && key!=rootKey && !field.isFirstResponder?.72:1;
             if(retainedEditor && roles && roles[i]==4){
                 UILabel *hint=[UILabel new];hint.numberOfLines=0;hint.textColor=DetailInk();
@@ -3632,6 +3681,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
         }
         UIButton *dot=[UIButton buttonWithType:UIButtonTypeSystem];
+        dot.preferredBehavioralStyle=UIBehavioralStylePad;
         uint32_t ordinal=snapshotMode?((const uint32_t *)ordinals.bytes)[i]:0;
         BOOL focused=focusState[0] && focusState[0]!=4 && (key==focusState[7] || ((policy&4) && blood_ios_mirror_source(bookHandle,key)==focusState[7]));
         if(ordinal && !focused){
@@ -4557,6 +4607,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         return keys;
     }
     if(bookHandle && !anchorKey && !field.markedTextRange && !local.locked && !self.presentedViewController){
+        if(labCapture.enabled){
+            UIKeyCommand *add=[UIKeyCommand keyCommandWithInput:@"n" modifierFlags:UIKeyModifierCommand action:@selector(capture)];
+            add.discoverabilityTitle=@"Quick add";
+            add.wantsPriorityOverSystemBehavior=YES;
+            [keys addObject:add];
+        }
         if(!field.isFirstResponder || !field.selectedRange.length)[keys addObject:[UIKeyCommand keyCommandWithInput:@"k" modifierFlags:UIKeyModifierCommand action:@selector(openFind)]];
         if(trail.count)[keys addObject:[UIKeyCommand keyCommandWithInput:@"[" modifierFlags:UIKeyModifierCommand action:@selector(goBack)]];
         if(snapshotMode && field.isFirstResponder && activeRow && activeRow!=rootKey && !activeMirror && !mask && [self canSelectBranches]){
@@ -4958,21 +5014,34 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     matches = items;
     commands.accessibilityElements=items;
     choice = 0;
-    CGFloat height = 12+rowHeight*items.count;
+    commands.contentOffset=CGPointZero;
+    [self layoutCommands];
+    [self navigate:nil];
+    if(commands.showsVerticalScrollIndicator)[commands flashScrollIndicators];
+    if(UIAccessibilityIsVoiceOverRunning())UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,[NSString stringWithFormat:@"%lu suggestions. %@",(unsigned long)matches.count,matches.firstObject.accessibilityLabel]);
+}
+- (void)layoutCommands {
+    uint32_t n=mask>>32;
+    BOOL subtitle=n && !tagMatches;
+    CGFloat rowHeight=matches.firstObject.bounds.size.height;
+    if(!rowHeight)return;
+    CGFloat width=MIN((n || snapshotMode) && paper?440:n?318:260,self.view.bounds.size.width-24);
+    for(UIButton *item in matches){CGRect frame=item.frame;frame.size.width=width-12;item.frame=frame;}
+    CGFloat height = 12+rowHeight*matches.count;
     commands.contentSize = CGSizeMake(width,height);
-    CGFloat bottom = CGRectGetMaxY(paper?paper.frame:field.frame)-6;
+    UIView *surface=paper?:field;
+    CGFloat bottom = CGRectGetMaxY([surface convertRect:surface.bounds toView:self.view])-6;
     CGRect caret = [field convertRect:[field caretRectForPosition:field.selectedTextRange.start] toView:self.view];
     if((n || snapshotMode) && paper){
         // Keep the picker at the keyboard edge as the results change. Reserve
         // scrolling room even for a trigger typed in the last line of a note.
-        width=MIN(440,self.view.bounds.size.width-24);
-        for(UIButton *item in items){CGRect frame=item.frame;frame.size.width=width-12;item.frame=frame;}
-        commands.contentSize=CGSizeMake(width,height);
         CGFloat room=MAX(rowHeight+12,paper.bounds.size.height-MAX(92,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight+44));
         CGFloat rows=MAX(1,MIN(subtitle?3:4,tagMatches?(room-12)/rowHeight:floor((room-12)/rowHeight)));
         height=MIN(height,12+rows*rowHeight);
-        paper.contentInset=UIEdgeInsetsMake(0,0,height+10,0);
-        [self revealCaret];
+        if(paper.contentInset.bottom!=height+10){
+            paper.contentInset=UIEdgeInsetsMake(0,0,height+10,0);
+            [self revealCaret];
+        }
         commands.frame=CGRectMake((self.view.bounds.size.width-width)/2,bottom-height,width,height);
         commandBackdrop.frame=CGRectMake(0,bottom-height-4,self.view.bounds.size.width,height+10);
         commandBackdrop.hidden=NO;
@@ -4987,13 +5056,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         CAGradientLayer *fade=[CAGradientLayer layer];
         fade.locations=@[@0,@(10/height),@(1-10/height),@1];commands.layer.mask=fade;
     }
-    commands.contentOffset=CGPointZero;
     [self scrollViewDidScroll:commands];
-    [self navigate:nil];
     commands.showsVerticalScrollIndicator=commands.contentSize.height>height;
     commands.verticalScrollIndicatorInsets=UIEdgeInsetsMake(10,0,10,0);
-    if(commands.showsVerticalScrollIndicator)[commands flashScrollIndicators];
-    if(UIAccessibilityIsVoiceOverRunning())UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,[NSString stringWithFormat:@"%lu suggestions. %@",(unsigned long)matches.count,matches.firstObject.accessibilityLabel]);
 }
 - (void)navigate:(UIKeyCommand *)key {
     if (!mask || field.markedTextRange) return;

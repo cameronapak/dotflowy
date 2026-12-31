@@ -519,7 +519,7 @@
     if(g.state==UIGestureRecognizerStateEnded && (x>self.view.bounds.size.width*.32 || (x>24 && [g velocityInView:self.view].x>600))){
         if(UIAccessibilityIsReduceMotionEnabled()){[self goBack];return;}
         UIView *leaving=[paper snapshotViewAfterScreenUpdates:NO];leaving.frame=paper.frame;
-        [self.view insertSubview:leaving aboveSubview:paper];
+        [paper.superview insertSubview:leaving aboveSubview:paper];
         paper.transform=CGAffineTransformIdentity;[self goBack];
         [UIView animateWithDuration:.18 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{leaving.transform=CGAffineTransformMakeTranslation(self.view.bounds.size.width,0);} completion:^(BOOL complete){[leaving removeFromSuperview];}];
     }else if(g.state!=UIGestureRecognizerStateBegan){

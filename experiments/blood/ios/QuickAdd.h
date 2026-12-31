@@ -340,7 +340,7 @@ static UINavigationController *QuickAdd(NSString *draftKey, uint64_t initialPare
     sheet.picker = picker;
     sheet.save = save;
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:sheet];
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
     nav.sheetPresentationController.delegate = sheet;
     UISheetPresentationControllerDetent *compact = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"quick-add"
         resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context){

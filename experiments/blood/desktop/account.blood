@@ -1334,6 +1334,22 @@ priv fn account_new_id(uuid: [u8], stamp: u64) -> Option<str> {
     account_uuid(uuid)
 }
 
+// Start with one editable root. Creating the book is not an undoable insert.
+@export("blood_ios_blank_outline")
+pub fn blank_outline(uuid: [u8], stamp: u64) -> u64 {
+    let .Some(id) = account_new_id(uuid,stamp) else { return 0 }
+    let node = WireNode { id:move id, parent:WireRef { current:WIRE_NULL }, prev:WireRef { current:WIRE_NULL },
+        created_at:stamp.to_f64(), updated_at:stamp.to_f64() }
+    let row = outline.Row { id:ACCOUNT_FIRST, text:"" }
+    let bytes = [0u8;512]
+    let at = 0u64
+    std.json.put(mut bytes[..],mut at,"[")
+    wire_put_new(WireOutline {},node,row,mut bytes[..],mut at,false)
+    std.json.put(mut bytes[..],mut at,"]")
+    if at > bytes.len() { return 0 }
+    from_json(bytes[..at])
+}
+
 priv fn account_create(h: u64, key: u32, place: u32, uuid: [u8], stamp: u64, mut pos: [u32]) -> u32 {
     if pos.len() != 4 { return 0 }
     let .Some(id) = account_new_id(uuid,stamp) else { return 0 }

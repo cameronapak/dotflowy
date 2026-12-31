@@ -1,5 +1,24 @@
 namespace desk
 
+test "a fresh local outline starts with one editable root and preserves its identity through backup" {
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    assert blank_outline("not a uuid",123) == 0 && blank_outline(id,0) == 0
+    let h = blank_outline(id,1700000000001)
+    let idx = [0u32;4]
+    assert h != 0 && history(h) == 0 && row_index(h,mut idx[..]) == 1
+    let key = physical_key(h,id)
+    assert key != 0 && key == idx[0] && idx[1] == 0
+    let bytes = [0u8;1024]
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n > 8 && drop_book(h)
+    let copy = restore(bytes[..n])
+    assert physical_key(copy,id) == key && can_insert(copy,key,2) != 0
+    let size = to_json(copy,mut bytes[..]).to_u64()
+    let json = std.text.from_utf8_lossy(bytes[..size])
+    assert json.contains("\"text\":\"\"") && json.contains("\"createdAt\":1700000000001")
+    assert drop_book(copy)
+}
+
 test "bookmarks keep locked source and mirror destinations independent and restore exact timestamp tokens" {
     let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"locked\":true,\"createdAt\":0,\"updatedAt\":2.00e1,\"origin\":null,\"kind\":null"
     let s = "{\"id\":\"s\",\"prevSiblingId\":null,\"text\":\"original\",\"mirrorOf\":null,\"bookmarkedAt\":0,$fields}"

@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.dotflowy.bloodnote</string>
-<key>CFBundleName</key><string>Blood Note</string>
+<key>CFBundleName</key><string>Dotflowy Blood</string>
 <key>CFBundleExecutable</key><string>Note</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Outline</string>
+<key>UISceneDelegateClassName</key><string>OutlineScene</string>
+</dict></array>
+</dict></dict>
 <key>UIAppFonts</key><array><string>Geist.ttf</string><string>GeistMono.ttf</string><string>Redacted.ttf</string><string>Scribble.ttf</string></array>
-<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UISupportedInterfaceOrientations~ipad</key>
+<array>
+<string>UIInterfaceOrientationPortrait</string>
+<string>UIInterfaceOrientationPortraitUpsideDown</string>
+<string>UIInterfaceOrientationLandscapeLeft</string>
+<string>UIInterfaceOrientationLandscapeRight</string>
+</array>
 </dict></plist>
