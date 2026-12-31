@@ -70,9 +70,13 @@ static UIColor *AccentInk(void){return Palette(0x2d4e78,0xa1c7f8);}
 static UIColor *WarningInk(void){return Palette(0x913e06,0xffa858);}
 static UIColor *TagInk(uint32_t index){return Palette(blood_ios_tag(index,true),blood_ios_tag(index,false));}
 // The pointer outline uses desktop spacing. Keep the full touch target on iOS.
-static const CGFloat RowMinimum = TARGET_OS_MACCATALYST ? 34 : 44;
+static const CGFloat RowMinimum = TARGET_OS_MACCATALYST ? 36 : 44;
 static const CGFloat RowPadding = TARGET_OS_MACCATALYST ? 4 : 8;
 static const CGFloat DotSize = TARGET_OS_MACCATALYST ? 6 : 8;
+static CGFloat RowCenter(CGFloat size){
+    if(TARGET_OS_MACCATALYST)return RowPadding+size*(size>24?.64:.88);
+    return MAX(RowMinimum/2,RowPadding+size*.63);
+}
 static UIFont *ReadingFont(void){
     NSInteger size=[NSUserDefaults.standardUserDefaults integerForKey:@"ReadingSize"];
     CGFloat points=[UIFontMetrics.defaultMetrics scaledValueForValue:size==15 || size==19 ? size : 17];
@@ -1470,7 +1474,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         UIButtonConfiguration *plain=UIButtonConfiguration.plainButtonConfiguration;
         plain.image=button.configuration.image;
         plain.contentInsets=NSDirectionalEdgeInsetsZero;
-        plain.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:TARGET_OS_MACCATALYST?16:18 weight:UIImageSymbolWeightRegular];
+        plain.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:TARGET_OS_MACCATALYST?12:18 weight:UIImageSymbolWeightRegular];
         plain.baseForegroundColor=UIColor.labelColor;
         button.configuration=plain;
     }
@@ -1479,6 +1483,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     UIVisualEffectView *group=[[UIVisualEffectView alloc] initWithEffect:material];
     if(@available(iOS 26,*))group.cornerConfiguration=[UICornerConfiguration capsuleConfiguration];
     else {group.layer.cornerRadius=22;group.clipsToBounds=YES;}
+    if(TARGET_OS_MACCATALYST){
+        group.effect=nil;group.backgroundColor=Palette(0xf8f8f8,0x2c2c2c);group.clipsToBounds=NO;
+        group.layer.cornerRadius=22;group.layer.shadowOpacity=.10;
+        group.layer.shadowRadius=10;group.layer.shadowOffset=CGSizeMake(0,3);
+    }
     [tools addArrangedSubview:group];
     actions.translatesAutoresizingMaskIntoConstraints=NO;
     [group.contentView addSubview:actions];
@@ -3765,7 +3774,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             halo.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:.1];halo.userInteractionEnabled=NO;[dot insertSubview:halo atIndex:0];
         }
         CGFloat firstSize=rowText.pageTitle && !(day>=10000000 && day<100000000)?body*1.4:body;
-        CGFloat firstLine=y+(large?MAX(0,RowPadding+firstSize*.63-RowMinimum/2):0);
+        CGFloat firstLine=y+RowCenter(large?firstSize:body)-RowMinimum/2;
         dot.frame=CGRectMake(MAX(0,bulletX-dotInset-inkOffset-22),firstLine,44,RowMinimum); dot.tintColor=ordinal?DetailInk():dotInk;
         if(!ordinal && !(policy&4) && field.isFirstResponder && rowText!=field && !UIAccessibilityDarkerSystemColorsEnabled())dot.tintColor=[dotInk colorWithAlphaComponent:.45];
         if(!ordinal && !focused && i<mutedUntil)dot.alpha=.6;
@@ -3864,7 +3873,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             [paper addSubview:mark]; [lines addObject:mark];
         }
         if(depth>levels){
-            UILabel *level=[[UILabel alloc] initWithFrame:CGRectMake(MAX(0,bulletX-85),y,MIN(52,MAX(0,bulletX-33)),42)];
+            UILabel *level=[[UILabel alloc] initWithFrame:CGRectMake(MAX(0,bulletX-85),firstLine,MIN(52,MAX(0,bulletX-33)),RowMinimum)];
             level.adjustsFontSizeToFitWidth=YES;
             level.text=[NSString stringWithFormat:@"↳ %lu",(unsigned long)depth]; level.textAlignment=NSTextAlignmentRight;
             level.font=[UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];level.textColor=UIColor.secondaryLabelColor;
@@ -3980,7 +3989,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                         line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
                     }
-                    CGFloat center=large?RowPadding+body*.63:RowMinimum/2;
+                    CGFloat center=RowCenter(body);
                     if(childCreator){
                         childCreator.frame=CGRectMake(inset-24,center-RowMinimum/2,30,RowMinimum);
                         [controls addObject:childCreator];
@@ -4081,7 +4090,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(!activeRow && day && !outlineQuery){
         UIFont *font=ReadingFont();
         lit=NSMakeRange(lines.count,1);
-        UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(start-dotInset-4,y+MAX(22,8+font.lineHeight/2)-4,8,8)];dot.layer.cornerRadius=4;dot.backgroundColor=dotInk;
+        UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(start-dotInset-DotSize/2,y+RowCenter(font.pointSize)-DotSize/2,DotSize,DotSize)];dot.layer.cornerRadius=DotSize/2;dot.backgroundColor=dotInk;
         [paper addSubview:dot];[lines addObject:dot];field.gutter.hidden=YES;
         y+=[self layoutEditorAt:CGPointMake(start,y) width:width-start-18 completed:NO muted:NO places:0];
         field.accessibilityLabel=emptyDay?@"First bullet":@"New bullet";
@@ -4093,14 +4102,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             field.accessibilityHint=hint.text;
             hint.numberOfLines=0;
             CGRect frame=hint.frame;
-            CGFloat added=MAX(0,ceil([hint sizeThatFits:CGSizeMake(frame.size.width,CGFLOAT_MAX)].height)+16-frame.size.height);
+            CGFloat added=MAX(0,ceil([hint sizeThatFits:CGSizeMake(frame.size.width,CGFLOAT_MAX)].height)+2*RowPadding-frame.size.height);
             if(added){frame.size.height+=added;hint.frame=frame;y+=added;field.frame=CGRectMake(field.frame.origin.x,field.frame.origin.y,field.frame.size.width,frame.size.height);}
             [paper addSubview:hint];[lines addObject:hint];
         }
     }else if(!outlineQuery && !anchorKey && !local.locked && (!snapshotMode || anchor)){
         UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,RowMinimum);
-        [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12]] forState:UIControlStateNormal];
-        add.tintColor=TARGET_OS_MACCATALYST?dotInk:Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
+        [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:TARGET_OS_MACCATALYST?15:12]] forState:UIControlStateNormal];
+        add.tintColor=Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
         add.accessibilityIdentifier=@"outline-add";
         [add addAction:[UIAction actionWithHandler:^(UIAction *a){if(anchor)[owner insertAt:anchor place:place];else [owner addHere];}] forControlEvents:UIControlEventTouchUpInside];
         [paper addSubview:add];[lines addObject:add];y+=RowMinimum;
