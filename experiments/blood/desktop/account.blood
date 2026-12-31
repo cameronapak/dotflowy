@@ -1504,15 +1504,16 @@ priv fn account_styles(text: [u16]) -> Vec<u16> {
 // not necessarily the row above; a blank target must not inherit identity.
 priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32, saved: bool = false) -> Option<(str,u32)> {
     let target = book.wire.rows[prev]
-    if target.live+1 != at || target.occurrences != 1 || target.marker.task ||
+    if target.live >= at || target.occurrences != 1 || target.marker.task ||
        target.origin is .Some(_) { return .None }
     if saved {
         if !(target.marker.kind is .Unset || target.marker.kind is .Paragraph) { return .None }
     } else if target.marker.kind != book.wire.rows[book.tree.rows[at].id-ACCOUNT_FIRST].marker.kind { return .None }
     let rows = book.tree.rows
-    let left = rows[at-1]
+    let left = rows[target.live]
     let right = rows[at]
-    if left.text.is_empty() || left.folded || left.done || left.depth != right.depth { return .None }
+    if left.text.is_empty() || left.done || left.daily != 0 { return .None }
+    if !saved && (left.folded || left.depth != right.depth || target.live+1 != at) { return .None }
     let a = std.utf16.utf8_to_utf16(left.text)
     let b = std.utf16.utf8_to_utf16(right.text)
     if !attachments(a[..]).is_empty() || !attachments(b[..]).is_empty() { return .None }
@@ -1537,7 +1538,10 @@ priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32, saved: boo
     // Reuse the notebook's fence fusion and length checks for live edits.
     // Also reject a seam that changes the meaning of any retained unit
     // (e.g. accidentally completing a [[link]] or swallowing a URL).
-    let pair = outline.State { rows:rows[at-1..at+1].to_vec() }
+    // Only the text is joined. Keep depths and folded descendants on the
+    // live tree while the text planner handles the pair as two peers.
+    let pair = outline.State { rows:[left.clone(),right.clone()] }
+    pair.rows[1].depth = left.depth
     let seam = [0u32;4]
     if merge_row(mut pair,1,b[..],mut seam[..]) == 0 { return .None }
     let text = pair.rows[0].text
@@ -1577,7 +1581,7 @@ pub fn at_split_edge(h: u64, key: u32, offset: u32) -> bool {
 // Otherwise expose the Markdown marker first, as in Dotflowy's keymap.
 // Choose once: a refused marker edit must never fall through to a deletion.
 @export("blood_ios_erase_start")
-pub fn erase_start(h: u64, key: u32, mut pos: [u32]) -> u32 {
+pub fn erase_start(h: u64, key: u32, root: u32, previous: u32, mut pos: [u32]) -> u32 {
     if pos.len() != 4 || pos[0] != pos[1] { return 0 }
     let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     let doc = book.wire
@@ -1595,25 +1599,32 @@ pub fn erase_start(h: u64, key: u32, mut pos: [u32]) -> u32 {
         if !marker && !room && row.marker.kind is .Paragraph && !text.is_empty() && pos[0] == 0 && !split_edge(book,key,0) {
             defer std.hot.box_put(h,move book)
             let at = row.live
-            if !trash_plain(doc,prev) || doc.rows[prev].live+1 != at || !trash_opaque_safe(doc) { return 0 }
-            let blank = book.tree.rows[at-1].text.is_empty()
+            if at == 0 || !trash_opaque_safe(doc) { return 0 }
+            let blank = prev != WIRE_NULL && doc.rows[prev].live+1 == at && book.tree.rows[at-1].text.is_empty()
             let slot = if blank { prev } else { i }
+            if !trash_plain(doc,slot) { return 0 }
             let removed = doc.rows[slot]
             let leaf = book.tree.rows[removed.live]
             if removed.marker.task || removed.bookmark.stamp is .Some(_) || leaf.folded || leaf.done ||
                doc.stops[removed.live] != removed.live+1 || !(removed.marker.kind is .Unset || removed.marker.kind is .Paragraph) { return 0 }
-            let (_,target,plan) = trash_plan(book,(ACCOUNT_FIRST+slot).to_u32(),0,false,true)
+            let shown = account_index(doc,previous)
+            let visible = if shown < doc.rows.len() { doc.rows[shown].live } else { WIRE_NULL }
+            let (_,target,plan) = trash_plan(book,(ACCOUNT_FIRST+slot).to_u32(),root,false,true,visible)
             let .Some(remove) = plan else { return 0 }
+            if previous != 0 && shown != (if blank { slot } else { target }) { return 0 }
             let patches: Vec<Patch> = [move remove]
             let focus = Focus { id:key,a:0,b:0 }
             if !blank {
-                if target != prev { return 0 }
-                let .Some((value,seam)) = account_join(book,prev,at,0,true) else { return 0 }
+                // The delete plan already walks down the preceding expanded
+                // branch and stops at a fold, or picks the first child's parent.
+                if !trash_plain(doc,target) { return 0 }
+                let .Some((value,seam)) = account_join(book,target,at,0,true) else { return 0 }
                 if value.contains(row.id) { return 0 }
-                let append = capture(book.tree,at-1,at,1)
+                let above = doc.rows[target].live
+                let append = capture(book.tree,above,above+1,1)
                 append.saved[0].text = move value
                 patches.push(move append)
-                focus = Focus { id:(ACCOUNT_FIRST+prev).to_u32(),a:seam,b:seam }
+                focus = Focus { id:(ACCOUNT_FIRST+target).to_u32(),a:seam,b:seam }
             }
             if !account_step(mut book.wire,mut book.tree.rows,mut patches,false) { return 0 }
             remember(mut book,move patches,Focus { id:key,a:0,b:0 },focus,0,0)

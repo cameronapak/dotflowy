@@ -4319,7 +4319,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         // Restoring a staging book would lose the split seam and creation
         // provenance. Use the live history and a retryable full checkpoint.
         if(nesting)key=blood_ios_nest(bookHandle,activeRow,[self nestingRoot],op,true,pos,4);
-        else if(op==8)key=blood_ios_erase_start(bookHandle,activeRow,pos,4);
+        else if(op==8)key=blood_ios_erase_start(bookHandle,activeRow,rootKey,0,pos,4);
         else{
             NSString *identity=NSUUID.UUID.UUIDString.lowercaseString;
             NSData *uuid=[identity dataUsingEncoding:NSUTF8StringEncoding];

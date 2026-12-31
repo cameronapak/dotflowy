@@ -6231,7 +6231,14 @@ export function snapshotEditor(w, book, host) {
     } else if (deleting)
       id = projection
         ? w.blood_ios_backspace(book, row.id, ptr + 32768, 4)
-        : w.blood_ios_erase_start(book, row.id, ptr + 32768, 4);
+        : w.blood_ios_erase_start(
+            book,
+            row.id,
+            root?.id ?? 0,
+            visible[row.slot - 1]?.id ?? 0,
+            ptr + 32768,
+            4,
+          );
     else {
       uuid = crypto.randomUUID();
       createdAt = Date.now();

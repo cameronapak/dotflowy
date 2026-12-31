@@ -584,7 +584,7 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     let b = physical_key(h,"middle")
     let z = physical_key(h,"z")
     let p = [0u32,0,91,92]
-    assert a != 0 && b != 0 && z != 0 && erase_start(h,b,mut p[..]) == a && p[2] == 3 && p[3] == 3
+    assert a != 0 && b != 0 && z != 0 && erase_start(h,b,0,a,mut p[..]) == a && p[2] == 3 && p[3] == 3
     check_row(h,0,a,"🌙ABC")
     check_row(h,1,z,"D")
     assert edit(h,0,9,[],mut p[..]) == b && p[2] == 0 && p[3] == 0
@@ -601,12 +601,27 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     let child = last.replace("\"parentId\":null","\"parentId\":\"middle\"").replace("\"prevSiblingId\":\"middle\"","\"prevSiblingId\":null")
     let empty = json.replace("🌙A","").replace(last,child)
     let room = from_json(empty)
-    assert room != 0 && erase_start(room,b,mut p[..]) == b && p[2] == 0 && p[3] == 0
+    assert room != 0 && erase_start(room,b,0,a,mut p[..]) == b && p[2] == 0 && p[3] == 0
     check_row(room,0,b,"BC")
     check_row(room,1,z,"D",1)
     assert join_history(room,9) && edit(room,0,9,[],mut p[..]) == b && join_history(room,10)
     assert to_json(room,mut buf[..]).to_u64() == empty.len() && std.text.from_utf8_lossy(buf[..empty.len()]) == empty
     assert edit(room,0,10,[],mut p[..]) == b && drop_book(room)
+    let nested = child.replace("\"parentId\":\"middle\"","\"parentId\":\"a\"")
+    let expanded = json.replace(last,nested)
+    let collapsed = expanded.replace(left,left.replace("\"collapsed\":false","\"collapsed\":true"))
+    let first = json.replace(right,right.replace("\"parentId\":null","\"parentId\":\"a\"").replace("\"prevSiblingId\":\"a\"","\"prevSiblingId\":null")).replace(last,last.replace("middle","a"))
+    for outline in [expanded.clone(),collapsed,first.clone()] {
+        let book = from_json(outline)
+        let target = if outline == expanded { z } else { a }
+        assert book != 0 && erase_start(book,b,if outline == first { a } else { 0 },0,mut p[..]) == target
+        assert p[2] == (if target == z { 1 } else { 3 }) && p[2] == p[3]
+        check_row(book,0,a,if target == z { "🌙A" } else { "🌙ABC" })
+        check_row(book,1,z,if target == z { "DBC" } else { "D" },if outline == first { 0 } else { 1 })
+        assert edit(book,0,9,[],mut p[..]) == b && to_json(book,mut buf[..]).to_u64() == outline.len()
+        assert std.text.from_utf8_lossy(buf[..outline.len()]) == outline && edit(book,0,10,[],mut p[..]) == target
+        assert drop_book(book)
+    }
     let links = from_json(json.replace("D","https://example.com/a%20b"))
     p = [2u32,2,0,0]
     let fresh = account_return(links,b,7,"7506ab46-fb81-43ab-8378-d7287492eb8a",123,mut p[..])
@@ -615,18 +630,18 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     let reopened = restore(buf[..size])
     p = [0u32;4]
     for handle in [links,reopened] {
-        assert erase_start(handle,fresh,mut p[..]) == b && p[2] == 2
+        assert erase_start(handle,fresh,0,b,mut p[..]) == b && p[2] == 2
         check_row(handle,1,b,"BC[[a]]")
         assert drop_book(handle)
     }
     for input in [json.replace(left,left.replace(open,locked)),json.replace(right,right.replace(open,locked)),
                   json.replace("D","https://example.com/%6Diddle"),json.replace("BC","[[middle]]"),
-                  empty.replace(child,child.replace("\"parentId\":\"middle\"","\"parentId\":\"a\"")),
+                  expanded.replace(nested,nested.replace(open,locked)),first.replace(left,left.replace(open,locked)),
                   json.replace(last,last.replace(open,locked)),json.replace(last,child),json.replace("D","[[middle]]"),
                   json.replace(last,last.replace("\"mirrorOf\":null","\"mirrorOf\":\"middle\""))] {
         let guarded = from_json(input)
         p = [0u32,0,91,92]
-        assert guarded != 0 && erase_start(guarded,b,mut p[..]) == 0 && p == [0u32,0,91,92]
+        assert guarded != 0 && erase_start(guarded,b,0,0,mut p[..]) == 0 && p == [0u32,0,91,92]
         assert history(guarded) == 0 && to_json(guarded,mut buf[..]).to_u64() == input.len()
         assert std.text.from_utf8_lossy(buf[..input.len()]) == input && drop_book(guarded)
     }

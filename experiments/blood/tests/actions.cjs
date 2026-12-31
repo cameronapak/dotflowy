@@ -523,11 +523,53 @@ async function check(engine) {
           nodes.map((node) => node.closest(".line").dataset.id),
         );
       const before = await ids();
-      await fields.nth(1).evaluate((field) => {
-        field.focus();
-        getSelection().selectAllChildren(field);
-        getSelection().collapseToStart();
-      });
+      const startOf = (row) =>
+        row.evaluate((field) => {
+          field.focus();
+          getSelection().selectAllChildren(field);
+          getSelection().collapseToStart();
+        });
+      await fields.nth(1).press("Tab");
+      await saved();
+      await p.reload();
+      await expect(fields).toHaveText(three);
+      await startOf(fields.last());
+      for (let i = 0; i < 3; i++) await p.keyboard.press("Backspace");
+      await expect(fields).toHaveText([three[0], "Pack the cameraLeave early"]);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(three);
+      await press(button("Collapse"));
+      await expect(fields).toHaveText([three[0], three[2]]);
+      await open();
+      await choose("Pack the camera");
+      await expect(fields).toHaveText(three);
+      await startOf(fields.last());
+      await p.keyboard.press("Backspace");
+      await expect(fields).toHaveText([three[0], "Pack the cameraLeave early"]);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(three);
+      await press(button("Collapse"));
+      await expect(fields).toHaveText([three[0], three[2]]);
+      await startOf(fields.last());
+      await p.keyboard.press("Backspace");
+      await expect(fields).toHaveText(["Saturday plansLeave early"]);
+      await press(button("Undo"));
+      await press(button("Expand"));
+      await expect(fields).toHaveText(three);
+      await startOf(fields.nth(1));
+      for (let i = 0; i < 3; i++) await p.keyboard.press("Backspace");
+      await expect(fields).toHaveText([
+        "Saturday plansPack the camera",
+        three[2],
+      ]);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(three);
+      await press(button("Undo"));
+      await press(button("Undo"));
+      await fields.nth(1).press("Shift+Tab");
+      await saved();
+      await p.reload();
+      await startOf(fields.nth(1));
       for (const middle of ["-Pack the camera", "Pack the camera"]) {
         await p.keyboard.press("Backspace");
         await expect(fields.nth(1)).toHaveText(middle);

@@ -148,7 +148,7 @@ priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64, 
 }
 
 // The second result is a physical slot: focus on success, blocker otherwise.
-priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool, joining: bool = false) -> (u32,u64,Option<Patch>) {
+priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool, joining: bool = false, visible: u64 = WIRE_NULL) -> (u32,u64,Option<Patch>) {
     let doc = book.wire
     let rows = book.tree.rows
     let slot = account_index(doc,key)
@@ -193,13 +193,16 @@ priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool, joining: 
         // Exact recovery checks the sibling itself, not its last visible child.
         if grouped && !trash_neighbor(doc,prior) { return trash_block(doc,prior) }
         let i = doc.rows[prior].live
-        while i+1 < at && !rows[i].folded && doc.stops[i] > i+1 {
+        while i+1 < at && doc.stops[i] > i+1 {
+            // Find can temporarily reveal a folded branch. Only descend
+            // through a fold when the displayed predecessor is inside it.
+            if rows[i].folded && !(i < visible && visible < doc.stops[i]) { break }
             let child = i+1
             while doc.stops[child] < doc.stops[i] { child = doc.stops[child] }
             i = child
         }
         target = rows[i].id-ACCOUNT_FIRST
-    } else if target == zoom && follower != WIRE_NULL { target = follower }
+    } else if target == zoom && follower != WIRE_NULL && (!joining || target == WIRE_NULL) { target = follower }
     // A surviving row can receive read-only focus.
     if target >= doc.rows.len() || (!single_mirror && !trash_neighbor(doc,target)) { return trash_block(doc,target) }
     let (status,blocked) = trash_screen(doc,rows,at,stop,joining)
