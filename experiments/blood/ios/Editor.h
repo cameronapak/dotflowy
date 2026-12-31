@@ -2220,18 +2220,18 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         return refuse([hint stringByAppendingString:@" Nothing pasted."],nil);
     }
     [self clearReceipt];[self saveOutline];
-    [self loadPaste:focus anchor:row selection:NSMakeRange(pos[2],0)];
+    [self loadPaste:focus selection:NSMakeRange(pos[2],0)];
     [field becomeFirstResponder];[self revealCaret];
     return YES;
 }
-- (void)loadPaste:(uint32_t)tail anchor:(uint32_t)anchor selection:(NSRange)selection {
+- (void)loadPaste:(uint32_t)tail selection:(NSRange)selection {
     // Paste allocates consecutive physical keys ending at the tail, even
     // when the original children separate the inserts in display order.
-    NSUInteger previousCount=rowIndex.length/16;
+    uint32_t added=0,anchor=blood_ios_applied_paste(bookHandle,&added,1);
+    if(!anchor){[self loadRow:tail selection:selection];return;}
     [self indexRowsKeeping:anchor];
-    NSUInteger added=rowIndex.length/16-previousCount;
     [self leaveZoomIfOutside:tail];
-    if(!added || [visibleKeys containsObject:@(tail)]){
+    if([visibleKeys containsObject:@(tail)]){
         [self loadRow:tail selection:selection];return;
     }
     uint32_t last=0;
@@ -4292,7 +4292,6 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if([self pendingDayText])return;
     BOOL weekChange=(op==9 || op==10) && (blood_ios_week_history(bookHandle)&(1<<(op-9)));
     BOOL restoringMove=op==10 && snapshotMode && blood_ios_redoes_move(bookHandle);
-    uint32_t pasteAnchor=op==10 && snapshotMode?blood_ios_redo_paste_anchor(bookHandle):0;
     BOOL localHistory=snapshotMode&&!labCopy&&(op==9||op==10)&&!blood_ios_join_history(bookHandle,op);
     uint32_t removedBefore=localHistory?blood_ios_trash_count(bookHandle):0;
     uint32_t routeDay=emptyDay?:((op==9||op==10) && rootKey && !(disabledPlugins&DailyOff)?blood_ios_day_key(bookHandle,rootKey):0);
@@ -4450,7 +4449,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
     }
     NSUInteger previousCount=rowIndex.length/16;
-    if(pasteAnchor)[self loadPaste:key anchor:pasteAnchor selection:selection];
+    if(op==10 && snapshotMode)[self loadPaste:key selection:selection];
     else [self loadRow:key selection:selection];
     if(op==1||op==7||op==12) [field becomeFirstResponder];
     [self revealCaret];

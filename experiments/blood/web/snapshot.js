@@ -6403,7 +6403,7 @@ export function snapshotEditor(w, book, host) {
     storage.save();
     const uuid = indexInserted();
     const paste = uuid.size
-      ? { pasteAnchor: row.id, size: uuid.size, uuid, prior }
+      ? { pasteAnchor: row.id, tail: key, size: uuid.size, uuid, prior }
       : null;
     remember(paste ?? { id: key, source: key, direction: prior.direction });
     calendarView?.edited(row.uuid, read(byId.get(row.id)).text);
@@ -6658,7 +6658,10 @@ export function snapshotEditor(w, book, host) {
       }
       // Backspace and creation can alternate on the very same transport
       // slot. Keep focus hints with their history step, not with that key.
-      const match = next?.size === (count - previous) * (action === 9 ? -1 : 1);
+      // Send to Today can attach its calendar rows to the preceding paste.
+      const match = next?.pasteAnchor
+        ? key === (action === 9 ? next.pasteAnchor : next.tail)
+        : next?.size === (count - previous) * (action === 9 ? -1 : 1);
       if (match) to.push(from.pop());
       if (action === 9 && match && next.restore) watchTrashSave("Undo");
       const resume =

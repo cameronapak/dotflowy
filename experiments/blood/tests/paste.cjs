@@ -292,23 +292,35 @@ async function run(engine) {
     await go("Collapse");
     await select(first, 11, 8);
     await paste("Alpha\n  Beta");
-    for (const action of ["paste", "redo"]) {
+    for (const action of ["paste", "redo", "after Today"]) {
       if (action === "redo") {
         await go("Zoom in: Later");
         await expect(warning).toBeHidden();
         await go("Redo");
       }
-      assert.deepEqual(await rows(), [
+      if (action === "after Today") await go("Redo");
+      const visible = await rows();
+      assert.deepEqual(visible.slice(0, 2), [
         [0, "🌙 keep Alpha"],
         [0, "Later"],
       ]);
       await caret("🌙 keep Alpha", 13);
       await expect(warning).toBeVisible();
       await expect(warning).toContainText(/hidden in this view/i);
+      if (action === "redo") {
+        await select(fields.nth(1), 2);
+        await more("Send to Today");
+        await expect(p.locator("#snapshotMoved")).toBeVisible();
+        await go("Undo");
+        await expect(fields.nth(1)).toHaveText("Later");
+      }
       await go("Undo");
       await caret(original, 11, 8);
     }
     await paste("Alpha\n  Beta\nGamma");
+    await go("Undo");
+    await go("Zoom in: Later");
+    await go("Redo");
     assert.deepEqual(await rows(), [
       [0, "🌙 keep Alpha"],
       [0, "Gamma tail"],

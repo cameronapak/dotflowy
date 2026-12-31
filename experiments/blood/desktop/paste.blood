@@ -51,18 +51,20 @@ priv fn paste_marker(line: MdNode) -> WireMarker {
     WireMarker { kind, task:line.task }
 }
 
-// Redo may run after focus moved. Only a Markdown paste has a text anchor
-// followed by new non-mirror rows. The host resolves visibility in this view.
-@export("blood_ios_redo_paste_anchor")
-pub fn redo_paste_anchor(h: u64) -> u32 {
+// A subsequent Send to Today can append calendar setup to this step.
+// Only the non-mirror paste patches belong to the caret's destination range.
+@export("blood_ios_applied_paste")
+pub fn applied_paste(h: u64, mut added: [u32]) -> u32 {
+    if added.len() != 1 { return 0 }
+    added[0] = 0
     let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     defer std.hot.box_put(h,move book)
-    if book.cursor >= book.steps.len() { return 0 }
-    let step = book.steps[book.cursor]
+    if book.cursor == 0 { return 0 }
+    let step = book.steps[book.cursor-1]
     for patch in step.patches {
-        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { return step.before.id }
+        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { added[0] += patch.pasted.len().to_u32() }
     }
-    0
+    if added[0] != 0 { step.before.id } else { 0 }
 }
 
 // flags: bit 0 is a zoomed title, bit 1 is Paste without formatting.
