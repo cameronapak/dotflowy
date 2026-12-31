@@ -78,11 +78,11 @@ export function inlineAttachments({ storage, tree }) {
   }
 
   function describe(el) {
-    const { label, editable } = refs.get(el);
+    const { label, editable, ref } = refs.get(el);
     const missing = el.dataset.unavailable;
     const repair =
       missing &&
-      el.dataset.picture &&
+      ref &&
       editable &&
       !storage.stale &&
       !storage.readonly &&
@@ -95,7 +95,7 @@ export function inlineAttachments({ storage, tree }) {
         ? label
         : repair
           ? `${missing} · Replace…`
-          : el.dataset.picture
+          : ref
             ? missing
             : `${missing} · ${label}`;
   }

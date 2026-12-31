@@ -335,6 +335,25 @@
       font-size: 14px;
       margin: 6px 0;
     }
+    #plugin.file footer {
+      margin: 10px 0 4px;
+    }
+    @media (max-width: 520px) {
+      #plugin.file {
+        width: calc(100vw - 24px);
+        padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+      }
+    }
+    #plugin.file footer .primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: 600;
+      border-radius: 24px;
+    }
+    #plugin.file footer .primary:enabled:hover {
+      background: var(--primary-hover);
+      color: var(--primary-foreground);
+    }
     @media (pointer: coarse) {
       .atom[data-kind="1"][role="button"]:after {
         padding-block: 12px;
@@ -833,7 +852,7 @@
     <details>
       <summary>Markdown source</summary>
       <pre id="source"></pre>
-      Blood 0.0.27 · Browser preview. Reload to reset.
+      Blood 0.0.28 · Browser preview. Reload to reset.
     </details>
   </main>
   <div role="status" id="status"></div>
@@ -867,7 +886,7 @@
   <script type="module">
     import { installModes, outlineModes, resizeReading } from "./modes.js";
     import { disabledPlugins, startOnToday } from "./preferences.js";
-    import { downloadAction } from "./attachments.js";
+    import { downloadAction, filePicker } from "./attachments.js";
     import { pickHighlight } from "./highlight.js";
     const $ = (s) => document.querySelector(s),
       note = $("#note"),
@@ -965,7 +984,7 @@
       }
       if (options.has("local")) {
         $("details").lastChild.textContent =
-          "Blood 0.0.27 · Saved on this device only. Undo history resets on reload.";
+          "Blood 0.0.28 · Saved on this device only. Undo history resets on reload.";
         const strip = document.createElement("div");
         strip.id = "localStrip";
         status.before(strip);
@@ -3273,6 +3292,14 @@
         top = (v?.offsetTop || 0) + 10,
         bottom = top + (v?.height || innerHeight) - 20;
       panel.style.maxHeight = bottom - top + "px";
+      if (
+        panel.classList.contains("file") &&
+        matchMedia("(max-width: 520px)").matches
+      ) {
+        panel.style.left = "12px";
+        panel.style.top = bottom - panel.offsetHeight + "px";
+        return;
+      }
       const h = panel.offsetHeight,
         x = rect.left + (rect.width - panel.offsetWidth) / 2;
       panel.style.left =
@@ -3286,6 +3313,7 @@
     visualViewport?.addEventListener("scroll", place);
     $("main").addEventListener("scroll", place);
     function dismiss() {
+      if (panel.getAttribute("closedby") === "none") return;
       anchor.classList.remove("anchored");
       panel.close();
       panel.replaceChildren();
@@ -3379,7 +3407,15 @@
             )
           : null;
     }
-    function openFile(el, original, apply, shared = false) {
+    function openFile(
+      el,
+      original,
+      apply,
+      shared = false,
+      current,
+      build,
+      previews,
+    ) {
       if ($("dialog[open]") || !el.isConnected) return;
       const start = Number(el.dataset.start),
         end = start + el.textContent.length;
@@ -3404,6 +3440,11 @@
           : bytes < 1e6
             ? `${Math.round(bytes / 1000)} KB`
             : `${Math.round(bytes / 1e5) / 10} MB`;
+      const valid = () =>
+        el.isConnected &&
+        el.textContent === view.value &&
+        Number(el.dataset.start) === start &&
+        (!current || current());
       el.focus({ preventScroll: true });
       anchor = el;
       anchor.classList.add("anchored");
@@ -3413,7 +3454,7 @@
         heading = add(head, "strong", filename);
       heading.id = "pluginTitle";
       heading.dir = "auto";
-      button(head, "×", dismiss, "Close");
+      const close = button(head, "×", dismiss, "Close");
       const content = add(panel, "div");
       const problem = add(panel, "div");
       problem.role = "alert";
@@ -3429,15 +3470,18 @@
         img.onload = place;
         img.src = "map.png";
       }
-      if (storage?.textOnly && storage.readFile)
-        downloadAction(
-          { add, button, storage },
-          content,
-          view.value,
-          size,
-          place,
-        );
-      else
+      const edit = !!apply && !storage?.readonly && !storage?.stale;
+      const check =
+        storage?.textOnly && storage.readFile
+          ? downloadAction(
+              { add, button, storage },
+              content,
+              view.value,
+              size,
+              place,
+            )
+          : null;
+      if (!check)
         add(
           content,
           "small",
@@ -3446,19 +3490,63 @@
               ? "Sample illustration, not the PDF"
               : "Download unavailable. Only the file reference is saved."),
         );
-      if (!apply || storage?.readonly) add(content, "small", "Read-only");
+      let actions;
+      if (!edit) add(content, "small", "Read-only");
       else {
-        if (extension && base !== undefined) button(content, "Rename", rename);
-        else add(content, "small", "Rename unavailable for this file.");
-        const remove = button(content, "Remove from note", () =>
+        actions = add(content, "div");
+        if (extension && base !== undefined) button(actions, "Rename", rename);
+        else add(actions, "small", "Rename unavailable for this file.");
+        const remove = button(actions, "Remove from note", () =>
           submit(remove),
         );
         remove.className = "remove";
       }
       panel.showModal();
       place();
+      check?.then((ref) => {
+        if (
+          !actions?.isConnected ||
+          actions.querySelector("button:disabled") ||
+          !panel.open ||
+          !ref ||
+          !build ||
+          !storage?.storeFile ||
+          !storage?.checkRevision ||
+          storage.edits !== revision ||
+          !valid()
+        )
+          return;
+        content.querySelector('[role="status"]').textContent =
+          `${size} · This file is missing. Choose a document up to 10 MB. It stays in this browser copy only.`;
+        const footer = add(panel, "footer");
+        panel.append(actions);
+        filePicker(
+          { add, button, storage, intent, previews },
+          {
+            dialog: panel,
+            details: content,
+            footer,
+            problem,
+            cancel: close,
+            dismiss,
+            place,
+          },
+          {
+            original,
+            build,
+            current: valid,
+            apply,
+            revision,
+            replace: { start, end, ref, actions, kind: "file" },
+          },
+        );
+        place();
+      });
       function rename() {
         if (!panel.open || !content.isConnected) return;
+        panel.querySelector("footer")?.remove();
+        actions.remove();
+        panel.querySelector('input[type="file"]')?.remove();
         heading.textContent = "Rename file";
         content.replaceChildren();
         problem.textContent = "";
@@ -3481,10 +3569,10 @@
           "fileExtension fileProblem fileScope",
         );
         add(row, "span", extension).id = "fileExtension";
-        const actions = add(content, "div");
-        actions.className = "actions";
-        button(actions, "Cancel", dismiss, "Cancel rename");
-        const save = button(actions, "Save name", () => submit(save, input));
+        const controls = add(content, "div");
+        controls.className = "actions";
+        button(controls, "Cancel", dismiss, "Cancel rename");
+        const save = button(controls, "Save name", () => submit(save, input));
         save.className = "primary";
         input.oninput = () => {
           input.removeAttribute("aria-invalid");
@@ -3549,7 +3637,9 @@
         button.disabled = true;
         if (input) input.readOnly = true;
         else
-          for (const action of content.querySelectorAll("button"))
+          for (const action of panel.querySelectorAll(
+            "button:not(header button)",
+          ))
             action.disabled = true;
         const outcome = input ? "File not renamed." : "File not removed.";
         try {

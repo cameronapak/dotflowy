@@ -154,7 +154,7 @@ async function check(engine) {
       }, markdown);
     else {
       await p.evaluate((text) => navigator.clipboard.writeText(text), markdown);
-      await p.keyboard.press("Control+v");
+      await p.keyboard.press("ControlOrMeta+v");
     }
     await read(markdown);
     await off(0);

@@ -4685,6 +4685,170 @@ async function check(engine) {
       );
       return;
     }
+    if (process.argv.includes("--files")) {
+      const ready = () =>
+        expect(p.locator("#localState")).toHaveAttribute("data-state", "saved");
+      await ready();
+      const row = editor("Dust cover");
+      const id = await row.evaluate((el) => el.closest(".line").dataset.id);
+      const field = p
+        .locator(`#tree .line[data-id="${id}"] .rowText`)
+        .getByRole("textbox");
+      const atom = p.locator(
+        `#tree .line[data-id="${id}"] .atom[data-kind="1"]`,
+      );
+      const missing =
+        '[Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf "42")';
+      const twice = `${missing} and ${missing}`;
+      await row.fill(twice);
+      await ready();
+      await expect(atom).toHaveCount(2);
+      await expect(atom.first()).toHaveAttribute(
+        "data-unavailable",
+        "File unavailable · Map.pdf",
+      );
+      await expect(atom.first()).toHaveAttribute("data-repair", "Replace…");
+      await expect(atom.first()).toHaveAccessibleName(
+        "File unavailable · Map.pdf · Replace…",
+      );
+      await shot("file-missing");
+      await press(atom.first());
+      const sheet = dialog("Map.pdf");
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("status")).toHaveText(
+        "42 B · This file is missing. Choose a document up to 10 MB. It stays in this browser copy only.",
+      );
+      const choose = button("Replace file…", sheet);
+      await expect(choose).toBeVisible();
+      await expect(button("Rename", sheet)).toBeVisible();
+      await expect(button("Remove from note", sheet)).toBeVisible();
+      await expect(button("Close", sheet)).toBeVisible();
+      await shot("file-missing-panel");
+      if (process.argv.includes("--capture")) {
+        await p.emulateMedia({ colorScheme: "dark" });
+        await expect(p.locator("html")).toHaveClass(/dark/);
+        await shot("file-dark");
+        await p.emulateMedia({ colorScheme: "light" });
+      }
+      await press(button("Rename", sheet));
+      await expect(dialog("Rename file").getByRole("textbox")).toHaveValue(
+        "Map",
+      );
+      await expect(button("Replace file…")).toHaveCount(0);
+      await press(button("Cancel rename"));
+      await press(atom.first());
+      const pick = async () => {
+        const pending = p.waitForEvent("filechooser");
+        await press(choose);
+        return pending;
+      };
+      await (
+        await pick()
+      ).setFiles({
+        name: "photo.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("not an image"),
+      });
+      await expect(sheet.getByRole("alert")).toHaveText(
+        "File not replaced. Choose a document, not an image.",
+      );
+      await expect(atom.first()).toHaveText(missing);
+      await expect(sheet).toBeVisible();
+      await (
+        await pick()
+      ).setFiles({
+        name: "installer.exe",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from("not a document"),
+      });
+      await expect(sheet.getByRole("alert")).toHaveText(
+        "File not replaced. Unsupported file type. Choose a document.",
+      );
+      await expect(atom.first()).toHaveText(missing);
+      const notes = {
+        name: "Route notes.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Trail notes\n"),
+      };
+      await (await pick()).setFiles(notes);
+      await expect(sheet).toHaveCount(0);
+      await ready();
+      const replaced = await field.textContent();
+      expect(replaced).toMatch(
+        /^\[Route notes\.txt\]\(files\/[a-f0-9-]{36}\.txt "12"\) and \[Map\.pdf\]\(files\/12345678-1234-1234-1234-123456789012\.pdf "42"\)$/,
+      );
+      await expect(atom).toHaveCount(2);
+      expect(await atom.first().getAttribute("data-unavailable")).toBeNull();
+      await expect(atom.first()).toHaveAccessibleName(
+        "File actions for Route notes.txt",
+      );
+      await expect(atom.nth(1)).toHaveText(missing);
+      await expect(atom.first()).toBeFocused();
+      await expect(p.locator("#plugin")).not.toHaveClass(/file/);
+      await shot("file-replaced");
+      await p.keyboard.press("Control+z");
+      await ready();
+      await expect(field).toHaveText(twice);
+      await expect(atom).toHaveCount(2);
+      await expect(atom.first()).toHaveAttribute(
+        "data-unavailable",
+        "File unavailable · Map.pdf",
+      );
+      await expect(atom.first()).toHaveAttribute("data-repair", "Replace…");
+      await shot("file-undo");
+      await p.keyboard.press("Control+Shift+z");
+      await ready();
+      await expect(field).toHaveText(replaced);
+      await p.reload();
+      await ready();
+      await expect(field).toHaveText(replaced);
+      const stored = p
+        .locator(`#tree .line[data-id="${id}"] .atom[data-kind="1"]`)
+        .first();
+      await expect(stored).toHaveAccessibleName(
+        "File actions for Route notes.txt",
+      );
+      await press(stored);
+      const saved = dialog("Route notes.txt");
+      await expect(saved.getByRole("status")).toHaveText(
+        "12 B · Saved in this browser. Only a .dfpack backup includes files.",
+      );
+      await expect(button("Download", saved)).toBeVisible();
+      await expect(button("Replace file…", saved)).toHaveCount(0);
+      await press(button("Close", saved));
+      await press(atom.nth(1));
+      const chooser = await pick();
+      const peer = await context.newPage();
+      await peer.goto(url);
+      await peer
+        .getByRole("textbox")
+        .filter({ hasText: "Red torch" })
+        .fill("Blue torch");
+      await expect(peer.locator("#localState")).toHaveAttribute(
+        "data-state",
+        "saved",
+      );
+      await peer.close();
+      await p.bringToFront();
+      await chooser.setFiles(notes);
+      await expect(sheet.getByRole("alert")).toContainText(
+        "File not replaced. This copy is no longer current.",
+      );
+      await expect(choose).toBeHidden();
+      await shot("file-conflict");
+      await press(button("Back up this tab…", sheet));
+      await expect(dialog("Back up outline")).toBeVisible();
+      await p.reload();
+      await ready();
+      await expect(editor("Blue torch")).toBeVisible();
+      await expect(field).toHaveText(replaced);
+      expect(errors).toEqual([]);
+      console.log(
+        name,
+        "missing document picker, file validation, occurrence scope, Undo/Redo and reload passed",
+      );
+      return;
+    }
     await open();
     await expect(button("Actions", find)).toBeInViewport();
     await shot("discover");

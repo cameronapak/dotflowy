@@ -52,6 +52,7 @@ bunx playwright install chromium webkit
 node experiments/blood/tests/slash.cjs
 node experiments/blood/tests/daily.cjs
 node experiments/blood/tests/actions.cjs --range
+node experiments/blood/tests/actions.cjs --files
 ```
 
 The browser suites use local files in isolated profiles. They don't need the static server. They exercise keyboard editing, mirror protection, Daily routing, failed saves and selection across nested rows. For a different selection case, replace `--range` with `--trash`, `--groups`, `--locks` or `--steps`.

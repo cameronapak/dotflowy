@@ -677,17 +677,17 @@ main > header:has(#modes) {
 #focusBand:not([hidden], [data-focus-phase="reflect"]) {
   --foreground: var(--primary-foreground);
   --detail: var(--foreground);
-  --hover: color-mix(in srgb,var(--foreground) 15%,transparent);
-  --control-border: color-mix(in srgb,var(--foreground) 52%,transparent);
-  --primary-hover: color-mix(in srgb,var(--foreground) 85%,var(--primary));
-  --wash: color-mix(in srgb,var(--foreground) 9%,transparent);
+  --hover: color-mix(in srgb, var(--foreground) 15%, transparent);
+  --control-border: color-mix(in srgb, var(--foreground) 52%, transparent);
+  --primary-hover: color-mix(in srgb, var(--foreground) 85%, var(--primary));
+  --wash: color-mix(in srgb, var(--foreground) 9%, transparent);
   background: linear-gradient(var(--wash), var(--wash)) left / var(--focus-left)
     100% no-repeat var(--primary);
 }
 #focusBand:is([data-focus-phase="break"], [data-focus-phase="ready"]):not(
     [hidden]
   ) {
-  --wash: color-mix(in srgb,var(--foreground) 5%,transparent);
+  --wash: color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   #focusBand:is([data-focus-phase="focus"], [data-focus-phase="break"]):not(
@@ -3376,6 +3376,16 @@ html:not(.scribble) .snapshot #tree .atom[data-repair][role="button"] {
   padding: 6px 12px;
   column-gap: 8px;
 }
+html:not(.scribble) .snapshot #tree .atom[data-repair][data-kind="1"] {
+  background: color-mix(in srgb, var(--warning) 10%, var(--background));
+  min-height: 44px;
+}
+html:not(.scribble)
+  .snapshot
+  #tree
+  .atom[data-repair][data-kind="1"][role="button"]:before {
+  color: var(--warning);
+}
 html:not(.scribble) .snapshot #tree .atom[data-repair][role="button"]:before {
   content: attr(data-unavailable);
   flex: 1 1 132px;
@@ -4422,7 +4432,7 @@ html:not(.scribble)
    its own row above the controls and still last in keyboard order. */
 .snapshot #selectBullets footer[data-compact] {
   order: 1;
-  --more: clamp(56px,18%,68px);
+  --more: clamp(56px, 18%, 68px);
   grid-template-columns: 1fr 1.4fr 1.15fr var(--more);
   gap: 4px;
   padding-top: 4px;

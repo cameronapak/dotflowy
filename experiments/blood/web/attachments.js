@@ -13,7 +13,8 @@ const raster = {
   webp: "image/webp",
 };
 const imageAccept = Object.values(raster).join(",");
-const accept = [imageAccept, ...extensions.map((ext) => "." + ext)].join(",");
+const documentAccept = extensions.map((ext) => "." + ext).join(",");
+const accept = [imageAccept, documentAccept].join(",");
 const keyPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.([a-z0-9]+)$/;
 const limit = 10_000_000;
 
@@ -134,9 +135,13 @@ export function attach(host, original, build, current, apply, buildImage) {
 
 // Reuse the checked, whole-tab backup preview. Wait for the old sheet's
 // cleanup so the two dialogs never share #transfer or steal focus.
-function offerBackup(host, { dialog, footer, cancel }) {
+function offerBackup(
+  host,
+  { dialog, footer, cancel, dismiss = () => dialog.close() },
+) {
   if (!host.storage.outlineFile) return;
-  footer.replaceChildren(cancel);
+  if (footer.contains(cancel)) footer.replaceChildren(cancel);
+  else footer.replaceChildren();
   const backup = host.button(footer, "Back up this tab…", () => {
     dialog.addEventListener(
       "close",
@@ -146,41 +151,59 @@ function offerBackup(host, { dialog, footer, cancel }) {
           .dispatchEvent(new Event("localbackup")),
       { once: true },
     );
-    dialog.close();
+    dismiss();
   });
   backup.className = "primary";
   backup.ariaHasPopup = "dialog";
   cancel.focus({ preventScroll: true });
 }
 
-function filePicker(
+export function filePicker(
   host,
   panel,
   { original, build, current, apply, buildImage, revision, replace },
 ) {
   const { storage, add, button } = host,
-    { dialog, footer, problem, cancel } = panel;
-  const label = replace ? "Choose image…" : "Choose file";
+    { dialog, footer, problem, cancel, dismiss = () => dialog.close() } = panel,
+    kind = replace?.kind;
+  const label = replace
+    ? kind === "file"
+      ? "Replace file…"
+      : "Choose image…"
+    : "Choose file";
   const input = add(dialog, "input");
   Object.assign(input, {
     type: "file",
-    accept: replace ? imageAccept : accept,
+    accept: replace ? (kind === "file" ? documentAccept : imageAccept) : accept,
     hidden: true,
   });
   const choose = button(footer, label, () => input.click());
   choose.className = "primary";
   const changed =
-    "The note changed or is read-only. Back up this tab before reloading.";
-  const ready = () => dialog.open && storage.edits === revision && current();
-  input.oncancel = () => dialog.close();
+    kind === "file"
+      ? "This copy is no longer current. Back up this tab, then reload the page."
+      : "The note changed or is read-only. Back up this tab before reloading.";
+  const ready = () =>
+    dialog.open && input.isConnected && storage.edits === revision && current();
+  const previousCancel = dialog.oncancel,
+    previousClosedby = dialog.getAttribute("closedby");
+  const restoreDialog = () => {
+    dialog.oncancel = previousCancel ?? null;
+    if (previousClosedby === null) dialog.removeAttribute("closedby");
+    else dialog.setAttribute("closedby", previousClosedby);
+  };
+  input.oncancel = () => {
+    if (input.isConnected) dismiss();
+  };
   input.onchange = async () => {
+    if (!input.isConnected) return;
     const file = input.files[0];
     input.value = "";
-    if (!file) return dialog.close();
+    if (!file) return dismiss();
     if (replace) {
       // Removal must not race the pending replacement.
       replace.actions.replaceChildren();
-      cancel.textContent = cancel.ariaLabel = "Cancel";
+      if (kind === "image") cancel.textContent = cancel.ariaLabel = "Cancel";
     }
     choose.disabled = true;
     problem.textContent = "";
@@ -189,9 +212,13 @@ function filePicker(
       const suffix = /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase();
       const ext = suffix === "jpeg" ? "jpg" : suffix,
         image = Object.hasOwn(raster, ext);
-      if (replace && !image)
-        throw Error("Choose a PNG, JPEG, GIF or WebP image.");
-      if (!image && !extensions.includes(ext))
+      if (kind === "file") {
+        if (image) throw Error("Choose a document, not an image.");
+        if (!extensions.includes(ext))
+          throw Error("Unsupported file type. Choose a document.");
+      } else if (replace) {
+        if (!image) throw Error("Choose a PNG, JPEG, GIF or WebP image.");
+      } else if (!image && !extensions.includes(ext))
         throw Error(
           "Unsupported file type. Choose a document, PNG, JPEG, GIF or WebP.",
         );
@@ -210,7 +237,7 @@ function filePicker(
       if (!ready()) throw Error(changed);
       const key = crypto.randomUUID() + "." + ext;
       const frame = image && document.createElement("canvas");
-      // Attach appends. Only a validated image action can replace an existing run.
+      // Attach appends. Only a validated image or file action can replace a run.
       const { start, end } = replace || {
         start: original.length,
         end: original.length,
@@ -244,6 +271,16 @@ function filePicker(
         const ref = reference(token);
         if (ref?.key !== key || ref.size !== file.size)
           throw Error("Could not create a file reference. Try another name.");
+        if (kind === "file") {
+          const change = host.intent(start, end, 15, token, original);
+          if (
+            change?.action !== 15 ||
+            change.at !== start ||
+            change.len !== end - start ||
+            change.value !== token
+          )
+            throw Error("Could not replace this file.");
+        }
       }
       const next = original.slice(0, start) + token + original.slice(end);
       if (next.length > 16384)
@@ -269,30 +306,37 @@ function filePicker(
       if (ready()) host.previews?.remember(key, frame || bytes.byteLength);
       const target = ready() && apply(next, start + token.length);
       if (!target) throw Error(changed);
-      dialog.close();
+      restoreDialog();
+      dismiss();
       target.focus();
     } catch (error) {
+      if (!input.isConnected) return;
+      restoreDialog();
       if (!dialog.open) return;
-      dialog.setAttribute("closedby", "any");
-      dialog.oncancel = null;
       cancel.disabled = false;
       choose.hidden = !ready() || error.message === changed;
       choose.disabled = false;
       choose.textContent = label;
       problem.textContent =
-        (replace ? "Image not replaced. " : "Nothing attached. ") +
+        (replace
+          ? kind === "file"
+            ? "File not replaced. "
+            : "Image not replaced. "
+          : "Nothing attached. ") +
         (error instanceof DOMException
           ? "Check the file and available browser storage."
           : error.message);
       if (choose.hidden) {
         panel.details.replaceChildren();
+        if (kind === "file") panel.details.before(problem);
         add(
           panel.details,
-          "p",
+          kind === "file" ? "small" : "p",
           "A backup includes the outline in this tab, not the file you just chose.",
         );
         offerBackup(host, panel);
       }
+      panel.place?.();
       problem.scrollIntoView({ block: "nearest" });
     }
   };
@@ -334,8 +378,11 @@ export async function downloadAction(host, content, token, size, place) {
       info.textContent = `${size} · Download unavailable. This copy contains only the file name.`;
   } catch {
     info.textContent = "Download unavailable. Could not read browser storage.";
+    if (info.isConnected) place();
+    return;
   }
   if (info.isConnected) place();
+  return download.hidden && ref;
 }
 
 export async function openImage(
@@ -439,7 +486,7 @@ export async function openImage(
       apply,
       buildImage,
       revision,
-      replace: { start, end, ref, actions },
+      replace: { start, end, ref, actions, kind: "image" },
     });
   }
 

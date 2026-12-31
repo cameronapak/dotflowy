@@ -5317,7 +5317,15 @@ export function snapshotEditor(w, book, host) {
     }
     if (file.dataset.kind === "0")
       return openImage(host, file, original, apply, current, imageToken);
-    host.openFile(file, original, apply, shared);
+    host.openFile(
+      file,
+      original,
+      apply,
+      shared,
+      current,
+      w.blood_ios_file ? fileToken : undefined,
+      host.previews,
+    );
   }
   function preview(body, row, text, restore) {
     const inline = body.querySelector('[contenteditable="plaintext-only"]');
@@ -5424,7 +5432,12 @@ export function snapshotEditor(w, book, host) {
           host.fileTrigger(file);
           if (!field) {
             if (file.dataset.kind === "0") pictures.push(file);
-            else host.previews.prepare(file);
+            else
+              host.previews.prepare(
+                file,
+                undefined,
+                !!inline && localOutline(),
+              );
           }
           // Runs restart at zero after each mention or date. Intents always
           // address the complete original note in UTF-16 units.
