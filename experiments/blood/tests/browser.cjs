@@ -2717,8 +2717,23 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           await expect(box(4)).toHaveValue(right);
           await expect(box(5)).toHaveValue(weather);
           await saved();
+          await box(4).press("Backspace");
+          await expect(box(3)).toHaveValue(draft);
+          await expect(box(4)).toHaveValue(weather);
+          await expect(box(3)).toBeFocused();
+          assert.equal(
+            await box(3).evaluate((el) => el.selectionStart),
+            left.length,
+          );
+          await saved();
+          await press("Redo");
+          await expect(box(4)).toHaveValue(right);
+          await saved();
           await box(4).fill(rest);
           await saved();
+          await box(4).evaluate((el) => el.setSelectionRange(0, 0));
+          await box(4).press("Backspace");
+          await expect(box(4)).toHaveValue(rest);
           await box(2).press("ControlOrMeta+Enter");
           await expect(task()).toBeChecked();
           await saved();

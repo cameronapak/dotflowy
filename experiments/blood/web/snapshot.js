@@ -12614,6 +12614,22 @@ export function snapshotEditor(w, book, host) {
         return;
       e.preventDefault();
       if (e.repeat) return;
+      if (action === 8 && storage.ordered) {
+        // Retract only the last unsent Return. Never delete a synced sibling
+        // or undo a later edit just because the caret is at the start.
+        const step = storage.ordered.journal.steps.at(-1);
+        if (
+          !outlineSearch &&
+          row !== root &&
+          activeRow() === row &&
+          step?.kind === "split" &&
+          step.id === physical(id) &&
+          storage.canInsert?.() &&
+          w.blood_ios_split_edge(book, id, 0)
+        )
+          replay(9);
+        return;
+      }
       if (projection) projection.change(action, field);
       else structure(row, action, field);
     }
@@ -13237,6 +13253,12 @@ export function snapshotEditor(w, book, host) {
           return;
         if (e.key === "Enter" && !e.shiftKey) return structuralKey(e, 13);
         if (
+          e.key === "Backspace" &&
+          !field.selectionStart &&
+          !field.selectionEnd
+        )
+          return structuralKey(e, 8);
+        if (
           e.key === "Tab" &&
           e.shiftKey &&
           !escapeTab &&
@@ -13290,6 +13312,14 @@ export function snapshotEditor(w, book, host) {
       )
         return;
       before = selection();
+      if (
+        storage.ordered &&
+        !mirror &&
+        e.inputType === "deleteContentBackward" &&
+        before[0] === 0 &&
+        before[1] === 0
+      )
+        return structuralKey(e, 8);
       if (
         !controls &&
         storage.ordered &&

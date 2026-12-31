@@ -655,6 +655,16 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         field.translatesAutoresizingMaskIntoConstraints=YES; field.scrollEnabled=NO;
         [paper addSubview:field.gutter]; [paper addSubview:field];
         if(!labCopy)field.joinPrevious=^{ [weakSelf change:8]; };
+#if TARGET_OS_SIMULATOR
+        else field.joinPrevious=^{
+            Editor *e=weakSelf;
+            if(!e || e->activeMirror || e->outlineQuery || e->activeRow==e->rootKey || ![e canQueueStructure])return;
+            // Backspace can retract an unsent Return, never a submitted row.
+            NSDictionary *step=[e->local.lab[@"steps"] lastObject];
+            if([step[@"kind"] isEqual:@"split"] && [step[@"id"] isEqual:PhysicalID(e->bookHandle,e->activeRow)] &&
+               [e->field.text isEqual:e->storedText] && blood_ios_split_edge(e->bookHandle,e->activeRow,0))[e change:9];
+        };
+#endif
         if(snapshotMode && !labCopy)field.splitEdge=^BOOL(NSUInteger offset){
             Editor *e=weakSelf;
             return e && e->activeRow!=e->rootKey && blood_ios_split_edge(e->bookHandle,e->activeRow,(uint32_t)offset);
