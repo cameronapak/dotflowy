@@ -126,9 +126,8 @@ const version = ${JSON.stringify(version)};
 const manifest = ${JSON.stringify(shellManifest)};
 const cacheName = prefix + version;
 const assets = new Set(manifest.map(([path]) => path));
-// The installed app opens ./?pilot&local&home. The opt-in launch keeps
-// ?offline until the page strips it, so both exact routes serve the shell.
-const launches = new Set(["home&local&pilot", "home&local&offline&pilot"]);
+// Bare Home, installed Home and the explicit offline setup share a shell.
+const launches = new Set(["", "home&local&pilot", "home&local&offline&pilot"]);
 
 self.addEventListener("install", (event) => {
   // addAll commits atomically. Integrity rejects a missing file served as a

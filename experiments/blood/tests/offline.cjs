@@ -313,6 +313,12 @@ async function wrongOrigin(browser) {
     );
     assert.deepEqual(await cachePaths(offlinePage), shell);
 
+    await offlinePage.goto(ORIGIN + "/");
+    await expect(offlineFields).toHaveText([
+      "Saturday plans",
+      "Pack the camera",
+    ]);
+
     // Uncached requests fail offline and never enter the cache.
     assert.equal(
       (await fetchInPage(offlinePage, "/uncached-probe")).failed,

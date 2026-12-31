@@ -12,7 +12,7 @@ node experiments/blood/build.mjs
 python3 -m http.server 4666 --bind 127.0.0.1 --directory experiments/blood/web
 ```
 
-Open [Home](http://127.0.0.1:4666/?pilot&local&home) to start with an empty saved outline. Press Return to add a bullet, Tab to indent, or select text to format it. [The pilot](http://127.0.0.1:4666/?pilot) resets on reload. [Expedition](http://127.0.0.1:4666/?pilot&local&expedition) saves a separate example. The bare root opens a single text field. In Expedition, edit Field notes through its mirror, move a child, undo the move and reload. The source and mirror should agree. Try **More → Recovery Center** to inspect older local copies.
+Open [Home](http://127.0.0.1:4666/) to start with an empty saved outline. Press Return to add a bullet, Tab to indent, or select text to format it. [The pilot](http://127.0.0.1:4666/?pilot) and [the single-note demo](http://127.0.0.1:4666/?note) reset on reload. [Expedition](http://127.0.0.1:4666/?pilot&local&expedition) saves a separate example. In Expedition, edit Field notes through its mirror, move a child, undo the move and reload. The source and mirror should agree. Try **More → Recovery Center** to inspect older local copies.
 
 `local` enables IndexedDB saves. Preferences can persist without it. Switching copies clears Undo. A `.dfo` backup includes Trash but omits file bytes. Use `.dfpack` to include available attachments. Keep the original files. Spoilers and Scribble change what you see, not who can read the underlying text.
 

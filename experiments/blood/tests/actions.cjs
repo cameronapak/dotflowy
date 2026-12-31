@@ -441,7 +441,7 @@ async function check(engine) {
       const home = origin + "/?pilot&local&home";
       const saved = () =>
         expect(p.locator("#localState")).toHaveAttribute("data-state", "saved");
-      await p.goto(home);
+      await p.goto(origin + "/");
       await saved();
       const fields = p.locator("#tree").getByRole("textbox");
       await expect(fields).toHaveCount(1);

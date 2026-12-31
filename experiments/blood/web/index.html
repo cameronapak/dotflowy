@@ -10,6 +10,11 @@
     // exact opt-in launch. Strip `offline` before editor modules read the URL;
     // snapshot.js accepts only pilot, local and home for this route.
     (() => {
+      // Use the bookmarked Home route before any editor reads its permissions.
+      if (!location.search && !location.hash && location.pathname === "/") {
+        history.replaceState(history.state, "", "?pilot&local&home");
+        return;
+      }
       const flags = ["offline", "pilot", "local", "home"];
       const query = new URLSearchParams(location.search);
       if (

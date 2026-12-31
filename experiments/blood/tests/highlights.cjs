@@ -280,7 +280,7 @@ async function check(engine) {
       name,
       "persistence, palette, reset, remove, code literal, IME, stale row and locked control passed",
     );
-    await p.goto(origin + "/");
+    await p.goto(origin + "/?note");
     const note = p.locator("#note");
     await press(note.locator(".mark"));
     await press(note.locator(".pen"));
