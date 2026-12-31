@@ -1264,6 +1264,11 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     if source == n || (place != 2 && !account_writable(doc,source)) { return 0 }
     let anchor = doc.rows[source]
     let i = anchor.live
+    // The sync journal can replay only an exact cut after this source. A
+    // refused cut must leave the live book and its Undo stack untouched.
+    let linked = place == 13
+    if linked && (pos[0] != pos[1] || anchor.marker.kind != .Unset || anchor.marker.task ||
+        rows[i].done || rows[i].daily != 0 || rows[i].text == "> ") { return 0 }
     if place == 7 && (rows[i].text == "> " || (rows[i].text.is_empty() && anchor.marker.kind is .Numbered)) {
         if doc.by_id.contains(id) { return 0 }
         return account_demote(mut book,key,place,mut pos)
@@ -1271,16 +1276,19 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     if n >= WIRE_ROWS { return 0 }
     let stop = doc.stops[i]
     let parts = RowSplit { above:false, kept:"", added:"", caret:0 }
-    let split = place == 7 || place == 12
+    let split = place == 7 || place == 12 || linked
     if split {
         if anchor.marker.kind is .Embed { return 0 }
         let text = std.utf16.utf8_to_utf16(rows[i].text)
         if !valid_range(text[..],pos[0],pos[1]) || !account_boundaries(text[..],pos) { return 0 }
-        let .Some(plan) = split_text(text[..],place == 12,pos,place == 7) else { return 0 }
+        let .Some(plan) = split_text(text[..],place == 12,pos,place != 12) else { return 0 }
+        if linked && (plan.above || "${plan.kept}${plan.added}" != rows[i].text ||
+            std.utf16.utf8_to_utf16(plan.kept).len() != pos[0].to_u64()) { return 0 }
         parts = move plan
     }
     let first = place == 12 || (parts.at_end && stop > i+1 && !rows[i].folded && anchor.marker.kind != .Numbered)
     let child = place == 3 || first
+    if linked && child { return 0 }
     let at = if parts.above { i } else if first { i+1 } else { stop }
     let depth = rows[i].depth + (if child { 1u64 } else { 0u64 })
     let parent = if child { source } else { anchor.parent.current }
@@ -1292,6 +1300,7 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     if at < rows.len() && rows[at].depth == depth {
         follower = rows[at].id-ACCOUNT_FIRST
         if doc.rows[follower].parent.current != parent || doc.rows[follower].prev.current != prev { return 0 }
+        if linked && (!account_writable(doc,follower) || rows[at].daily != 0) { return 0 }
     }
     if id.is_empty() { return key }
     // A zoomed Return, unlike explicit Add Child, preserves the view's fold.
@@ -1431,7 +1440,7 @@ pub fn insert_blank(h: u64, key: u32, place: u32, uuid: [u8], stamp: u64) -> u32
 
 @export("blood_ios_return")
 pub fn account_return(h: u64, key: u32, action: u32, uuid: [u8], stamp: u64, mut pos: [u32]) -> u32 {
-    if action != 7 && action != 12 { return 0 }
+    if action != 7 && action != 12 && action != 13 { return 0 }
     account_create(h,key,action,uuid,stamp,mut pos)
 }
 

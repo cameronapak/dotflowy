@@ -51,6 +51,15 @@ export const Insert = Schema.Struct({
   ),
 });
 
+export const Split = Schema.Struct({
+  kind: Schema.tag("split"),
+  id: Insert.fields.id,
+  sourceId: Schema.NonEmptyString,
+  leftText: Schema.String.check(Schema.isMaxLength(16_384)),
+  text: Schema.String.check(Schema.isMaxLength(16_384)),
+  createdAt: Insert.fields.createdAt,
+});
+
 export const Mirror = Schema.Struct({
   kind: Schema.tag("mirror"),
   id: Insert.fields.id,
@@ -76,7 +85,8 @@ export function blood(
     | typeof Complete.Type
     | typeof Mirror.Type
     | typeof RemoveMirror.Type
-    | typeof Insert.Type,
+    | typeof Insert.Type
+    | typeof Split.Type,
 ) {
   // SAFETY: the compiled editor exports the move and account ABI called below.
   const w = new WebAssembly.Instance(module).exports as {
@@ -156,6 +166,16 @@ export function blood(
       target: number,
       place: number,
     ): number;
+    blood_ios_return(
+      h: bigint,
+      key: number,
+      action: number,
+      uuid: number,
+      bytes: number,
+      stamp: bigint,
+      pos: number,
+      words: number,
+    ): number;
   };
   w.__wasm_call_ctors();
   const input = Buffer.from(JSON.stringify(nodes));
@@ -206,6 +226,47 @@ export function blood(
   try {
     const keys = inspect(nodes);
     if (!move) return;
+    if ("kind" in move && move.kind === "split") {
+      const source = keys.get(move.sourceId);
+      assert(source, "Missing physical split source");
+      assert(!keys.has(move.id));
+      const uuid = Buffer.from(move.id);
+      assert.equal(uuid.length, 36);
+      bytes().set(uuid, 32768);
+      new Uint32Array(w.memory.buffer, p + cap, 4).set([
+        move.leftText.length,
+        move.leftText.length,
+        0,
+        0,
+      ]);
+      const result = w.blood_ios_return(
+        h,
+        source,
+        13,
+        p + 32768,
+        uuid.length,
+        BigInt(move.createdAt),
+        p + cap,
+        4,
+      );
+      const n = w.blood_ios_to_json(h, p, cap);
+      assert(n > 0 && n <= cap);
+      const after: Node[] = JSON.parse(bytes().toString("utf8", 0, n));
+      const afterKeys = inspect(after);
+      const fresh = afterKeys.get(move.id);
+      if (!result || fresh === undefined) {
+        assert.deepEqual(after, nodes);
+        assert.deepEqual(afterKeys, keys);
+        return null;
+      }
+      for (const row of nodes)
+        assert.equal(afterKeys.get(row.id), keys.get(row.id), row.id);
+      assert(result === source || result === fresh);
+      assert.equal(w.blood_ios_physical_id(h, fresh, p, cap), uuid.length);
+      assert.equal(bytes().toString("utf8", 0, uuid.length), move.id);
+      assert.equal(afterKeys.size, nodes.length + 1);
+      return after;
+    }
     const source = "parentId" in move ? undefined : keys.get(move.id);
     let result;
     if ("parentId" in move) {
@@ -365,6 +426,85 @@ export function quickAdd(nodes: readonly Node[], command: typeof Insert.Type) {
   )
     throw new Error("Unsupported Quick add");
   return { nodes: after, ops };
+}
+
+// A sibling split is the exact insert-after-source, optional follower relink
+// and left-text update that Dotflowy's offline split action and Blood's Return
+// both produce. Only ordinary plain sources can take this path.
+export function split(nodes: readonly Node[], command: typeof Split.Type) {
+  const { id, sourceId, leftText, text, createdAt } = command;
+  const tree = buildTreeIndex([...nodes]);
+  const source = tree.byId.get(sourceId);
+  if (!source) throw new Error("Invalid split source");
+  const parentId = source.parentId;
+  const parent = parentId === null ? null : tree.byId.get(parentId);
+  if (
+    tree.byId.size !== nodes.length ||
+    tree.byId.has(id) ||
+    source.mirrorOf !== null ||
+    source.isTask ||
+    source.completed ||
+    source.kind !== null ||
+    isNodeLocked(tree, sourceId) ||
+    source.text !== leftText + text ||
+    /[\ud800-\udfff]/u.test(leftText) ||
+    /[\ud800-\udfff]/u.test(text) ||
+    (parentId !== null &&
+      (!parent || parent.mirrorOf !== null || isNodeLocked(tree, parentId))) ||
+    chainDisagreements(childrenOf(tree, parentId)).length
+  )
+    throw new Error("Invalid split source");
+  const followers = childrenOf(tree, parentId).filter(
+    (row) => row.prevSiblingId === sourceId,
+  );
+  if (followers.length > 1 || followers[0]?.id === id)
+    throw new Error("Invalid split follower");
+  const follower = followers[0];
+  if (
+    follower &&
+    (follower.mirrorOf !== null || isNodeLocked(tree, follower.id))
+  )
+    throw new Error("Invalid split follower");
+  const action = {
+    kind: "split" as const,
+    nodeId: id,
+    sourceId,
+    parentId,
+    followerId: follower?.id ?? null,
+    leftText,
+    text,
+  };
+  const ops = planOfflineAction(nodes, action, createdAt);
+  if (!ops) throw new Error("Unsupported split");
+  const expected = new Map(nodes.map((row) => [row.id, row]));
+  for (const op of ops) {
+    if (op.op === "delete") expected.delete(op.key);
+    else expected.set(op.value.id, op.value);
+  }
+  if (expected.size !== nodes.length + 1) throw new Error("Unsupported split");
+  const normalize = (rows: Iterable<Node>) =>
+    new Map([...rows].map((row) => [row.id, { ...row, updatedAt: 0 }]));
+  const after = blood(nodes, command);
+  if (
+    !after ||
+    after.length !== expected.size ||
+    !isDeepStrictEqual(normalize(after), normalize(expected.values()))
+  )
+    throw new Error("Unsupported split");
+  const updated = new Map(after.map((row) => [row.id, row]));
+  const added = updated.get(id);
+  const left = updated.get(sourceId);
+  const nextFollower = follower ? updated.get(follower.id) : undefined;
+  if (!added || !left || (follower && !nextFollower))
+    throw new Error("Unsupported split");
+  const exactOps = [
+    { op: "insert" as const, value: added },
+    ...(nextFollower ? [{ op: "update" as const, value: nextFollower }] : []),
+    { op: "update" as const, value: left },
+  ];
+  if (validateLockedWrite(nodes, exactOps))
+    throw new Error("Unsupported split");
+  return { nodes: after, ops: exactOps };
 }
 
 // The Worker can flatten aliases and Blood can reference a locked source.

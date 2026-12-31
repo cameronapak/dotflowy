@@ -45,7 +45,7 @@ static NSString *const WeekHelp=@"Regroups Daily notes in this outline. Dates an
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if(!self.dailyOptions)return nil;
     if(!section)return @"Week starts on";
-    return (self.disabled&DailyOff)?@"Turn on Daily notes to change these settings.":@"On this iPhone";
+    return (self.disabled&DailyOff)?@"Turn on Daily notes to change these settings.":@"On this device";
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if(self.dailyOptions)return section?nil:WeekHelp;

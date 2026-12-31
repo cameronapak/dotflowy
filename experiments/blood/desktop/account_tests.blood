@@ -443,6 +443,14 @@ test "account Return keeps both halves, head relink and focus in one v4-safe his
     let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
     let p = [3u32,3,91,92]
     assert account_return(h,s,7,id,123,mut p[..]) == 0 && p[2] == 91 && history(h) == 0
+    p = [4u32,4,91,92]
+    assert account_return(h,s,13,id,123,mut p[..]) == 0 && history(h) == 0
+    p = [1u32,1,91,92]
+    let cut = account_return(h,c,13,id,123,mut p[..])
+    assert cut != 0 && history(h) == 1
+    check_row(h,1,c,"o",1)
+    check_row(h,2,cut,"ld",1)
+    assert edit(h,0,9,[],mut p[..]) == c
     p = [4u32,5,91,92]
     assert account_return(h,m,7,id,123,mut p[..]) == 0
     // Only M's physical predecessor changes. Its fallback stays private.

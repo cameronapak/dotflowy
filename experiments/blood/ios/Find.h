@@ -573,7 +573,7 @@ static BOOL WriteFilters(NSMutableArray *current,NSArray *next){
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     if(groupedCount)return s==0?[@"On: " stringByAppendingString:self.actionTarget]:@"Other actions";
     if(s==groups.count+!!shortcuts.count)return actionsOnly?nil:@"Actions";
-    if(s==groups.count)return UIContentSizeCategoryIsAccessibilityCategory(t.traitCollection.preferredContentSizeCategory)?@"Saved filters":@"Saved filters · On this iPhone";
+    if(s==groups.count)return UIContentSizeCategoryIsAccessibilityCategory(t.traitCollection.preferredContentSizeCategory)?@"Saved filters":@"Saved filters · On this device";
     return s<labels.count?labels[s]:nil;
 }
 - (uint64_t)keyAt:(NSIndexPath *)p {
@@ -601,7 +601,7 @@ static BOOL WriteFilters(NSMutableArray *current,NSArray *next){
             if(!name.length || name.length>512)return;
             NSMutableDictionary *renamed=row.mutableCopy;renamed[@"name"]=name;next[index]=renamed;
         }
-        if(!WriteFilters(self.saved,next)){self.navigationItem.prompt=@"Couldn’t save changes on this iPhone";return;}
+        if(!WriteFilters(self.saved,next)){self.navigationItem.prompt=@"Couldn’t save changes on this device";return;}
         self.navigationItem.prompt=nil;self.savedChanged();[self filter];
     }];
     if(!remove)[ask addTextFieldWithConfigurationHandler:^(UITextField *field){
@@ -640,7 +640,7 @@ static BOOL WriteFilters(NSMutableArray *current,NSArray *next){
         if(![row[@"name"] isEqual:row[@"query"]])line.secondaryText=row[@"query"];
         line.secondaryTextProperties.color=DetailInk();
         cell.contentConfiguration=line;cell.accessibilityTraits|=UIAccessibilityTraitButton;
-        cell.accessibilityHint=@"Fills in the search. Saved on this iPhone only.";
+        cell.accessibilityHint=@"Fills in the search. Saved on this device only.";
         UIButton *actions=[UIButton buttonWithType:UIButtonTypeSystem];actions.frame=CGRectMake(0,0,44,44);
         [actions setImage:[UIImage systemImageNamed:@"ellipsis"] forState:UIControlStateNormal];
         actions.accessibilityLabel=[@"Options for " stringByAppendingString:row[@"name"]];

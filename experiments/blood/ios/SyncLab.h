@@ -66,7 +66,7 @@ static NSDictionary *LabRow(NSArray *nodes,id identifier){
 static BOOL LabCanQueue(LocalBook *store){
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
     NSDictionary *lab=store.lab;
-    for(NSDictionary *step in lab[@"steps"])if(!step[@"beforeId"] && ![@[@"text",@"complete",@"insert",@"mirror"] containsObject:step[@"kind"]])return NO;
+    for(NSDictionary *step in lab[@"steps"])if(!step[@"beforeId"] && ![@[@"text",@"complete",@"insert",@"split",@"mirror"] containsObject:step[@"kind"]])return NO;
     return [prefs boolForKey:@"SyncLab"] && [lab[@"base"] isEqual:[prefs stringForKey:[store.name stringByAppendingString:@".labBase"]]] &&
         !lab[@"attempt"] && !lab[@"invalid"] && [lab[@"steps"] count]<128 &&
         !store.locked && !store.unsaved && ![prefs boolForKey:[store.name stringByAppendingString:@".expired"]];
@@ -101,6 +101,51 @@ static BOOL LabSwapMatches(NSArray *before,NSArray *after,NSDictionary *step){
     }
     return YES;
 }
+// A sibling split appends one transport record, rewrites the source to its
+// left half and relinks the source's old follower. Compare the whole physical
+// projection so a partial edit never authorizes Undo or Redo.
+static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
+    if(![base isKindOfClass:NSArray.class] || ![step[@"kind"] isEqual:@"split"])return nil;
+    NSString *newId=step[@"id"],*sourceId=step[@"sourceId"],*left=step[@"leftText"],*right=step[@"text"];
+    NSNumber *stamp=step[@"createdAt"];
+    if(![newId isKindOfClass:NSString.class] || !newId.length || ![sourceId isKindOfClass:NSString.class] || !sourceId.length ||
+       ![left isKindOfClass:NSString.class] || ![right isKindOfClass:NSString.class] || ![stamp isKindOfClass:NSNumber.class] ||
+       [newId isEqual:sourceId] || left.length>16384 || right.length>16384 ||
+       [stamp longLongValue]<=0 || [stamp doubleValue]>9007199254740991.0 ||
+       [stamp doubleValue]!=(double)[stamp longLongValue])return nil;
+    NSDictionary *source=LabRow(base,sourceId);
+    if(!source || LabRow(base,newId) || source[@"mirrorOf"]!=NSNull.null || [source[@"isTask"] boolValue] ||
+       [source[@"completed"] boolValue] || source[@"kind"]!=NSNull.null || [source[@"locked"] boolValue] ||
+       ![source[@"text"] isEqual:[left stringByAppendingString:right]])return nil;
+    id parentId=source[@"parentId"]?:NSNull.null;
+    id key=parentId;
+    for(NSUInteger depth=0;key!=NSNull.null;depth++){
+        if(depth>=base.count)return nil;
+        NSDictionary *parent=LabRow(base,key);
+        if(!parent || parent[@"mirrorOf"]!=NSNull.null || [parent[@"locked"] boolValue])return nil;
+        key=parent[@"parentId"]?:NSNull.null;
+    }
+    NSMutableArray *expected=[NSMutableArray arrayWithCapacity:base.count+1];
+    NSDictionary *follower=nil;
+    for(NSDictionary *row in base){
+        NSMutableDictionary *next=row.mutableCopy;
+        if(row==source){
+            next[@"text"]=left;
+        }else if([row[@"prevSiblingId"] isKindOfClass:NSString.class] && [row[@"prevSiblingId"] isEqual:sourceId]){
+            if(follower || ![row[@"parentId"] isEqual:parentId] || row[@"mirrorOf"]!=NSNull.null || [row[@"locked"] boolValue])return nil;
+            follower=row;
+            next[@"prevSiblingId"]=newId;
+        }
+        [expected addObject:next];
+    }
+    [expected addObject:@{
+        @"id":newId,@"parentId":parentId,@"prevSiblingId":sourceId,@"text":right,
+        @"isTask":@NO,@"completed":@NO,@"collapsed":@NO,@"bookmarkedAt":NSNull.null,
+        @"locked":@NO,@"mirrorOf":NSNull.null,@"createdAt":stamp,@"updatedAt":stamp,
+        @"origin":NSNull.null,@"kind":NSNull.null
+    }];
+    return expected;
+}
 // The picker appends; Outdent splices after the parent. Undo/Redo can
 // retract or replay that exact intent. Never coalesce typing across it.
 static void LabRecord(LocalBook *store,uint64_t book,uint32_t history,NSDictionary *picked){
@@ -117,15 +162,37 @@ static void LabRecord(LocalBook *store,uint64_t book,uint32_t history,NSDictiona
     if(!nodes || !previous || !steps)journal[@"invalid"]=@YES;
     BOOL mirror=[move[@"kind"] isEqual:@"mirror"];
     BOOL insertion=mirror || [move[@"kind"] isEqual:@"insert"];
+    BOOL split=[move[@"kind"] isEqual:@"split"];
+    BOOL creation=insertion || split;
+    NSString *splitSource=nil;
     if(picked){
         journal[@"move"]=picked;
         [journal removeObjectForKey:@"beforeInsert"];
-        if(!insertion)[steps addObject:picked];
+        if(!creation)[steps addObject:picked];
     }
     // Blood appends the wire record even when the visible bullet is in the
     // middle of the outline. A reused row key alone never authorizes Redo.
-    if(insertion && (picked || nodes.count!=previous.count)){
-        if(!picked && history==9){
+    if(creation && (picked || nodes.count!=previous.count)){
+        if(split){
+            NSArray *projected=nil;
+            if(!picked && history==9){
+                // Undo retracts the latest split record, restoring the left
+                // half and the follower link as one exact projection.
+                if(![steps.lastObject isEqual:move] || nodes.count+1!=previous.count ||
+                   !(projected=LabSplitProjection(nodes,move)) || ![previous isEqual:projected])journal[@"invalid"]=@YES;
+                else {
+                    [steps removeLastObject];[redo addObject:move];
+                    [journal removeObjectsForKeys:@[@"move",@"beforeInsert",@"undone"]];
+                    splitSource=move[@"sourceId"];
+                }
+            }else if((!picked && (history!=10 || ![redo.lastObject isEqual:move])) ||
+               !(projected=LabSplitProjection(previous,move)) || ![nodes isEqual:projected])journal[@"invalid"]=@YES;
+            else {
+                if(!picked)[redo removeLastObject];
+                journal[@"move"]=move;[steps addObject:move];[journal removeObjectForKey:@"undone"];
+                splitSource=move[@"sourceId"];
+            }
+        }else if(!picked && history==9){
             // The removed record must be the latest live insertion. Comparing
             // its intact prefix avoids storing another full book per capture.
             if(![steps.lastObject isEqual:move] || nodes.count+1!=previous.count ||
@@ -166,7 +233,7 @@ static void LabRecord(LocalBook *store,uint64_t book,uint32_t history,NSDictiona
             }else journal[@"invalid"]=@YES;
             break;
         }
-    }else if(!picked && move && !insertion){
+    }else if(!picked && move && !creation){
         id parent=LabRow(nodes,move[@"id"])[@"parentId"];
         BOOL applied=[parent isEqual:move[@"to"]];
         if(!applied && !saved[@"undone"]){
@@ -180,6 +247,7 @@ static void LabRecord(LocalBook *store,uint64_t book,uint32_t history,NSDictiona
     for(NSUInteger i=0;i<MIN(nodes.count,previous.count) && !journal[@"invalid"];i++){
         NSDictionary *before=previous[i],*after=nodes[i];
         if([before[@"id"] compare:after[@"id"] options:NSLiteralSearch]!=NSOrderedSame){journal[@"invalid"]=@YES;break;}
+        if(splitSource && [after[@"id"] compare:splitSource options:NSLiteralSearch]==NSOrderedSame)continue;
         if(![before[@"completed"] isEqual:after[@"completed"]]){
             // Undo removes the unsent command, so Undo of a preceding
             // Quick add can still verify and remove its exact final slot.
@@ -375,7 +443,12 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             }
         BOOL changedLink=![other[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]];
         BOOL changedFollower=swap && now && ![(LabFollower(earlier,row)[@"id"]?:NSNull.null) isEqual:(LabFollower(current,other)[@"id"]?:NSNull.null)];
-        BOOL shifted=now && !moved && (sent?(swap && changedLink && ![original[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]]):(changedLink || changedFollower));
+        // A queued sibling split already explains its follower's relink.
+        BOOL splitLink=NO;
+        if(!sent)for(NSDictionary *command in commands)if([command[@"kind"] isEqual:@"split"] &&
+            (([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:command[@"sourceId"]]) ||
+             ([row[@"prevSiblingId"] isEqual:command[@"sourceId"]] && [other[@"prevSiblingId"] isEqual:command[@"id"]])))splitLink=YES;
+        BOOL shifted=now && !moved && !splitLink && (sent?(swap && changedLink && ![original[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]]):(changedLink || changedFollower));
         BOOL draft=text && (!original || [old compare:original[@"text"] options:NSLiteralSearch]!=NSOrderedSame);
         BOOL move=shifted || (moved && (!original || ![original[@"parentId"] isEqual:row[@"parentId"]]));
         BOOL completion=other && ![row[@"completed"] isEqual:other[@"completed"]] && (!original || ![row[@"completed"] isEqual:original[@"completed"]]);
@@ -430,8 +503,14 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if(!text && row[@"caption"])change[@"caption"]=row[@"caption"];
             if(shifted)change[@"shifted"]=@YES;
             if(!sent)for(NSDictionary *command in commands){
-                if(![[command[@"id"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key])continue;
-                if([command[@"kind"] isEqual:@"outdent"])change[@"intent"]=@"Your outdent";
+                BOOL split=[command[@"kind"] isEqual:@"split"];
+                BOOL identity=[[command[@"id"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key];
+                BOOL source=split && [[command[@"sourceId"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key];
+                BOOL follower=split && (([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:command[@"sourceId"]]) ||
+                    ([row[@"prevSiblingId"] isEqual:command[@"sourceId"]] && [other[@"prevSiblingId"] isEqual:command[@"id"]]));
+                if(!identity && !source && !follower)continue;
+                if(split)change[@"intent"]=@"Your split";
+                else if([command[@"kind"] isEqual:@"outdent"])change[@"intent"]=@"Your outdent";
                 else if([command[@"kind"] isEqual:@"insert"])change[@"intent"]=@"Your Quick add";
                 else if([command[@"kind"] isEqual:@"move"])change[@"intent"]=swap?@"Bullet order":@"Your move";
                 else if(!change[@"intent"])change[@"intent"]=@"Your edit";
@@ -511,7 +590,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         return summary;
     }
     if(self.oldSnapshot && !section){
-        NSString *summary=@"Both copies are on this iPhone. The shared outline may have newer changes.";
+        NSString *summary=@"Both copies are on this device. The shared outline may have newer changes.";
         return self.syncStatus?[NSString stringWithFormat:@"Current copy: %@. %@",self.syncStatus,summary]:summary;
     }
     if(!self.changes.count && !section)return self.unsent?@"No unsent differences remain.":@"The two copies have the same text.";
@@ -544,7 +623,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
     if(section<self.changes.count && self.changes[section][@"removed"])return @"To put it back, mirror the original again in the shared copy.";
     if(section<self.changes.count && self.changes[section][@"canApply"])return @"Edit the same bullet in the shared copy. Review before syncing.";
     if(section<self.changes.count && self.changes[section][@"mirror"])return self.changes[section][@"undo"]?@"To remove it in the shared copy, tap the mirror, then More → Remove this mirror. The original stays.":@"A mirror links to the original bullet. It does not make a separate copy of its text.";
-    if(section<self.changes.count && self.changes[section][@"undo"])return @"Undo removed this bullet only on this iPhone. The shared copy still includes it.";
+    if(section<self.changes.count && self.changes[section][@"undo"])return @"Undo removed this bullet only on this device. The shared copy still includes it.";
     if(section<self.changes.count && self.changes[section][@"originalID"] && self.changes[section][@"text"][1]==NSNull.null)return @"The original is gone. Copy your draft and paste it into a new bullet to keep it elsewhere.";
     if(section<self.changes.count && self.changes[section][@"alreadyAdded"])return @"A separate bullet with this text already exists in the same location in the shared copy.";
     if(section<self.changes.count && self.changes[section][@"hasDraft"])return @"Finish the existing Quick add draft in the shared copy first. Your unsent text stays here.";
@@ -554,7 +633,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         NSDictionary *change=self.changes[section];
         if(!self.unsent)return change[@"order"]?nil:change[@"shifted"]?@"Same parent in both copies. The order changed.":nil;
         if(change[@"text"][1]==NSNull.null)return @"This bullet is missing from the shared copy. Its text is still in the local copy.";
-        if(change[@"shifted"])return @"Undo changed the order only on this iPhone. Check the shared order before moving anything.";
+        if(change[@"shifted"])return @"Undo changed the order only on this device. Check the shared order before moving anything.";
         if(change[@"unsupported"])return @"Move can’t restore this exact position. Keep the local copy for reference.";
         if(![change[@"target"] length])return @"Check the destination in the shared copy before moving the bullet.";
         return [NSString stringWithFormat:@"To keep this location, move the bullet to %@ in the shared copy.",QuickAddPreview(change[@"target"],42)];
@@ -594,7 +673,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         line.image=[UIImage systemImageNamed:copied?@"checkmark":@"doc.on.doc"];
         NSDictionary *change=self.changes[p.section];
         line.text=copied?@"Copied":self.unsent && [change[@"draft"] boolValue] && !change[@"alreadyAdded"]?@"Copy unsent text":@"Copy local text";
-        if(self.preview && !copied)line.text=@"Copy text on this iPhone";
+        if(self.preview && !copied)line.text=@"Copy text on this device";
         if(self.oldSnapshot && !copied)line.text=@"Copy text from your saved copy";
         line.textProperties.numberOfLines=0;
         line.textProperties.color=self.view.tintColor;
@@ -603,15 +682,15 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         NSDictionary *change=self.changes[p.section];
         id value=change[@"text"][p.row];
         BOOL draft=[change[@"draft"] boolValue],move=[change[@"move"] boolValue];
-        line.text=p.row?@"Shared copy":!self.unsent?@"Your local copy":move?(draft?@"Text and location not sent":@"Location not sent"):@"Only on this iPhone";
-        if(self.preview)line.text=p.row?@"Latest shared version":change[@"queued"]?@"On this iPhone · Not sent":@"On this iPhone";
-        NSString *linked=self.syncStatus?[@"Shared copy on this iPhone · " stringByAppendingString:self.syncStatus]:@"Shared copy on this iPhone";
+        line.text=p.row?@"Shared copy":!self.unsent?@"Your local copy":move?(draft?@"Text and location not sent":@"Location not sent"):@"Only on this device";
+        if(self.preview)line.text=p.row?@"Latest shared version":change[@"queued"]?@"On this device · Not sent":@"On this device";
+        NSString *linked=self.syncStatus?[@"Shared copy on this device · " stringByAppendingString:self.syncStatus]:@"Shared copy on this device";
         if(self.oldSnapshot)line.text=p.row?linked:@"Your saved copy";
-        if(!p.row && change[@"alreadyAdded"])line.text=@"On this iPhone · Also saved separately";
+        if(!p.row && change[@"alreadyAdded"])line.text=@"On this device · Also saved separately";
         line.textProperties.numberOfLines=0;
         if(change[@"completion"]){
             BOOL done=[change[@"completion"][p.row] boolValue];
-            if(!self.preview && !self.oldSnapshot && !draft && !move && !p.row)line.text=self.unsent?@"On this iPhone · Not sent":@"On this iPhone";
+            if(!self.preview && !self.oldSnapshot && !draft && !move && !p.row)line.text=self.unsent?@"On this device · Not sent":@"On this device";
             line.text=[line.text stringByAppendingString:done?@" · Completed":@" · Not completed"];
         }
         if(!p.row && change[@"undo"])line.text=@"Local copy";
@@ -784,7 +863,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         NSData *wire=[reply isKindOfClass:NSDictionary.class] && [reply[@"state"] isEqual:@"ready"] && [reply[@"nodes"] isKindOfClass:NSArray.class]?[NSJSONSerialization dataWithJSONObject:reply[@"nodes"] options:0 error:nil]:nil;
         uint64_t h=wire.length?blood_ios_from_json(wire.bytes,wire.length):0;
         NSArray *local=LabComparisonRows(self.captionBook),*shared=h?LabComparisonRows(h):nil;
-        NSArray *changes=LabDifferences(local,shared,nil,nil);
+        NSArray *changes=LabDifferences(local,shared,nil,self->reopen?nil:self.steps);
         if(h)blood_ios_drop_book(h);
         if(!changes){self->error=@"Couldn’t compare right now. Comparing sends no edits. Try Compare again.";[self render];return;}
         self->error=nil;
@@ -796,6 +875,11 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if(!key)continue;
             if([step[@"kind"] isEqual:@"text"])[texts addObject:key];
             if([step[@"kind"] isEqual:@"complete"])[checks addObject:key];
+            if([step[@"kind"] isEqual:@"split"]){
+                NSData *source=[step[@"sourceId"] dataUsingEncoding:NSUTF8StringEncoding];
+                if(source)[texts addObject:source];
+                [texts addObject:key];
+            }
         }
         for(NSMutableDictionary *change in changes)if((change[@"draftID"] && [texts containsObject:[change[@"draftID"] dataUsingEncoding:NSUTF8StringEncoding]]) ||
             (change[@"completionID"] && [checks containsObject:[change[@"completionID"] dataUsingEncoding:NSUTF8StringEncoding]]))change[@"queued"]=@YES;
@@ -870,7 +954,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if(section && [self orderedReview]){
-        if(section==1 && self.drafts.count)return @"Only on this iPhone · Won’t be sent";
+        if(section==1 && self.drafts.count)return @"Only on this device · Won’t be sent";
         if(self.checkingChoice)return sending?@"Checking the synced version…":@"Your choice · Not confirmed";
         if(self.retrying)return self.laterEdits?@"Earlier changes to confirm":@"Changes to confirm";
         if(self.peerChanged && !sending && !error)return self.steps.count==1?@"Your unsent change":@"Your unsent changes";
@@ -878,10 +962,10 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
     }
     if(!conflict)return nil;
     if(self.deletedBullet && section==[self numberOfSectionsInTableView:tableView]-1)return nil;
-    if(self.deletedBullet && section==2)return @"Newer draft · Only on this iPhone";
-    if(section==2)return @"Only on this iPhone · Won’t be sent";
+    if(self.deletedBullet && section==2)return @"Newer draft · Only on this device";
+    if(section==2)return @"Only on this device · Won’t be sent";
     if(section)return @"Shared outline";
-    NSString *title=self.laterEdits?@"Earlier edit you sent":@"On this iPhone";
+    NSString *title=self.laterEdits?@"Earlier edit you sent":@"On this device";
     if(self.deletedBullet && [self privateWording])title=@"Earlier edit · Delivery unconfirmed";
     NSDictionary *row=LabRow(self.input[@"nodes"],conflict[@"note"]);
     if(row){
@@ -936,7 +1020,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         line.textProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
         line.textProperties.color=DetailInk();
         if(change[@"text"][1]==NSNull.null){
-            line.text=@"Removed on this iPhone";
+            line.text=@"Removed on this device";
             line.secondaryText=change[@"text"][0];
             if(change[@"mirror"])line.secondaryText=[line.secondaryText stringByAppendingString:@"\nRetry won’t remove it from the shared copy."];
         }else line.secondaryText=change[@"text"][1];
@@ -949,12 +1033,13 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         NSUInteger number=index.row+1;
         NSDictionary *step=self.steps[number-1];
         BOOL text=[step[@"kind"] isEqual:@"text"];
-        NSString *kind=text?@"Edit text":[step[@"kind"] isEqual:@"insert"]?@"Quick add":self.outdent?@"Outdent":@"Move";
+        BOOL split=[step[@"kind"] isEqual:@"split"];
+        NSString *kind=text?@"Edit text":[step[@"kind"] isEqual:@"insert"]?@"Quick add":split?@"Split bullet":self.outdent?@"Outdent":@"Move";
         if(step[@"completed"])kind=[step[@"completed"] boolValue]?@"Complete":@"Mark incomplete";
         line.text=self.steps.count==1?kind:[NSString stringWithFormat:@"%lu. %@",(unsigned long)number,kind];
         line.textProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
         line.textProperties.color=DetailInk();
-        NSString *format=self.peerChanged && !self.input[@"commands"]?@"Last synced\n%@\n\nOn this iPhone\n%@":@"Before\n%@\n\nAfter\n%@";
+        NSString *format=self.peerChanged && !self.input[@"commands"]?@"Last synced\n%@\n\nOn this device\n%@":@"Before\n%@\n\nAfter\n%@";
         line.secondaryText=text?[NSString stringWithFormat:format,[step[@"before"] length]?step[@"before"]:@"Empty bullet",[step[@"text"] length]?step[@"text"]:@"Empty bullet"]:self.moveSummary;
         NSDictionary *pick=self.checkingChoice;
         if(text && pick[@"server"] && step[@"id"] && [step[@"id"] compare:pick[@"note"] options:NSLiteralSearch]==NSOrderedSame){
@@ -980,6 +1065,10 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if(self.removingMirror){
                 line.text=@"Remove from shared copy";
                 line.secondaryText=self.moveSummary;
+            }else if(split){
+                line.text=self.steps.count==1?@"Split bullet":[NSString stringWithFormat:@"%lu. Split bullet",(unsigned long)number];
+                id parent=LabRow(self.input[@"nodes"],step[@"id"])[@"parentId"]?:NSNull.null;
+                line.secondaryText=[NSString stringWithFormat:@"“%@” and “%@” in %@",[step[@"leftText"] length]?step[@"leftText"]:@"Empty bullet",[step[@"text"] length]?step[@"text"]:@"Empty bullet",name(parent)];
             }else if(step[@"sourceId"]){
                 line.text=self.steps.count==1?@"Create mirror":[NSString stringWithFormat:@"%lu. Create mirror",(unsigned long)number];
                 line.secondaryText=[NSString stringWithFormat:@"Mirror “%@” in %@",name(step[@"sourceId"]),name(step[@"parentId"])];
@@ -1022,15 +1111,15 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             cell.accessoryView=copy;
         }
     }else{
-        line.text=error?@"Your edits are on this iPhone":self.input[@"base"]?@"Check the shared outline":@"Try editing together";
+        line.text=error?@"Your edits are on this device":self.input[@"base"]?@"Check the shared outline":@"Try editing together";
         line.secondaryText=error?:@"The new version opens as a separate copy. You can return to this one in Recovery Center. Switching clears Undo.";
         if(self.retrying && !reopen){
-            line.text=@"Your edits are on this iPhone";
+            line.text=@"Your edits are on this device";
             NSString *detail=self.laterEdits?@"Earlier edits may have synced. Retrying won’t apply them twice. Newer edits stay here for review after sync.":@"Some or all changes may have synced. Retrying won’t apply them twice. When sync finishes, the shared copy opens and Undo clears.";
             if(self.checkingChoice){
                 line.text=rechecked?@"Still couldn’t confirm your choice":@"Couldn’t confirm your choice";
                 NSString *picked=!self.checkingChoice[@"note"]?@"Check the shared copy.":[self.checkingChoice[@"mine"] boolValue]?@"You chose to replace the shared text.":self.checkingChoice[@"expected"]==NSNull.null?@"You chose to keep the bullet deleted.":@"You chose to keep the shared text.";
-                detail=[picked stringByAppendingString:self.laterEdits?@" Checking won’t repeat that choice. Newer edits stay on this iPhone.":@" Checking won’t repeat that choice. Opening the shared copy clears Undo."];
+                detail=[picked stringByAppendingString:self.laterEdits?@" Checking won’t repeat that choice. Newer edits stay on this device.":@" Checking won’t repeat that choice. Opening the shared copy clears Undo."];
             }else if(!self.steps.count){
                 line.text=@"Couldn’t confirm the latest version";
                 detail=self.laterEdits?@"Checking again won’t send your edits. You can compare both copies afterward.":@"No edits to send. Opening the shared copy clears Undo.";
@@ -1052,7 +1141,8 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             line.text=self.steps.count?(single?@"Review change":@"Review changes in order"):self.moveSummary;
             if(single)line.secondaryText=@"Opening the shared copy clears Undo. Your local copy stays saved.";
             else line.secondaryText=wording?@"Changes sync in order, including earlier wording, and may stop partway. Opening the shared copy clears Undo.":@"Sync can stop partway. Opening the shared copy clears Undo.";
-            if(single && self.steps.firstObject[@"sourceId"])line.image=[UIImage systemImageNamed:@"square.on.square"];
+            if(single && ([self.steps.firstObject[@"kind"] isEqual:@"mirror"] || [self.steps.firstObject[@"kind"] isEqual:@"removeMirror"]))line.image=[UIImage systemImageNamed:@"square.on.square"];
+            else if(single && [self.steps.firstObject[@"kind"] isEqual:@"split"])line.image=[UIImage systemImageNamed:@"rectangle.split.2x1"];
             if(self.removingMirror){
                 line.text=@"Remove from the shared copy?";
                 line.secondaryText=@"The original, its children and other mirrors stay. This opens the shared copy and clears Undo. To put it back, mirror the original again.";
@@ -1074,7 +1164,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             line.text=@"Sync stopped";
             NSString *status=self.retrying?@"Some earlier edits may have synced. ":@"";
             if(self.laterEdits)status=[status stringByAppendingString:@"Your newer edits weren’t sent. "];
-            line.secondaryText=[status stringByAppendingString:@"Your local copy stays on this iPhone. Compare before switching. Switching sends no edits and clears Undo."];
+            line.secondaryText=[status stringByAppendingString:@"Your local copy stays on this device. Compare before switching. Switching sends no edits and clears Undo."];
             if(error)line.secondaryText=[error stringByAppendingFormat:@"\n\n%@",line.secondaryText];
         }
     }
@@ -1112,13 +1202,13 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
     NSString *message=mine?@"Your text will replace the synced version across devices. Go back and copy the shared text if you need it. Switching copies clears Undo.":@"Your text stays in the previous copy in Recovery Center. Switching copies clears Undo.";
     if(self.laterEdits){
         NSString *effect=mine?[NSString stringWithFormat:@"“%@” will replace “%@” across devices. Go back to copy the shared text if you need it.",QuickAddPreview(LabCaption(self.captionBook,conflict[@"mine"]),54),QuickAddPreview(LabCaption(self.captionBook,conflict[@"server"]),54)]:deleted?@"The bullet will stay deleted in the shared outline.":@"The shared text won’t change. Go back to copy your earlier edit if you need it.";
-        message=[effect stringByAppendingString:@" Your newer edits stay on this iPhone and won’t be sent."];
+        message=[effect stringByAppendingString:@" Your newer edits stay on this device and won’t be sent."];
     }
     if([self matchingPreviews]){
         message=mine?@"The full texts differ. Go back to compare or copy the shared text before replacing it across devices.":@"The full texts differ. Go back to compare or copy your edit before keeping the shared version.";
-        message=[message stringByAppendingString:self.laterEdits?@" Newer edits stay on this iPhone.":@" Switching copies clears Undo."];
+        message=[message stringByAppendingString:self.laterEdits?@" Newer edits stay on this device.":@" Switching copies clears Undo."];
     }
-    if(deleted && [self privateWording])message=@"Your newer draft stays on this iPhone. Your earlier edit may be lost. Go back and copy it first if you need it.";
+    if(deleted && [self privateWording])message=@"Your newer draft stays on this device. Your earlier edit may be lost. Go back and copy it first if you need it.";
     UIAlertController *confirm=[UIAlertController alertControllerWithTitle:mine?@"Replace the shared text?":deleted?@"Keep this bullet deleted?":@"Keep the shared text?" message:message preferredStyle:UIAlertControllerStyleAlert];
     [confirm addAction:[UIAlertAction actionWithTitle:@"Go back" style:UIAlertActionStyleCancel handler:nil]];
     [confirm addAction:[UIAlertAction actionWithTitle:mine?@"Replace shared text":deleted?@"Keep deleted":@"Keep shared text" style:mine || (deleted && [self privateWording])?UIAlertActionStyleDestructive:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self sendChoice:mine?@"keep-mine":@"use-server"];}]];

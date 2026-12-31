@@ -319,7 +319,7 @@ static void UpdateFocusAlerts(NSString *book, const uint32_t *clock, uint32_t mi
     [validation sizeToFit];feedback.hidden=!problem;keyboardStart.enabled=startButton.enabled=!problem&&alerts.enabled;
     hint.textColor=problem?WarningInk():DetailInk();
     hint.text=problem?:pomodoro?[NSString stringWithFormat:@"Long break after %@ %@. Start each new round when you’re ready.",fields[4].text,fields[4].text.integerValue==1?@"round":@"rounds"]:@"The timer keeps counting after time runs out.";
-    if(self.saveDefaults){hint.textColor=DetailInk();hint.text=@"Times save as you go and apply to your next session on this iPhone.";}
+    if(self.saveDefaults){hint.textColor=DetailInk();hint.text=@"Times save as you go and apply to your next session on this device.";}
     [self.view setNeedsLayout];
 }
 - (void)begin {

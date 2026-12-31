@@ -30,7 +30,7 @@
     if(existing)[next removeObjectIdenticalTo:existing];
     else [next insertObject:@{@"id":NSUUID.UUID.UUIDString,@"name":outlineQuery,@"query":outlineQuery,@"createdAt":@((int64_t)(NSDate.date.timeIntervalSince1970*1000))} atIndex:0];
     if(!WriteFilters(savedFilters,next)){[self showReceipt:@"Couldn’t update saved filters" key:nil];return;}
-    [self updatePath];[self showReceipt:existing?@"Filter removed":@"Filter saved on this iPhone" key:nil action:ViewNotice];
+    [self updatePath];[self showReceipt:existing?@"Filter removed":@"Filter saved on this device" key:nil action:ViewNotice];
 }
 - (void)updatePath {
     if(!pathButton)return;
@@ -75,7 +75,7 @@
         pin.image=[UIImage systemImageNamed:saved?@"pin.fill":@"pin"];pin.baseForegroundColor=AccentInk();
         pinFilter.configuration=pin;
         pinFilter.largeContentTitle=pinFilter.accessibilityLabel=saved?@"Unsave filter":@"Save filter";
-        pinFilter.accessibilityHint=@"Saved filters are available in Find on this iPhone.";
+        pinFilter.accessibilityHint=@"Saved filters are available in Find on this device.";
         UIButtonConfiguration *config=UIButtonConfiguration.plainButtonConfiguration;
         config.contentInsets=NSDirectionalEdgeInsetsMake(1,14,1,0);
         config.titleLineBreakMode=config.subtitleLineBreakMode=NSLineBreakByTruncatingTail;
@@ -1320,7 +1320,7 @@
         [e clearReceipt];
         if(!addedTo||(e->local&&[NSUserDefaults.standardUserDefaults dictionaryForKey:[e->local.name stringByAppendingString:@".draft"]]))return;
         if(account){
-            NSString *message=linked?@"Saved on this iPhone · Not synced":[NSString stringWithFormat:@"Added to %@",name];
+            NSString *message=linked?@"Saved on this device · Not synced":[NSString stringWithFormat:@"Added to %@",name];
             [e showReceipt:message key:@(added) action:Captured];return;
         }
         if(addedTo.unsignedIntValue==e->rootKey)return;

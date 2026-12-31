@@ -28,6 +28,8 @@ import {
   quickAdd,
   RemoveMirror,
   removeMirror,
+  Split,
+  split,
   splice,
 } from "./move";
 
@@ -53,6 +55,7 @@ export const Command = Schema.Union([
   }),
   Outdent,
   Insert,
+  Split,
   Mirror,
   RemoveMirror,
   Complete,
@@ -60,12 +63,17 @@ export const Command = Schema.Union([
 export type Command = typeof Command.Type;
 export const needsJournal = (command: Command) =>
   command.kind === "insert" ||
+  command.kind === "split" ||
   command.kind === "mirror" ||
   command.kind === "removeMirror" ||
   command.kind === "complete" ||
   "before" in command;
 const createdId = (command: Command) =>
-  command.kind === "insert" || command.kind === "mirror" ? command.id : null;
+  command.kind === "insert" ||
+  command.kind === "split" ||
+  command.kind === "mirror"
+    ? command.id
+    : null;
 const decodeCommands = Schema.decodeUnknownSync(
   Schema.NonEmptyArray(Command).check(Schema.isMaxLength(128)),
   strict,
@@ -93,6 +101,7 @@ const Exact = Schema.Struct({
     command: Schema.Union([
       Outdent,
       Insert,
+      Split,
       Mirror,
       RemoveMirror,
       Complete,
@@ -137,6 +146,7 @@ function planExact(
   command: typeof Exact.Type.exact.command,
 ) {
   if (command.kind === "complete") return complete(nodes, command);
+  if (command.kind === "split") return split(nodes, command);
   if (command.kind === "mirror") return mirror(nodes, command);
   if (command.kind === "removeMirror") return removeMirror(nodes, command);
   return command.kind === "insert"

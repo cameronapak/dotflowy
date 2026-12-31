@@ -1912,7 +1912,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             page.moveSummary=[NSString stringWithFormat:@"Move “%@” to %@",label,to];
             if(move[@"beforeId"])page.moveSummary=@"Change bullet order";
             if(completion)page.moveSummary=@"Update completion";
-            if(move[@"sourceId"])page.moveSummary=@"Create a mirror";
+            if([move[@"kind"] isEqual:@"mirror"])page.moveSummary=@"Create a mirror";
+            if([move[@"kind"] isEqual:@"split"])page.moveSummary=@"Split bullet";
             if(page.inserting)page.moveSummary=[NSString stringWithFormat:@"Add “%@” to %@",QuickAddPreview(LabPreview(move[@"text"]),44),to];
             if(move[@"after"]){
                 NSString *after=QuickAddPreview(LabPreview(LabRow(page.input[@"nodes"],move[@"after"])[@"text"]),36);
@@ -4241,20 +4242,31 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     }
     uint32_t pos[4]={r.location,NSMaxRange(r),0,0}; uint16_t blank=0;
     uint32_t key;
-    NSDictionary *lift=nil;
+    NSDictionary *step=nil;
     if(snapshotMode && (nesting || op==7 || op==12 || op==8)){
         if(local.locked || local.unsaved || !field.editable)return;
         if(labCopy){
-            if(op==5 && !activeMirror)lift=[self labOutdent:activeRow];
-            if(!lift)return;
+            if(op==5 && !activeMirror)step=[self labOutdent:activeRow];
+            if(!step && (op!=7 || activeMirror || outlineQuery || ![self canQueueStructure])){
+                if(op==7 || op==12)[self showReceipt:@"Can’t split here. Open an editable bullet or review sync." key:nil];
+                return;
+            }
         }
         // Restoring a staging book would lose the split seam and creation
         // provenance. Use the live history and a retryable full checkpoint.
         if(nesting)key=blood_ios_nest(bookHandle,activeRow,[self nestingRoot],op,true,pos,4);
         else if(op==8)key=blood_ios_erase_start(bookHandle,activeRow,pos,4);
         else{
-            NSData *uuid=[NSUUID.UUID.UUIDString.lowercaseString dataUsingEncoding:NSUTF8StringEncoding];
-            key=blood_ios_return(bookHandle,activeRow,op,uuid.bytes,uuid.length,(uint64_t)(NSDate.date.timeIntervalSince1970*1000),pos,4);
+            NSString *identity=NSUUID.UUID.UUIDString.lowercaseString;
+            NSData *uuid=[identity dataUsingEncoding:NSUTF8StringEncoding];
+            uint64_t stamp=(uint64_t)(NSDate.date.timeIntervalSince1970*1000);
+            if(labCopy){
+                NSString *source=PhysicalID(bookHandle,activeRow);
+                if(!source || r.location>field.text.length || ![field.text isEqual:storedText])return;
+                step=@{@"kind":@"split",@"sourceId":source,@"id":identity,@"createdAt":@(stamp),
+                       @"leftText":[field.text substringToIndex:r.location],@"text":[field.text substringFromIndex:r.location]};
+            }
+            key=blood_ios_return(bookHandle,activeRow,labCopy?13:op,uuid.bytes,uuid.length,stamp,pos,4);
         }
         [self clearReceipt];
         if(!key){
@@ -4268,7 +4280,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if (!key) { if(op==7||op==8) [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeWarning]; return; }
 #if TARGET_OS_SIMULATOR
     if(sharedMenu && local.lab && !local.lab[@"attempt"]){
-        LabRecord(local,bookHandle,lift?0:op,lift);
+        LabRecord(local,bookHandle,step?0:op,step);
         [self updatePendingEdits];
     }else if(frozenSwaps && (redoSwap || (op==9 && blood_ios_redoes_move(bookHandle)))){
         // Keep a newer Undo separate from the exact payload awaiting a reply.
@@ -4780,7 +4792,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if (mask && [text isEqualToString:@"\n"]) { [self pick:matches[choice]]; return NO; }
     if ([text isEqualToString:@"\n"] && [field unquote:YES]) return NO;
     if (bookHandle) {
-        if (!labCopy && !field.pasting && [text isEqual:@"\n"]) { [self change:7]; return NO; }
+        if (!field.pasting && [text isEqual:@"\n"]) { [self change:7]; return NO; }
         if (snapshotMode && !field.pasting && !range.length && range.location<=2 && NSEqualRanges(range,v.selectedRange) &&
             ([text isEqual:@" "] || [text isEqual:@"]"]) && [self setMarker:[text characterAtIndex:0]])return NO;
         if (v.text.length-range.length+text.length>16384) return NO;

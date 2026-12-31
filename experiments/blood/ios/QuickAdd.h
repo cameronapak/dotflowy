@@ -308,7 +308,7 @@ static NSString *QuickAddPreview(NSString *text, NSUInteger limit) {
         [placeholder.trailingAnchor constraintLessThanOrEqualToAnchor:draft.frameLayoutGuide.trailingAnchor],
         [placeholder.topAnchor constraintEqualToAnchor:draft.frameLayoutGuide.topAnchor constant:14 + (paragraph.minimumLineHeight-font.lineHeight)/2]
     ]];
-    if(checkpoint)lastSaved=recovered?@"Adds a separate bullet on this iPhone. Sync it when you’re ready.":@"Resumed draft · Not yet in your outline";
+    if(checkpoint)lastSaved=recovered?@"Adds a separate bullet on this device. Sync it when you’re ready.":@"Resumed draft · Not yet in your outline";
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withHandler:^(__kindof QuickAddSheet *sheet,UITraitCollection *old){
         [sheet refreshDestination];
         [sheet.navigationController.sheetPresentationController invalidateDetents];
