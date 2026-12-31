@@ -33,7 +33,7 @@ export function transfer(w, book, host, more) {
         ? "Turn off Scribble to import OPML."
         : "Turn off Scribble to export this page.";
     if (storage.stale) return stale;
-    if (host.opmlBlocked?.()) return host.opmlBlocked();
+    return host.opmlBlocked?.();
   }
 
   function branchName(name) {
@@ -90,7 +90,7 @@ export function transfer(w, book, host, more) {
               ids.length,
               BigInt(Date.now()),
               out,
-              10,
+              11,
             )
           : w.blood_ios_import_named(
               book,
@@ -101,12 +101,12 @@ export function transfer(w, book, host, more) {
               title.length,
               commit,
               out,
-              10,
+              11,
             )) >>> 0;
       const [rows, , error, offset, ...conversions] = new Uint32Array(
         w.memory.buffer,
         out,
-        10,
+        11,
       );
       if (!result) {
         const where = location(bytes, offset);
@@ -120,6 +120,7 @@ export function transfer(w, book, host, more) {
             `Import limit reached at ${where}. Try a smaller or less deeply nested outline.`,
             "Not enough room in this outline. Import a smaller branch.",
             "Rename the file and try again.",
+            "A mirror creates a loop or has no independent source.",
           ][error],
         );
       }
@@ -136,7 +137,7 @@ export function transfer(w, book, host, more) {
     const items = [
       splits && `${count(splits, "field")} split into child bullets`,
       blanks && `${count(blanks, "blank line")} skipped`,
-      literal && `Unsupported formatting in ${count(literal, "field")}`,
+      literal && `Formatting may change in ${count(literal, "field")}`,
       metadata &&
         `${count(metadata, "metadata field or type", "metadata fields or types")} omitted`,
       mirrors &&
@@ -150,7 +151,9 @@ export function transfer(w, book, host, more) {
   function download(id) {
     const size = w.blood_ios_opml(book, id, out, 0) >>> 0;
     if (!size)
-      throw Error("This page contains text that OPML can’t represent.");
+      throw Error(
+        "This page is too large or contains text that OPML can’t represent. Try a smaller branch.",
+      );
     const ptr = w.blood_alloc(size, 16);
     if (!ptr) throw Error("Not enough memory. Try a smaller branch.");
     try {
@@ -340,6 +343,12 @@ export function transfer(w, book, host, more) {
         branch.className = "filename";
         add(branch, "bdi", name).className = "words";
         showConversions(details, conversions);
+        if (conversions[6])
+          add(
+            details,
+            "p",
+            `${count(conversions[6], "mirror")} will stay linked. Edits appear wherever the bullet is mirrored.`,
+          );
         if (conversions[5])
           add(
             details,

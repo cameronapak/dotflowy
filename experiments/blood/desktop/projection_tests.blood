@@ -75,10 +75,14 @@ test "saved OPML import appends once, rolls back duplicate IDs and survives Undo
 test "saved OPML reconnects both directions without adding serialized mirror children or accepting cycles" {
     let h = from_json(projection_fixture("S"))
     let xml = "<opml><body><outline _mirror='a' text='Old'><outline text='Duplicate'/></outline><outline id='a' text='Current' _task='true'/><outline _mirror='a' text='Old'/></body></opml>"
-    let r = [0u32;10]
-    assert import_opml_named(h,0,xml,"Trip",false,mut r[..]) == 3 && r[8] == 0
+    let r = [0u32;11]
+    assert import_opml_named(h,0,xml,"Trip",false,mut r[..]) == 3 && r[8] == 0 && r[10] == 2
+    let repeated = "<opml><body><outline id='1' text='A'/><outline id='1' text='B'/></body></opml>"
+    assert import_opml_named(h,0,repeated,"Trip",false,mut r[..]) == 2
+    let expanded = "<opml><body><outline _mirror='a'>${std.text.repeat("<outline text='copy'/>",50000)}</outline><outline id='a' text='Source'/></body></opml>"
+    assert import_opml_named(h,0,expanded,"Trip",false,mut r[..]) == 2
     let cycle = "<opml><body><outline id='a' text='Parent'><outline _mirror='a' text='Loop'/></outline></body></opml>"
-    assert import_opml_named(h,0,cycle,"Trip",false,mut r[..]) == 0 && r[2] == 3
+    assert import_opml_named(h,0,cycle,"Trip",false,mut r[..]) == 0 && r[2] == 8
     let ids = ""
     for i in 0..4 { ids.push("7506ab46-fb81-43ab-8378-d7287492eb8$i") }
     let key = import_saved(h,0,xml,"Trip",ids,123,mut r[..])

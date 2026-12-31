@@ -3939,7 +3939,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             NSString *count=[NSString stringWithFormat:@"%u places",places];
             mark.accessibilityLabel=[NSString stringWithFormat:@"%@ · %@",(policy&4)?@"Mirror":@"Source",count];
             mark.titleLabel.font=[UIFont systemFontOfSize:14];mark.titleLabel.adjustsFontSizeToFitWidth=YES;
-            [mark setImage:[UIImage systemImageNamed:(policy&4)?@"square.on.square.fill":@"square.on.square" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12]] forState:UIControlStateNormal];
+            [mark setImage:[UIImage systemImageNamed:@"square.on.square" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12]] forState:UIControlStateNormal];
             [mark setTitle:[NSString stringWithFormat:@" %u",places] forState:UIControlStateNormal];
             mark.accessibilityHint=@"Show all locations";
             [mark addAction:[UIAction actionWithHandler:^(UIAction *a){[owner showPlaces:key];}] forControlEvents:UIControlEventTouchUpInside];
@@ -5705,7 +5705,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                     BOOL live=chip.linkedRow!=0;
                     chip.backgroundColor=UIColor.clearColor;
                     chip.tintColor=UIColor.secondaryLabelColor;
-                    NSString *icon=chip.task?(chip.task&256?@"checkmark.square.fill":@"square"):live?@"link":@"link.badge.plus";
+                    NSString *icon=chip.task?(chip.task&256?@"checkmark.square.fill":@"square"):live?@"link":@"exclamationmark.circle";
                     if(chip.task)chip.tintColor=chip.task&256?AccentInk():UIColor.secondaryLabelColor;
                     BOOL compact=live&&!chip.task&&size>24;
                     if(compact){

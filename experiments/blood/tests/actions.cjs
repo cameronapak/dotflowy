@@ -652,6 +652,10 @@ async function check(engine) {
           '<opml><body><outline _mirror="tree" text="Old"><outline text="Duplicate"/></outline><outline id="tree" text="Birch"/></body></opml>',
         ),
       });
+      await expect(p.locator("#transfer")).toContainText(
+        "1 mirror will stay linked",
+      );
+      await shot("home-import");
       await press(button("Import 2 bullets"));
       await expect(fields).toHaveText(["Imported · Forest", "Birch", "Birch"]);
       await fields.nth(1).fill("Cedar");

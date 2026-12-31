@@ -13,9 +13,9 @@
     NSString *branch=QuickAddPreview(source,80);
     if(!branch.length)branch=[@"OPML · " stringByAppendingString:[NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
     NSData *label=[branch dataUsingEncoding:NSUTF8StringEncoding];
-    uint32_t dest=rootKey,info[10]={0};
-    if(!blood_ios_import_named(bookHandle,dest,data.bytes,data.length,label.bytes,label.length,false,info,10)){
-        NSArray *errors=@[@"Cannot read this data.",@"Destination unavailable.",@"Malformed XML.",@"This OPML format isn’t supported yet.",@"No bullets found.",@"Too much data or nesting.",@"The outline is full.",@"Rename the file and try again."];
+    uint32_t dest=rootKey,info[11]={0};
+    if(!blood_ios_import_named(bookHandle,dest,data.bytes,data.length,label.bytes,label.length,false,info,11)){
+        NSArray *errors=@[@"Cannot read this data.",@"Destination unavailable.",@"Malformed XML.",@"This OPML format isn’t supported yet.",@"No bullets found.",@"Too much data or nesting.",@"The outline is full.",@"Rename the file and try again.",@"A mirror creates a loop or has no independent source."];
         NSString *why=info[2]<errors.count?errors[info[2]]:errors[0];
         if(info[2]==2||info[2]==3){
             const uint8_t *bytes=data.bytes;uint32_t line=1;
@@ -30,6 +30,7 @@
     uint32_t total=info[0]+1;
     NSString *title=[NSString stringWithFormat:@"Import %u %@?",info[0],info[0]==1?@"bullet":@"bullets"];
     NSString *detail=[NSString stringWithFormat:@"Add “%@” under %@. Undo removes the entire import.",branch,name.length?name:@"Untitled"];
+    if(info[10])detail=[detail stringByAppendingFormat:@"\n\n%u %@ will stay linked. Edits appear wherever the bullet is mirrored.",info[10],info[10]==1?@"mirror":@"mirrors"];
     if(info[9])detail=[detail stringByAppendingString:@"\n\nLinks in this import can connect to notes or files already in your outline."];
     NSArray *one=@[@"field split into bullets",@"blank line skipped",@"field with unsupported formatting",@"metadata field skipped",@"mirror copied as a regular bullet"];
     NSArray *many=@[@"fields split into bullets",@"blank lines skipped",@"fields with unsupported formatting",@"metadata fields skipped",@"mirrors copied as regular bullets"];

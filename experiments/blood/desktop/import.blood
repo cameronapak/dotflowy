@@ -374,14 +374,13 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
             // Never activate an embedded player from an untrusted import.
             if !changes.saved || kind == .Embed { changes.metadata += 1 }
         } else if changes.saved && std.bytes.eq(name,"id") && !value.is_empty() {
-            if changes.names.contains(value) { fail ImportFault { code:3, at:a.value_start } }
-            changes.names.insert(move value,rows.len())
+            if (changes.names.get(value) ?? WIRE_NULL) == WIRE_NULL { changes.names.insert(move value,rows.len()) }
         } else if std.bytes.eq(name,"_mirror") {
             // Keep the serialized children even when the mirror has no title.
             // Never resolve an external ID against an existing Home node.
             if value.trim().is_empty() { fail ImportFault { code:3, at:a.value_start } }
-            if changes.saved { changes.refs.insert(rows.len(),move value) }
-            else { needs_fallback = true; changes.detached += 1 }
+            if !changes.saved { needs_fallback = true }
+            changes.detached += 1
         } else if std.bytes.eq(name,"url") || std.bytes.eq(name,"xmlUrl") || std.bytes.eq(name,"htmlUrl") {
             if value.trim().is_empty() { changes.metadata += 1; continue }
             if !opml_web_url(value,std.bytes.eq(name,"xmlUrl")) { fail ImportFault { code:3, at:a.value_start } }
@@ -410,51 +409,27 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
     }
 }
 
-// Resolve only file-local names. Keep expanded children for missing sources,
-// but discard a linked occurrence's serialized copy before assigning UUIDs.
+// Resolve only file-local names. Validate the physical graph before either
+// host shows the confirmation, without expanding paths through mirrors.
 priv fn opml_mirrors(mut rows: Vec<outline.Row>, mut changes: ImportChanges) fails { ImportFault } {
-    let slots = Vec.filled<u64>(rows.len(),WIRE_NULL)
-    let markers = Map.new<u64,WireMarker>()
     let graph = WireOutline {}
     let path: Vec<u64> = []
-    let i = 0u64
-    while i < rows.len() {
-        let j = graph.rows.len()
-        let level = rows[i].depth-rows[0].depth
-        let target = WIRE_NULL
-        if changes.refs.get_view(i) is .Some(name) {
-            target = changes.names.get(name) ?? WIRE_NULL
-            if target == WIRE_NULL { changes.detached += 1 }
+    for j in 0..rows.len() {
+        let level = rows[j].depth-rows[0].depth
+        let source = j
+        if changes.refs.get_view(j) is .Some(name) {
+            source = changes.names.get(name) ?? WIRE_NULL
+            if source == WIRE_NULL || changes.refs.contains(source) { fail ImportFault { code:8,at:0 } }
+            changes.mirrors.insert(j,source)
+            rows[j].done = rows[source].done
         }
         if level > path.len() { fail ImportFault { code:3,at:0 } }
-        graph.rows.push(WireNode { source:j, parent:WireRef { current:if level == 0 { WIRE_NULL } else { path[level-1] } },
+        graph.rows.push(WireNode { source, parent:WireRef { current:if level == 0 { WIRE_NULL } else { path[level-1] } },
             prev:WireRef { current:if level < path.len() { path[level] } else { WIRE_NULL } } })
         path.truncate(level)
         path.push(j)
-        slots[i] = j
-        if target == WIRE_NULL {
-            if changes.markers.get_view(i) is .Some(marker) { markers.insert(j,marker.to_owned()) }
-        } else { changes.mirrors.insert(j,target) }
-        if i != j { rows.swap(i,j) }
-        rows[j].id = rows[0].id+j
-        i += 1
-        if target != WIRE_NULL {
-            while i < rows.len() && rows[i].depth > rows[j].depth { i += 1 }
-        }
     }
-    changes.markers = move markers
-    rows.truncate(graph.rows.len())
-    for j in 0..rows.len() {
-        let old = changes.mirrors.get(j) ?? WIRE_NULL
-        if old == WIRE_NULL { continue }
-        let source = slots[old]
-        if source == WIRE_NULL || changes.mirrors.contains(source) { fail ImportFault { code:3,at:0 } }
-        changes.mirrors.insert(j,source)
-        graph.rows[j].source = source
-        rows[j].text = ""
-        rows[j].done = rows[source].done
-    }
-    if wire_lock_state(graph,[],false) is .None { fail ImportFault { code:3,at:0 } }
+    if wire_lock_state(graph,[],false) is .None { fail ImportFault { code:8,at:0 } }
 }
 
 priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>, saved: bool) -> ImportChanges fails { xml.Error, ImportFault } {
@@ -466,6 +441,27 @@ priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>, saved: bool) -> Impor
     let head = false
     let body = false
     let changes = ImportChanges { saved }
+    // Discover forward references before charging the physical row and depth
+    // limits. A single branch can be serialized under many mirrors.
+    let skip = WIRE_NULL
+    if saved {
+        let names = xml.Scanner.with_options(xml.Options { max_token_bytes:1048576, max_attributes:32 })
+        names.push(bytes)
+        names.finish()
+        let count = 0u64
+        loop {
+            let step = names.next()?
+            if step is .Eof { break }
+            let .Token(t) = step else { fail ImportFault { code:2, at:names.offset() } }
+            if !(t.kind is .StartTag || t.kind is .EmptyTag) || !std.bytes.eq(t.qualified(bytes),"outline") { continue }
+            count += 1
+            if count > WIRE_ROWS { fail ImportFault { code:5, at:t.start } }
+            if t.attr_qualified(bytes,"id") is .Some(a) {
+                let value = opml_value(a.raw_value(bytes),a.value_start)?
+                if !value.is_empty() { changes.names.insert(move value,WIRE_NULL) }
+            }
+        }
+    }
     loop {
         let step = scan.next()?
         if step is .Eof { break }
@@ -473,7 +469,7 @@ priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>, saved: bool) -> Impor
         let at = t.start
         let level = stack.len()
         let name = t.qualified(bytes)
-        if t.kind is .Comment { changes.metadata += 1; continue }
+        if t.kind is .Comment { if level <= skip { changes.metadata += 1 }; continue }
         if t.kind is .Pi && std.bytes.eq(name,"xml") {
             if opml_declaration(t.content(bytes)) { continue }
             fail ImportFault { code:3, at }
@@ -527,8 +523,26 @@ priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>, saved: bool) -> Impor
                 _ => { changes.metadata += 1 }
             }
         } else if level >= 2 && body && std.bytes.eq(name,"outline") {
-            if level > 257 { fail ImportFault { code:5, at } }
-            opml_outline(t,bytes,rows[0].depth+level-1,mut rows,mut changes)?
+            if level <= skip {
+                skip = WIRE_NULL
+                if level > 257 { fail ImportFault { code:5, at } }
+                if saved && t.attr_qualified(bytes,"_mirror") is .Some(a) {
+                    let ref = opml_value(a.raw_value(bytes),a.value_start)?
+                    if !ref.trim().is_empty() && changes.names.contains(ref) {
+                        skip = level
+                        changes.refs.insert(rows.len(),move ref)
+                        opml_row(mut rows,rows[0].depth+level-1,"",false,at)?
+                    }
+                }
+            }
+            if skip == WIRE_NULL { opml_outline(t,bytes,rows[0].depth+level-1,mut rows,mut changes)? }
+            else {
+                // Even a discarded copy must be well-formed XML.
+                let attrs = t.attrs(bytes)
+                let seen = 0u64
+                while attrs.next(bytes) is .Some(a) { seen += 1; let _ = opml_value(a.raw_value(bytes),a.value_start)? }
+                if seen != t.attr_count { fail ImportFault { code:2,at } }
+            }
         } else { fail ImportFault { code:3, at } }
         if t.kind is .StartTag { stack.push(t) }
     }
@@ -560,10 +574,11 @@ pub fn import_saved(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], ids: [u
 // optionally followed by [splits incl. URLs, blanks, fields with formatting
 // simplified/repaired or kept as source, omitted metadata, detached mirrors].
 // Slot 9 counts rows that can bind to notes or files in the destination.
+// Slot 10 counts mirrors linked to a source in this file.
 // Errors: 1 bad handle/parent, 2 malformed XML, 3 unsupported dialect, 4 empty,
-// 5 import limits, 6 notebook storage or ID limits, 7 invalid container label.
+// 5 import limits, 6 notebook storage or ID limits, 7 invalid container label, 8 invalid mirror graph.
 priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: bool, mut report: [u32], ids: [u8] = [], stamp: u64 = 0) -> u32 {
-    if report.len() != 4 && report.len() != 9 && report.len() != 10 { return 0 }
+    if report.len() != 4 && report.len() != 9 && report.len() != 10 && report.len() != 11 { return 0 }
     for j in 0..report.len() { report[j] = 0 }
     report[2] = 7
     if title_bytes.is_empty() || title_bytes.len() > 600 { return 0 }
@@ -632,7 +647,8 @@ priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: 
         report[1] += counts[j]
         if report.len() >= 9 { report[4+j] = counts[j] }
     }
-    if report.len() == 10 && !commit {
+    if report.len() == 11 { report[10] = changes.mirrors.len().to_u32() }
+    if report.len() >= 10 && !commit {
         for row in patch.saved {
             if !row.text.contains("[[") && !row.text.contains("](") { continue }
             let text = std.utf16.utf8_to_utf16(row.text)
