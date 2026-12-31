@@ -27,12 +27,21 @@ const module = await WebAssembly.compile(
   await Bun.file(`${import.meta.dir}/../web/editor.wasm`).arrayBuffer(),
 );
 
-export const MoveBefore = Schema.Struct({
+const MoveSwap = Schema.Struct({
   kind: Schema.tag("move"),
   id: Schema.NonEmptyString,
   to: Schema.NullOr(Schema.NonEmptyString),
   before: Schema.NonEmptyString,
 });
+
+const MoveAppend = Schema.Struct({
+  kind: Schema.tag("move"),
+  id: Schema.NonEmptyString,
+  to: Schema.NonEmptyString,
+  before: Schema.Null,
+});
+
+export const MoveBefore = Schema.Union([MoveSwap, MoveAppend]);
 
 export const Complete = Schema.Struct({
   kind: Schema.tag("complete"),
@@ -156,6 +165,14 @@ export function blood(
       root: number,
       action: number,
       commit: number,
+      pos: number,
+      words: number,
+    ): number;
+    blood_ios_linked_nest(
+      h: bigint,
+      key: number,
+      root: number,
+      action: number,
       pos: number,
       words: number,
     ): number;
@@ -306,9 +323,24 @@ export function blood(
     } else if (!source) {
       throw new Error("Missing physical source");
     } else if ("before" in move) {
-      const target = keys.get(move.before);
-      assert(target);
-      result = w.blood_ios_move(h, source, source, target, 1);
+      if (move.before === null) {
+        const target = keys.get(move.to);
+        assert(target);
+        // A journaled indent must still point at the previous sibling when
+        // replayed. Never reinterpret a changed gap as a picker move.
+        const pos = p + cap;
+        new Uint32Array(w.memory.buffer, pos, 4).fill(0);
+        const planned = w.blood_ios_linked_nest(h, source, 0, 4, pos, 4);
+        const words = new Uint32Array(w.memory.buffer, pos, 4);
+        result =
+          planned === source && words[2] === target && words[3] === 0
+            ? w.blood_ios_nest(h, source, 0, 4, 1, pos, 4)
+            : 0;
+      } else {
+        const target = keys.get(move.before);
+        assert(target);
+        result = w.blood_ios_move(h, source, source, target, 1);
+      }
     } else if ("to" in move) {
       const target = move.to === null ? 0 : keys.get(move.to);
       assert(target !== undefined);
@@ -633,6 +665,9 @@ export function splice(
     source.parentId === null ? null : tree.byId.get(source.parentId);
   const to = command.kind === "move" ? command.to : parent?.parentId;
   if (to === undefined) throw new Error("Missing outdent parent");
+  const append = command.kind === "move" && command.before === null;
+  if (append && (to === null || source.prevSiblingId !== to))
+    throw new Error("Missing indent anchor");
   const writable = (key: string) =>
     tree.byId.get(key)?.mirrorOf === null && !isNodeLocked(tree, key);
   for (const key of [source.parentId, to]) {
@@ -652,30 +687,43 @@ export function splice(
     seen.add(row.id);
     stack.push(...childrenOf(tree, row.id));
   }
-  const follower =
-    command.kind === "move"
-      ? tree.byId.get(command.before)
-      : childrenOf(tree, to).find((n) => n.prevSiblingId === source.parentId);
-  if (!follower)
-    throw new Error(
-      command.kind === "outdent"
-        ? "Expected a middle outdent"
-        : "Missing move follower",
-    );
   const plan = createMovePlan(tree);
-  if (
-    follower.parentId !== to ||
-    follower.id === id ||
-    !plan.move(id, to, follower.prevSiblingId) ||
-    plan.changes.get(follower.id)?.prevSiblingId !== id
-  )
-    throw new Error("Mismatched or unchanged follower");
+  let follower: Node | undefined;
+  if (command.kind === "move" && command.before === null) {
+    assert(to !== null);
+    const after = childrenOf(tree, to).at(-1)?.id ?? null;
+    if (
+      !plan.move(id, to, after) ||
+      plan.changes.get(id)?.parentId !== to ||
+      plan.changes.get(id)?.prevSiblingId !== after
+    )
+      throw new Error("Mismatched or unchanged append");
+  } else {
+    follower =
+      command.kind === "move"
+        ? tree.byId.get(command.before)
+        : childrenOf(tree, to).find((n) => n.prevSiblingId === source.parentId);
+    if (!follower)
+      throw new Error(
+        command.kind === "outdent"
+          ? "Expected a middle outdent"
+          : "Missing move follower",
+      );
+    if (
+      follower.parentId !== to ||
+      follower.id === id ||
+      !plan.move(id, to, follower.prevSiblingId) ||
+      plan.changes.get(follower.id)?.prevSiblingId !== id
+    )
+      throw new Error("Mismatched or unchanged follower");
+  }
   if (command.kind === "move") {
-    for (const key of [
+    const keys = [
       source.prevSiblingId,
-      follower.prevSiblingId,
+      follower?.prevSiblingId ?? null,
       ...plan.changes.keys(),
-    ]) {
+    ];
+    for (const key of keys) {
       if (key !== null && !writable(key))
         throw new Error("Protected move anchor");
     }

@@ -2729,6 +2729,26 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           await press("Redo");
           await expect(box(4)).toHaveValue(right);
           await saved();
+          const leftEdge = () =>
+            box(4).evaluate((el) => el.getBoundingClientRect().left);
+          const sibling = await leftEdge();
+          await box(4).press("Tab");
+          await saved();
+          await expect(box(4)).toBeFocused();
+          assert((await leftEdge()) > sibling);
+          await press("Undo");
+          await saved();
+          assert.equal(await leftEdge(), sibling);
+          await press("Redo");
+          await expect.poll(leftEdge).toBeGreaterThan(sibling);
+          await saved();
+          await press("Review sync");
+          await dialog.locator(".moveSummary summary").click();
+          await expect(dialog).toContainText(`Indent ${right} under ${left}`);
+          await page.keyboard.press("Escape");
+          await press("Undo");
+          await saved();
+          assert.equal(await leftEdge(), sibling);
           await box(4).fill(rest);
           await saved();
           await box(4).evaluate((el) => el.setSelectionRange(0, 0));
@@ -4687,6 +4707,44 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           await expect(btn("Outdent")).toHaveCount(0);
           await press("Close");
         }
+        // Linked Tab nests Check the weather under Pack the telescope, keeps
+        // the selection, and reserves the next Tab for a pending move.
+        const edge = (n) =>
+          box(n).evaluate((el) => el.getBoundingClientRect().left);
+        const pack = await edge(2);
+        const level = await edge(3);
+        await box(3).focus();
+        await box(3).evaluate((el) => el.setSelectionRange(4, 7));
+        await box(3).press("Tab");
+        await saved();
+        await expect(box(3)).toBeFocused();
+        assert.deepEqual(
+          await box(3).evaluate((el) => [el.selectionStart, el.selectionEnd]),
+          [4, 7],
+        );
+        await expect.poll(() => edge(3)).toBeGreaterThan(pack);
+        await expect(notice).toContainText("Move pending");
+        await box(3).press("Tab");
+        await expect(box(3)).toBeFocused();
+        await expect(page.locator("#status")).toContainText(
+          "Sync before another move. Press Esc then Tab to move focus.",
+        );
+        await expect(notice).toContainText("Move pending");
+        await box(3).press("Escape");
+        await box(3).press("Tab");
+        await expect(box(3)).not.toBeFocused();
+        await press("Undo");
+        await saved();
+        await expect(notice).toBeHidden();
+        assert.equal(await edge(3), level);
+        await press("Redo");
+        await expect.poll(() => edge(3)).toBeGreaterThan(pack);
+        await saved();
+        await expect(notice).toContainText("Move pending");
+        await press("Undo");
+        await saved();
+        await expect(notice).toBeHidden();
+        assert.equal(await edge(3), level);
         const before = "Weather check 🌙",
           after = "Weather check 🌙 at dawn";
         await box(3).fill(before);
@@ -4832,10 +4890,24 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           (await peer({ action: "open" })).nodes,
           committed.nodes,
         );
+        // After the outdent, Check the weather sits before the mirror alias.
+        // The shared planner refuses indenting it under Field notes.
+        await box(3).focus();
+        await press("More");
+        await expect(btn("Indent")).toHaveCount(0);
+        await expect(btn("Outdent")).toHaveCount(0);
+        await press("Close");
+        await box(3).focus();
+        await box(3).evaluate((el) => el.setSelectionRange(2, 5));
+        await box(3).press("Tab");
+        await expect(box(3)).not.toBeFocused();
+        await expect(notice).not.toContainText(/pending/i);
+        await box(3).focus();
+        await expect(box(3)).toHaveValue(after);
         assert.deepEqual(errors, []);
         console.log(
           engine,
-          "Shift+Tab selection, exact 01, text/outdent/text, Undo/Redo, reload, lost reply and identical retry passed",
+          "Shift+Tab selection, linked Tab indent, exact 01, text/outdent/text, Undo/Redo, reload, lost reply and identical retry passed",
         );
         return;
       }

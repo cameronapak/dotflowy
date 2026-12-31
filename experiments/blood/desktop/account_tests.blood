@@ -355,6 +355,12 @@ test "account nest opens a folded sibling, then lifts a non-last branch through 
     let second = index[12]; let hidden = index[16]; let last = index[20]
     let pos = [1u32,3,91,92]
     let buf = [0u8;2048]
+    for next in [f.replace("\"locked\":false","\"locked\":true"),f.replace("\"mirrorOf\":null","\"mirrorOf\":\"d\"")] {
+        let guarded = from_json(json.replace(f,next).replace("${p}true","${p}false"))
+        assert guarded != 0 && account_nest(guarded,second,0,4,false,mut pos[..]) == second
+        assert linked_nest(guarded,second,0,4,mut pos[..]) == 0 && pos[2] == 91
+        assert drop_book(guarded)
+    }
     assert linked_nest(h,second,0,4,mut pos[..]) == 0 && pos[2] == 91
     assert account_nest(h,second,0,4,false,mut pos[..]) == second && history(h) == 0 && pos[2] == 91
     assert account_nest(h,second,0,4,true,mut pos[..]) == second && pos[2] == 1 && pos[3] == 3

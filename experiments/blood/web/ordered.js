@@ -48,7 +48,8 @@ export function ordered(initial, read) {
         step.kind === "mirror" ||
         step.kind === "complete" ||
         step.kind === "split" ||
-        (step.kind === "move" && isString(step.beforeId)),
+        (step.kind === "move" &&
+          (step.beforeId === null || isString(step.beforeId))),
     );
   const canComplete = (id) =>
     canExtend() &&
@@ -114,17 +115,31 @@ export function ordered(initial, read) {
         : { ...command, before: beforeId };
   function verifyPosition(nodes, step) {
     const current = new Map(nodes.map((row) => [row.id, row]));
-    const anchor = previous.find((row) => row.id === step.beforeId);
+    const indent = step.beforeId === null;
+    const anchor = previous.find(
+      (row) => row.id === (indent ? step.to : step.beforeId),
+    );
     const source = previous.find((row) => row.id === step.id);
     if (
       !canExtend() ||
       !anchor ||
       !source ||
       source.prevSiblingId !== anchor.id ||
-      anchor.parentId !== step.to ||
-      source.parentId !== step.to ||
+      source.parentId !== anchor.parentId ||
+      (indent
+        ? previous.some((row) => row.parentId === anchor.id)
+        : anchor.parentId !== step.to) ||
       nodes.length !== previous.length ||
       previous.some((row) => {
+        if (indent) {
+          const expected =
+            row === source
+              ? { ...row, parentId: anchor.id, prevSiblingId: null }
+              : row.prevSiblingId === source.id
+                ? { ...row, prevSiblingId: anchor.id }
+                : row;
+          return !same(expected, current.get(row.id));
+        }
         const prevSiblingId =
           row === source
             ? anchor.prevSiblingId
@@ -136,7 +151,7 @@ export function ordered(initial, read) {
         return !same({ ...row, prevSiblingId }, current.get(row.id));
       })
     )
-      throw Error("Unexpected sibling swap");
+      throw Error("Unexpected outline position");
   }
   function verifyInsert(nodes, step) {
     const current = new Map(nodes.map((row) => [row.id, row])),
@@ -356,14 +371,17 @@ export function ordered(initial, read) {
     },
     position(id, beforeId, to, apply) {
       if (!canExtend()) return false;
+      const indent = beforeId === null;
       const source = previous.find((row) => row.id === id),
-        anchor = previous.find((row) => row.id === beforeId);
+        anchor = previous.find((row) => row.id === (indent ? to : beforeId));
       if (
         !source ||
         !anchor ||
-        source.parentId !== to ||
-        anchor.parentId !== to ||
-        source.prevSiblingId !== beforeId ||
+        source.parentId !== anchor.parentId ||
+        (indent
+          ? previous.some((row) => row.parentId === to)
+          : anchor.parentId !== to) ||
+        source.prevSiblingId !== anchor.id ||
         source.locked ||
         anchor.locked ||
         source.mirrorOf !== null ||

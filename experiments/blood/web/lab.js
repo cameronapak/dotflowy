@@ -3148,6 +3148,11 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
                 step.append(command.completed ? "Complete " : "Reopen ");
                 add(step, "bdi", atMove(command.id));
                 step.ariaLabel = step.textContent;
+              } else if (command.kind === "move" && command.before === null) {
+                step.append("Indent ");
+                add(step, "bdi", atMove(command.id));
+                step.append(" under ");
+                add(step, "bdi", atMove(command.to));
               } else if (
                 command.kind === "move" &&
                 command.before !== undefined

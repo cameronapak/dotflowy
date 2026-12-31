@@ -409,7 +409,10 @@ export function snapshotEditor(w, book, host) {
   const movable = (row, picker = false) =>
     row &&
     byId.get(row.id) === row &&
-    (controls || (picker && storage.canMove?.())) &&
+    (controls ||
+      (picker &&
+        storage.canMove?.() &&
+        w.blood_ios_linked_appendable(book, row.id))) &&
     (controls && picker
       ? !!w.blood_ios_can_detach(book, row.id)
       : (w.blood_ios_row_policy(book, row.id) & 7) === 1);
@@ -2433,6 +2436,9 @@ export function snapshotEditor(w, book, host) {
         capture = canAddChild(row),
         mirror = canMirrorSource(row);
       const removal = mirrorRemoval(row);
+      const field = row?.line.querySelector(rowEditor);
+      const indent = field && structure(row, 4, field, false);
+      const outdent = field && structure(row, 5, field, false);
       const up = adjacent(row, false),
         down = adjacent(row, true);
       const complete =
@@ -2440,10 +2446,17 @@ export function snapshotEditor(w, book, host) {
         !row.line.querySelector(":scope > .taskCheck");
       labActions.replaceChildren();
       labActions.hidden =
-        !move && !capture && !mirror && !removal && !complete && !up && !down;
+        !move &&
+        !indent &&
+        !outdent &&
+        !capture &&
+        !mirror &&
+        !removal &&
+        !complete &&
+        !up &&
+        !down;
       if (!labActions.hidden) {
         add(labActions, "small", shortTitle(row)).dir = "auto";
-        const field = row.line.querySelector(rowEditor);
         if (complete) {
           const toggle = button(
             labActions,
@@ -2461,11 +2474,11 @@ export function snapshotEditor(w, book, host) {
           });
           quick.ariaHasPopup = "dialog";
         }
-        if (move && field && structure(row, 4, field, false))
+        if (indent)
           button(labActions, "Indent", () =>
             structure(row, 4, field),
           ).ariaKeyShortcuts = "Tab";
-        if (move && field && structure(row, 5, field, false))
+        if (outdent)
           button(labActions, "Outdent", () =>
             structure(row, 5, field),
           ).ariaKeyShortcuts = "Shift+Tab";
@@ -6028,6 +6041,9 @@ export function snapshotEditor(w, book, host) {
     if (composing || byId.get(row.id) !== row || $("dialog[open]")) return;
     const linked = !controls && storage.ordered && !projection;
     const lift = linked && (action === 4 || action === 5);
+    const last = linked && storage.ordered.journal.steps.at(-1);
+    const fresh =
+      action === 4 && last?.kind === "split" && last.id === physical(row.id);
     const split = linked && action === 13;
     const sourceId = split && physical(row.id);
     if (split) {
@@ -6049,7 +6065,7 @@ export function snapshotEditor(w, book, host) {
         activeRow() !== row ||
         row === root ||
         outlineSearch ||
-        !storage.canMove?.()
+        !(fresh ? storage.canPosition?.() : storage.canMove?.())
       )
         return;
     }
@@ -6133,12 +6149,21 @@ export function snapshotEditor(w, book, host) {
         const [, , target, after] = pos();
         const parent = byId.get(target);
         if (target && !parent) return;
+        if (
+          fresh &&
+          (!parent ||
+            parent.end !== parent.index + 1 ||
+            physical(target) !== last.sourceId)
+        )
+          return;
         if (!commit) return true;
         const apply = () => nest() === row.id;
         id =
-          (after
-            ? storage.ordered.outdent(row, apply)
-            : storage.ordered.pick(row, parent, apply)) && row.id;
+          (fresh
+            ? storage.ordered.position(last.id, null, last.sourceId, apply)
+            : after
+              ? storage.ordered.outdent(row, apply)
+              : storage.ordered.pick(row, parent, apply)) && row.id;
       } else id = nest();
       if (!commit) return id === row.id;
     } else if (deleting)
@@ -6384,7 +6409,8 @@ export function snapshotEditor(w, book, host) {
         return;
       }
       const source = position && rows.find((r) => physical(r.id) === step.id);
-      const anchor = source && adjacent(source, false);
+      const indent = position && step.beforeId === null;
+      const anchor = source && !indent && adjacent(source, false);
       const canInsert =
         step.kind === "mirror"
           ? storage.canMirror
@@ -6398,9 +6424,15 @@ export function snapshotEditor(w, book, host) {
         storage.ordered.redoesStep !== step ||
         (insert
           ? !canInsert?.() || resolve(step.id)
-          : position
-            ? !anchor || physical(anchor.id) !== step.beforeId
-            : !canCompleteSource(rows.find((r) => physical(r.id) === step.id)))
+          : indent
+            ? !source ||
+              !storage.canPosition?.() ||
+              storage.ordered.journal.steps.at(-1)?.id !== step.id
+            : position
+              ? !anchor || physical(anchor.id) !== step.beforeId
+              : !canCompleteSource(
+                  rows.find((r) => physical(r.id) === step.id),
+                ))
       ) {
         status.textContent = `This copy can’t redo ${label}.`;
         return;
@@ -6451,6 +6483,7 @@ export function snapshotEditor(w, book, host) {
       storage.ordered &&
       action === 10 &&
       (next?.move || next?.lift) &&
+      step?.beforeId !== null &&
       !storage.canMove?.()
     ) {
       status.textContent = "This copy can’t start another move.";
@@ -13313,12 +13346,15 @@ export function snapshotEditor(w, book, host) {
           !field.selectionEnd
         )
           return structuralKey(e, 8);
-        if (
-          e.key === "Tab" &&
-          !escapeTab &&
-          structure(row, e.shiftKey ? 5 : 4, field, false)
-        )
-          structuralKey(e, e.shiftKey ? 5 : 4);
+        if (e.key === "Tab" && !escapeTab) {
+          const action = e.shiftKey ? 5 : 4;
+          if (structure(row, action, field, false)) structuralKey(e, action);
+          else if (storage.ordered.pending) {
+            e.preventDefault();
+            status.textContent =
+              "Sync before another move. Press Esc then Tab to move focus.";
+          }
+        }
         escapeTab = e.key === "Escape";
       };
     }

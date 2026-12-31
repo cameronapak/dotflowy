@@ -188,7 +188,7 @@ test("/lab binds the exact sibling across restart, lost replies and a competing 
           commands: [prefix, up, suffix],
           nodes,
         };
-        for (const before of [null, 10, ""])
+        for (const before of [10, "", false])
           await send({ ...batch, commands: [{ ...up, before }] }, "ios", 400);
         await send(
           { ...batch, commands: [{ ...up, prevSiblingId: null }] },

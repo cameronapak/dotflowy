@@ -84,7 +84,7 @@ The lab runs the repository's Worker fixture in Miniflare. It binds to loopback 
 
 In a fresh test outline, select Check the weather and press Tab or choose Indent. The bullet moves under Pack the telescope. Undo and redo the move, then sync it. Shift+Tab moves the bullet back immediately after its former parent. The editor skips folded destinations and keeps moves inside the current page. Sync pending structural edits before another move.
 
-To try a linked split, use Quick add to write `Bring lantern`. Put the caret after `Bring` and press Return. The new sibling keeps the leading space. Review both bullets before syncing. The lab accepts exact cuts in plain, editable bullets only. It refuses selections, cuts that rewrite Markdown, insertions above the source and insertions into an expanded list of children. Local Home keeps the full Return behavior.
+To try a linked split, use Quick add to write `Bring lantern`. Put the caret after `Bring` and press Return. The new sibling keeps the leading space. Press Tab immediately to nest it under `Bring` without syncing first. Undo once to return it to the same level, then again to rejoin the text. The lab accepts exact cuts in plain, editable bullets only. It refuses selections, cuts that rewrite Markdown, insertions above the source and insertions into an expanded list of children. Local Home keeps the full Return behavior.
 
 ```sh
 bun scripts/heavy-lane.ts sh experiments/blood/sync/run.sh

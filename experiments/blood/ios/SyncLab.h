@@ -89,14 +89,19 @@ static NSDictionary *LabDraft(LocalBook *store,uint64_t book,NSDictionary *chang
 }
 // Only the source, its anchor and the following sibling can change links.
 static BOOL LabSwapMatches(NSArray *before,NSArray *after,NSDictionary *step){
-    NSDictionary *source=LabRow(before,step[@"id"]),*anchor=LabRow(before,step[@"beforeId"]);
+    BOOL indent=step[@"beforeId"]==NSNull.null;
+    NSDictionary *source=LabRow(before,step[@"id"]),*anchor=LabRow(before,indent?step[@"to"]:step[@"beforeId"]);
     if(!source || !anchor || before.count!=after.count || LabRow(before,source[@"prevSiblingId"])!=anchor ||
-       ![anchor[@"parentId"] isEqual:step[@"to"]] || ![source[@"parentId"] isEqual:step[@"to"]])return NO;
+       ![anchor[@"parentId"] isEqual:source[@"parentId"]] || (!indent && ![source[@"parentId"] isEqual:step[@"to"]]))return NO;
     for(NSUInteger i=0;i<before.count;i++){
         NSDictionary *row=before[i];
-        id link=row==source?anchor[@"prevSiblingId"]:row==anchor?source[@"id"]:
-            [row[@"prevSiblingId"] isEqual:source[@"id"]]?anchor[@"id"]:row[@"prevSiblingId"];
-        NSMutableDictionary *expected=row.mutableCopy;expected[@"prevSiblingId"]=link;
+        if(indent && [row[@"parentId"] isEqual:anchor[@"id"]])return NO;
+        NSMutableDictionary *expected=row.mutableCopy;
+        if(row==source){
+            expected[@"prevSiblingId"]=indent?NSNull.null:anchor[@"prevSiblingId"];
+            if(indent)expected[@"parentId"]=anchor[@"id"];
+        }else if(row==anchor && !indent)expected[@"prevSiblingId"]=source[@"id"];
+        else if([row[@"prevSiblingId"] isEqual:source[@"id"]])expected[@"prevSiblingId"]=anchor[@"id"];
         if(![expected isEqual:after[i]])return NO;
     }
     return YES;
@@ -439,6 +444,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         for(NSDictionary *cmd in commands)if([cmd[@"kind"] isEqual:@"move"] && (cmd[@"before"] || cmd[@"beforeId"]) &&
             [[cmd[@"id"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key]){
                 swap=cmd[@"beforeId"]?:cmd[@"before"];
+                if((id)swap==NSNull.null)swap=nil;
                 selected=cmd[@"selectedID"];
             }
         BOOL changedLink=![other[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]];
@@ -1066,14 +1072,17 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
                 line.text=@"Remove from shared copy";
                 line.secondaryText=self.moveSummary;
             }else if(split){
-                id parent=LabRow(self.input[@"nodes"],step[@"id"])[@"parentId"]?:NSNull.null;
+                // A subsequent indent can change the new row's final parent.
+                NSString *original=[step[@"leftText"] stringByAppendingString:step[@"text"]];
                 NSString *left=[step[@"leftText"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
                 NSString *right=[step[@"text"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-                line.text=[line.text stringByAppendingFormat:@" in %@",name(parent)];
+                line.text=[line.text stringByAppendingFormat:@" · %@",QuickAddPreview(LabCaption(self.captionBook,original),38)];
                 line.secondaryText=[NSString stringWithFormat:@"• %@\n• %@",left.length?left:[step[@"leftText"] length]?@"Whitespace only":@"Empty bullet",right.length?right:[step[@"text"] length]?@"Whitespace only":@"Empty bullet"];
             }else if(step[@"sourceId"]){
                 line.text=self.steps.count==1?@"Create mirror":[NSString stringWithFormat:@"%lu. Create mirror",(unsigned long)number];
                 line.secondaryText=[NSString stringWithFormat:@"Mirror “%@” in %@",name(step[@"sourceId"]),name(step[@"parentId"])];
+            }else if(step[@"beforeId"]==NSNull.null){
+                line.secondaryText=[NSString stringWithFormat:@"Indent “%@” under “%@”",name(step[@"id"]),name(step[@"to"])];
             }else{
                 line.text=[line.text stringByAppendingFormat:@" · %@",name(step[@"to"])];
                 line.secondaryText=[NSString stringWithFormat:@"“%@” above “%@”",name(step[@"id"]),name(step[@"beforeId"])];

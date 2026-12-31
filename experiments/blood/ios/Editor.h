@@ -1136,7 +1136,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 #if TARGET_OS_SIMULATOR
     if(labCopy)for(NSDictionary *step in local.lab[@"steps"])if(![step[@"kind"] isEqual:@"text"])return NO;
 #endif
-    if(labCopy)return [self canQueueStructure] && !(blood_ios_row_policy(bookHandle,key)&6);
+    if(labCopy)return [self canQueueStructure] && blood_ios_linked_appendable(bookHandle,key);
     return !snapshotMode || blood_ios_can_detach(bookHandle,key);
 }
 - (uint32_t)neighborFor:(uint32_t)key down:(BOOL)down {
@@ -1176,7 +1176,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 }
 - (NSDictionary *)labNest:(uint32_t)key operation:(uint32_t)op {
 #if TARGET_OS_SIMULATOR
-    if(!labCopy || !key || key==rootKey || ![self canPickMove:key])return nil;
+    if(!labCopy || !key || key==rootKey || outlineQuery || ![self canQueueStructure])return nil;
+    NSDictionary *last=[local.lab[@"steps"] lastObject];
+    BOOL fresh=op==4 && [last[@"kind"] isEqual:@"split"];
+    if(!fresh)for(NSDictionary *step in local.lab[@"steps"])if(![step[@"kind"] isEqual:@"text"])return nil;
     uint32_t plan[4]={0};
     if(!blood_ios_linked_nest(bookHandle,key,rootKey,op,plan,4))return nil;
     uint32_t target=plan[2];
@@ -1185,6 +1188,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(!source)return nil;
     NSString *to=target?PhysicalID(bookHandle,target):nil;
     if(target && !to)return nil;
+    if(fresh){
+        uint32_t span[4];
+        if(![source isEqual:last[@"id"]] || ![to isEqual:last[@"sourceId"]] ||
+           !blood_ios_scope(bookHandle,target,span,4) || span[1]!=span[0]+1)return nil;
+        return @{@"kind":@"move",@"id":source,@"to":to,@"beforeId":NSNull.null};
+    }
     if(plan[3]){
         NSString *after=PhysicalID(bookHandle,plan[3]);
         if(!after)return nil;
@@ -1789,6 +1798,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     UIButtonConfiguration *config=copyMenu.configuration;
     BOOL expired=[NSUserDefaults.standardUserDefaults boolForKey:[local.name stringByAppendingString:@".expired"]];
     config.title=expired?@"Local only · Review":queued?@"Edits not synced · Review":@"Sync unconfirmed · Review";
+    if(queued && !expired && [self pendingMove])config.title=@"Sync before another move · Review";
     if(!expired && local.lab[@"attempt"] && [[local.lab[@"frozen"][@"commands"] firstObject][@"kind"] isEqual:@"removeMirror"])config.title=@"New edits aren’t syncing · Review";
     config.baseForegroundColor=queued&&!expired?DetailInk():WarningInk();
     config.image=[UIImage systemImageNamed:expired||!queued?@"exclamationmark.circle":@"clock"];
@@ -1921,7 +1931,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             NSString *to=QuickAddPreview(LabPreview(LabRow(page.input[@"nodes"],move[@"parentId"]?:move[@"to"])[@"text"]?:@"Home"),36);
             if(move[@"destination"] && (!frozen || [LabRow(nodes,move[@"to"])[@"text"] isEqual:LabRow(frozen[@"nodes"],move[@"to"])[@"text"]]))to=QuickAddPreview(LabPreview([self titleForKey:[move[@"destination"] unsignedIntValue]]),36);
             page.moveSummary=[NSString stringWithFormat:@"Move “%@” to %@",label,to];
-            if(move[@"beforeId"])page.moveSummary=@"Change bullet order";
+            if(move[@"beforeId"])page.moveSummary=move[@"beforeId"]==NSNull.null?@"Indent bullet":@"Change bullet order";
             if(completion)page.moveSummary=@"Update completion";
             if([move[@"kind"] isEqual:@"mirror"])page.moveSummary=@"Create a mirror";
             if([move[@"kind"] isEqual:@"split"])page.moveSummary=@"Split bullet";
@@ -4279,6 +4289,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             if(nesting && !activeMirror)step=[self labNest:activeRow operation:op];
             if(!step && (op!=7 || activeMirror || outlineQuery || ![self canQueueStructure])){
                 if(op==7 || op==12)[self showReceipt:@"Can’t split here. Open an editable bullet or review sync." key:nil];
+                if(nesting)[self showReceipt:[self pendingMove]?@"Sync before another move":op==5?@"Can’t outdent this branch here":@"Can’t indent this branch here" key:nil];
                 return;
             }
         }
@@ -4712,7 +4723,6 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         for (NSString *input in inputs) {
             BOOL undo=[input isEqual:@"z"];
             for (int shift=0;shift<((undo||[input isEqual:@"\t"])?2:1);shift++) {
-                if(labCopy && [input isEqual:@"\t"] && (activeMirror || ![self labNest:activeRow operation:shift?5:4]))continue;
                 UIKeyCommand *c=[UIKeyCommand keyCommandWithInput:input modifierFlags:(undo?UIKeyModifierCommand:0)|(shift?UIKeyModifierShift:0) action:@selector(rowKey:)];
                 c.wantsPriorityOverSystemBehavior=YES; [keys addObject:c];
             }
@@ -5240,7 +5250,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     for (UIButton *b in bar.arrangedSubviews) {
         b.hidden = b.tag < 7 ? !selection : b.tag != 12 && (selection || (b.tag>=9 && !nesting));
         if(b.tag==13)b.hidden=selection || !nesting || activeMirror || !field.editable;
-        if(b.tag>=9 && b.tag<12)b.enabled=activeRow!=0;
+        if(b.tag==11)b.enabled=activeRow!=0;
         if((b.tag==9 || b.tag==10) && labCopy){b.hidden=selection;b.enabled=linked && [self labNest:activeRow operation:b.tag==9?5:4]!=nil;}
         if(b.tag==11 && labCopy)b.hidden=selection || !canCheck;
         if(outlineQuery && (b.tag==9 || b.tag==10))b.hidden=YES;

@@ -567,6 +567,22 @@ pub fn can_detach(h: u64, key: u32) -> u32 {
     if account_can_detach(doc,book.tree.rows,root) { 1 } else { 0 }
 }
 
+// The disconnected append also rewrites the old follower. The Worker
+// refuses that repair on a locked row or mirror, unlike an exact splice.
+priv fn linked_appendable(doc: WireOutline, rows: [outline.Row], root: u64) -> bool {
+    if !account_writable(doc,root) || !account_can_detach(doc,rows,root) { return false }
+    let row = doc.rows[root]
+    let (_,_,next) = account_detached(doc,rows,row,row.prev.current)
+    next == WIRE_NULL || account_writable(doc,next)
+}
+
+@export("blood_ios_linked_appendable")
+pub fn can_linked_append(h: u64, key: u32) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    linked_appendable(book.wire,book.tree.rows,account_index(book.wire,key))
+}
+
 // The new edge must not close a cycle even through a nested mirror. Follow
 // each source once, without materializing projected children or recursing.
 priv fn account_edge_safe(doc: WireOutline, rows: [outline.Row], start: u64, parent: u64, mut seen: Set<u64>) -> bool {
@@ -903,6 +919,7 @@ priv fn nest_row(h: u64, key: u32, root: u32, action: u32, commit: bool, linked:
                 after = (ACCOUNT_FIRST+row.parent.current).to_u32()
             }
         }
+        if after == 0 && !linked_appendable(doc,book.tree.rows,source) { return 0 }
     }
     if !valid_range(std.utf16.utf8_to_utf16(book.tree.rows[row.live].text)[..],pos[0],pos[1]) { return 0 }
     let focus = Focus { id:key, a:pos[0], b:pos[1] }
