@@ -358,6 +358,10 @@
     if(![pasteboard.string isEqual:text]){[self transferError:@"Couldn’t copy the Markdown to the clipboard."];return;}
     cutToken=nil;blood_ios_forget_cut(bookHandle);
     [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    if(keys && !selectedBranches){
+        [self showReceipt:@"Branch copied as Markdown" key:nil action:CopiedMarkdown];
+        return;
+    }
     if(keys){
         [self resetSelectionCopy];
         UIButtonConfiguration *config=copySelection.configuration;

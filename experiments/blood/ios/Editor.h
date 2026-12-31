@@ -3206,6 +3206,17 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(canFocus)[actions insertObject:[UIAction actionWithTitle:@"Focus on this bullet…" image:[UIImage systemImageNamed:@"timer"] identifier:nil handler:^(UIAction *a){[owner focusOn:selected];}] atIndex:0];
         UIAction *bulletLink=[self copyNoteLink:selected];
         if(bulletLink)[actions insertObject:bulletLink atIndex:0];
+        if(selected && !anchorKey && [self canSelectBranches]){
+            LocalBook *book=local;
+            sqlite3_int64 revision=book.revision;
+            UIAction *copy=[UIAction actionWithTitle:@"Copy as Markdown" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a){
+                Editor *e=owner;
+                if(!e || e->local!=book || book.revision!=revision || e->anchorKey || ![e canSelectBranches])return;
+                [e copyMarkdownFor:[NSData dataWithBytes:&selected length:sizeof(selected)]];
+            }];
+            copy.subtitle=@"Includes hidden children and spoilers";
+            [actions insertObject:copy atIndex:0];
+        }
         if(snapshotMode && !outlineQuery && !local.locked && (!labCopy || (!(policy&2) && [self canQueueStructure])))[actions insertObject:[UIAction actionWithTitle:@"Mirror to…" image:[UIImage systemImageNamed:@"square.on.square"] identifier:nil handler:^(UIAction *a){[owner pickDestinationForMirror:selected];}] atIndex:0];
         uint32_t dailyActions=[self todayActions:selected];
         if(dailyActions){
@@ -3506,6 +3517,34 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         RenderRuns(self,preview,[NSMutableArray array],flags.bytes);
     return preview;
 }
+- (void)configurePreview:(NodeText *)preview inRow:(UIView *)label {
+    [label addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
+    if(scribble)return;
+    if([preview.text containsString:@"[["])[label addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
+    NSMutableArray *actions=[NSMutableArray array];
+    __weak Editor *owner=self;
+    for(LinkPencil *chip in preview.subviews){
+        if(![chip isKindOfClass:LinkPencil.class] || chip.hidden)continue;
+        uint32_t target=chip.linkedRow;
+        if(target){
+            [actions addObject:[[UIAccessibilityCustomAction alloc] initWithName:[@"Open " stringByAppendingString:chip.accessibilityLabel] actionHandler:^BOOL(UIAccessibilityCustomAction *action){[owner openBranch:target query:nil here:NO];return YES;}]];
+        }else if(chip.tag==32){
+            NSRange range=chip.destination;
+            NSString *token=[preview.text substringWithRange:range];
+            if(![token containsString:@"](files/"])continue;
+            uint32_t key=(uint32_t)label.tag,mirror=preview.mirror,slot=preview.slot;
+            label.accessibilityLabel=[label.accessibilityLabel stringByAppendingFormat:@", %@",chip.accessibilityLabel];
+            [actions addObject:[[UIAccessibilityCustomAction alloc] initWithName:chip.accessibilityLabel actionHandler:^BOOL(UIAccessibilityCustomAction *action){
+                Editor *e=owner;
+                if(!e || e->scribble || e->field.markedTextRange || e.presentedViewController)return NO;
+                [e visitRow:key mirror:mirror slot:slot];
+                if(e->activeRow!=key || e->activeMirror!=mirror || NSMaxRange(range)>e->field.text.length || ![[e->field.text substringWithRange:range] isEqual:token])return NO;
+                [e showPlugin:range];return YES;
+            }]];
+        }
+    }
+    label.accessibilityCustomActions=actions;
+}
 - (CGFloat)layoutEditorAt:(CGPoint)point width:(CGFloat)w completed:(BOOL)done muted:(BOOL)muted places:(uint32_t)places {
     BOOL title=!emptyDay && !activeMirror && activeRow==rootKey;
     BOOL changed=field.completed!=done || field.pageTitle!=title || field.muted!=muted;
@@ -3801,16 +3840,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             if(policy&2)label.accessibilityHint=protection;
             if(d[3])label.accessibilityValue=@"Completed";
             label.accessibilityTraits=UIAccessibilityTraitButton|(preview.pageTitle?UIAccessibilityTraitHeader:0); preview.frame=label.bounds; [label addSubview:preview];
-            [label addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
-            if ([preview.text containsString:@"[["]) {
-                [label addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
-                NSMutableArray *actions=[NSMutableArray array];
-                for(UIView *v in preview.subviews)if([v isKindOfClass:LinkPencil.class] && ((LinkPencil *)v).linkedRow){
-                    uint32_t target=((LinkPencil *)v).linkedRow;
-                    [actions addObject:[[UIAccessibilityCustomAction alloc] initWithName:[@"Open " stringByAppendingString:v.accessibilityLabel] actionHandler:^BOOL(UIAccessibilityCustomAction *action){[owner openBranch:target query:nil here:NO];return YES;}]];
-                }
-                label.accessibilityCustomActions=actions;
-            }
+            [self configurePreview:preview inRow:label];
             [paper addSubview:label]; [lines addObject:label];
         }
         h+=[self mediaBelow:rowText key:key mirror:0 slot:0 at:CGPointMake(x,y+h) locked:(policy&2)!=0];
@@ -4048,8 +4078,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         label.accessibilityTraits=UIAccessibilityTraitButton;
                         label.accessibilityHint=locked?@"Show why this is locked":@"Edit here and in all locations";
                         text.mirror=key;text.slot=j;text.frame=label.bounds;[label addSubview:text];
-                        [label addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
-                        if([text.text containsString:@"[["]) [label addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(openInline:)]];
+                        [self configurePreview:text inRow:label];
                         [paper addSubview:label];[lines addObject:label];
                     }
                     height+=[self mediaBelow:childText key:target mirror:key slot:j at:CGPointMake(left+inset,y+h+height) locked:locked];
