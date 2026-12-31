@@ -432,11 +432,17 @@
         [owner previewOPML:[UIPasteboard.generalPasteboard.string dataUsingEncoding:NSUTF8StringEncoding] named:@""];
     }];
     UIAction *share=[UIAction actionWithTitle:@"Export OPML…" image:[UIImage systemImageNamed:@"square.and.arrow.up"] identifier:nil handler:^(UIAction *a){
-        Editor *e=owner;if(!e)return;
-        NSString *title=e->rootKey?[NSString stringWithFormat:@"Export “%@” and its contents?",QuickAddPreview([e titleForKey:e->rootKey],42)]:@"Export your entire outline?";
-        UIAlertController *ask=[UIAlertController alertControllerWithTitle:title message:@"Anyone with the file can read folded bullets and hidden text. Local note links become text. Attached files, Daily links and history aren’t included." preferredStyle:UIAlertControllerStyleAlert];
+        Editor *e=owner;if(!e || e->emptyDay || e->labCopy || e->scribble || e->field.markedTextRange || [e pendingDayText])return;
+        uint32_t root=e->rootKey;
+        LocalBook *book=e->local;
+        sqlite3_int64 revision=book.revision;
+        NSString *title=root?[NSString stringWithFormat:@"Export “%@” and its contents?",QuickAddPreview([e titleForKey:root],42)]:@"Export your entire outline?";
+        UIAlertController *ask=[UIAlertController alertControllerWithTitle:title message:@"Includes folded, completed and locked bullets, mirrors and spoilers. Local note links become text. Attached files, Daily links and history aren’t included." preferredStyle:UIAlertControllerStyleAlert];
         [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-        [ask addAction:[UIAlertAction actionWithTitle:@"Share OPML" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[owner shareOPML];}]];
+        [ask addAction:[UIAlertAction actionWithTitle:@"Share OPML" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            if(e->local!=book || book.revision!=revision || e->rootKey!=root || e->emptyDay || e->scribble){[e transferError:@"The page changed. Open Export OPML again."];return;}
+            [e shareOPML];
+        }]];
         [owner presentViewController:ask animated:YES completion:nil];
     }];
     UIAction *backup=[UIAction actionWithTitle:@"Back up outline…" image:[UIImage systemImageNamed:@"externaldrive"] identifier:nil handler:^(UIAction *a){
@@ -494,7 +500,7 @@
             }]];
             [e presentViewController:ask animated:YES completion:nil];
         }];
-        actions=@[json,backup,restore];
+        actions=labCopy || scribble || emptyDay || outlineQuery || [self pendingDayText]?@[json,backup,restore]:@[json,backup,restore,share];
     }
     return [UIMenu menuWithTitle:@"Import & export" image:[UIImage systemImageNamed:@"arrow.up.arrow.down"] identifier:nil options:0 children:actions];
 }

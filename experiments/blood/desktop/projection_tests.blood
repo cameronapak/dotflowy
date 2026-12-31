@@ -17,6 +17,22 @@ priv fn projection_fixture(target: str) -> str {
     "[$l,$t,$c,$b,$a,$s,$m,$p]"
 }
 
+test "OPML exports only the requested saved branch, resolving repeated folded mirrors" {
+    let h = from_json(projection_fixture("S"))
+    let out = [0xabu8;2048]
+    let root = physical_key(h,"M")
+    let n = opml(h,root,mut out[..0]).to_u64()
+    assert n > 0 && n < out.len() && opml(h,root,mut out[..n-1]).to_u64() == n
+    for byte in out { assert byte == 0xab }
+    assert opml(h,root,mut out[..]).to_u64() == n
+    let xml = std.text.from_utf8_lossy(out[..n])
+    assert xml.contains("<title>S</title>") && !xml.contains("old") && !xml.contains("text=\"P\"")
+    assert xml.split("_mirror=").len() == 2 && xml.split("_complete=\"true\" text=\"T\"").len() == 4 && xml.split("text=\"L\"").len() == 4
+    let size = opml(h,0,mut out[..]).to_u64()
+    let all = std.text.from_utf8_lossy(out[..size])
+    assert all.split(" id=").len() == 3 && all.split("_mirror=").len() == 5 && history(h) == 0 && drop_book(h)
+}
+
 test "a deck expands folded mirrors per occurrence, but a filter never borrows source children" {
     let json = projection_fixture("S")
     let h = from_json(json)
