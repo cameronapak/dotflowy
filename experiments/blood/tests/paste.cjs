@@ -864,6 +864,185 @@ async function run(engine) {
       name,
       "mirror paste nesting, occurrences, Undo/Redo, unsafe/stale projection refusal and locks passed",
     );
+
+    const openSynthetic = async (rows, file) => {
+      const [chooser] = await Promise.all([
+        p.waitForEvent("filechooser"),
+        more("Open synthetic JSON…"),
+      ]);
+      await chooser.setFiles({
+        name: file,
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(rows)),
+      });
+      const beforeUrl = p.url();
+      await go("Open as copy");
+      await p.waitForURL((url) => url.href !== beforeUrl);
+      await ready();
+    };
+    const mirrorPaste = [
+      {
+        ...base,
+        id: "src",
+        parentId: null,
+        prevSiblingId: null,
+        text: "Source",
+      },
+      {
+        ...base,
+        id: "kid",
+        parentId: "src",
+        prevSiblingId: null,
+        text: "Existing",
+      },
+      {
+        ...base,
+        id: "mir",
+        parentId: null,
+        prevSiblingId: "src",
+        text: "Fallback",
+        mirrorOf: "src",
+      },
+    ];
+
+    // Hide completed: the completed pasted child stays out of the preview, so
+    // the caret rests at the end of the projected Vis after paste, Undo and Redo.
+    await openSynthetic(mirrorPaste, "MirrorPaste.json");
+    await go("More");
+    const moreDialog = p.getByRole("dialog", { name: "More", exact: true }),
+      showCompleted = button("Show completed", moreDialog);
+    if ((await showCompleted.getAttribute("aria-pressed")) === "true")
+      await press(showCompleted);
+    else await press(button("Close", moreDialog));
+    const hiddenMirror = tree.getByRole("textbox", { name: /^Edit mirror 3,/ });
+    await select(hiddenMirror, 0);
+    await caret("Source", 0);
+    await paste("Alpha\n  Vis\n  - [x] Hid");
+    assert.deepEqual(await allRows(), [
+      [0, "Alpha"],
+      [1, "Vis"],
+      [1, "Existing"],
+      [0, "Alpha"],
+    ]);
+    await caret("Vis", 3);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 1 of mirror 5$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "1"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Vis", "Existing"],
+    );
+    await go("Undo");
+    await caret("Source", 0);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 3,/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, true, null],
+    );
+    assert.deepEqual(await allRows(), [
+      [0, "Source"],
+      [1, "Existing"],
+      [0, "Source"],
+    ]);
+    await go("Redo");
+    await caret("Vis", 3);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 1 of mirror 5$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "1"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Vis", "Existing"],
+    );
+
+    // Zoomed page without the source: pasting at the end of a folded
+    // projected child keeps the zoom and the edited child's own caret, and
+    // reports the hidden pasted child.
+    const zoomPaste = [
+      {
+        ...base,
+        id: "page",
+        parentId: null,
+        prevSiblingId: null,
+        text: "Page",
+      },
+      {
+        ...base,
+        id: "mir",
+        parentId: "page",
+        prevSiblingId: null,
+        text: "Fallback",
+        mirrorOf: "src",
+      },
+      {
+        ...base,
+        id: "src",
+        parentId: null,
+        prevSiblingId: "page",
+        text: "Src",
+      },
+      {
+        ...base,
+        id: "kid",
+        parentId: "src",
+        prevSiblingId: null,
+        text: "Long projected child",
+        collapsed: true,
+      },
+    ];
+    await openSynthetic(zoomPaste, "ZoomPaste.json");
+    await go("Zoom in: Page");
+    const pageRoot = await tree.getAttribute("data-root");
+    assert.notEqual(pageRoot, "0");
+    const zoomMirror = mirrorLine(/^Edit mirror 2,/);
+    await press(button("Show mirror children", zoomMirror));
+    const foldedChild = tree.getByRole("textbox", {
+      name: "Edit child 1 of mirror 2",
+    });
+    await select(foldedChild, "Long projected child".length);
+    await paste("Alpha\n  Beta");
+    const editedChild = "Long projected childAlpha";
+    assert.equal(await tree.getAttribute("data-root"), pageRoot);
+    await caret(editedChild, editedChild.length);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 1 of mirror 2$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "1"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      [editedChild],
+    );
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText(/hidden in this view/i);
+
+    // Undo while zoomed on a pasted child: the removed page root returns to
+    // Home without leaving the old root or Back and Home controls behind.
+    await openSynthetic(mirrorPaste, "MirrorUndo.json");
+    const pastedMirror = tree.getByRole("textbox", {
+      name: /^Edit mirror 3,/,
+    });
+    await select(pastedMirror, "Source".length);
+    await paste("Alpha\n  Beta");
+    await caret("Beta", 4);
+    await press(button("Zoom in: Beta").first());
+    assert.notEqual(await tree.getAttribute("data-root"), "0");
+    await go("Undo");
+    await expect(tree).toHaveAttribute("data-root", "0");
+    await expect(button("Back")).toBeHidden();
+    await expect(button("Home")).toBeHidden();
+    await caret("Source", "Source".length);
+    console.log(
+      name,
+      "hide completed paste, folded zoomed child and undone zoom root passed",
+    );
     assert.deepEqual(errors, []);
     console.log(
       name,

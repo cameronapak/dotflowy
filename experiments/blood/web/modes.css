@@ -2653,7 +2653,9 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   }
   .snapshot
     #tree
-    .line:not(:has(> .branch:not([hidden]), > .mirrorToggle:not([hidden]))) {
+    .line:not(
+      :has(> .branch:not([hidden]), > .mirrorToggle:not([hidden]), > .places)
+    ) {
     padding-right: 44px;
   }
   .savedHome #tree[data-root="0"] {

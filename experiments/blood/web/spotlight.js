@@ -247,6 +247,7 @@ export function installSpotlight(modes, button, busy, resume) {
     get enabled() {
       return enabled;
     },
+    toggle,
     toggleMode,
     cancel,
     start() {

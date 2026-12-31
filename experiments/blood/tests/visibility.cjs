@@ -38,6 +38,14 @@ async function run(engine) {
     const btn = (name, scope = p) =>
       scope.getByRole("button", { name, exact: true });
     const press = (el) => (touch ? el.tap() : el.click());
+    const edge = async (field, end = false) => {
+      await press(field);
+      await field.evaluate((el, end) => {
+        getSelection().selectAllChildren(el);
+        if (end) getSelection().collapseToEnd();
+        else getSelection().collapseToStart();
+      }, end);
+    };
     const go = (name, scope) => press(btn(name, scope));
     const menu = p.getByRole("dialog", { name: "More", exact: true });
     const more = async (name) => {
@@ -167,8 +175,7 @@ async function run(engine) {
     const panel = p.getByRole("group", { name: "Mirror children" }).first();
     const child = panel.getByRole("textbox");
     await expect(child).toHaveText(["Dust cover"]);
-    await press(child);
-    await child.press("Home");
+    await edge(child);
     await p.keyboard.press("ArrowRight");
     await peer.evaluate((k) => localStorage.setItem(k, "true"), key);
     await expect(child).toHaveCount(2);
@@ -234,8 +241,7 @@ async function run(engine) {
       await go("Hide mirror children");
     }
     await completeLastChild(false);
-    await press(dust);
-    await dust.press("Home");
+    await edge(dust);
     await p.keyboard.press("Backspace");
     await expect(p.locator("#status")).toContainText("show completed");
     await expect(dust).toHaveText("Dust cover");
@@ -280,7 +286,9 @@ async function run(engine) {
         (s) =>
           s.clientHeight === 44 &&
           s.scrollWidth <= s.clientWidth &&
-          [...s.querySelectorAll("button>bdi,output,button")].every(
+          [
+            ...s.querySelectorAll("button>bdi,output,button:not([hidden])"),
+          ].every(
             (b) => b.clientWidth > 0 && b.scrollWidth <= b.clientWidth + 1,
           ),
       ),
@@ -442,9 +450,8 @@ async function run(engine) {
     await more("Complete");
     await expect(current).toHaveText(/Spare/);
     await go("Undo");
-    // A real split can be joined. An ordinary bullet demotes on Backspace.
-    await press(hike);
-    await hike.press("End");
+    // A filtered split can be joined after clearing the filter.
+    await edge(hike, true);
     await p.keyboard.type("Trail marker");
     for (let i = 0; i < "Trail marker".length; i++)
       await p.keyboard.press("ArrowLeft");
@@ -453,13 +460,12 @@ async function run(engine) {
     await filter('torch OR "Trail marker"');
     await expect(count).toHaveText("2 matches");
     const marker = editors.filter({ hasText: "Trail marker" });
-    await marker.press("Home");
+    await edge(marker);
     await p.keyboard.press("Backspace");
     await expect(marker).toHaveText("Trail marker");
     await expect(p.locator("#status")).toContainText("Clear the filter");
     await clear();
-    await press(marker);
-    await marker.press("Home");
+    await edge(marker);
     await p.keyboard.press("Backspace");
     await expect(hike).toHaveText("Night hikeTrail marker");
     await go("Undo");

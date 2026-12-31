@@ -2613,10 +2613,11 @@ export function snapshotEditor(w, book, host) {
       bulletActions.replaceChildren();
       bulletActions.hidden = !row;
       pageLock?.remove();
-      // At Home there is no page to configure. Keep the selected bullet
-      // near the top, after export, folding and presentation. A zoomed
-      // page still needs its own settings ahead of its child's actions.
-      if ((!root && !spotlight?.enabled) || point) modes.before(bulletActions);
+      // Keep the two display switches above long lists of row actions.
+      // The row menu itself only shows direct children of More.
+      if (point) modes.before(bulletActions);
+      else if (!root && !spotlight.enabled)
+        spotlight.toggle.after(bulletActions);
       else (pageFocus || modes).after(bulletActions);
       if (!point && root) {
         pageLock = offerLock(root, true);
@@ -5908,11 +5909,11 @@ export function snapshotEditor(w, book, host) {
         if (byId.get(key)?.slot !== undefined) last = key;
       if (!last) notify("Pasted bullets are hidden in this view.", true);
       const target = last ?? paste.occurrence ?? paste.pasteAnchor;
-      const end = read(byId.get(target)).text.length;
+      const end = read(byId.get(last ?? paste.pasteAnchor)).text.length;
       return show(
         target,
         { a: end, b: end },
-        target === paste.occurrence ? paste.projected?.from : undefined,
+        target === paste.occurrence ? paste.from : undefined,
       );
     }
     if (outlineSearch && row.slot === undefined) {
@@ -6054,10 +6055,9 @@ export function snapshotEditor(w, book, host) {
   function finishStructure(key, selection, removed, location) {
     // Undoing a split removes a row, not the filter. Only leave the
     // projection if the removed branch contained the current page itself.
-    const samePage =
-      outlineSearch && (root?.id ?? 0) === Number(tree.dataset.root);
+    const changedPage = (root?.id ?? 0) !== Number(tree.dataset.root);
     if (
-      (removed && !location && !samePage) ||
+      (removed && (changedPage || (!location && !outlineSearch))) ||
       (emptyDay && calendarView.lookup(emptyDay))
     )
       scope(pageRoot());
@@ -6066,6 +6066,15 @@ export function snapshotEditor(w, book, host) {
       calendarView?.render();
     }
     refresh();
+    // Resolve inside the edited occurrence before show() leaves the zoom
+    // to find a physical row. Completion visibility can change before Redo.
+    if (selection?.paste?.from) {
+      location = pastedPreview(selection.paste);
+      if (location && location.source !== key) {
+        const end = read(byId.get(location.source)).text.length;
+        selection = { a: end, b: end };
+      }
+    }
     if (location) show(location.id, selection, location);
     else if (selection) show(key, selection);
     else if (byId.get(key)?.slot !== undefined) activate(key);
@@ -6431,20 +6440,11 @@ export function snapshotEditor(w, book, host) {
     storage.save();
     const uuid = indexInserted(),
       mirror = !!projection || source !== row.id;
-    let from, to;
+    let from;
     if (mirror) {
       from = projection
         ? { id: row.id, source, preview: Array.from(projection.preview) }
         : { id: row.id, source };
-      if (uuid.size && key !== source) {
-        const path = pastedPreviewPath(
-          row.id,
-          projection ? projection.preview : [],
-          source,
-          key,
-        );
-        if (path.length) to = { id: row.id, source: key, preview: path };
-      }
     }
     const edited = byId.get(source) ?? row;
     calendarView?.edited(edited.uuid, read(edited).text);
@@ -6455,14 +6455,11 @@ export function snapshotEditor(w, book, host) {
         size: uuid.size,
         uuid,
         prior,
-        occurrence: mirror ? from.id : row.id,
+        occurrence: row.id,
+        from,
       };
-      if (mirror) {
-        paste.projected = { from };
-        if (to) paste.projected.to = to;
-      }
       remember(paste);
-      finishStructure(key, { a, b, paste }, undefined, to ?? null);
+      finishStructure(key, { a, b, paste });
     } else {
       let hint;
       if (mirror) {
@@ -6791,7 +6788,10 @@ export function snapshotEditor(w, book, host) {
         return;
       }
       const location =
-        match && (action === 9 ? next.projected?.from : next.projected?.to);
+        match &&
+        (action === 9
+          ? (next.from ?? next.projected?.from)
+          : next.projected?.to);
       const exact =
         location?.source === source &&
         (!location.preview || location.preview.at(-1) === key);
@@ -7652,7 +7652,7 @@ export function snapshotEditor(w, book, host) {
     sheetDismissal(dialog, settings.dismiss);
     const item = button(modes, "Plugins", () => openPlugins(priorEditor, open));
     item.ariaHasPopup = "dialog";
-    modes.prepend(item);
+    spotlight.toggle.after(item);
     // Hugeicons Free Puzzle, at the same stroke and size as the page actions.
     item.insertAdjacentHTML(
       "afterbegin",
@@ -7665,7 +7665,8 @@ export function snapshotEditor(w, book, host) {
         () => {
           if (
             $("dialog[open]") ||
-            ![document.body, trigger].includes(document.activeElement)
+            (![document.body, trigger].includes(document.activeElement) &&
+              !dialog.contains(document.activeElement))
           )
             return;
           if (editor?.field.isConnected && !emptyDay) {
@@ -12076,53 +12077,50 @@ export function snapshotEditor(w, book, host) {
       256,
     );
   }
-  // Resolve a multiline paste's focus row through the preview it was edited
-  // from. `anchorPath` is the projected child's path (empty for a mirror's own
-  // row), `source` is its resolved content key and `focus` is Blood's returned
-  // key. Keep the active occurrence: new descendants focus their preview path;
-  // a source sibling outside the mirror has none.
-  function pastedPreviewPath(owner, anchorPath, source, focus) {
-    if (focus === source)
-      return anchorPath.length ? Array.from(anchorPath) : [];
-    const chainUnder = (rootId, id) => {
-      const chain = [];
-      let row = byId.get(id);
-      while (row && row.id !== rootId) {
-        chain.unshift(row.id);
-        row = row.parent;
-      }
-      return row?.id === rootId && chain.length ? chain : null;
-    };
-    const children = chainUnder(source, focus);
-    const path = children
-      ? [...(anchorPath.length ? anchorPath : []), ...children]
-      : null;
-    if (path) {
-      const slot = mirrorSlot(owner, path);
-      const resolved = slot ? mirrorPath(owner, slot, focus) : [];
-      return resolved.length ? Array.from(resolved) : [];
+  function pastedPreview({ from, tail, uuid }) {
+    const anchor = byId.get(from.source),
+      last = byId.get(tail);
+    // A visible sibling belongs beside the source, outside the mirror.
+    const outside =
+      !from.preview && (last.index < anchor.index || last.index >= anchor.end);
+    if (outside && (showing || !last.done)) return null;
+    const parent = from.preview?.slice(0, -1) ?? [];
+    const data = previewRecords(from.id, 256);
+    // A truncated preview cannot tell us where typing should continue.
+    // Visit the source rather than silently editing the 256th child.
+    if (data.at(-1) & 32 && !data.some((key, i) => i % 5 === 0 && key === tail))
+      return null;
+    for (let i = data.length - 5; i >= 0; i -= 5) {
+      const source = data[i + 1];
+      if (
+        !uuid.has(source) ||
+        (!showing && (byId.get(source).done || data[i + 4] & 8))
+      )
+        continue;
+      // A repeated mirror can display the same insertion several times.
+      // Only the path through the edited parent owns the caret.
+      const preview = mirrorPath(from.id, i / 5 + 1, source);
+      if (
+        preview.length &&
+        parent.every((key, n) => preview[n] === key) &&
+        preview
+          .slice(parent.length)
+          .every((key) => key === from.source || uuid.has(key))
+      )
+        return { id: from.id, source, preview };
     }
-    if (!anchorPath.length) return [];
-    const parentId = byId.get(source)?.parent?.id;
-    const chain = parentId && chainUnder(parentId, focus);
-    if (!chain) return [];
-    const root = chain[0],
-      slot = mirrorSlot(owner, anchorPath, root);
-    if (!slot) return [];
-    const resolved = mirrorPath(owner, slot, root);
-    return resolved.length ? [...resolved, ...chain.slice(1)] : [];
+    notify("Pasted bullets are hidden in this view.", true);
+    return from;
   }
 
   // A preview belongs to its measured line, never the editable preorder.
   // Copy the five-word records before any title read can grow WASM memory.
+  function previewRecords(id, limit) {
+    const size = w.blood_ios_mirror_children(book, id, flagsPtr, 5 * limit);
+    return new Uint32Array(w.memory.buffer, flagsPtr, size * 5).slice();
+  }
   function drawPreview(panel, row) {
-    const size = w.blood_ios_mirror_children(
-      book,
-      row.id,
-      flagsPtr,
-      5 * (row.previewLimit || 5),
-    );
-    const data = new Uint32Array(w.memory.buffer, flagsPtr, size * 5).slice();
+    const data = previewRecords(row.id, row.previewLimit || 5);
     panel.replaceChildren();
     function link(parent, target, label) {
       const jump = button(parent, label, (event) => {
