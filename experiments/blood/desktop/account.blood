@@ -853,6 +853,18 @@ priv fn account_move(mut book: Notebook, key: u32, target: u32, place: u32, comm
 // subtree (including folded rows), never a mirror's projected children.
 @export("blood_ios_nest")
 pub fn account_nest(h: u64, key: u32, root: u32, action: u32, commit: bool, mut pos: [u32]) -> u32 {
+    nest_row(h,key,root,action,commit,false,mut pos)
+}
+
+// Plan a linked move without changing the selection or history. An append
+// needs just the destination (zero for Home). A middle lift also needs the
+// former parent as its exact predecessor. Commit with the ordinary nest.
+@export("blood_ios_linked_nest")
+pub fn linked_nest(h: u64, key: u32, root: u32, action: u32, mut pos: [u32]) -> u32 {
+    nest_row(h,key,root,action,false,true,mut pos)
+}
+
+priv fn nest_row(h: u64, key: u32, root: u32, action: u32, commit: bool, linked: bool, mut pos: [u32]) -> u32 {
     if pos.len() != 4 || (action != 4 && action != 5) { return 0 }
     let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     defer std.hot.box_put(h,move book)
@@ -873,9 +885,29 @@ pub fn account_nest(h: u64, key: u32, root: u32, action: u32, commit: bool, mut 
         if row.parent.current == WIRE_NULL || row.parent.current == zoom { return 0 }
         parent = doc.rows[row.parent.current].parent.current
     }
+    let destination = 0u32
+    let after = 0u32
+    if linked {
+        for i in row.live..doc.stops[row.live] {
+            if !account_writable(doc,book.tree.rows[i].id-ACCOUNT_FIRST) { return 0 }
+        }
+        if parent != WIRE_NULL {
+            // The server's move cannot also expand a folded destination.
+            if book.tree.rows[doc.rows[parent].live].folded { return 0 }
+            destination = (ACCOUNT_FIRST+parent).to_u32()
+        }
+        if action == 5 {
+            let old = doc.rows[row.parent.current].live
+            let next = doc.stops[old]
+            if next < book.tree.rows.len() && book.tree.rows[next].depth == book.tree.rows[old].depth {
+                after = (ACCOUNT_FIRST+row.parent.current).to_u32()
+            }
+        }
+    }
     if !valid_range(std.utf16.utf8_to_utf16(book.tree.rows[row.live].text)[..],pos[0],pos[1]) { return 0 }
     let focus = Focus { id:key, a:pos[0], b:pos[1] }
     let result = account_reparent(mut book,source,parent,focus,commit,action)
+    if linked && result != 0 { pos[2] = destination; pos[3] = after }
     if commit && result != 0 { pos[2] = focus.a; pos[3] = focus.b }
     result
 }

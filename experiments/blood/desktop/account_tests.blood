@@ -355,13 +355,19 @@ test "account nest opens a folded sibling, then lifts a non-last branch through 
     let second = index[12]; let hidden = index[16]; let last = index[20]
     let pos = [1u32,3,91,92]
     let buf = [0u8;2048]
+    assert linked_nest(h,second,0,4,mut pos[..]) == 0 && pos[2] == 91
     assert account_nest(h,second,0,4,false,mut pos[..]) == second && history(h) == 0 && pos[2] == 91
     assert account_nest(h,second,0,4,true,mut pos[..]) == second && pos[2] == 1 && pos[3] == 3
     assert to_json(h,mut buf[..]).to_u64() == nested.len() && std.text.from_utf8_lossy(buf[..nested.len()]) == nested
+    assert linked_nest(h,second,0,4,mut pos[..]) == second && pos[2] == first && pos[3] == 0
+    assert linked_nest(h,first,0,5,mut pos[..]) == first && pos[2] == 0 && pos[3] == parent
+    assert linked_nest(h,last,0,4,mut pos[..]) == last && pos[2] == parent && pos[3] == 0
+    assert linked_nest(h,first,parent,5,mut pos[..]) == 0
     assert account_nest(h,first,parent,5,true,mut pos[..]) == 0
     assert account_nest(h,second,first,4,true,mut pos[..]) == 0
     pos = [3u32,3,0,0]
     assert account_nest(h,first,0,5,true,mut pos[..]) == first && pos[2] == 3 && pos[3] == 3
+    assert linked_nest(h,hidden,0,5,mut pos[..]) == hidden && pos[2] == parent && pos[3] == 0
     assert row_index(h,mut index[..]) == 6
     assert index[..] == [parent,0,0,3,second,1,1,3,hidden,2,0,3,first,0,0,5,deep,1,0,5,last,0,0,6][..]
     assert to_json(h,mut buf[..]).to_u64() == lifted.len() && std.text.from_utf8_lossy(buf[..lifted.len()]) == lifted

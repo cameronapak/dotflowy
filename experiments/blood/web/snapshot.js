@@ -2461,6 +2461,10 @@ export function snapshotEditor(w, book, host) {
           });
           quick.ariaHasPopup = "dialog";
         }
+        if (move && field && structure(row, 4, field, false))
+          button(labActions, "Indent", () =>
+            structure(row, 4, field),
+          ).ariaKeyShortcuts = "Tab";
         if (move && field && structure(row, 5, field, false))
           button(labActions, "Outdent", () =>
             structure(row, 5, field),
@@ -6022,8 +6026,9 @@ export function snapshotEditor(w, book, host) {
   }
   function structure(row, action, field, commit = true, projection) {
     if (composing || byId.get(row.id) !== row || $("dialog[open]")) return;
-    const lift = !controls && storage.ordered && action === 5 && !projection;
-    const split = !controls && storage.ordered && action === 13 && !projection;
+    const linked = !controls && storage.ordered && !projection;
+    const lift = linked && (action === 4 || action === 5);
+    const split = linked && action === 13;
     const sourceId = split && physical(row.id);
     if (split) {
       if (
@@ -6038,23 +6043,13 @@ export function snapshotEditor(w, book, host) {
         return;
       }
     } else if (!controls) {
-      // Only an exact middle splice in a linked lab copy. The parent's
-      // follower may be a mirror; the lifted branch may not be.
-      const parent = row.parent,
-        follower = parent && rows[parent.end];
-      const unlocked = (child) =>
-        (w.blood_ios_row_policy(book, child.id) & 7) === 1;
       if (
         !lift ||
         !field?.isConnected ||
         activeRow() !== row ||
         row === root ||
-        parent === root ||
-        !follower ||
-        follower.parent !== parent.parent ||
-        !movable(parent, true) ||
-        (parent.parent && !unlocked(parent.parent)) ||
-        !rows.slice(row.index, row.end).every(unlocked)
+        outlineSearch ||
+        !storage.canMove?.()
       )
         return;
     }
@@ -6123,10 +6118,28 @@ export function snapshotEditor(w, book, host) {
           ptr + 32768,
           4,
         );
-      id =
-        lift && commit
-          ? storage.ordered.outdent(row, () => nest() === row.id) && row.id
-          : nest();
+      if (lift) {
+        if (
+          !w.blood_ios_linked_nest(
+            book,
+            row.id,
+            boundary,
+            action,
+            ptr + 32768,
+            4,
+          )
+        )
+          return;
+        const [, , target, after] = pos();
+        const parent = byId.get(target);
+        if (target && !parent) return;
+        if (!commit) return true;
+        const apply = () => nest() === row.id;
+        id =
+          (after
+            ? storage.ordered.outdent(row, apply)
+            : storage.ordered.pick(row, parent, apply)) && row.id;
+      } else id = nest();
       if (!commit) return id === row.id;
     } else if (deleting)
       id = projection
@@ -13302,11 +13315,10 @@ export function snapshotEditor(w, book, host) {
           return structuralKey(e, 8);
         if (
           e.key === "Tab" &&
-          e.shiftKey &&
           !escapeTab &&
-          structure(row, 5, field, false)
+          structure(row, e.shiftKey ? 5 : 4, field, false)
         )
-          structuralKey(e, 5);
+          structuralKey(e, e.shiftKey ? 5 : 4);
         escapeTab = e.key === "Escape";
       };
     }

@@ -82,6 +82,8 @@ The browser suites use local files in isolated profiles. They don't need the sta
 
 The lab runs the repository's Worker fixture in Miniflare. It binds to loopback and rejects external Worker requests. Keep it private. The lab covers selected edits, moves, mirrors, Quick add, sibling splits and completion. Imported outlines never become linked accounts. A group of operations can commit a prefix before a failure.
 
+In a fresh test outline, select Check the weather and press Tab or choose Indent. The bullet moves under Pack the telescope. Undo and redo the move, then sync it. Shift+Tab moves the bullet back immediately after its former parent. The editor skips folded destinations and keeps moves inside the current page. Sync pending structural edits before another move.
+
 To try a linked split, use Quick add to write `Bring lantern`. Put the caret after `Bring` and press Return. The new sibling keeps the leading space. Review both bullets before syncing. The lab accepts exact cuts in plain, editable bullets only. It refuses selections, cuts that rewrite Markdown, insertions above the source and insertions into an expanded list of children. Local Home keeps the full Return behavior.
 
 ```sh

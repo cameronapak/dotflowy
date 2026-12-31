@@ -2606,9 +2606,11 @@ body.snapshot:has(> #editingBar:not([hidden])) {
     top: 18px;
     font-size: 8px;
   }
+  .snapshot.savedHome :is(#actions, #trail) button:not([hidden]) {
+    height: 40px;
+  }
   .snapshot.savedHome #actions button:not([hidden]) {
     min-width: 37px;
-    height: 40px;
     padding: 0;
   }
   .savedHome #actions button svg {
@@ -2954,6 +2956,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   justify-content: center;
   align-items: center;
   gap: 6px;
+  height: var(--row-size);
   min-height: var(--row-size);
   padding-inline: 5px;
   color: var(--muted-foreground);

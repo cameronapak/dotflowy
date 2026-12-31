@@ -71,9 +71,8 @@ static UIColor *WarningInk(void){return Palette(0x913e06,0xffa858);}
 static UIColor *TagInk(uint32_t index){return Palette(blood_ios_tag(index,true),blood_ios_tag(index,false));}
 static UIFont *ReadingFont(void){
     NSInteger size=[NSUserDefaults.standardUserDefaults integerForKey:@"ReadingSize"];
-    UIFont *body=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    if(size!=15 && size!=19)return body;
-    return [body fontWithSize:[UIFontMetrics.defaultMetrics scaledValueForValue:size]];
+    CGFloat points=[UIFontMetrics.defaultMetrics scaledValueForValue:size==15 || size==19 ? size : 17];
+    return [UIFont fontWithName:@"Geist-Regular" size:points] ?: [UIFont systemFontOfSize:points];
 }
 
 @interface InlineLayout : NSLayoutManager <NSLayoutManagerDelegate>
@@ -440,7 +439,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     UIStackView *queryBar,*queryRow;
     NSData *completedRows,*ordinals;
     NSMutableDictionary<NSNumber *,NSNumber *> *heights;
-    CGFloat windowTop, measuredWidth, measuredHeight;
+    CGFloat windowTop, measuredWidth, measuredHeight, spotlightPad;
     BOOL layingOut;
     uint32_t anchorKey, edgeKey, selectionTarget, typingKind;
     BOOL selectionFromEditor;
@@ -1175,21 +1174,23 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(!local.unsaved)[self showReceipt:down?@"Moved down":@"Moved up" key:nil action:Reordered];
     [self highlightRow];
 }
-- (NSDictionary *)labOutdent:(uint32_t)key {
+- (NSDictionary *)labNest:(uint32_t)key operation:(uint32_t)op {
 #if TARGET_OS_SIMULATOR
-    if(!labCopy || ![self canPickMove:key])return nil;
-    uint32_t row[4],parent[4];
-    if(!blood_ios_scope(bookHandle,key,row,4) || !row[3] || row[3]==rootKey ||
-       !blood_ios_scope(bookHandle,row[3],parent,4) || parent[1]>=scope[1])return nil;
-    const uint32_t *index=rowIndex.bytes;
-    // The lab supports only the exact gap after the former parent. A
-    // picker move would silently append after all its remaining siblings.
-    if(index[parent[1]*4+1]!=parent[2])return nil;
-    for(uint32_t i=row[0];i<row[1];i++)if(blood_ios_row_policy(bookHandle,index[4*i])&6)return nil;
-    NSString *source=PhysicalID(bookHandle,key),*after=PhysicalID(bookHandle,row[3]);
-    NSString *to=parent[3]?PhysicalID(bookHandle,parent[3]):nil;
-    if(!source || !after || (parent[3] && !to))return nil;
-    return @{@"kind":@"outdent",@"id":source,@"to":to?:NSNull.null,@"after":after};
+    if(!labCopy || !key || key==rootKey || ![self canPickMove:key])return nil;
+    uint32_t plan[4]={0};
+    if(!blood_ios_linked_nest(bookHandle,key,rootKey,op,plan,4))return nil;
+    uint32_t target=plan[2];
+    if(op==4 && ![visibleKeys containsObject:@(target)])return nil;
+    NSString *source=PhysicalID(bookHandle,key);
+    if(!source)return nil;
+    NSString *to=target?PhysicalID(bookHandle,target):nil;
+    if(target && !to)return nil;
+    if(plan[3]){
+        NSString *after=PhysicalID(bookHandle,plan[3]);
+        if(!after)return nil;
+        return @{@"kind":@"outdent",@"id":source,@"to":to?:NSNull.null,@"after":after};
+    }
+    return @{@"kind":@"move",@"id":source,@"to":to?:NSNull.null};
 #else
     return nil;
 #endif
@@ -2884,7 +2885,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     spotlight=enabled;
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"Spotlight"];
     [self updatePath];
-    if(field.isFirstResponder)[self rebuildRows];
+    if(field.isFirstResponder){[self rebuildRows];[self alignSpotlight];}
 }
 - (NSArray *)outlineActions:(uint32_t)contextKey {
     if (field.markedTextRange) return @[];
@@ -3075,11 +3076,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     NSArray *symbols = @[@"plus",folded?@"chevron.right":@"chevron.down",done?@"arrow.uturn.backward.circle":@"checkmark.circle",@"increase.indent",@"decrease.indent"];
     for (uint32_t op=labCopy?3:1;op<=5;op++) {
         if(outlineQuery && op!=3)continue;
-        if(labCopy && !(op==3?([self canComplete:selected] || [self pendingMove]):op==5 && [self labOutdent:selected]))continue;
+        if(labCopy && !(op==3?([self canComplete:selected] || [self pendingMove]):[self labNest:selected operation:op]!=nil))continue;
         if(projected && op!=3)continue;
         if(snapshotMode && (op==1 || (op==3 && (policy&2))))continue;
         if ((op==2&&!branch)||(op==4&&!indent)||(op==5&&!outdent)||(group && op>=3)) continue;
-        if(snapshotMode && op>=4){
+        if(snapshotMode && !labCopy && op>=4){
             uint32_t pos[4]={0};
             if(local.locked || !blood_ios_nest(bookHandle,selected,rootKey,op,false,pos,4))continue;
         }
@@ -3190,6 +3191,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if (paper && !switching && (measuredWidth!=paper.bounds.size.width || measuredHeight!=paper.bounds.size.height)) {
         // Newly made preview views must not inherit the keyboard's frame animation.
         [UIView performWithoutAnimation:^{ [self rebuildRows]; [self revealCaret]; }];
+        [self alignSpotlight];
     }
     if (mask && matches.count) [self layoutCommands];
 }
@@ -3211,7 +3213,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         UIScrollView *view=e->paper;
         CGFloat height=view.bounds.size.height-view.adjustedContentInset.bottom;
         if(e->field.bounds.size.height+24>height)return;
-        CGFloat top=MAX(0,MIN(CGRectGetMinY(e->field.frame)-4,view.contentSize.height-height));
+        CGFloat target=e.view.bounds.size.width>=768 ? CGRectGetMidY(e->field.frame)-height/2 : CGRectGetMinY(e->field.frame)-5;
+        CGFloat top=MAX(0,MIN(target,view.contentSize.height-height));
         if(fabs(view.contentOffset.y-top)>1)[view setContentOffset:CGPointMake(0,top) animated:!UIAccessibilityIsReduceMotionEnabled()];
     });
 }
@@ -3585,6 +3588,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if (width!=measuredWidth) { [heights removeAllObjects]; measuredWidth=width; }
     uint32_t day=emptyDay?:(rootKey?blood_ios_day_key(bookHandle,rootKey):0);
     y=[self layoutWeek:day width:width];
+    // The reading column caps at 760pt even on a full-width iPad. Use the
+    // window width for Dotflowy's breakpoint and keep the same row in view
+    // as the keyboard changes the space above the first and below the last.
+    BOOL following=spotlight && field.isFirstResponder && !anchorKey;
+    CGFloat pad=following && self.view.bounds.size.width>=768 ? measuredHeight/2 : 0;
+    adjust+=pad-spotlightPad;
+    spotlightPad=pad;
+    y+=pad;
     if(emptyDay){
         UILabel *title=[UILabel new];title.numberOfLines=0;title.text=[self fullDay:day];
         title.font=[UIFont systemFontOfSize:body*(large?1:1.15) weight:UIFontWeightBold];title.accessibilityTraits|=UIAccessibilityTraitHeader;
@@ -4072,8 +4083,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // Rows before the anchor were culled against the old offset. After a
     // large reflow, fill the corrected viewport once with the new heights.
     CGFloat oldTop=windowTop;
-    paper.contentSize=CGSizeMake(width,y+36);
-    if(adjust){windowTop=MAX(0,MIN(windowTop+adjust,y+36-paper.bounds.size.height));paper.contentOffset=CGPointMake(0,windowTop);}
+    CGFloat extent=y+(following ? measuredHeight-pad : 36);
+    paper.contentSize=CGSizeMake(width,extent);
+    if(adjust){windowTop=MAX(0,MIN(windowTop+adjust,extent-paper.bounds.size.height));paper.contentOffset=CGPointMake(0,windowTop);}
     if(weekStrip){[self positionWeek];[paper bringSubviewToFront:weekStrip];}
     layingOut=NO;
     if(reading && fabs(paper.contentOffset.y-oldTop)>220)[self rebuildRows];
@@ -4264,7 +4276,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(snapshotMode && (nesting || op==7 || op==12 || op==8)){
         if(local.locked || local.unsaved || !field.editable)return;
         if(labCopy){
-            if(op==5 && !activeMirror)step=[self labOutdent:activeRow];
+            if(nesting && !activeMirror)step=[self labNest:activeRow operation:op];
             if(!step && (op!=7 || activeMirror || outlineQuery || ![self canQueueStructure])){
                 if(op==7 || op==12)[self showReceipt:@"Can’t split here. Open an editable bullet or review sync." key:nil];
                 return;
@@ -4694,16 +4706,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             return keys;
         }
         NSMutableArray *inputs=[NSMutableArray arrayWithObject:@"z"];
-        if(!labCopy)[inputs addObject:@"\t"];
-        else if([self labOutdent:activeRow]){
-            UIKeyCommand *lift=[UIKeyCommand keyCommandWithInput:@"\t" modifierFlags:UIKeyModifierShift action:@selector(rowKey:)];
-            lift.wantsPriorityOverSystemBehavior=YES;[keys addObject:lift];
-        }
+        [inputs addObject:@"\t"];
         if (!NSMaxRange(field.selectedRange)) [inputs addObjectsFromArray:@[UIKeyInputLeftArrow,UIKeyInputUpArrow]];
         if (field.selectedRange.location==field.text.length) [inputs addObjectsFromArray:@[UIKeyInputRightArrow,UIKeyInputDownArrow]];
         for (NSString *input in inputs) {
             BOOL undo=[input isEqual:@"z"];
             for (int shift=0;shift<((undo||[input isEqual:@"\t"])?2:1);shift++) {
+                if(labCopy && [input isEqual:@"\t"] && (activeMirror || ![self labNest:activeRow operation:shift?5:4]))continue;
                 UIKeyCommand *c=[UIKeyCommand keyCommandWithInput:input modifierFlags:(undo?UIKeyModifierCommand:0)|(shift?UIKeyModifierShift:0) action:@selector(rowKey:)];
                 c.wantsPriorityOverSystemBehavior=YES; [keys addObject:c];
             }
@@ -5223,16 +5232,16 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     BOOL focused = field.isFirstResponder && r.location != NSNotFound;
     BOOL selection = focused && r.length;
     BOOL nesting=snapshotMode&&!labCopy;
-    BOOL lift=labCopy && !outlineQuery && !activeMirror && activeRow && [self labOutdent:activeRow]!=nil;
+    BOOL linked=labCopy && !outlineQuery && !activeMirror && activeRow;
     BOOL canCheck=labCopy && activeRow && [self canComplete:activeRow];
-    barWidth.constant = selection ? 362 : outlineQuery ? (labCopy && !canCheck?164:212) : nesting ? 306 : labCopy ? (canCheck?260:212) : 164;
+    barWidth.constant = selection ? 362 : outlineQuery ? (labCopy && !canCheck?164:212) : nesting ? 306 : labCopy ? (canCheck?306:258) : 164;
     if(nesting && !selection && !activeMirror && field.editable)barWidth.constant+=46;
     divider.hidden = !selection;
     for (UIButton *b in bar.arrangedSubviews) {
         b.hidden = b.tag < 7 ? !selection : b.tag != 12 && (selection || (b.tag>=9 && !nesting));
         if(b.tag==13)b.hidden=selection || !nesting || activeMirror || !field.editable;
         if(b.tag>=9 && b.tag<12)b.enabled=activeRow!=0;
-        if(b.tag==9 && labCopy){b.hidden=selection;b.enabled=lift;}
+        if((b.tag==9 || b.tag==10) && labCopy){b.hidden=selection;b.enabled=linked && [self labNest:activeRow operation:b.tag==9?5:4]!=nil;}
         if(b.tag==11 && labCopy)b.hidden=selection || !canCheck;
         if(outlineQuery && (b.tag==9 || b.tag==10))b.hidden=YES;
         b.tintColor = UIColor.labelColor;
