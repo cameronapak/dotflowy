@@ -1503,6 +1503,29 @@ header:has(#backToLinks:not([hidden])) #actions {
 .navigator :is(#more, #rowTools) {
   margin-right: var(--right);
 }
+#more {
+  scroll-padding-block: 24px;
+}
+#more[data-more-down]::after,
+#more[data-more-up]::before {
+  content: "";
+  display: block;
+  pointer-events: none;
+  position: sticky;
+  z-index: 1;
+  height: 24px;
+  width: auto;
+  border-radius: 0;
+  margin: -24px -6px 0;
+  bottom: -6px;
+  background: linear-gradient(transparent, var(--soft));
+}
+#more[data-more-up]::before {
+  margin: 0 -6px -24px;
+  top: -6px;
+  bottom: auto;
+  background: linear-gradient(var(--soft), transparent);
+}
 .navigator #ancestors {
   margin-left: var(--left);
 }
@@ -1521,13 +1544,27 @@ header:has(#backToLinks:not([hidden])) #actions {
 #more #modes button {
   color: inherit;
 }
-.navigator #more button[aria-describedby="markdownScope"]:not([hidden]) {
+.navigator
+  #more
+  button:is(
+    [aria-describedby="markdownScope"],
+    [aria-describedby="markdownBulletScope"]
+  ):not([hidden]) {
   height: auto;
   padding-block: 8px;
   white-space: normal;
   line-height: 1.3;
 }
-#markdownScope {
+#more button[aria-describedby="markdownBulletScope"] > span {
+  min-width: 0;
+}
+#more[data-bullet] section > button:is([data-present], [data-to-today]) > span {
+  font-weight: inherit;
+}
+#more[data-bullet] section > button > svg {
+  display: none;
+}
+:is(#markdownScope, #markdownBulletScope) {
   display: block;
   font-size: 13px;
   color: var(--detail);
@@ -2188,6 +2225,10 @@ header:has(#backToLinks:not([hidden])) #actions {
     background: var(--control-border);
     border-radius: 99px;
     flex: none;
+  }
+  #more[data-more-up]::before {
+    /* Keep the phone sheet handle's 10px footprint while scrolling. */
+    margin-bottom: -14px;
   }
   .navigator #find {
     min-height: min(55dvh, calc(100dvh - 24px - var(--keyboard, 0px)));

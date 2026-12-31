@@ -18,6 +18,7 @@ import {
   linkPicker,
   longDate,
   markdownAction,
+  markdownItem,
   markdownNotice,
   observeLocalDay,
   pageScope,
@@ -2474,8 +2475,19 @@ export function snapshotEditor(w, book, host) {
     open.textContent = "";
     add(more, "small", "Saved on this device only");
   }
+  function actionHints() {
+    if (!more.open) return;
+    more.toggleAttribute("data-more-up", more.scrollTop > 1);
+    more.toggleAttribute(
+      "data-more-down",
+      more.scrollHeight - more.scrollTop > more.clientHeight + 1,
+    );
+  }
+  more.addEventListener("scroll", actionHints);
+  new ResizeObserver(actionHints).observe(more);
   function showActions(point) {
     if (composing || $("dialog[open]")) return;
+    if (toast.querySelector(".markdownNotice")) notify("");
     more.toggleAttribute("data-bullet", !!point);
     more.ariaLabel = point ? "Bullet actions" : "More";
     slides?.prepare();
@@ -2566,6 +2578,69 @@ export function snapshotEditor(w, book, host) {
       // substitute commands for its enclosing mirror after blur.
       const entry = row?.line.contains(activePreview) && activePreview;
       if (entry) entry.querySelector(".mirrorGuard")?.remove();
+      function offerMarkdown(target, previewEntry = null) {
+        if (
+          !point ||
+          !markdown ||
+          !w.blood_ios_selected_markdown ||
+          !row?.line ||
+          !target
+        )
+          return;
+        const revision = storage.edits,
+          view = root,
+          route = location.href,
+          pageId = currentPage(),
+          line = row.line,
+          id = target.id,
+          preview = previewEntry?.querySelector("[data-preview-key]");
+        const same = () =>
+          view === root &&
+          revision === storage.edits &&
+          location.href === route &&
+          currentPage() === pageId &&
+          currentPage() === Number(tree.dataset.root) &&
+          row.line === line &&
+          line.isConnected &&
+          activeRow() === row &&
+          visible[row.slot] === row &&
+          byId.get(row.id) === row &&
+          byId.get(id) === target &&
+          (previewEntry
+            ? previewEntry.isConnected &&
+              line.contains(previewEntry) &&
+              activePreview === previewEntry &&
+              previewEntry.querySelector("[data-preview-key]") === preview &&
+              preview?.dataset.previewKey === String(id)
+            : !line.contains(activePreview));
+        const current = () =>
+          same() &&
+          lockReady() &&
+          !document.documentElement.classList.contains("scribble");
+        const { item } = markdownItem({ add, button }, bulletActions, {
+          description: "Includes hidden children and spoilers",
+          id: "markdownBulletScope",
+          click(event) {
+            if (
+              !item.isConnected ||
+              !more.contains(item) ||
+              !trustedActivation(event) ||
+              !same()
+            )
+              return;
+            new Uint32Array(w.memory.buffer, ptr, 1)[0] = id;
+            markdown.copy(event, more, {
+              ptr,
+              count: 1,
+              revision,
+              current,
+              notify,
+              success: "Branch copied as Markdown",
+              smaller: "Try a smaller bullet.",
+            });
+          },
+        });
+      }
       function offerPresentation(target, source) {
         // A filtered deck walks physical rows only. A preview under a
         // mirror is not a filtered occurrence, even if its source matched.
@@ -2639,6 +2714,7 @@ export function snapshotEditor(w, book, host) {
           button(bulletActions, "Link to note", editor.link);
         if (!storage.stale && reference(target))
           button(bulletActions, "Copy note link", () => copyLink(target));
+        offerMarkdown(target, entry);
         if (editor?.toggle)
           button(
             bulletActions,
@@ -2706,6 +2782,7 @@ export function snapshotEditor(w, book, host) {
           button(bulletActions, "Link to note", editor.link);
         if (!storage.stale && reference(row))
           button(bulletActions, "Copy note link", () => copyLink(row));
+        offerMarkdown(row);
         // A protected occurrence can still anchor an insertion in an editable list.
         if (row !== root && w.blood_ios_can_insert(book, row.id, 2) === row.id)
           button(bulletActions, "Add below", () => structure(row, 2));
@@ -2801,6 +2878,7 @@ export function snapshotEditor(w, book, host) {
     );
     more.showModal();
     more.scrollTop = 0;
+    actionHints();
     if (point) {
       more.style.setProperty(
         "--right",
@@ -2872,6 +2950,51 @@ export function snapshotEditor(w, book, host) {
     storage,
     busy: () => composing,
     localOutline,
+    // Saved Home exports its own scope, never a linked lab copy or another
+    // local outline's page. Empty dates report a negative root on purpose.
+    savedHome: homeOutline && controls,
+    root: () => pageRoot() ?? 0,
+    row: (id) => {
+      const target = byId.get(id);
+      return (
+        target && {
+          ...target,
+          value: rowText(target.index, true)?.trim() || "",
+        }
+      );
+    },
+    rows: () => rows,
+    out: ptr,
+    // More takes focus before it opens. Use the selection captured on its
+    // pointerdown so selected text still refuses the export.
+    positionInView: () =>
+      priorEditor?.field.isConnected ? priorEditor.range : { a: 0, b: 0 },
+    hasTextSelection: () => false,
+    opmlBlocked: () =>
+      outlineSearch
+        ? "Clear the outline filter first."
+        : calendarView?.hasDraft
+          ? "Save or clear your daily entry first."
+          : "",
+    // Blood owns the staged save and history step. Reindex its appended
+    // branch, keep the host UUIDs for Undo and Redo, then open it.
+    captured() {
+      const inserted = [];
+      indexRows(null, inserted);
+      if (!inserted.length) return;
+      const uuid = new Map();
+      for (const added of inserted) {
+        added.uuid = physical(added.id);
+        uuid.set(added.id, added.uuid);
+      }
+      remember({ size: uuid.size, uuid });
+      finishStructure(inserted[0].id, null);
+    },
+    visit(id) {
+      const target = byId.get(id);
+      if (target) zoom(target, activeRow() || rows[0]);
+    },
+    restoreCaret: resume,
   };
   const currentPage = () => pageRoot() ?? 0;
   function notify(message, success) {

@@ -8,19 +8,32 @@ const stale =
 export function transfer(w, book, host, more) {
   const { add, button, storage, root, row, out } = host;
   const limit = 20 * 1024 * 1024;
+  const classic = !storage.textOnly && !storage.ordered;
+  const savedHome = !!host.savedHome;
+  const savedImport =
+    savedHome && !!w.blood_ios_import_named && !!w.blood_ios_import_saved;
+  const classicOpml =
+    classic && !!w.blood_ios_import_named && !!w.blood_ios_opml;
+  const savedExport = savedHome && !!w.blood_ios_opml;
 
   function blocked(id, importing) {
     // Empty Daily pages have no book row yet. Their host root is 0, just like
     // Home, but exporting Home here would disclose a different scope.
     if (document.querySelector("#tree").hidden)
       return "Add a note to this day first.";
+    if (!classic && !savedHome) return "Open saved Home to transfer OPML.";
     if (root() !== id || (id && !row(id)))
       return "The page changed. Open the menu again.";
     if (host.busy()) return "Finish editing or selecting nodes first.";
     const { a, b } = host.positionInView(); // More may already have taken focus.
     if (a !== b || host.hasTextSelection())
       return "Clear the text selection first.";
-    if (importing && storage.stale) return stale;
+    if (document.documentElement.classList.contains("scribble"))
+      return importing
+        ? "Turn off Scribble to import OPML."
+        : "Turn off Scribble to export this page.";
+    if (storage.stale) return stale;
+    if (host.opmlBlocked?.()) return host.opmlBlocked();
   }
 
   function branchName(name) {
@@ -50,30 +63,50 @@ export function transfer(w, book, host, more) {
     return `line ${line}, column ${column} (byte ${offset})`;
   }
 
-  function read(id, bytes, title, commit) {
-    const size = bytes.length + title.length,
+  function read(id, bytes, title, commit, uuids) {
+    const ids = uuids ? new TextEncoder().encode(uuids.join("")) : null,
+      size = bytes.length + title.length + (ids?.length || 0),
       ptr = w.blood_alloc(size, 16);
     if (!ptr) throw Error("Not enough memory. Try a smaller file.");
     try {
       const buffer = new Uint8Array(w.memory.buffer, ptr, size);
       buffer.set(bytes);
       buffer.set(title, bytes.length);
+      let idsPtr = 0;
+      if (ids) {
+        idsPtr = ptr + bytes.length + title.length;
+        buffer.set(ids, bytes.length + title.length);
+      }
       const result =
-        w.blood_ios_import_named(
-          book,
-          id,
-          ptr,
-          bytes.length,
-          ptr + bytes.length,
-          title.length,
-          commit,
-          out,
-          9,
-        ) >>> 0;
+        (ids
+          ? w.blood_ios_import_saved(
+              book,
+              id,
+              ptr,
+              bytes.length,
+              ptr + bytes.length,
+              title.length,
+              idsPtr,
+              ids.length,
+              BigInt(Date.now()),
+              out,
+              10,
+            )
+          : w.blood_ios_import_named(
+              book,
+              id,
+              ptr,
+              bytes.length,
+              ptr + bytes.length,
+              title.length,
+              commit,
+              out,
+              10,
+            )) >>> 0;
       const [rows, , error, offset, ...conversions] = new Uint32Array(
         w.memory.buffer,
         out,
-        9,
+        10,
       );
       if (!result) {
         const where = location(bytes, offset);
@@ -168,10 +201,25 @@ export function transfer(w, book, host, more) {
         outline(host, true, true),
       ).ariaHasPopup = "dialog";
   }
-  if (!storage.textOnly && w.blood_ios_import_named && w.blood_ios_opml) {
-    button(more, "Import OPML…", () => open(true)).ariaHasPopup = "dialog";
-    button(more, "Export OPML…", () => open(false)).ariaHasPopup = "dialog";
+  const transferItems = [];
+  if (classicOpml || savedImport) {
+    const item = button(more, "Import OPML…", () => open(true));
+    item.ariaHasPopup = "dialog";
+    if (savedImport) transferItems.push([item, true]);
   }
+  if (classicOpml || savedExport) {
+    const item = button(more, "Export OPML…", () => open(false));
+    item.ariaHasPopup = "dialog";
+    if (savedExport) transferItems.push([item, false]);
+  }
+  // Saved Home hides both actions while they cannot safely name the scope:
+  // empty Daily pages, Scribble, text selections, stale tabs and other pages.
+  if (transferItems.length)
+    more.addEventListener("beforetoggle", (e) => {
+      if (e.newState === "open")
+        for (const [item, importing] of transferItems)
+          item.hidden = !!blocked(root(), importing);
+    });
 
   function open(importing) {
     const id = root(),
@@ -204,7 +252,7 @@ export function transfer(w, book, host, more) {
       add(
         details,
         "p",
-        "Anyone with the file can read folded branches, spoilers and text hidden by Scribble. Attachments are links, not copies. Local note links become text.",
+        "Anyone with the file can read folded content, mirrors, spoilers, locked notes and hidden completed bullets. Attachment bytes aren’t included. Note links become text and links outside this page lose their titles.",
       );
       button(footer, "Download OPML", () => {
         const reason = blocked(id, false);
@@ -269,6 +317,18 @@ export function transfer(w, book, host, more) {
           title = new TextEncoder().encode(name);
         const { rows, conversions } = read(id, bytes, title, false);
         const bullets = count(rows, "bullet");
+        // Saved Home appends through Blood's host-ID path: one fresh UUID for
+        // the container plus every post-split row, reused by every confirm
+        // attempt of this preview and never an identity from the file.
+        let uuids;
+        if (savedImport) {
+          try {
+            uuids = Array.from({ length: rows + 1 }, () => crypto.randomUUID());
+          } catch {
+            failed("Couldn’t create note IDs. Nothing changed.");
+            return;
+          }
+        }
         details.replaceChildren();
         const summary = add(details, "p", `Add ${bullets} to `);
         pageName(summary);
@@ -280,6 +340,12 @@ export function transfer(w, book, host, more) {
         branch.className = "filename";
         add(branch, "bdi", name).className = "words";
         showConversions(details, conversions);
+        if (conversions[5])
+          add(
+            details,
+            "p",
+            "Links in this import can connect to notes or files already in your outline.",
+          );
         add(details, "p", "One Undo removes the whole import.");
         copy.scrollTop = 0;
         choose.hidden = true;
@@ -304,7 +370,7 @@ export function transfer(w, book, host, more) {
           }
           let result;
           try {
-            result = read(id, bytes, title, true).result;
+            result = read(id, bytes, title, true, uuids).result;
           } catch (error) {
             confirm.remove();
             failed(error.message);

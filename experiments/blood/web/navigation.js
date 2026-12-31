@@ -211,8 +211,27 @@ export function pageScope(id, markdown = false) {
         (markdown ? ", including hidden bullets" : "");
 }
 
-// More and Find copy the whole page. Only the selection sheet passes keys.
-// Locks prevent edits, not reads. Negative routes are uncreated Daily pages.
+const markdownIcon =
+  '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 14.5C7.5 11.2 7.5 9.55 8.53 8.53S11.2 7.5 14.5 7.5S19.45 7.5 20.47 8.53S21.5 11.2 21.5 14.5S21.5 19.45 20.47 20.47S17.8 21.5 14.5 21.5S9.55 21.5 8.53 20.47S7.5 17.8 7.5 14.5Z M7.5 16.5C6.1 16.5 5.41 16.5 4.84 16.3C3.84 15.95 3.05 15.16 2.7 14.16C2.5 13.59 2.5 12.9 2.5 11.5V9.5C2.5 6.2 2.5 4.55 3.53 3.53S6.2 2.5 9.5 2.5H11.5C12.9 2.5 13.59 2.5 14.16 2.7C15.16 3.05 15.95 3.84 16.3 4.84C16.5 5.41 16.5 6.1 16.5 7.5"/></svg>';
+
+// The page and row menus share the same label and scope description.
+// Keep the accessible name fixed while the scope sits beneath it.
+export function markdownItem(host, parent, { description, id, click }) {
+  const { add, button } = host;
+  const item = button(parent, "Copy as Markdown", click);
+  const scope = add(item, "small", description);
+  scope.id = id;
+  const label = add(item, "span");
+  label.append(item.firstChild, scope);
+  item.setAttribute("aria-label", "Copy as Markdown");
+  item.setAttribute("aria-describedby", id);
+  // Hugeicons Free Copy01.
+  item.insertAdjacentHTML("afterbegin", markdownIcon);
+  return { item, scope };
+}
+
+// More and Find copy the whole page. The selection sheet and row menu pass
+// keys. Locks prevent edits, not reads. Negative routes are uncreated Daily pages.
 export function markdownAction(
   w,
   book,
@@ -226,13 +245,17 @@ export function markdownAction(
     labCopy() ||
     new URLSearchParams(location.search).has("sync");
   if (!w.blood_ios_markdown || excluded()) return;
-  const item = button(more, "Copy as Markdown", (event) => copy(event, more));
+  const { item, scope } = markdownItem({ add, button }, more, {
+    description: "",
+    id: "markdownScope",
+    click: (event) => copy(event, more),
+  });
   async function copy(event, owner, selection) {
     if (
       !trustedActivation(event) ||
       item.disabled ||
       excluded() ||
-      owner.hasAttribute("data-bullet")
+      (!selection && owner.hasAttribute("data-bullet"))
     )
       return;
     const report = selection?.notify ?? notify;
@@ -251,7 +274,9 @@ export function markdownAction(
             size,
           )
       : (out, size) => w.blood_ios_markdown(book, id, out, size);
-    const smaller = selection ? "Select fewer bullets." : "Try a smaller page.";
+    const smaller = selection
+      ? (selection.smaller ?? "Select fewer bullets.")
+      : "Try a smaller page.";
     let text;
     try {
       const size = encode(0, 0) >>> 0;
@@ -299,7 +324,7 @@ export function markdownAction(
       if (!selection || selection.current())
         report(
           selection
-            ? "Copied"
+            ? (selection.success ?? "Copied")
             : id
               ? "Page copied as Markdown"
               : "Outline copied as Markdown",
@@ -361,22 +386,10 @@ export function markdownAction(
       if (!selection) item.disabled = false;
     }
   }
-  const label = document.createElement("span"),
-    scope = document.createElement("small");
-  scope.id = "markdownScope";
-  item.setAttribute("aria-label", item.textContent);
-  item.setAttribute("aria-describedby", scope.id);
-  label.append(item.firstChild, scope);
-  item.append(label);
   more.addEventListener("beforetoggle", (e) => {
     if (e.newState !== "open") return;
     scope.textContent = pageScope(page(), true);
   });
-  // Hugeicons Free Copy01.
-  item.insertAdjacentHTML(
-    "afterbegin",
-    '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7.5 14.5C7.5 11.2 7.5 9.55 8.53 8.53S11.2 7.5 14.5 7.5S19.45 7.5 20.47 8.53S21.5 11.2 21.5 14.5S21.5 19.45 20.47 20.47S17.8 21.5 14.5 21.5S9.55 21.5 8.53 20.47S7.5 17.8 7.5 14.5Z M7.5 16.5C6.1 16.5 5.41 16.5 4.84 16.3C3.84 15.95 3.05 15.16 2.7 14.16C2.5 13.59 2.5 12.9 2.5 11.5V9.5C2.5 6.2 2.5 4.55 3.53 3.53S6.2 2.5 9.5 2.5H11.5C12.9 2.5 13.59 2.5 14.16 2.7C15.16 3.05 15.95 3.84 16.3 4.84C16.5 5.41 16.5 6.1 16.5 7.5"/></svg>',
-  );
   return { item, copy };
 }
 

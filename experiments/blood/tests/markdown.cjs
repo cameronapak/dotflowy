@@ -9,7 +9,12 @@ const dist = join(__dirname, "../web");
 
 function observe() {
   if (location.protocol !== "https:") return;
-  const state = (window.probe = { writes: [], calls: [], fault: null });
+  const state = (window.probe = {
+    writes: [],
+    calls: [],
+    selected: [],
+    fault: null,
+  });
   const instantiate = WebAssembly.instantiateStreaming;
   WebAssembly.instantiateStreaming = async (...args) => {
     const result = await instantiate(...args),
@@ -18,7 +23,22 @@ function observe() {
       state.calls.push({ root, ptr, capacity });
       return w.blood_ios_markdown(book, root, ptr, capacity);
     }
-    return { instance: { exports: { ...w, blood_ios_markdown: markdown } } };
+    function selected(book, keys, count, out, capacity) {
+      state.selected.push({
+        keys: Array.from(new Uint32Array(w.memory.buffer, keys, count)),
+        capacity,
+      });
+      return w.blood_ios_selected_markdown(book, keys, count, out, capacity);
+    }
+    return {
+      instance: {
+        exports: {
+          ...w,
+          blood_ios_markdown: markdown,
+          blood_ios_selected_markdown: selected,
+        },
+      },
+    };
   };
   // Observe real clipboard writes. Inject only the browser denial path; gate one
   // successful resolution to distinguish an attempted copy from a confirmed one.
@@ -46,6 +66,29 @@ function observe() {
       ]);
     return writing;
   };
+  const writeItems = navigator.clipboard.write?.bind(navigator.clipboard);
+  if (writeItems)
+    navigator.clipboard.write = (items) => {
+      const trusted = state.gesture?.isTrusted,
+        dispatching = !!state.gesture?.eventPhase,
+        text = items[0].getType("text/plain").then((blob) => blob.text());
+      text.catch(() => {});
+      if (state.fault === "denied")
+        return Promise.reject(new DOMException("Denied", "NotAllowedError"));
+      const written = writeItems(items);
+      if (state.fault === "hold")
+        return Promise.all([
+          written,
+          text,
+          new Promise((resolve) => (state.release = resolve)),
+        ]).then(([, value]) =>
+          state.writes.push({ text: value, trusted, dispatching }),
+        );
+      return Promise.all([written, text]).then(([, value]) => {
+        state.writes.push({ text: value, trusted, dispatching });
+        return value;
+      });
+    };
 }
 
 async function run(browser, touch) {
@@ -58,6 +101,10 @@ async function run(browser, touch) {
     deviceScaleFactor: 2,
     serviceWorkers: "block",
   });
+  // Installed Chromium denies clipboard writes without this grant; WebKit
+  // rejects the permission name and needs no grant.
+  if (engine === "chromium")
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   try {
     context.setDefaultTimeout(4500);
     const errors = [];
@@ -91,9 +138,18 @@ async function run(browser, touch) {
     const button = (name, scope = p) =>
       scope.getByRole("button", { name, exact: true });
     const press = (el) => (touch ? el.tap() : el.click());
+    const rowField = (scope, name) =>
+      scope.getByRole("textbox", { name, exact: true });
+    // macOS WebKit skips buttons on Tab unless full keyboard access is on.
+    const tabKey =
+      engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
     const tree = p.locator("#tree"),
       toast = p.locator("#captureToast"),
-      menu = p.getByRole("dialog", { name: "More", exact: true });
+      menu = p.getByRole("dialog", { name: "More", exact: true }),
+      bulletMenu = p.getByRole("dialog", {
+        name: "Bullet actions",
+        exact: true,
+      });
     const trigger = button("More"),
       item = button("Copy as Markdown", menu);
     const ready = async () => {
@@ -174,7 +230,7 @@ async function run(browser, touch) {
           !(await item.evaluate((el) => el === document.activeElement));
           i++
         )
-          await p.keyboard.press("Tab");
+          await p.keyboard.press(tabKey);
         await expect(item).toBeFocused();
       } else await press(trigger);
       await expect(item).toBeInViewport({ ratio: 1 });
@@ -226,6 +282,65 @@ async function run(browser, touch) {
           write.capacity === Buffer.byteLength(text),
       );
       return text;
+    };
+    const openBulletMenu = async (field) => {
+      await press(field);
+      const id = await field.evaluate((el) => +el.closest(".line").dataset.id);
+      if (touch) await field.press("Control+Shift+Period");
+      else {
+        const line = tree.locator(`.line[data-id="${id}"]`);
+        await line.hover();
+        await line.locator(".rowMenu").click();
+      }
+      await expect(bulletMenu).toBeVisible();
+      return id;
+    };
+    const bulletCopy = async (field, { shots = false } = {}) => {
+      const id = await openBulletMenu(field),
+        before = await state(),
+        [calls, writes] = await counts(),
+        chosen = await p.evaluate(() => probe.selected.length);
+      const bullet = button("Copy as Markdown", bulletMenu);
+      await expect(bullet).toHaveCount(1);
+      await expect(bullet).toBeInViewport({ ratio: 1 });
+      await expect(bullet).toHaveAccessibleDescription(
+        "Includes hidden children and spoilers",
+      );
+      assert((await bullet.boundingBox()).height >= (touch ? 44 : 36));
+      if (shots) await capture("bullet-menu");
+      await press(bullet);
+      await expect(bulletMenu).toBeHidden();
+      await expect(toast).toBeVisible();
+      await expect(toast.locator(".markdownNotice")).toHaveText(
+        "Branch copied as Markdown",
+      );
+      if (shots) await capture("bullet-copied");
+      assert.deepEqual(await state(), before);
+      assert.deepEqual(await counts(), [calls, writes + 1]);
+      const { text, trusted, dispatching } = await p.evaluate(() =>
+        probe.writes.at(-1),
+      );
+      assert(
+        trusted && dispatching,
+        "bullet clipboard write must run inside the trusted click",
+      );
+      const selectedCalls = await p.evaluate(() =>
+        probe.selected.slice(-2).map(({ keys, capacity }) => [keys, capacity]),
+      );
+      assert.deepEqual(selectedCalls, [
+        [[id], 0],
+        [[id], Buffer.byteLength(text)],
+      ]);
+      assert.equal(await p.evaluate(() => probe.selected.length), chosen + 2);
+      return text;
+    };
+    const bulletRefusal = async (field, beforePress = async () => {}) => {
+      const before = await counts();
+      await openBulletMenu(field);
+      await beforePress();
+      await press(button("Copy as Markdown", bulletMenu));
+      await expect(bulletMenu).toBeHidden();
+      assert.deepEqual(await counts(), before);
     };
     const select = async (field) => {
       await press(field);
@@ -342,18 +457,80 @@ async function run(browser, touch) {
       readFileSync(join(dist, "Expedition.dfo")).subarray(8),
     ).filter((n) => n.id === "10" || n.parentId === "10");
     rows[0].prevSiblingId = null;
+    rows.push({
+      ...rows[1],
+      id: "neighbor",
+      parentId: null,
+      prevSiblingId: "10",
+      text: "Neighbor after",
+      isTask: false,
+      completed: false,
+      collapsed: false,
+      mirrorOf: null,
+      kind: null,
+      locked: false,
+      bookmarkedAt: null,
+    });
     await importRows(rows);
-    const child = tree.getByRole("textbox").last();
+    const pack = rowField(tree, "Edit source 1"),
+      child = rowField(tree, "Edit source 2"),
+      neighbor = rowField(tree, "Edit source 3");
     await child.fill("Map 🌙 · café");
     await ready();
     await press(button("Collapse"));
-    await expect(tree.getByRole("textbox")).toHaveCount(1);
+    await expect(tree.getByRole("textbox")).toHaveCount(2);
+    await expect(child).toHaveCount(0);
     const folded = await copy();
-    assert.match(folded, /^- \[ \] Pack the telescope[^]*\n  - Map 🌙 · café$/);
+    assert.match(
+      folded,
+      /^- \[ \] Pack the telescope[^]*\n  - Map 🌙 · café\n- Neighbor after$/,
+    );
+    assert.equal(
+      await bulletCopy(pack, { shots: true }),
+      "- [ ] " + rows[0].text + "\n  - Map 🌙 · café",
+    );
+    assert.equal(await bulletCopy(neighbor), "- Neighbor after");
+    // A changed view must not release the target captured when the menu opened.
+    await bulletRefusal(pack, () =>
+      tree.evaluate((el) => el.setAttribute("data-root", "99")),
+    );
+    await tree.evaluate((el) => el.setAttribute("data-root", "0"));
+    // Scribble blocks the same command without touching the selection buffer.
+    await more("Scribble");
+    await expect(p.locator("html")).toHaveClass(/scribble/);
+    const scribbleSelected = await p.evaluate(() => probe.selected.length);
+    await bulletRefusal(pack);
+    await expect(toast).toContainText("Turn off Scribble to copy as Markdown.");
+    assert.equal(
+      await p.evaluate(() => probe.selected.length),
+      scribbleSelected,
+    );
+    await press(trigger);
+    await press(menu.getByRole("button", { name: /^Scribble/, pressed: true }));
+    await expect(p.locator("html")).not.toHaveClass(/scribble/);
     await press(button("Undo"));
     await expect(child).toHaveText("Map 🌙 · café");
     await press(button("Undo"));
     await expect(child).toHaveText("Clean the lens 🌙 · bring wipes");
+    await ready();
+    // A peer edit after the menu opens refuses the stale target and writes nothing.
+    await bulletRefusal(pack, async () => {
+      const peer = await context.newPage();
+      await peer.goto(p.url());
+      await expect(peer.locator("#localState")).toHaveAttribute(
+        "data-state",
+        "saved",
+      );
+      await rowField(peer, "Edit source 3").fill("Peer edit");
+      await expect(peer.locator("#localState")).toHaveAttribute(
+        "data-state",
+        "saved",
+      );
+      await peer.close();
+      await p.bringToFront();
+    });
+    await expect(toast).toContainText("saved outline changed");
+    await p.reload();
     await ready();
     // Expand a small input beyond 8 MiB in Blood itself. A refused Home copy
     // must not write even a prefix or prevent copying a smaller page afterward.
@@ -395,7 +572,7 @@ async function run(browser, touch) {
     await expect(item).toHaveCount(0);
     console.log(
       name,
-      "import, folded edit, Undo, >8 MiB refusal, smaller retry and retired lab exclusion passed",
+      "import, folded bullet copy, neighbors, view and peer guards, Scribble, Undo, >8 MiB refusal, smaller retry and retired lab exclusion passed",
     );
 
     await open("");
@@ -425,6 +602,14 @@ async function run(browser, touch) {
       await expect(menu).toBeVisible();
       await expect(item).toHaveCount(0);
       assert.deepEqual(await counts(), [0, 0]);
+      if (params === "&expedition&sync") {
+        await p.keyboard.press("Escape");
+        const field = tree.getByRole("textbox").first();
+        await openBulletMenu(field);
+        await expect(button("Copy as Markdown", bulletMenu)).toHaveCount(0);
+        await p.keyboard.press("Escape");
+        assert.deepEqual(await counts(), [0, 0]);
+      }
     }
     await p.goto(origin + "/?pilot&local&lab");
     await ready();

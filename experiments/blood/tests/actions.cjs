@@ -639,6 +639,31 @@ async function check(engine) {
           p.locator('.line[data-depth="1"] .taskCheck'),
         ).toBeVisible();
       }
+      await saved();
+      await press(button("More"));
+      const [picker] = await Promise.all([
+        p.waitForEvent("filechooser"),
+        press(dialog("More").locator('[aria-label="Import OPML…"]')),
+      ]);
+      await picker.setFiles({
+        name: "Forest.opml",
+        mimeType: "text/x-opml",
+        buffer: Buffer.from(
+          '<opml><body><outline _mirror="tree" text="Old"><outline text="Duplicate"/></outline><outline id="tree" text="Birch"/></body></opml>',
+        ),
+      });
+      await press(button("Import 2 bullets"));
+      await expect(fields).toHaveText(["Imported · Forest", "Birch", "Birch"]);
+      await fields.nth(1).fill("Cedar");
+      await saved();
+      await p.reload();
+      await p
+        .locator("#tree .line")
+        .filter({ hasText: "Imported · Forest" })
+        .locator("button.bullet")
+        .click();
+      await expect(fields).toHaveText(["Imported · Forest", "Cedar", "Cedar"]);
+      await shot("home-mirrors");
       await open();
       await expect(button("Actions", find)).toBeVisible();
       expect(errors).toEqual([]);
