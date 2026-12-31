@@ -4597,9 +4597,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(!writable)[field resignFirstResponder];
     field.editable=writable;
     [field.undoManager removeAllActions];
+    // The same first responder edits every bullet. QuickType otherwise
+    // keeps suggesting completions for the previous row after a jump.
+    id<UITextInputDelegate> input=field.isFirstResponder?field.inputDelegate:nil;
+    [input textWillChange:field];
     storedText=next; field.text = next;
     if(NSMaxRange(selection)>next.length)selection=NSMakeRange(next.length,0);
     beforeText=selection; field.selectedRange = selection;
+    [input textDidChange:field];
     field.contentOffset = CGPointZero;
     switching=NO;
     // Eligibility depends on the branch, not the caret. Avoid scanning a
@@ -5100,6 +5105,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 }
 - (void)showCommands:(uint64_t)bits {
     mask = bits;
+    ((UIButton *)[bar viewWithTag:14]).enabled=!bits;
     commands.hidden = !bits;
     commandBackdrop.hidden=YES;
     if(!bits && paper.contentInset.bottom)paper.contentInset=UIEdgeInsetsZero;
@@ -5376,7 +5382,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     BOOL linked=labCopy && !outlineQuery && !activeMirror && activeRow;
     BOOL canCheck=labCopy && activeRow && [self canComplete:activeRow];
     BOOL select=!selection && !activeMirror && activeRow && activeRow!=rootKey && [self canSelectBranches];
-    barWidth.constant = selection ? 362 : outlineQuery ? (labCopy && !canCheck?164:212) : nesting ? 306 : labCopy ? (canCheck?306:258) : 164;
+    barWidth.constant = selection ? 398 : outlineQuery ? (labCopy && !canCheck?164:212) : nesting ? 306 : labCopy ? (canCheck?306:258) : 164;
     if(nesting && !selection && !activeMirror && field.editable)barWidth.constant+=46;
     if(select)barWidth.constant+=46;
     divider.hidden = !selection;
