@@ -2769,7 +2769,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   padding: 0;
   cursor: zoom-in;
 }
-.snapshot #tree .line > :is(.bullet, .branch, .taskCheck) {
+.snapshot #tree .line > :is(.bullet, .branch, .mirrorToggle, .taskCheck) {
   height: var(--row-size);
   min-height: var(--row-size);
 }
@@ -3031,7 +3031,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   display: grid;
   place-items: center;
   width: 44px;
-  height: 44px;
+  height: var(--row-size);
   margin-left: -7px;
   padding: 0;
   font-size: 14px;
@@ -3057,7 +3057,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 }
 .snapshot #tree .mirrorPreview .taskCheck {
   width: 44px;
-  height: 44px;
+  height: var(--row-size);
   margin: 0 -6px;
 }
 .snapshot #tree .mirrorPreview .taskCheck:disabled {
@@ -3069,7 +3069,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   display: block;
   min-width: 0;
   height: auto;
-  min-height: 44px;
+  min-height: var(--row-size);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   padding: 10px 6px 10px 2px;
@@ -3094,7 +3094,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   padding: 0;
 }
 .snapshot #tree .mirrorPreview .reading[contenteditable] {
-  min-height: 44px;
+  min-height: var(--row-size);
   padding: 9px 6px 9px 2px;
   outline: none;
   caret-color: var(--link);
