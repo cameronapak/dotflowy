@@ -1602,7 +1602,7 @@ pub fn erase_start(h: u64, key: u32, mut pos: [u32]) -> u32 {
             let leaf = book.tree.rows[removed.live]
             if removed.marker.task || removed.bookmark.stamp is .Some(_) || leaf.folded || leaf.done ||
                doc.stops[removed.live] != removed.live+1 || !(removed.marker.kind is .Unset || removed.marker.kind is .Paragraph) { return 0 }
-            let (_,target,plan) = trash_plan(book,(ACCOUNT_FIRST+slot).to_u32(),0,false)
+            let (_,target,plan) = trash_plan(book,(ACCOUNT_FIRST+slot).to_u32(),0,false,true)
             let .Some(remove) = plan else { return 0 }
             let patches: Vec<Patch> = [move remove]
             let focus = Focus { id:key,a:0,b:0 }

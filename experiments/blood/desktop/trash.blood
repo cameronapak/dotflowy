@@ -102,7 +102,7 @@ priv fn trash_block(doc: WireOutline, slot: u64) -> (u32,u64,Option<Patch>) {
     (TRASH_SHARED,slot,.None)
 }
 
-priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64) -> (u32,u64) {
+priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64, joining: bool) -> (u32,u64) {
     for i in at..stop {
         // A restored branch must never reintroduce a second owner of a
         // date. Reject a whole deletion if it would retire either mapping.
@@ -118,8 +118,11 @@ priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64) 
         // Unlike Backspace, Trash retains the wire row and its bookmark.
         // account_bookmarks hides it until this branch is live again.
         if item.id.is_empty() || item.id.len() > 256 { return (TRASH_ID,slot) }
-        if item.origin is .Some(_) || item.marker.kind is .Embed || text.contains("[[") || text.contains("](") ||
-           text.contains("://") || text.contains("::") || !attachments(std.utf16.utf8_to_utf16(text)[..]).is_empty() { return (TRASH_LINKED,slot) }
+        // Joining preserves outgoing links in the surviving text. Incoming
+        // references still need their target, even if the target is blank.
+        if item.origin is .Some(_) || item.marker.kind is .Embed ||
+           (!joining && (text.contains("[[") || text.contains("](") || text.contains("://") || text.contains("::"))) ||
+           !attachments(std.utf16.utf8_to_utf16(text)[..]).is_empty() { return (TRASH_LINKED,slot) }
         // Include mirror fallbacks, code, folded rows and pending edits. A
         // potential link is enough to refuse, even if its plugin is disabled.
         let token = "[[${item.id}]]"
@@ -127,10 +130,16 @@ priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64) 
         for other in doc.rows {
             // Keep a source live even after its last projection is archived.
             if other.trashed && other.source == slot { return (TRASH_SHARED,slot) }
-            if !other.trashed && other.live >= at && other.live < stop { continue }
+            if !joining && !other.trashed && other.live >= at && other.live < stop { continue }
             let body = if other.mirror_of is .Some(_) { other.text }
                        else if other.trashed { doc.trash[other.live].text } else { rows[other.live].text }
-            if body.contains(token) || body.contains(route) || (body.contains("://") && body.contains("%")) ||
+            if body.contains("://") && body.contains("%") {
+                if !joining { return (TRASH_REFERENCE,slot) }
+                let decoded = ""
+                std.enc.push_percent_decode(mut decoded,body) catch { std.Malformed { .. } => return (TRASH_REFERENCE,slot) }
+                if decoded.contains("%") || decoded.contains(item.id) { return (TRASH_REFERENCE,slot) }
+            }
+            if body.contains(token) || body.contains(route) ||
                (item.id.len() >= 5 && body.contains(item.id)) { return (TRASH_REFERENCE,slot) }
             if other.origin is .Some(value) { if value == item.id || value.contains(token) || value.contains(route) { return (TRASH_REFERENCE,slot) } }
         }
@@ -139,7 +148,7 @@ priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64) 
 }
 
 // The second result is a physical slot: focus on success, blocker otherwise.
-priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool) -> (u32,u64,Option<Patch>) {
+priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool, joining: bool = false) -> (u32,u64,Option<Patch>) {
     let doc = book.wire
     let rows = book.tree.rows
     let slot = account_index(doc,key)
@@ -193,7 +202,7 @@ priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool) -> (u32,u
     } else if target == zoom && follower != WIRE_NULL { target = follower }
     // A surviving row can receive read-only focus.
     if target >= doc.rows.len() || (!single_mirror && !trash_neighbor(doc,target)) { return trash_block(doc,target) }
-    let (status,blocked) = trash_screen(doc,rows,at,stop)
+    let (status,blocked) = trash_screen(doc,rows,at,stop,joining)
     if status != TRASH_READY { return (status,blocked,.None) }
     let prev = account_previous(doc.trash,doc.trash.len(),0)
     let size = doc.size-wire_ref_size(doc,row.parent,row.parent.current)+wire_ref_size(doc,row.parent,WIRE_NULL)

@@ -607,7 +607,20 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     assert join_history(room,9) && edit(room,0,9,[],mut p[..]) == b && join_history(room,10)
     assert to_json(room,mut buf[..]).to_u64() == empty.len() && std.text.from_utf8_lossy(buf[..empty.len()]) == empty
     assert edit(room,0,10,[],mut p[..]) == b && drop_book(room)
+    let links = from_json(json.replace("D","https://example.com/a%20b"))
+    p = [2u32,2,0,0]
+    let fresh = account_return(links,b,7,"7506ab46-fb81-43ab-8378-d7287492eb8a",123,mut p[..])
+    assert fresh != 0 && mutate(links,fresh,0,std.utf16.utf8_to_utf16("[[a]]")[..]) == fresh
+    let size = snapshot(links,mut buf[..]).to_u64()
+    let reopened = restore(buf[..size])
+    p = [0u32;4]
+    for handle in [links,reopened] {
+        assert erase_start(handle,fresh,mut p[..]) == b && p[2] == 2
+        check_row(handle,1,b,"BC[[a]]")
+        assert drop_book(handle)
+    }
     for input in [json.replace(left,left.replace(open,locked)),json.replace(right,right.replace(open,locked)),
+                  json.replace("D","https://example.com/%6Diddle"),json.replace("BC","[[middle]]"),
                   empty.replace(child,child.replace("\"parentId\":\"middle\"","\"parentId\":\"a\"")),
                   json.replace(last,last.replace(open,locked)),json.replace(last,child),json.replace("D","[[middle]]"),
                   json.replace(last,last.replace("\"mirrorOf\":null","\"mirrorOf\":\"middle\""))] {
