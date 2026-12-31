@@ -1,4 +1,4 @@
 Workspace {
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     members: ["model", "desktop"]
 }

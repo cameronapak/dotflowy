@@ -2,7 +2,7 @@
 
 This experiment runs the same Blood outline editor in a browser, on an Apple silicon Mac, and in iPhone and iPad simulators. Use synthetic notes only. None of these apps signs in to Dotflowy. The sync tests create disposable accounts in a local Worker. Opening an external link or loading a media player contacts its provider.
 
-Run the commands below from the repository root. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang 16 or later, Bun 1.5.0 and Node 22.12 or later. The first build fetches pinned packages.
+Run the commands below from the repository root. Install [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29), Clang 16 or later, Bun 1.5.0 and Node 22.12 or later. The first build fetches pinned packages.
 
 ## Run the browser editor
 
