@@ -610,6 +610,9 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     let nested = child.replace("\"parentId\":\"middle\"","\"parentId\":\"a\"")
     let expanded = json.replace(last,nested)
     let collapsed = expanded.replace(left,left.replace("\"collapsed\":false","\"collapsed\":true"))
+    let leading = from_json(json.replace(left,left.replace("🌙A","").replace("\"kind\":null","\"kind\":\"paragraph\"")))
+    assert leading != 0 && erase_start(leading,a,0,0,mut p[..]) == b && p[2] == 2 && p[3] == 2
+    assert drop_book(leading)
     let first = json.replace(right,right.replace("\"parentId\":null","\"parentId\":\"a\"").replace("\"prevSiblingId\":\"a\"","\"prevSiblingId\":null")).replace(last,last.replace("middle","a"))
     for input in [json.clone(),first.clone()] {
         let saved = input.replace("BC","")

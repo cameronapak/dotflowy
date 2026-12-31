@@ -1618,8 +1618,8 @@ pub fn erase_start(h: u64, key: u32, root: u32, previous: u32, mut pos: [u32]) -
             if text.is_empty() {
                 // A saved empty paragraph retires without rewriting its
                 // neighbor. Only the first row falls forward to its sibling.
-                let above = doc.rows[target].live
-                let caret = if above < at { std.utf16.utf8_to_utf16(book.tree.rows[doc.sources[above]].text).len().to_u32() } else { 0u32 }
+                let neighbor = doc.rows[target].live
+                let caret = std.utf16.utf8_to_utf16(book.tree.rows[doc.sources[neighbor]].text).len().to_u32()
                 focus = Focus { id:(ACCOUNT_FIRST+target).to_u32(),a:caret,b:caret }
             } else if !blank {
                 // The delete plan already walks down the preceding expanded
