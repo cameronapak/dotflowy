@@ -413,7 +413,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     NSString *receipt;
     ReceiptAction receiptAction;
     NSUInteger receiptGeneration;
-    UIPanGestureRecognizer *backGesture;
+    UIPanGestureRecognizer *backGesture, *rowSwipe;
+    __weak UIView *swipeTarget;
+    UIView *swipeSlot, *swipeImage;
+    NSTimeInterval swipeStart;
+    CGPoint swipeOrigin;
+    NSData *swipeSelection;
+    BOOL swipeArmed;
+    uint32_t swipeKey;
     NSLayoutConstraint *pageTop,*pageBottom,*readingBottom,*selectionBottom,*receiptBottom;
     uint32_t focusState[11], focusMinutes, focusDay;
     NSString *focusSourceID, *focusPlaceID, *focusSessionID, *focusSubject;
@@ -659,6 +666,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         [self.view addSubview:viewport];
         [viewport addSubview:paper];
         [viewport addGestureRecognizer:paper.panGestureRecognizer];
+        if(snapshotMode && !labCopy){
+            rowSwipe=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(swipeBranch:)];
+            rowSwipe.allowedTouchTypes=@[@(UITouchTypeDirect)];
+            rowSwipe.maximumNumberOfTouches=1;rowSwipe.delegate=self;
+            [viewport addGestureRecognizer:rowSwipe];
+            [paper.panGestureRecognizer requireGestureRecognizerToFail:rowSwipe];
+        }
         [NSLayoutConstraint activateConstraints:@[
             [viewport.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
             [viewport.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -3647,8 +3661,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     CGFloat gap=0;
     // A keyboard step may skip an entire expanded branch beyond the render window.
     if(selectionTarget && selectedBranches){
+        // Before the first selection the row has a dot, not a checkmark.
         BOOL rendered=NO;
-        for(UIView *v in lines)if(v.tag==selectionTarget && [v.accessibilityIdentifier isEqual:@"outline-selection"]){rendered=YES;break;}
+        for(UIView *v in lines)if(v.tag==selectionTarget && ([v.accessibilityIdentifier isEqual:@"outline-selection"] || [v.accessibilityIdentifier isEqual:@"outline-dot"])){rendered=YES;break;}
         if(!rendered){reading=selectionTarget;gap=measuredHeight*.3;}
         selectionTarget=0;
     }
@@ -3778,6 +3793,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             rowText=preview;
             h=MAX(RowMinimum,ceil([preview sizeThatFits:CGSizeMake(w,CGFLOAT_MAX)].height));
             UIView *label=[[UIView alloc] initWithFrame:CGRectMake(x,y,w,h)];
+            label.accessibilityIdentifier=@"outline-preview";
             label.tag=key; label.isAccessibilityElement=YES; label.accessibilityLabel=name;
             if(roles && roles[i]==1 && key!=rootKey){preview.alpha=.72;label.accessibilityHint=@"Parent of a search result";}
             if(policy&2)label.accessibilityHint=protection;
@@ -4655,6 +4671,42 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 // Ask the native tokenizer before layout changes, leaving the system gesture intact.
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
     if(g==backGesture)return !anchorKey && !field.markedTextRange && [touch locationInView:self.view].x<=22;
+    if(g==rowSwipe){
+        if(g.numberOfTouches)return NO;
+        CGFloat x=[touch locationInView:self.view].x;
+        if(x<24 || x>self.view.bounds.size.width-24 || mask || field.markedTextRange || ![self canSelectBranches])return NO;
+        UIView *v=touch.view;
+        while(v && v.superview!=paper){
+            if([v isKindOfClass:LinkPencil.class] || [v isKindOfClass:UIControl.class])return NO;
+            v=v.superview;
+        }
+        if(!v)return NO;
+        NSString *role=v.accessibilityIdentifier;
+        if(selectedBranches){
+            if(![role isEqual:@"outline-selection"])return NO;
+            if(v.accessibilityTraits&UIAccessibilityTraitSelected){
+                const uint32_t *roots=selectedBranches.bytes;
+                NSUInteger i=0;
+                while(i<selectedBranches.length/4 && roots[i]!=v.tag)i++;
+                if(i==selectedBranches.length/4)return NO; // Included with its parent.
+            }
+        }else if(v==field){
+            if(activeMirror || (field.isFirstResponder && field.selectedRange.length) || [self tokenIn:field at:[touch locationInView:field]].length)return NO;
+        }else if([role isEqual:@"outline-preview"]){
+            NodeText *text=(NodeText *)v.subviews.firstObject;
+            if([self tokenIn:text at:[touch locationInView:text]].length)return NO;
+            for(UIView *chip in text.subviews)if([chip isKindOfClass:LinkPencil.class] && CGRectContainsPoint(chip.frame,[touch locationInView:text]))return NO;
+        }else if(![role isEqual:@"outline-dot"])return NO;
+        swipeKey=v==field?activeRow:(uint32_t)v.tag;
+        if([role isEqual:@"outline-dot"]){
+            if(swipeKey==activeRow && !activeMirror)v=field;
+            else for(UIView *line in lines)if(line.tag==swipeKey && [line.accessibilityIdentifier isEqual:@"outline-preview"]){v=line;break;}
+        }
+        swipeSelection=selectedBranches;swipeArmed=NO;
+        swipeTarget=v;swipeStart=NSProcessInfo.processInfo.systemUptime;
+        swipeOrigin=[touch locationInView:self.view];
+        return swipeKey && swipeKey!=rootKey;
+    }
     if(g==pickup){
         if(field.markedTextRange)return NO;
         UIView *v=touch.view;
@@ -4678,7 +4730,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     }
     return YES;
 }
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other { return g!=pickup && other!=pickup; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other { return g!=pickup && other!=pickup && g!=rowSwipe && other!=rowSwipe; }
 - (void)restoreWord:(UITapGestureRecognizer *)gesture {
     dispatch_async(dispatch_get_main_queue(), ^{ self->secondTap = NO; });
 }

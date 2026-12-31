@@ -507,8 +507,50 @@
     else if([frame[@"source"] unsignedIntValue])[self find:nil here:NO source:[frame[@"source"] unsignedIntValue]];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+    if(gesture==rowSwipe){
+        CGPoint p=[rowSwipe locationInView:self.view];
+        return swipeTarget.superview==paper && NSProcessInfo.processInfo.systemUptime-swipeStart<.35 && fabs(p.x-swipeOrigin.x)>1.2*fabs(p.y-swipeOrigin.y);
+    }
     if(gesture!=backGesture)return YES;
     CGPoint v=[backGesture velocityInView:self.view];return v.x>fabs(v.y);
+}
+- (void)swipeBranch:(UIPanGestureRecognizer *)g {
+    UIView *target=swipeTarget;
+    if(g.state==UIGestureRecognizerStateBegan){
+        CGRect viewport=UIEdgeInsetsInsetRect(paper.bounds,UIEdgeInsetsMake([self pinnedWeekHeight],0,0,0));
+        CGRect row=CGRectIntersection(viewport,CGRectMake(0,target.frame.origin.y,paper.bounds.size.width,target.frame.size.height));
+        if(CGRectIsEmpty(row))return;
+        swipeImage=[paper resizableSnapshotViewFromRect:row afterScreenUpdates:NO withCapInsets:UIEdgeInsetsZero];
+        swipeSlot=[[UIView alloc] initWithFrame:row];
+        swipeSlot.userInteractionEnabled=NO;swipeSlot.clipsToBounds=YES;
+        swipeSlot.backgroundColor=PageColor();
+        swipeImage.frame=swipeSlot.bounds;
+        [swipeSlot addSubview:swipeImage];
+        UIView *tint=[[UIView alloc] initWithFrame:CGRectInset(swipeSlot.bounds,6,0)];
+        tint.layer.cornerRadius=10;tint.backgroundColor=AccentInk();tint.alpha=0;
+        [swipeSlot addSubview:tint];[paper addSubview:swipeSlot];
+    }
+    if(!swipeSlot)return;
+    CGFloat x=[g locationInView:self.view].x-swipeOrigin.x;
+    BOOL armed=fabs(x)>=56 && target.superview==paper && selectedBranches==swipeSelection && (target!=field || activeRow==swipeKey);
+    if(g.state==UIGestureRecognizerStateChanged || g.state==UIGestureRecognizerStateBegan){
+        if(armed!=swipeArmed){swipeArmed=armed;[[UISelectionFeedbackGenerator new] selectionChanged];}
+        x=copysign(MAX(0,fabs(x)-10),x);
+        CGFloat travel=x<0?MAX(x,-14)-MAX(0,-x-14)*.08:MIN(x,32)+MAX(0,x-32)*.15;
+        if(!UIAccessibilityIsReduceMotionEnabled())swipeImage.transform=CGAffineTransformMakeTranslation(travel,0);
+        BOOL removing=target.accessibilityTraits&UIAccessibilityTraitSelected;
+        swipeImage.alpha=armed && removing?.55:1;
+        swipeSlot.subviews.lastObject.alpha=armed && !removing?.14:0;
+        return;
+    }
+    UIView *slot=swipeSlot,*image=swipeImage;
+    swipeSlot=nil;swipeImage=nil;
+    if(armed && g.state==UIGestureRecognizerStateEnded && [self canSelectBranches]){
+        [slot removeFromSuperview];[self toggleBranch:swipeKey];return;
+    }
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:.18 animations:^{
+        image.transform=CGAffineTransformIdentity;slot.alpha=0;
+    } completion:^(BOOL finished){[slot removeFromSuperview];}];
 }
 - (void)swipeBack:(UIPanGestureRecognizer *)g {
     if(anchorKey || field.markedTextRange)return;
@@ -865,7 +907,7 @@
     else if(total>count && changes && !notes.count)[notes addObject:[NSString stringWithFormat:@"%@ affects checked bullets, not children.",config.title]];
     selectionReason.text=[notes componentsJoinedByString:@" "];
     selectionReason.hidden=!notes.count;
-    selectionReason.textColor=reason.length?UIColor.labelColor:DetailInk();
+    selectionReason.textColor=skipped || !offer?UIColor.labelColor:DetailInk();
     selectionHint.text=[self pageSelected]?@"Tap a checked bullet to remove it":@"Tap to add or remove bullets";
     if(compact)selectionCount.accessibilityHint=selectionHint.text;
     return reason;
