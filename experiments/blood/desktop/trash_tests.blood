@@ -1,0 +1,127 @@
+namespace desk
+
+test "trash preserves a folded descendant's bookmark without a live ghost across relaunch" {
+    let common = "\"isTask\":false,\"completed\":false,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":2.00e1,\"origin\":null,\"kind\":null"
+    let fields = "\"bookmarkedAt\":null,$common"
+    let head = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"🌙\",\"collapsed\":false,$fields}"
+    let branch = "{\"id\":\"n_ab_12\",\"parentId\":null,\"prevSiblingId\":\"\\u0061\",\"text\":\"x🌙y\",\"collapsed\":true,$fields}"
+    let sub = "{\"id\":\"child\",\"parentId\":\"n_ab_12\",\"prevSiblingId\":null,\"text\":\"hidden\",\"collapsed\":false,\"opaque\":9007199254740993,\"bookmarkedAt\":1.70e12,$common}"
+    let next = "{\"id\":\"last\",\"parentId\":null,\"text\":\"last\",\"collapsed\":false,\"future\":true,$fields,\"prevSiblin\\u0067Id\": "
+    let json = " [ $sub, $branch, ${next}\"n_ab_1\\u0032\"}, $head ]\n"
+    let after = "[${next}\"a\"},$head]"
+    let h = from_json(json)
+    let idx = [0u32;16]
+    assert h != 0 && row_index(h,mut idx[..]) == 4
+    let a = idx[0]
+    let b = idx[4]
+    let c = idx[8]
+    let d = idx[12]
+    let p = [1u32,3,91,92]
+    let buf = [0u8;2048]
+    let marks = [0u32;1]
+    assert account_bookmarks(h,mut marks[..]) == 1 && marks[0] == c
+    assert account_delete(h,b,0,false,mut p[..]) == a && p[2] == 91 && p[3] == 92 && history(h) == 0
+    assert account_delete(h,b,0,true,mut p[..]) == a && p[2] == 2 && p[3] == 2 && history(h) == 1
+    assert account_bookmarks(h,mut marks[..]) == 0 && !is_bookmarked(h,c)
+    assert row_index(h,mut idx[..]) == 2 && idx[..8] == [a,0,0,1,d,0,0,2][..]
+    assert upgrade_key(h,c) == 0 && resolve(h,std.utf16.utf8_to_utf16("n_ab_12")[..]) == 0
+    assert to_json(h,mut buf[..]).to_u64() == after.len() && std.text.from_utf8_lossy(buf[..after.len()]) == after
+    let size = snapshot(h,mut buf[..]).to_u64()
+    assert size > 20 && size <= buf.len() && buf[3] == 6
+    let copy = restore(buf[..size])
+    assert copy != 0 && history(copy) == 0 && row_index(copy,mut idx[..]) == 2 && idx[0] == a && idx[4] == d
+    assert account_bookmarks(copy,mut marks[..]) == 0 && !is_bookmarked(copy,c)
+    let title = [9u16;4]
+    let info = [0u32;5]
+    assert trash_count(copy) == 2 && trash_roots(copy,mut idx[..]) == 1 && idx[0] == b
+    assert trash_info(copy,b,mut title[..3],mut info[..]) == 2 && title[0] == 9 && info[..] == [4u32,7,0,a,d][..]
+    assert trash_info(copy,b,mut title[..],mut info[..]) == 2 && std.utf16.utf16_to_utf8_lossy(title[..]) == "x🌙y"
+    assert restore_branch(copy,c,true,true) == 0 && restore_branch(copy,b,false,false) == b && history(copy) == 0
+    assert restore_branch(copy,b,false,true) == b && trash_count(copy) == 0
+    assert account_bookmarks(copy,mut marks[..]) == 1 && marks[0] == c && is_bookmarked(copy,c)
+    assert row_index(copy,mut idx[..]) == 4 && idx[..] == [a,0,0,1,b,0,1,3,c,1,0,3,d,0,0,4][..]
+    let check = [0u8;2048]
+    assert edit(copy,b,9,[],mut p[..]) == a && snapshot(copy,mut check[..]).to_u64() == size && check[..size] == buf[..size]
+    assert edit(copy,a,10,[],mut p[..]) == b && edit(copy,b,9,[],mut p[..]) == a
+    let n = trash_json(copy,mut buf[..]).to_u64()
+    assert n != 0 && std.text.from_utf8_lossy(buf[..n]).contains(sub)
+    let recovered = from_json(buf[..n])
+    assert recovered != 0 && row_index(recovered,mut idx[..]) == 2 && idx[5] == 1 && drop_book(recovered)
+    assert insert_blank(copy,d,2,"7506ab46-fb81-43ab-8378-d7287492eb8a",123) == a+1 && drop_book(copy)
+    assert edit(h,a,9,[],mut p[..]) == b && p[2] == 1 && p[3] == 3 && trash_json(h,mut buf[..]) == 0
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert account_delete(h,c,0,true,mut p[..]) == 0 && history(h) == 2
+    assert edit(h,b,10,[],mut p[..]) == a && p[2] == 2 && p[3] == 2
+    assert to_json(h,mut buf[..]).to_u64() == after.len() && std.text.from_utf8_lossy(buf[..after.len()]) == after
+    assert drop_book(h)
+}
+
+test "one mirror leaves the live chain and restores current content, not the old fallback" {
+    let fields = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":2,\"origin\":null,\"kind\":null"
+    let m = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"old\",\"mirrorOf\":\"\\u0073\",$fields}"
+    let s = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"m\",\"text\":\"a🌙b\",\"mirrorOf\":null,$fields}"
+    let c = "{\"id\":\"c\",\"parentId\":\"s\",\"prevSiblingId\":null,\"text\":\"child\",\"mirrorOf\":null,$fields}"
+    let json = "[$c,$m,$s]"
+    let h = from_json(json)
+    let idx = [0u32;12]
+    assert h != 0 && row_index(h,mut idx[..]) == 3
+    let mirror = idx[0]
+    let source = idx[4]
+    let child = idx[8]
+    let pos = [1u32,3,91,92]
+    assert account_delete(h,source,0,true,mut pos[..]) == 0
+    assert account_delete(h,mirror,0,false,mut pos[..]) == source && pos[2] == 91 && history(h) == 0
+    assert account_delete(h,mirror,0,true,mut pos[..]) == source && pos[2] == 0 && occurrences(h,source) == 1
+    assert row_index(h,mut idx[..]) == 2 && idx[..8] == [source,0,0,2,child,1,0,2][..]
+    let buf = [0u8;2048]
+    assert edit(h,0,9,[],mut pos[..]) == mirror && pos[2] == 1 && pos[3] == 3 && occurrences(h,source) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut pos[..]) == source
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 20 && buf[3] == 7 && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && occurrences(copy,source) == 1
+    assert edit(copy,source,3,[],mut pos[..]) == source
+    assert mutate(copy,source,0,[88]) == source && restore_branch(copy,mirror,false,true) == mirror
+    let info = [0u32;5]
+    let text = [0u16;1]
+    assert row(copy,0,false,mut text[..],mut info[..]) == mirror && text[0] == 88 && info[3] == 1
+    assert mirror_children(copy,mirror,mut idx[..]) == 1 && idx[0] == child && occurrences(copy,source) == 2
+    assert edit(copy,0,9,[],mut pos[..]) == source && occurrences(copy,source) == 1
+    assert edit(copy,0,10,[],mut pos[..]) == mirror && occurrences(copy,source) == 2 && drop_book(copy)
+}
+
+test "a mirror can leave and return after a locked branch without writing to it" {
+    let fields = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":1,\"updatedAt\":2,\"origin\":null,\"kind\":null"
+    let s = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"original\",\"mirrorOf\":null,\"locked\":false,$fields}"
+    let a = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":\"s\",\"text\":\"archive\",\"mirrorOf\":null,\"locked\":true,$fields}"
+    let c = "{\"id\":\"c\",\"parentId\":\"a\",\"prevSiblingId\":null,\"text\":\"protected\",\"mirrorOf\":null,\"locked\":false,$fields}"
+    let m = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":\"a\",\"text\":\"old\",\"mirrorOf\":\"s\",\"locked\":false,$fields}"
+    let json = "[$s,$a,$c,$m]"
+    let h = from_json(json)
+    let idx = [0u32;16]
+    let pos = [0u32;4]
+    let buf = [0u8;2048]
+    assert h != 0 && row_index(h,mut idx[..]) == 4
+    assert account_delete(h,idx[12],0,false,mut pos[..]) == idx[8]
+    assert account_delete(h,idx[12],0,true,mut pos[..]) == idx[8]
+    assert mutate(h,idx[8],0,[88]) == 0
+    let n = to_json(h,mut buf[..]).to_u64()
+    assert std.text.from_utf8_lossy(buf[..n]) == "[$s,$a,$c]"
+    assert restore_branch(h,idx[12],false,true) == idx[12]
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert drop_book(h)
+
+    let before = "{\"id\":\"b\",\"parentId\":null,\"prevSiblingId\":\"s\",\"text\":\"other\",\"mirrorOf\":\"s\",\"locked\":false,$fields}"
+    let next = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":\"b\",\"text\":\"archive\",\"mirrorOf\":null,\"locked\":true,$fields}"
+    let middle = "[$s,$before,$next,$c]"
+    let second = from_json(middle)
+    assert second != 0 && row_index(second,mut idx[..]) == 4
+    assert account_delete(second,idx[4],0,true,mut pos[..]) == idx[0]
+    assert mutate(second,idx[8],0,[88]) == 0 && mutate(second,idx[12],0,[88]) == 0
+    let size = to_json(second,mut buf[..]).to_u64()
+    assert std.text.from_utf8_lossy(buf[..size]) == "[$s,$a,$c]"
+    assert restore_branch(second,idx[4],false,true) == idx[4]
+    assert to_json(second,mut buf[..]).to_u64() == middle.len() && std.text.from_utf8_lossy(buf[..middle.len()]) == middle
+    assert drop_book(second)
+}

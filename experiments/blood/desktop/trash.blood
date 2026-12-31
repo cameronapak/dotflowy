@@ -1,0 +1,232 @@
+namespace desk
+
+@export("blood_ios_trash_count")
+pub fn trash_count(h: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    book.wire.trash.len().to_u32()
+}
+
+// The same patch carries both gaps, so undo puts even a middle branch back
+// between the same two recovery roots. The transport array never shifts.
+priv fn account_transfer(mut doc: WireOutline, mut rows: Vec<outline.Row>, at: u64, count: u64, root: u64, base: u64, depth: u64, start: u64) {
+    let end = rows.len()
+    let retired = doc.trash.len()
+    let source = doc.rows[root].source
+    if doc.rows[root].trashed {
+        if source != root {
+            // Completion can change while the physical instance is away.
+            doc.trash[start].done = rows[doc.rows[source].live].done
+            doc.rows[source].occurrences += 1
+        }
+        for i in start..start+count {
+            let row = std.mem.replace(mut doc.trash[i],outline.Row { id:0, text:"" })
+            doc.rows[row.id-ACCOUNT_FIRST].trashed = false
+            row.depth += depth
+            rows.push(move row)
+            doc.sources.push(0)
+            doc.stops.push(0)
+        }
+        if start+count < retired { std.slice.rotate(mut doc.trash[..],start,start+count,retired) }
+        doc.trash.truncate(retired-count)
+        if at < end { std.slice.rotate(mut rows[..],at,end,end+count) }
+    } else {
+        if source != root { doc.rows[source].occurrences -= 1 }
+        for i in at..at+count {
+            let row = std.mem.replace(mut rows[i],outline.Row { id:0, text:"" })
+            let slot = row.id-ACCOUNT_FIRST
+            doc.rows[slot].trashed = true
+            row.depth -= base
+            doc.trash.push(move row)
+        }
+        if start < retired { std.slice.rotate(mut doc.trash[..],start,retired,retired+count) }
+        if at+count < end { std.slice.rotate(mut rows[..],at,at+count,end) }
+        rows.truncate(end-count)
+        doc.sources.truncate(end-count)
+        doc.stops.truncate(end-count)
+    }
+    for i in start..doc.trash.len() { doc.rows[doc.trash[i].id-ACCOUNT_FIRST].live = i }
+}
+
+// Keep this stricter than production. An unfiltered physical outline is the
+// only view the engine can check. Reject shared ancestors as well: otherwise
+// a deletion in the source would silently change the children at a mirror.
+priv fn trash_plain(doc: WireOutline, slot: u64) -> bool {
+    account_writable(doc,slot) && doc.rows[slot].occurrences == 1
+}
+
+// A surviving neighbor can be a source or mirror. Only its position is
+// used. The removed content and every ancestor have stricter checks below.
+priv fn trash_neighbor(doc: WireOutline, slot: u64) -> bool {
+    slot < doc.rows.len() && !doc.rows[slot].trashed && account_writable(doc,doc.rows[slot].source)
+}
+
+// The JSON reader already validated every opaque value. Walk its string
+// tokens (including nested keys) without assuming a plugin's data model.
+// Escaped identifiers are just as significant as their plain spellings.
+priv fn trash_opaque_safe(doc: WireOutline) -> bool {
+    if doc.opaque.len() > WIRE_ROWS { return false }
+    for span in doc.opaque {
+        let i = span[0]
+        while i < span[1] {
+            if doc.original[i] != 34 { i += 1; continue }
+            let p = std.json.Pull.with_surrogates(doc.original[i..span[1]],.Reject)
+            let value = p.read_str() catch { std.json.Bad { .. } => return false }
+            if doc.by_id.contains(value) || value.contains("[[") || value.contains("://") { return false }
+            i += p.offset()
+        }
+    }
+    true
+}
+
+// Group preview status codes. Never treat a nonzero refusal as permission.
+priv const TRASH_READY: u32 = 1
+priv const TRASH_STALE: u32 = 2
+priv const TRASH_PAGE: u32 = 3
+priv const TRASH_LOCK: u32 = 4
+priv const TRASH_SHARED: u32 = 5
+priv const TRASH_LINKED: u32 = 6
+priv const TRASH_REFERENCE: u32 = 7
+priv const TRASH_OPAQUE: u32 = 8
+priv const TRASH_DAILY: u32 = 9
+priv const TRASH_LARGE: u32 = 10
+priv const TRASH_EMPTY: u32 = 11
+priv const TRASH_GAP: u32 = 12
+priv const TRASH_SIZE: u32 = 13
+priv const TRASH_ID: u32 = 14
+
+priv fn trash_block(doc: WireOutline, slot: u64) -> (u32,u64,Option<Patch>) {
+    if slot >= doc.rows.len() { return (TRASH_GAP,slot,.None) }
+    let source = doc.rows[slot].source
+    if doc.rows[source].lock_owner != 0 { return (TRASH_LOCK,slot,.None) }
+    (TRASH_SHARED,slot,.None)
+}
+
+priv fn trash_screen(doc: WireOutline, rows: [outline.Row], at: u64, stop: u64) -> (u32,u64) {
+    for i in at..stop {
+        // A restored branch must never reintroduce a second owner of a
+        // date. Reject a whole deletion if it would retire either mapping.
+        let slot = rows[i].id-ACCOUNT_FIRST
+        if rows[i].daily != 0 { return (TRASH_DAILY,slot) }
+        let item = doc.rows[slot]
+        // Never move a mirror as part of a larger deletion. A standalone
+        // Trash export retains the fallback, not the projected source text.
+        let mirror = item.mirror_of is .Some(_)
+        if doc.rows[item.source].lock_owner != 0 { return (TRASH_LOCK,slot) }
+        if (mirror && stop != at+1) || (!mirror && !trash_plain(doc,slot)) { return (TRASH_SHARED,slot) }
+        let text = if mirror { item.text } else { rows[i].text }
+        // Unlike Backspace, Trash retains the wire row and its bookmark.
+        // account_bookmarks hides it until this branch is live again.
+        if item.id.is_empty() || item.id.len() > 256 { return (TRASH_ID,slot) }
+        if item.origin is .Some(_) || item.marker.kind is .Embed || text.contains("[[") || text.contains("](") ||
+           text.contains("://") || text.contains("::") || !attachments(std.utf16.utf8_to_utf16(text)[..]).is_empty() { return (TRASH_LINKED,slot) }
+        // Include mirror fallbacks, code, folded rows and pending edits. A
+        // potential link is enough to refuse, even if its plugin is disabled.
+        let token = "[[${item.id}]]"
+        let route = "/${item.id}"
+        for other in doc.rows {
+            // Keep a source live even after its last projection is archived.
+            if other.trashed && other.source == slot { return (TRASH_SHARED,slot) }
+            if !other.trashed && other.live >= at && other.live < stop { continue }
+            let body = if other.mirror_of is .Some(_) { other.text }
+                       else if other.trashed { doc.trash[other.live].text } else { rows[other.live].text }
+            if body.contains(token) || body.contains(route) || (body.contains("://") && body.contains("%")) ||
+               (item.id.len() >= 5 && body.contains(item.id)) { return (TRASH_REFERENCE,slot) }
+            if other.origin is .Some(value) { if value == item.id || value.contains(token) || value.contains(route) { return (TRASH_REFERENCE,slot) } }
+        }
+    }
+    (TRASH_READY,WIRE_NULL)
+}
+
+// The second result is a physical slot: focus on success, blocker otherwise.
+priv fn trash_plan(book: Notebook, key: u32, root: u32, grouped: bool) -> (u32,u64,Option<Patch>) {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let slot = account_index(doc,key)
+    if slot == doc.rows.len() { return (TRASH_STALE,WIRE_NULL,.None) }
+    let row = doc.rows[slot]
+    let mirror = row.source != slot
+    if mirror {
+        if !trash_neighbor(doc,slot) { return trash_block(doc,slot) }
+    } else if !trash_plain(doc,slot) { return trash_block(doc,slot) }
+    let at = row.live
+    let stop = doc.stops[at]
+    let count = stop-at
+    // No empty imported books and no bypass of the production confirmation
+    // threshold. Larger deletes require a separate, confirmed batch flow.
+    if count >= 30 { return (TRASH_LARGE,slot,.None) }
+    if count == rows.len() { return (TRASH_EMPTY,slot,.None) }
+    let zoom = if root == 0 { WIRE_NULL } else { account_index(doc,root) }
+    if root != 0 && (zoom == doc.rows.len() || slot == zoom) { return (TRASH_PAGE,slot,.None) }
+    let ancestor = row.parent.current
+    let inside = false
+    while ancestor != WIRE_NULL {
+        if !trash_plain(doc,ancestor) { return trash_block(doc,ancestor) }
+        if ancestor == zoom { inside = true }
+        if !inside && rows[doc.rows[ancestor].live].folded { return (TRASH_PAGE,ancestor,.None) }
+        ancestor = doc.rows[ancestor].parent.current
+    }
+    if root != 0 && !inside { return (TRASH_PAGE,slot,.None) }
+    let follower = WIRE_NULL
+    let single_mirror = mirror && !grouped
+    if stop < rows.len() && rows[stop].depth == rows[at].depth {
+        follower = rows[stop].id-ACCOUNT_FIRST
+        // The locked subtree stays intact. As in Dotflowy's delete plan,
+        // only its root's incoming sibling link can change.
+        if !single_mirror && !trash_neighbor(doc,follower) { return trash_block(doc,follower) }
+        if doc.rows[follower].prev.current != slot || doc.rows[follower].parent.current != row.parent.current { return (TRASH_GAP,slot,.None) }
+    }
+    // As in OutlineEditor, prefer the previous visible row. If this is the
+    // first visible row choose the next sibling, or the zoom title itself.
+    let prior = row.prev.current
+    let target = row.parent.current
+    if prior != WIRE_NULL {
+        // Exact recovery checks the sibling itself, not its last visible child.
+        if grouped && !trash_neighbor(doc,prior) { return trash_block(doc,prior) }
+        let i = doc.rows[prior].live
+        while i+1 < at && !rows[i].folded && doc.stops[i] > i+1 {
+            let child = i+1
+            while doc.stops[child] < doc.stops[i] { child = doc.stops[child] }
+            i = child
+        }
+        target = rows[i].id-ACCOUNT_FIRST
+    } else if target == zoom && follower != WIRE_NULL { target = follower }
+    // A surviving row can receive read-only focus.
+    if target >= doc.rows.len() || (!single_mirror && !trash_neighbor(doc,target)) { return trash_block(doc,target) }
+    let (status,blocked) = trash_screen(doc,rows,at,stop)
+    if status != TRASH_READY { return (status,blocked,.None) }
+    let prev = account_previous(doc.trash,doc.trash.len(),0)
+    let size = doc.size-wire_ref_size(doc,row.parent,row.parent.current)+wire_ref_size(doc,row.parent,WIRE_NULL)
+    size = size-wire_ref_size(doc,row.prev,prior)+wire_ref_size(doc,row.prev,prev)
+    if follower != WIRE_NULL {
+        let token = doc.rows[follower].prev
+        size = size-wire_ref_size(doc,token,slot)+wire_ref_size(doc,token,prior)
+    }
+    let gap: Option<TrashGap> = .Some(TrashGap { parent:row.parent.current, prev:prior, next:follower })
+    if size+account_header(doc.trash.len()+count,doc.gap_bytes+gap_size(doc,gap),doc.daily.len(),doc.sunday) > DFO_BYTES { return (TRASH_SIZE,slot,.None) }
+    let splice = AccountSplice { parent:WIRE_NULL, prev, followers:[follower,WIRE_NULL], predecessors:[prior,WIRE_NULL],
+        unfold:WIRE_NULL, depth:0, size, trash_root:slot, trash_at:doc.trash.len(), gap }
+    (TRASH_READY,target,.Some(Patch { at, dest:at, count, saved:[], splice:.Some(splice) }))
+}
+
+// Returns the surviving physical focus key on both preview and commit. Only
+// a successful commit writes pos[2..4]; pos[0..2] is the UTF-16 Undo range.
+@export("blood_ios_delete")
+pub fn account_delete(h: u64, key: u32, root: u32, commit: bool, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let (_,target,plan) = trash_plan(book,key,root,false)
+    let .Some(patch) = plan else { return 0 }
+    let doc = book.wire
+    let rows = book.tree.rows
+    if !valid_range(std.utf16.utf8_to_utf16(rows[doc.sources[patch.at]].text)[..],pos[0],pos[1]) || !trash_opaque_safe(doc) { return 0 }
+    let id = (ACCOUNT_FIRST+target).to_u32()
+    if !commit { return id }
+    let i = doc.rows[target].live
+    let caret = if i > patch.at { 0u32 } else { std.utf16.utf8_to_utf16(rows[doc.sources[i]].text).len().to_u32() }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],Focus { id:key,a:pos[0],b:pos[1] },Focus { id,a:caret,b:caret },0,0)
+    pos[2] = caret; pos[3] = caret
+    id
+}

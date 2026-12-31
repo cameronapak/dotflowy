@@ -1,0 +1,13 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "xml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.28"
+      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+      hash: "blake3:3b506fbfcd628df1b25dc3dc103d4e9fce9713cfde75a7734928b69f1f9c1637"
+      path: "pkg/xml"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+namespace desk
+
+// edge_runs already checks every physical key, sibling gap, scaffold and
+// source parent. A zoom title is a boundary, not a folded/filtered ancestor.
+priv fn nesting_runs(book: Notebook, keys: [u32], hide_completed: u32, view_root: u32) -> Vec<[u64;2]> fails { ArrangeRefusal } {
+    let runs = edge_runs(book,keys,hide_completed)?
+    let doc = book.wire
+    let zoom = if view_root == 0 { WIRE_NULL } else { account_index(doc,view_root) }
+    if view_root != 0 && !account_writable(doc,zoom) { fail ArrangeRefusal { code:ARRANGE_UNAVAILABLE } }
+    let parent = doc.rows[runs[0][0]].parent.current
+    while parent != zoom {
+        if parent == WIRE_NULL { fail ArrangeRefusal { code:ARRANGE_OUTSIDE } }
+        let row = book.tree.rows[doc.rows[parent].live]
+        if row.folded || (hide_completed == 1 && row.done) { fail ArrangeRefusal { code:ARRANGE_HIDDEN } }
+        parent = doc.rows[parent].parent.current
+    }
+    move runs
+}
+
+// Indent appends under the immediate stored predecessor. Outdent lifts the
+// selected branches after the entire old parent. Their hidden gaps and the
+// unselected tail always remain children of that parent, in original order.
+priv fn nesting_plan(book: Notebook, runs: [[u64;2]], indent: bool, hide_completed: u32, view_root: u32) -> Vec<Patch> fails { ArrangeRefusal } {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let first = doc.rows[runs[0][0]]
+    let old = first.parent.current
+    let start = first.live
+    let end = if old == WIRE_NULL { rows.len() } else { doc.stops[doc.rows[old].live] }
+    let target = first.prev.current
+    let prev = old
+    let unfold = false
+    if indent {
+        // Never silently skip a hidden target or redirect a mirror to a
+        // source elsewhere: either could remove the run from this view.
+        arrange_target(book,target,hide_completed)?
+        let row = rows[doc.rows[target].live]
+        unfold = row.folded
+        prev = account_previous(rows,start,row.depth+1)
+    } else {
+        if old == WIRE_NULL { fail ArrangeRefusal { code:ARRANGE_EDGE } }
+        if old+ACCOUNT_FIRST == view_root.to_u64() { fail ArrangeRefusal { code:ARRANGE_ZOOM } }
+        target = doc.rows[old].parent.current
+        if target != WIRE_NULL { arrange_target(book,target,0)? }
+    }
+
+    let length = run_length(doc,runs)
+    let picked = if indent { start } else { end-length }
+    let kept = if indent { start+length } else { start }
+    let patch = branch_patch(book,runs,end,picked,kept,prev,.Some(target),false)?
+    // The old parent's next sibling stays put but follows the lifted run.
+    if !indent && end < rows.len() && rows[end].depth+1 == rows[start].depth {
+        patch.edge.push(EdgeSpan { at:end, dest:end, count:0, prev:runs[runs.len()-1][1] })
+    }
+    branch_patches(book,move patch,if unfold { target } else { WIRE_NULL },0)?
+}
+
+priv fn run_length(doc: WireOutline, runs: [[u64;2]]) -> u64 {
+    let length = 0u64
+    for run in runs { length += doc.stops[doc.rows[run[1]].live]-doc.rows[run[0]].live }
+    length
+}
+
+// Stable partition of picked subtrees and everything left behind through
+// end. Only a parent change requires visiting individual roots within a run.
+priv fn branch_patch(book: Notebook, runs: [[u64;2]], end: u64, dest: u64, remainder: u64, predecessor: u64, parent: Option<u64>, same_depth: bool) -> Patch fails { ArrangeRefusal } {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let first = doc.rows[runs[0][0]]
+    let picked = dest
+    let kept = remainder
+    let prev = predecessor
+    let prior = first.prev.current
+    let seen = Set.new<u64>()
+    let patch = Patch { at:first.live, dest, count:0, saved:[] }
+    for j in 0..runs.len() {
+        let at = doc.rows[runs[j][0]].live
+        let stop = doc.stops[doc.rows[runs[j][1]].live]
+        while at < stop {
+            let slot = runs[j][1]
+            let count = stop-at
+            if parent is .Some(target) {
+                slot = rows[at].id-ACCOUNT_FIRST
+                // Nesting disallows mirror roots. Sideways moves, like the
+                // picker, can move their physical IDs after a projection check.
+                if !same_depth && doc.rows[slot].source != slot { fail ArrangeRefusal { code:ARRANGE_PICKED_MIRROR } }
+                if !account_edge_safe(doc,rows,at,target,mut seen) { fail ArrangeRefusal { code:ARRANGE_CYCLE } }
+                count = doc.stops[at]-at
+            }
+            patch.edge.push(EdgeSpan { at, dest:picked, count, prev, parent, same_depth })
+            if at != picked { patch.count += count }
+            prev = slot
+            picked += count
+            at += count
+        }
+        let next = if j+1 == runs.len() { end } else { doc.rows[runs[j+1][0]].live }
+        if stop < next {
+            patch.edge.push(EdgeSpan { at:stop, dest:kept, count:next-stop, prev:prior })
+            if stop != kept { patch.count += next-stop }
+            kept += next-stop
+            if j+1 < runs.len() { prior = doc.rows[runs[j+1][0]].prev.current }
+        }
+    }
+    move patch
+}
+
+// Opening a folded destination belongs to the same priced history step.
+// Prepending into the next parent first shifts it left by the picked length.
+priv fn branch_patches(book: Notebook, move patch: Patch, unfold: u64, shift: u64) -> Vec<Patch> fails { ArrangeRefusal } {
+    let doc = book.wire
+    let size = edge_size(doc,book.tree.rows,patch.edge[..])
+    if unfold != WIRE_NULL { size += 1 }
+    if size > account_limit(doc) { fail ArrangeRefusal { code:ARRANGE_SIZE } }
+    let patches: Vec<Patch> = [move patch]
+    if unfold != WIRE_NULL {
+        let at = doc.rows[unfold].live
+        let open = capture(book.tree,at,at+1,1)
+        open.at = at-shift
+        open.dest = at-shift
+        open.saved[0].folded = false
+        patches.push(move open)
+    }
+    move patches
+}
+
+@export("blood_ios_group_nesting")
+pub fn group_nesting(h: u64, keys: [u32], hide_completed: u32, view_root: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let mask = 0u32
+    for action in [1u32,2] {
+        let _ = nesting_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { .. } => continue }
+        mask |= action
+    }
+    mask
+}
+
+@export("blood_ios_nest_group")
+pub fn nest_group(h: u64, keys: [u32], action: u32, hide_completed: u32, view_root: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let patches = nesting_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    remember_group(mut book,(ACCOUNT_FIRST+runs[0][0]).to_u32(),move patches)
+}

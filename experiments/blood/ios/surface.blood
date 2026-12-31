@@ -1,0 +1,30 @@
+namespace desk
+
+priv struct Phone { surface: ui.ios.Surface<bool>, state: bool = false }
+priv fn screen(_state: bool, mut v: ui.View<bool>) {
+    let page = v.style(ui.Style { bg: .Some(ui.Color.srgb(24,24,24,1.0)), pad: ui.Insets { left: 24.0, top: 15.0 } })
+    let muted = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(176,176,176,1.0)) })
+    let title = v.style(ui.Style { font: ui.Font.sized(24.0, ui.FACE_BOLD) })
+    v.col("note", ui.Box { h: .Fill, style: page, gap: 22.0 }) { mut v =>
+        v.text("path", "Trips", muted)
+        v.text("title", "Friday night", title)
+    }
+}
+priv fn receive(mut _state: bool, move _msg: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> { move cmds }
+@export("blood_ios_open")
+pub fn ios_open(_bytes: [u8]) -> u64 { std.hot.box_new(Phone { surface: ui.ios.Surface.new<bool>(128, .Dark) }) }
+@export("blood_ios_close")
+pub fn ios_close(h: u64) -> bool { std.hot.try_box_drop<Phone>(h) }
+@export("blood_ios_snapshot")
+pub fn ios_snapshot(_h: u64, mut _out: [u8]) -> u64 { 0 }
+@export("blood_ios_event")
+pub fn ios_event(h: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, _reduce: bool, _bytes: [u8]) -> u32 {
+    let p = std.hot.box_take<Phone>(h)
+    provide { ui.WindowHost } {
+        ui.ios.route_with(mut p.surface.window, mut p.state, ui.engine.HostEvent { kind, mods, a, b, t_ns: now }, screen, receive)
+        p.surface.frame_with(p.state, h, screen)
+    }
+    let flags = p.surface.requests(0, false)
+    std.hot.box_put(h, move p)
+    flags
+}

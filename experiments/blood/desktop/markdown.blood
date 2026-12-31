@@ -1,0 +1,231 @@
+namespace desk
+
+// Personal Copy as Markdown is independent of range.blood's reversible
+// block clipboard. Stage one complete UTF-8 document before touching the ABI.
+priv const MARKDOWN_BYTES: u64 = 8388608
+priv struct Markdown {
+    text: str = ""
+    local: Map<u32,u64> = Map.new<u32,u64>()
+    linking: Vec<u8>
+    // An acyclic graph of links to empty labels can take exponential time
+    // without producing a single byte. Charge each expansion as well as text.
+    work: u64
+}
+
+// Inverse of the paste grammar, on the projected text, not the stored row.
+priv fn md_paragraph(t: [u16]) -> bool {
+    if t.is_empty() || node.space(t[0]) || t[0] == 62 { return false }
+    let i = 0u64
+    if t[0] == 35 || t[0] == 96 || t[0] == 126 {
+        while i < t.len() && t[i] == t[0] { i += 1 }
+        if t[0] == 35 {
+            if i > 6 || i == t.len() || t[i] != 32 { return true }
+        } else if i < 3 { return true }
+        // Heading and fence regexes end in (.*)$ without dotAll.
+        for c in t[i..] { if c == 10 || c == 13 || c == 0x2028 || c == 0x2029 { return true } }
+        return false
+    }
+    if t[0] == 45 || t[0] == 42 || t[0] == 43 { i = 1 }
+    else {
+        while i < t.len() && t[i] >= 48 && t[i] <= 57 { i += 1 }
+        if i == 0 || i > 9 || i == t.len() || (t[i] != 46 && t[i] != 41) { return true }
+        i += 1
+    }
+    i < t.len() && t[i] != 32 && t[i] != 9
+}
+
+// Only links and inline code shield passages. Do not fold formatting,
+// dates, attachments, spoilers or newlines as a display caption would.
+priv fn md_bible(t: [u16]) -> Option<str> {
+    let text = ""
+    let plain = 0u64
+    let i = 0u64
+    while i < t.len() {
+        if t[i] == 91 || t[i] == 96 {
+            let shield = node.container(t,i).end
+            if shield != 0 { i = shield; continue }
+        }
+        let end = node.bible_end(t,0,i,true)
+        if end == i { i += 1; continue }
+        let url = node.bible_url(t[i..end])
+        if !url.is_empty() {
+            text.push(std.utf16.utf16_to_utf8_lossy(t[plain..i]))
+            text.push("[${std.utf16.utf16_to_utf8_lossy(t[i..end])}]($url)")
+            if text.len() > MARKDOWN_BYTES { return .None }
+            plain = end
+        }
+        i = end
+    }
+    text.push(std.utf16.utf16_to_utf8_lossy(t[plain..]))
+    .Some(move text)
+}
+
+priv fn md_target(book: Notebook, md: Markdown, id: str) -> u64 {
+    let n = book.tree.rows.len()
+    let doc = book.wire
+    if doc.size == 0 { return md.local.get(local_target(book.tree.link_namespace,id)) ?? n }
+    let k = doc.by_id.get(id) ?? doc.rows.len()
+    if k == doc.rows.len() || doc.rows[k].trashed { return n }
+    doc.sources[doc.rows[k].live]
+}
+
+priv struct MarkdownLink { source: u64, units: Vec<u16>, at: u64 }
+
+// Resolve raw [[id]] pointers before Bible projection, even inside code.
+// The link path is separate from the branch path: linking an ancestor is
+// fine, and two references to the same title must each expand independently.
+priv fn md_links(book: Notebook, mut md: Markdown, move first: MarkdownLink) -> Option<Vec<u16>> {
+    md.linking[first.source] = 1
+    let stack: Vec<MarkdownLink> = [move first]
+    let text: Vec<u16> = []
+    while !stack.is_empty() {
+        let d = stack.len()-1
+        let t = stack[d].units
+        let i = stack[d].at
+        if i == t.len() {
+            md.linking[stack[d].source] = 0
+            stack.truncate(d)
+            continue
+        }
+        let end = if t[i] == 91 { raw_reference_end(t[..],i,node.NODE) } else { 0u64 }
+        if end == 0 {
+            text.push(t[i])
+            stack[d].at += 1
+        } else {
+            let k = md_target(book,md,std.utf16.utf16_to_utf8_lossy(t[i+2..end-2]))
+            stack[d].at = end
+            if k == book.tree.rows.len() {
+                for b in b"missing link" { text.push(b.to_u16()) }
+            } else if md.linking[k] != 0 { text.push(0x2026) }
+            else {
+                let label = book.tree.rows[k].text
+                if label.len()+32 > md.work { return .None }
+                md.work -= label.len()+32
+                let units = std.utf16.utf8_to_utf16(label)
+                let at = if book.wire.size == 0 { (local_task_prefix(units[..]) & 255).to_u64() } else { 0u64 }
+                md.linking[k] = 1
+                stack.push(MarkdownLink { source:k, units:move units, at })
+            }
+        }
+        if text.len() > MARKDOWN_BYTES { return .None }
+    }
+    .Some(move text)
+}
+
+priv fn md_line(book: Notebook, mut md: Markdown, source: u64, depth: u64, ordinal: u64) -> bool {
+    let row = book.tree.rows[source]
+    if row.text.len() > md.work || md.text.len()+depth*2 > MARKDOWN_BYTES { return false }
+    md.work -= row.text.len()
+    let units = std.utf16.utf8_to_utf16(row.text)
+    let marker = WireMarker {}
+    let done = row.done
+    let at = 0u64
+    if book.wire.size != 0 { marker = book.wire.rows[row.id-ACCOUNT_FIRST].marker }
+    else {
+        // Only simple local books store the checkbox inside the source.
+        let task = local_task_prefix(units[..])
+        marker.task = task != 0
+        done = done || (task & 256) != 0
+        at = (task & 255).to_u64()
+    }
+    let projected = if row.text.contains("[[") {
+        let .Some(label) = md_links(book,mut md,MarkdownLink { source, units:move units, at }) else { return false }
+        md_bible(label[..])
+    } else { md_bible(units[at..]) }
+    let .Some(text) = projected else { return false }
+    let prefix = match marker.kind {
+        .Paragraph => if md_paragraph(std.utf16.utf8_to_utf16(text)[..]) { "" } else { "- " }
+        .Numbered => "${ordinal}. "
+        .Embed => "- "
+        .Unset => if !marker.task { "- " } else if done { "- [x] " } else { "- [ ] " }
+    }
+    if !md.text.is_empty() { md.text.push("\n") }
+    if md.text.len()+depth*2+prefix.len()+text.len() > MARKDOWN_BYTES { return false }
+    md.text.push(std.text.repeat("  ",depth))
+    md.text.push(prefix)
+    md.text.push(text)
+    true
+}
+
+@derive(Copy)
+priv struct MarkdownBranch { parent: u64, next: u64, stop: u64, ordinal: u64 = 0 }
+
+priv fn md_account(book: Notebook, mut md: Markdown, mut path: [u8], first: u64, home: bool) -> bool {
+    let rows = book.tree.rows
+    let doc = book.wire
+    let n = rows.len()
+    let stop = if home { n } else { doc.stops[first] }
+    // Each selected root owns its number in the full physical sibling run.
+    let ordinal = 0u64
+    let prev = doc.rows[rows[first].id-ACCOUNT_FIRST].prev.current
+    while prev != WIRE_NULL && doc.rows[doc.rows[prev].source].marker.kind is .Numbered {
+        ordinal += 1
+        prev = doc.rows[prev].prev.current
+    }
+    let stack: Vec<MarkdownBranch> = [MarkdownBranch { parent:n, next:first, stop, ordinal }]
+    while !stack.is_empty() {
+        let depth = stack.len()-1
+        let i = stack[depth].next
+        if i == stack[depth].stop {
+            if depth != 0 { path[stack[depth].parent] = 0 }
+            stack.truncate(depth)
+            continue
+        }
+        stack[depth].next = doc.stops[i]
+        let source = doc.sources[i]
+        if doc.rows[rows[source].id-ACCOUNT_FIRST].marker.kind is .Numbered { stack[depth].ordinal += 1 }
+        else { stack[depth].ordinal = 0 }
+        if !md_line(book,mut md,source,depth,stack[depth].ordinal) { return false }
+        // Emit a cyclic occurrence once, but never descend through it again.
+        if source+1 < doc.stops[source] && path[source] == 0 {
+            path[source] = 1
+            stack.push(MarkdownBranch { parent:source, next:source+1, stop:doc.stops[source] })
+        }
+    }
+    true
+}
+
+// One staged document and expansion budget across all roots. Only the
+// single-root entry point can pass zero to serialize the whole notebook.
+priv fn md_write(book: Notebook, roots: [u32], mut out: [u8]) -> u32 {
+    let s = book.tree
+    if roots.is_empty() || s.rows.is_empty() { return 0 }
+    let md = Markdown { linking:Vec.filled<u8>(s.rows.len(),0), work:MARKDOWN_BYTES*4 }
+    if book.wire.size != 0 {
+        let path = Vec.filled<u8>(s.rows.len(),0)
+        for root in roots {
+            let slot = account_index(book.wire,root)
+            if root != 0 && slot == book.wire.rows.len() { return 0 }
+            let first = if root == 0 { 0u64 } else { book.wire.rows[slot].live }
+            if !md_account(book,mut md,mut path[..],first,root == 0) { return 0 }
+        }
+    } else {
+        for i in 0..s.rows.len() { md.local.insert(s.rows[i].id.to_u32(),i) }
+        for root in roots {
+            let first = if root == 0 { 0u64 } else { md.local.get(root) ?? s.rows.len() }
+            if first == s.rows.len() { return 0 }
+            let stop = if root == 0 { s.rows.len() } else { s.end(first) }
+            for i in first..stop {
+                if !md_line(book,mut md,i,s.rows[i].depth-s.rows[first].depth,0) { return 0 }
+            }
+        }
+    }
+    let size = md.text.len()
+    if size <= out.len() { for i in 0..size { out[i] = md.text.byte(i) } }
+    size.to_u32()
+}
+
+@export("blood_ios_markdown")
+pub fn copy_markdown(h: u64, root: u32, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    md_write(book,[root],mut out)
+}
+
+@export("blood_ios_selected_markdown")
+pub fn selected_markdown(h: u64, keys: [u32], mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let roots = selection_roots(book,keys)
+    md_write(book,roots[..],mut out)
+}

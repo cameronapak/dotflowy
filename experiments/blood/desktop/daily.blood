@@ -1,0 +1,755 @@
+namespace desk
+
+// Local calendar components come from the host, never an epoch or a UTC
+// conversion. The fourth day owns the month and year for either start.
+priv const WEEK_TAG: u32 = 100000000
+
+priv fn calendar_date(key: u32) -> Option<std.time.Date> {
+    let year = key/10000
+    let month = key/100%100
+    let day = key%100
+    if year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let date = std.time.date(year.to_i32(),std.time.Month(month.to_u8()),std.time.Day(day.to_u8())) catch {
+        std.Malformed { .. } => return .None
+    }
+    .Some(date)
+}
+
+priv fn calendar_key(date: std.time.Date) -> u32 {
+    date.year.to_u32()*10000 + date.month.to_u32()*100 + date.day.to_u32()
+}
+
+priv fn week_of(date: std.time.Date, sunday: bool) -> std.time.Date {
+    let offset: i64 = match std.time.weekday(date) {
+        .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6
+    }
+    std.time.add_days(date,if sunday { -((offset+1)%7) } else { -offset })
+}
+
+priv fn day_token(key: u32) -> bool { key >= 10000000 && key < WEEK_TAG }
+
+priv fn has_daily_text(text: [u16]) -> bool {
+    for c in text { if !node.space(c) { return true } }
+    false
+}
+
+priv fn valid_daily_title(text: str) -> bool {
+    has_daily_text(std.utf16.utf8_to_utf16(text)[..]) && !(text.starts_with("[") && find_text(text).todo)
+}
+
+priv fn valid_scaffold(key: u32, depth: u64, ancestors: [u32], sunday: bool) -> bool {
+    if key == 1 { return depth == 0 }
+    if key >= 1000 && key <= 9999 { return depth == 1 && ancestors[0] == 1 }
+    if key >= 100001 && key <= 999912 { return depth == 2 && key/100 == ancestors[1] && key%100 >= 1 && key%100 <= 12 }
+    if key < WEEK_TAG || depth != 3 { return false }
+    let .Some(start) = calendar_date(key-WEEK_TAG) else { return false }
+    calendar_key(week_of(start,sunday)) == key-WEEK_TAG && calendar_key(std.time.add_days(start,3))/100 == ancestors[2]
+}
+
+// Days are content: they can be moved (even before the container), completed
+// or retitled. Their original protected week must still exist somewhere.
+priv fn valid_daily_rows(rows: [outline.Row], keys: Set<u32>, sunday: bool) -> bool {
+    if !keys.contains(1) { return false }
+    let ancestors = [0u32;3]
+    for item in rows {
+        let key = item.daily
+        if day_token(key) {
+            let .Some(date) = calendar_date(key) else { return false }
+            if !keys.contains(WEEK_TAG+calendar_key(week_of(date,sunday))) { return false }
+        } else if key != 0 {
+            if item.done || !valid_scaffold(key,item.depth,ancestors[..],sunday) { return false }
+            if !valid_daily_title(item.text) { return false }
+        }
+        if item.depth < ancestors.len() { ancestors[item.depth] = key }
+    }
+    true
+}
+
+priv fn week_title(start: std.time.Date) -> str {
+    let finish = std.time.add_days(start,6)
+    let first = "${std.time.month_short(start.month)} ${start.day.to_u32()}"
+    let last = finish.day.to_u32()
+    if start.month == finish.month { return "$first–$last" }
+    let end = "${std.time.month_short(finish.month)} $last"
+    if start.year != finish.year { return "$first, ${start.year}–$end, ${finish.year}" }
+    "$first–$end"
+}
+
+priv struct CalendarChain {
+    start: std.time.Date
+    owner: std.time.Date
+    keys: [u32;5]
+}
+
+// Both book formats use the same calendar keys and scaffold titles. The
+// host may localize the day title, never the key or its owning week.
+priv fn calendar_chain(date: std.time.Date, sunday: bool) -> Option<CalendarChain> {
+    let start = week_of(date,sunday)
+    let owner = std.time.add_days(start,3)
+    if start.year < 1000 || owner.year > 9999 { return .None }
+    let keys = [1u32,owner.year.to_u32(),calendar_key(owner)/100,WEEK_TAG+calendar_key(start),calendar_key(date)]
+    .Some(CalendarChain { start, owner, keys })
+}
+
+priv fn scaffold_title(chain: CalendarChain, level: u64) -> str {
+    match level {
+        0 => "Daily"
+        1 => "${chain.owner.year}"
+        2 => std.time.month_long(chain.owner.month)
+        _ => week_title(chain.start)
+    }
+}
+
+// Like sortedInsertAfterId: skip unrelated bullets, and insert after the
+// greatest earlier sibling's entire subtree even if days were reordered.
+priv fn calendar_slot(s: outline.State, parent: u64, key: u32) -> u64 {
+    let stop = s.end(parent)
+    let at = stop
+    let earlier = 0u32
+    let earliest = 200000000u32
+    let i = parent+1
+    while i < stop {
+        let sibling = s.rows[i].daily
+        let end = s.end(i)
+        // A moved day can sit beside a protected year/month/week.
+        if sibling != 0 && day_token(sibling) == day_token(key) {
+            if sibling < key && sibling > earlier { earlier = sibling; at = end }
+            else if earlier == 0 && sibling < earliest { earliest = sibling; at = i }
+        }
+        i = end
+    }
+    at
+}
+
+priv fn open_day(mut notebook: Notebook, date: std.time.Date, action: u32, entry: [u16] = []) -> u32 {
+    let day = calendar_key(date)
+    if notebook.wire.size != 0 {
+        if action != 0 { return 0 }
+        return indexed_key(notebook.wire,day)
+    }
+    let .Some(chain) = calendar_chain(date,notebook.wire.sunday) else { return 0 }
+    let keys = chain.keys
+    let parent = notebook.tree.rows.len()
+    let level = 0u64
+    for i in 0..notebook.tree.rows.len() {
+        let key = notebook.tree.rows[i].daily
+        if key == 0 { continue }
+        for k in level..keys.len() {
+            if key == keys[k] { level = k+1; parent = i; break }
+        }
+        if level == keys.len() { break }
+    }
+    let existing = level == keys.len()
+    if !existing && action == 0 { return 0 }
+    if existing && (action != 2 || notebook.tree.end(parent) > parent+1) { return notebook.tree.rows[parent].id.to_u32() }
+
+    // All missing levels plus the optional entry form one contiguous patch.
+    // Validate before touching IDs, history or the cut buffer.
+    let count = keys.len()-level + (if action == 2 { 1u64 } else { 0u64 })
+    let next = notebook.tree.next
+    if next+count > 4294967296 || notebook.tree.rows.len()+count > DFO_ROWS { return 0 }
+    let at = if level == 0 { parent } else if existing { parent+1 } else { calendar_slot(notebook.tree,parent,keys[level]) }
+    let prior = if level == 0 { notebook.tree.rows[0].id } else { notebook.tree.rows[parent].id }
+    let id = if existing { prior } else { next+keys.len()-level-1 }
+    let patch = capture(notebook.tree,at,at,0)
+    for k in level..keys.len() {
+        let text = if k+1 == keys.len() {
+            "${std.time.weekday_long(std.time.weekday(date))}, ${std.time.month_long(date.month)} ${date.day.to_u32()}, ${date.year}"
+        } else { scaffold_title(chain,k) }
+        patch.saved.push(outline.Row { id:next+k-level, daily:keys[k], depth:k, text:move text })
+    }
+    if action == 2 {
+        let depth = if existing { notebook.tree.rows[parent].depth+1 } else { keys.len() }
+        let value = std.utf16.utf16_to_utf8_lossy(entry)
+        if std.utf16.utf8_to_utf16(value)[..] != entry { return 0 }
+        patch.saved.push(outline.Row { id:next+count-1, depth, text:move value })
+    }
+    let (size,_) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,notebook.wire.sunday)
+    let (added,_) = snapshot_layout(patch.saved)
+    if size+added-20 > DFO_BYTES { return 0 }
+    exchange(mut notebook.tree.rows,mut patch)
+    notebook.tree.next += count
+    // A matching paste must not resurrect a second owner of this date.
+    for i in 0..notebook.cut.len() {
+        if notebook.cut[i].daily == day { notebook.cut[i].daily = 0; break }
+    }
+    let before = Focus { id:prior.to_u32(), a:0, b:0 }
+    let caret = entry.len().to_u32()
+    let after = Focus { id:(next+count-1).to_u32(), a:caret, b:caret }
+    remember(mut notebook,[move patch],before,after,0,0)
+    if entry.len() > 0 { after.id } else { id.to_u32() }
+}
+
+priv fn indexed_key(doc: WireOutline, key: u32) -> u32 {
+    let slot = doc.daily.get(key) ?? WIRE_NULL
+    if slot == WIRE_NULL { return 0 }
+    (ACCOUNT_FIRST+slot).to_u32()
+}
+
+// Sort each new calendar level. A moved day keeps its actual location;
+// captures append after its last physical child, even when folded.
+priv fn daily_insert(mut book: Notebook, parent: u64, daily: u32, move value: str, move id: str, stamp: u64, mut patches: Vec<Patch>) -> bool {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let at = rows.len()
+    let depth = 0u64
+    if parent != WIRE_NULL {
+        if !account_writable(doc,parent) { return false }
+        let p = doc.rows[parent].live
+        at = if daily != 0 { calendar_slot(book.tree,p,daily) } else { doc.stops[p] }
+        depth = rows[p].depth+1
+    }
+    let prev = account_previous(rows,at,depth)
+    let follower = if at < rows.len() && rows[at].depth == depth { rows[at].id-ACCOUNT_FIRST } else { WIRE_NULL }
+    let add = AccountInsert { id:move id, stamp, marker:WireMarker {}, parent, prev, follower, unfold:false, before:doc.size }
+    let row = outline.Row { id:ACCOUNT_FIRST+doc.rows.len(), depth, daily, text:move value }
+    let patch = Patch { at, dest:at, count:0, saved:[move row], addition:.Some(move add) }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return false }
+    patches.push(move patch)
+    true
+}
+
+// The host owns the local date, localized title and fresh UUID candidates
+// (Daily, year, month, week, day, entry, without separators). Never adopt a row
+// because its text, position or a host-supplied candidate happens to match.
+priv fn account_daily(h: u64, key: u32, action: u32, label: [u16], text: [u16], ids: [u8], stamp: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size == 0 { return 0 }
+    if action == 0 && key == 1 { return indexed_key(book.wire,key) }
+    let .Some(date) = calendar_date(key) else { return 0 }
+    let day_id = indexed_key(book.wire,key)
+    if action == 0 { return day_id }
+    if day_id != 0 && action != 3 {
+        let p = book.wire.rows[day_id.to_u64()-ACCOUNT_FIRST].live
+        if action == 1 || book.wire.stops[p] > p+1 { return day_id }
+    }
+    let .Some(chain) = calendar_chain(date,book.wire.sunday) else { return 0 }
+    let patches: Vec<Patch> = []
+    let (prior,last) = stage_daily(mut book,chain,action != 1,label,text,ids,stamp,mut patches)
+    if last == 0 { return 0 }
+    let caret = text.len().to_u32()
+    let after = Focus { id:last, a:caret, b:caret }
+    remember(mut book,move patches,Focus { id:prior, a:0, b:0 },after,0,0)
+    // On an existing day the sole insertion patch looks identical to an
+    // ordinary Quick add. Record the intent, not a guess from its parent.
+    book.pending_day_entry = action == 3
+    if action == 3 { last } else { indexed_key(book.wire,key) }
+}
+
+priv fn daily_anchor(doc: WireOutline, chain: CalendarChain) -> (u64,u64) {
+    // Start at the deepest mapped identity, not a path through the tree:
+    // a day moved to Home is still the parent of its next capture.
+    let start = chain.keys.len()
+    while start > 0 {
+        let parent = doc.daily.get(chain.keys[start-1]) ?? WIRE_NULL
+        if parent != WIRE_NULL { return (start,parent) }
+        start -= 1
+    }
+    (0,WIRE_NULL)
+}
+
+// Stage missing identities and optionally an entry without committing history.
+// Return the previous focus and the last physical row (day or entry).
+priv fn stage_daily(mut book: Notebook, chain: CalendarChain, entry: bool, label: [u16], text: [u16], ids: [u8], stamp: u64, mut patches: Vec<Patch>) -> (u32,u32) {
+    let levels = chain.keys.len()
+    if ids.len() != 36*(levels+1) || label.len() > 16384 || !has_daily_text(label) || !valid_units(label) { return (0,0) }
+    let (start,parent) = daily_anchor(book.wire,chain)
+    let stop = if entry { levels+1 } else { levels }
+    if book.wire.rows.len()+stop-start > WIRE_ROWS { return (0,0) }
+    let prior = if parent == WIRE_NULL { book.tree.rows[0].id } else { ACCOUNT_FIRST+parent }
+    for level in start..stop {
+        let .Some(id) = account_new_id(ids[level*36..level*36+36],stamp) else { break }
+        let daily = if level == levels { 0u32 } else { chain.keys[level] }
+        let value = if daily == 0 { std.utf16.utf16_to_utf8_lossy(text) }
+                    else if level+1 == levels { std.utf16.utf16_to_utf8_lossy(label) }
+                    else { scaffold_title(chain,level) }
+        let fresh = book.wire.rows.len()
+        if !daily_insert(mut book,parent,daily,move value,move id,stamp,mut patches) { break }
+        parent = fresh
+    }
+    if patches.len() != stop-start {
+        let _ = account_step(mut book.wire,mut book.tree.rows,mut patches,true)
+        return (0,0)
+    }
+    (prior.to_u32(),(ACCOUNT_FIRST+parent).to_u32())
+}
+
+// If the day doesn't exist, reaching its nearest existing ancestor would
+// still close a cycle once it is created. Check the whole selection against
+// that same anchor before allocating any slots or touching history.
+priv fn today_choices(book: Notebook, roots: [u32], chain: CalendarChain) -> (u32,u64) {
+    let doc = book.wire
+    if doc.size == 0 || roots.is_empty() { return (0,0) }
+    let (start,parent) = daily_anchor(doc,chain)
+    let size = doc.rows.len()+chain.keys.len()-start
+    if size > WIRE_ROWS { return (0,0) }
+    // Mirror can read locked content, but Today still excludes even a
+    // mirror of the calendar scaffolding itself.
+    for key in roots {
+        let root = key.to_u64()-ACCOUNT_FIRST
+        let content = doc.rows[doc.rows[root].source]
+        if calendar_group(book.tree.rows[content.live].daily) { return (0,0) }
+    }
+    let existing = start == chain.keys.len()
+    let skip = if existing { placed_prefix(doc,roots,parent) } else { 0u64 }
+    let seen = Set.new<u64>()
+    let checked = Set.new<u64>()
+    let choices = if size+roots.len() <= WIRE_ROWS && group_edges(book,roots,parent,true,mut seen) { 1u32 << 28 } else { 0 }
+    let send = skip < roots.len() && group_edges(book,roots,parent,false,mut checked)
+    if send && existing && plan_reparent(book,roots[skip].to_u64()-ACCOUNT_FIRST,parent,0) is .None { send = false }
+    if send { choices |= 1u32 << 27 }
+    (choices,skip)
+}
+
+// A disabled Send can mean either a locked parent or an exact no-op.
+// Never infer the latter from visible rows: the real tail can be folded.
+@export("blood_ios_at_today_end")
+pub fn at_today_end(h: u64, keys: [u32], date: u32) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size == 0 || calendar_date(date) is .None { return false }
+    let day = indexed_key(book.wire,date)
+    if day == 0 { return false }
+    let roots = selection_roots(book,keys)
+    !roots.is_empty() && placed_prefix(book.wire,roots[..],day.to_u64()-ACCOUNT_FIRST) == roots.len()
+}
+
+@export("blood_ios_today_batch_actions")
+pub fn today_batch_actions(h: u64, keys: [u32], date: u32) -> u32 {
+    let .Some(local) = calendar_date(date) else { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let .Some(chain) = calendar_chain(local,book.wire.sunday) else { return 0 }
+    let roots = selection_roots(book,keys)
+    let (choices,_) = today_choices(book,roots[..],chain)
+    choices
+}
+
+@export("blood_ios_today_actions")
+pub fn today_actions(h: u64, source: u32, date: u32) -> u32 {
+    today_batch_actions(h,[source],date)
+}
+
+@export("blood_ios_to_today")
+pub fn to_today(h: u64, source: u32, date: u32, mirror: u32, label: [u16], ids: [u8], stamp: u64) -> u32 {
+    today_batch(h,[source],date,mirror,label,ids,stamp)
+}
+
+// Five calendar candidates, then one per raw selection, even for Send.
+// Consume mirror candidates in physical root order, ignoring surplus IDs.
+@export("blood_ios_today_batch")
+pub fn today_batch(h: u64, keys: [u32], date: u32, mirror: u32, label: [u16], ids: [u8], stamp: u64) -> u32 {
+    if mirror > 1 || keys.is_empty() || keys.len() > 200 || ids.len() != 36*(5+keys.len()) { return 0 }
+    let .Some(local) = calendar_date(date) else { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let .Some(chain) = calendar_chain(local,book.wire.sunday) else { return 0 }
+    let roots = selection_roots(book,keys)
+    let (choices,skip) = today_choices(book,roots[..],chain)
+    if (choices & (1u32 << (27+mirror))) == 0 { return 0 }
+    let count = if mirror == 1 { roots.len() } else { 0u64 }
+    let .Some(candidates) = group_ids(book.wire,ids,stamp,count,chain.keys.len()) else { return 0 }
+    let setup: Vec<Patch> = []
+    let (_,today) = stage_daily(mut book,chain,false,label,[],ids[..216],stamp,mut setup)
+    if today == 0 { return 0 }
+    let result = append_group(mut book,roots[..],today.to_u64()-ACCOUNT_FIRST,skip,candidates[..],stamp)
+    if result == 0 {
+        let _ = account_step(mut book.wire,mut book.tree.rows,mut setup,true)
+        return 0
+    }
+    // Like captureLive after getOrCreateDay, Undo lands on the ensured day.
+    // Earlier patches still address the pre-ensure rows and transport tail:
+    // cross that boundary only when undoing/redoing the preceding edit.
+    if book.cursor > 1 {
+        for patch in move setup { book.steps[book.cursor-2].patches.push(move patch) }
+    }
+    result
+}
+
+// 0 lookup (1 = container), 1 ensure, 2 open and seed only if childless.
+@export("blood_ios_account_day")
+pub fn account_day(h: u64, key: u32, action: u32, label: [u16], ids: [u8], stamp: u64) -> u32 {
+    if action > 2 { return 0 }
+    account_daily(h,key,action,label,[],ids,stamp)
+}
+
+@export("blood_ios_account_capture_day")
+pub fn account_capture_day(h: u64, key: u32, label: [u16], text: [u16], ids: [u8], stamp: u64) -> u32 {
+    if text.len() > 16384 || !has_daily_text(text) || !valid_units(text) { return 0 }
+    account_daily(h,key,3,label,text,ids,stamp)
+}
+
+// 0 lookup only, 1 ensure the day, 2 also seed a blank if childless.
+// Always return the day ID, not the entry ID or a preorder index.
+@export("blood_ios_day")
+pub fn day(h: u64, yyyymmdd: u32, action: u32) -> u32 {
+    if action > 2 { return 0 }
+    let .Some(date) = calendar_date(yyyymmdd) else { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let id = open_day(mut notebook,date,action)
+    std.hot.box_put(h,move notebook)
+    id
+}
+
+// Today can resume an ordinary blank leaf, never a completed bullet, a
+// formatted placeholder or a shared source whose edits show up elsewhere.
+@export("blood_ios_day_blank")
+pub fn day_blank(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let t = book.tree
+    let doc = book.wire
+    let i = find_row(t,key)
+    if i == t.rows.len() || !day_token(t.rows[i].daily) { return 0 }
+    let last = t.end(i)-1
+    let row = t.rows[last]
+    if row.depth != t.rows[i].depth+1 || row.text.len() != 0 || row.done || row.folded || row.daily != 0 { return 0 }
+    if doc.size != 0 {
+        let at = row.id-ACCOUNT_FIRST
+        let item = doc.rows[at]
+        if !account_writable(doc,at) || item.occurrences != 1 || item.marker.task || !(item.marker.kind is .Unset) ||
+            item.bookmark.stamp is .Some(_) || item.origin is .Some(_) { return 0 }
+    }
+    row.id.to_u32()
+}
+
+// Quick add appends to the end, never overwrites an existing blank. If no
+// day exists, put the capture directly in the initial patch instead of
+// creating an empty day first and leaving it behind on undo.
+@export("blood_ios_capture_day")
+pub fn capture_day(h: u64, yyyymmdd: u32, text: [u16]) -> u32 {
+    if text.len() > 16384 || !has_daily_text(text) { return 0 }
+    let .Some(date) = calendar_date(yyyymmdd) else { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let parent = for item in notebook.tree.rows {
+        if item.daily == yyyymmdd { break item.id.to_u32() }
+    } else { 0u32 }
+    if parent != 0 {
+        let (size,_) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,notebook.wire.sunday)
+        let fits = notebook.tree.rows.len() < DFO_ROWS && size+20+std.utf16.utf16_to_utf8_lossy(text).len() <= DFO_BYTES
+        std.hot.box_put(h,move notebook)
+        if !fits { return 0 }
+        return append_child(h,parent,text)
+    }
+    let id = open_day(mut notebook,date,2,text)
+    std.hot.box_put(h,move notebook)
+    id
+}
+
+// An empty date becomes a real page on the first character. Mounting it
+// ends the previous field's run. Only resume an actual day insertion, so
+// typing after Quick add, paste or navigation stays an independent edit.
+@export("blood_ios_continue_day")
+pub fn continue_day(h: u64, key: u32, now: u32) -> bool {
+    let .Some(notebook) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move notebook)
+    if notebook.cursor == 0 || notebook.cursor != notebook.steps.len() { return false }
+    let step = notebook.steps[notebook.cursor-1]
+    if step.after.id != key { return false }
+    if notebook.wire.size != 0 {
+        if !notebook.pending_day_entry { return false }
+        notebook.pending_day_entry = false
+    } else {
+        if step.patches.len() != 1 { return false }
+        let patch = step.patches[0]
+        if patch.count < 2 || !patch.saved.is_empty() { return false }
+        let last = patch.at+patch.count-1
+        if last >= notebook.tree.rows.len() || notebook.tree.rows[last].id != key.to_u64() || !day_token(notebook.tree.rows[last-1].daily) { return false }
+    }
+    notebook.run = 1
+    notebook.last_ms = now
+    true
+}
+
+@export("blood_ios_day_key")
+pub fn day_key(h: u64, key: u32) -> u32 {
+    let .Some(notebook) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move notebook)
+    if notebook.wire.size != 0 {
+        let slot = account_index(notebook.wire,key)
+        if slot == notebook.wire.rows.len() { return 0 }
+        return notebook.tree.rows[notebook.wire.rows[slot].live].daily
+    }
+    let i = find_row(notebook.tree,key)
+    if i < notebook.tree.rows.len() { notebook.tree.rows[i].daily } else { 0u32 }
+}
+
+priv fn today_fixture() -> str {
+    let fields = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let a = "{\"id\":\"a\",\"text\":\"A\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":false,$fields}"
+    let child = "{\"id\":\"c\",\"text\":\"C\",\"parentId\":\"a\",\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":false,$fields}"
+    let b = "{\"id\":\"b\",\"text\":\"Daily\",\"parentId\":null,\"prevSiblingId\":\"a\",\"mirrorOf\":null,\"locked\":false,$fields}"
+    let m = "{\"id\":\"m\",\"text\":\"old\",\"parentId\":null,\"prevSiblingId\":\"b\",\"mirrorOf\":\"a\",\"locked\":false,$fields}"
+    let l = "{\"id\":\"abcdef01-2345-4567-89ab-cdef12345680\",\"text\":\"L\",\"parentId\":null,\"prevSiblingId\":\"m\",\"mirrorOf\":null,\"locked\":true,$fields}"
+    "[$b,$child,$m,$a,$l]"
+}
+
+priv fn today_ids() -> str {
+    let groups = "7506ab46-fb81-43ab-8378-d7287492eb8a86e96725-f130-4b8b-944b-b109e4c9aa30abcdef01-2345-4567-89ab-cdef12345678"
+    "${groups}7506ab46-fb81-43ab-8378-d7287492eb8b86e96725-f130-4b8b-944b-b109e4c9aa31abcdef01-2345-4567-89ab-cdef12345679"
+}
+
+test "Send to Today keeps the new day on Undo and follows it after moving, renaming and folding" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let a = physical_key(h,"a")
+    let b = physical_key(h,"b")
+    let m = physical_key(h,"m")
+    let p = [0u32;4]
+    let rows = [0u32;48]
+    let buf = [0u8;4096]
+    assert today_actions(h,a,20240229) == (3u32 << 27) && history(h) == 0
+    assert a != 0 && to_today(h,a,20240229,0,[68],ids,44) == a
+    let today = account_day(h,20240229,0,[],[],0)
+    assert today_actions(h,today,20240229) == 0 && today_actions(h,a,20240229) == (1u32 << 28)
+    assert today != 0 && today == physical_key(h,ids[144..180]) && physical_key(h,ids[180..]) == 0
+    assert row_index(h,mut rows[..]) == 10 && rows[28..36] == [today,4,0,10,a,5,0,10][..]
+    assert rows[36] == physical_key(h,"c") && rows[37] == 6
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && n <= buf.len() && edit(h,0,9,[],mut p[..]) == a && history(h) == 2
+    assert day(h,20240229,0) == today && row_index(h,mut rows[..]) == 10 && rows[0] == a && rows[36] == today
+    assert edit(h,0,10,[],mut p[..]) == a && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && move_rows(copy,today,today,b,3) == today && mutate(copy,today,0,[82]) == today
+    assert edit(copy,today,2,[],mut p[..]) == today && to_today(copy,m,20240229,0,[68],ids,55) == m
+    assert mirror_source(copy,m) == a && day(copy,20240229,0) == today
+    assert row_index(copy,mut rows[..]) == 10 && rows[4..12] == [today,1,1,5,a,2,0,4][..] && rows[16] == m && rows[17] == 2
+    assert mutate(copy,b,0,[88]) == b && edit(copy,0,9,[],mut p[..]) == b
+    assert to_today(copy,m,20240229,0,[68],ids,56) == 0 && history(copy) == 3
+    for op in [0u32,1] {
+        assert to_today(copy,today,20240229,op,[68],ids,56) == 0 && to_today(copy,b,20240229,op,[68],ids,56) == 0
+        assert to_today(copy,physical_key(copy,ids[..36]),20240229,op,[68],ids,56) == 0
+    }
+    assert edit(copy,0,10,[],mut p[..]) == b && edit(copy,0,9,[],mut p[..]) == b
+    assert edit(copy,0,9,[],mut p[..]) == m && row_index(copy,mut rows[..]) == 10 && rows[17] == 0
+    assert drop_book(copy)
+}
+
+test "Mirror to Today flattens an occurrence and keeps live edits, the day and earlier history distinct" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let a = physical_key(h,"a")
+    let m = physical_key(h,"m")
+    let p = [0u32;4]
+    let info = [0u32;5]
+    let text = [0u16;16]
+    let buf = [0u8;4096]
+    let prior = account_capture(h,0,[80],"abcdef01-2345-4567-89ab-cdef12345681",1)
+    let fresh = to_today(h,m,20240229,1,[68],ids,44)
+    let today = physical_key(h,ids[144..180])
+    assert prior != 0 && today != 0 && fresh != 0 && physical_key(h,ids[180..]) == fresh && mirror_source(h,fresh) == a
+    assert row(h,11,false,mut text[..],mut info[..]) == fresh && text[0] == 65 && info[1] == 5
+    assert edit(h,0,9,[],mut p[..]) == m && occurrences(h,a) == 2 && day(h,20240229,0) == today
+    assert edit(h,0,9,[],mut p[..]) == a && history(h) == 2 && row_policy(h,prior) == 0
+    assert edit(h,0,10,[],mut p[..]) == prior && day(h,20240229,0) == today
+    assert edit(h,0,10,[],mut p[..]) == fresh && occurrences(h,a) == 3
+    assert mutate(h,mirror_source(h,fresh),0,[90]) == a && edit(h,fresh,3,[],mut p[..]) == fresh
+    for i in [0u32,3,11] {
+        assert row(h,i,false,mut text[..],mut info[..]) != 0 && info[0] == 1 && text[0] == 90 && info[3] == 1
+    }
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && n <= buf.len() && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && mirror_source(copy,fresh) == a && day(copy,20240229,0) == today
+    let next = "${ids[..180]}abcdef01-2345-4567-89ab-cdef12345682"
+    let again = to_today(copy,a,20240229,1,[69],next,45)
+    assert again != 0 && row(copy,12,false,mut text[..],mut info[..]) == again && text[0] == 90 && info[3] == 1
+    assert edit(copy,0,9,[],mut p[..]) == a && day(copy,20240229,0) == today && drop_book(copy)
+}
+
+test "Today refuses stale targets, malformed input and late collisions without changing bytes or Redo" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let a = physical_key(h,"a")
+    let locked = "abcdef01-2345-4567-89ab-cdef12345680"
+    let p = [0u32;4]
+    let buf = [0u8;4096]
+    let after = [0u8;4096]
+    assert mutate(h,a,0,[88]) == a && edit(h,0,9,[],mut p[..]) == a
+    let n = snapshot(h,mut buf[..]).to_u64()
+    for op in [0u32,1] {
+        for key in [0u32,16,physical_key(h,locked)+1] {
+            assert to_today(h,key,20240229,op,[68],ids,44) == 0
+        }
+        assert to_today(h,a,20230229,op,[68],ids,44) == 0 && to_today(h,a,20240229,op,[32],ids,44) == 0
+        assert to_today(h,a,20240229,op,[0xd800],ids,44) == 0 && to_today(h,a,20240229,op,[68],ids,0) == 0
+        assert to_today(h,a,20240229,op,[68],ids[..215],44) == 0 && to_today(h,a,20240229,op,[68],"${ids[..215]}!",44) == 0
+        assert to_today(h,a,20240229,op,[68],"${ids[..180]}${ids[..36]}",44) == 0
+        assert to_today(h,a,20240229,op,[68],"${ids[..144]}$locked${ids[180..]}",44) == 0
+    }
+    assert to_today(h,a,20240229,2,[68],ids,44) == 0 && to_today(h,a,20240229,1,[68],"${ids[..180]}$locked",44) == 0
+    assert account_day(h,1,0,[],[],0) == 0 && history(h) == 2 && snapshot(h,mut after[..]).to_u64() == n && buf[..n] == after[..n]
+    assert edit(h,0,10,[],mut p[..]) == a && drop_book(h)
+    let local = book([])
+    assert to_today(local,1,20240229,0,[68],ids,44) == 0 && history(local) == 0 && drop_book(local)
+}
+
+test "Today honors a Sunday calendar and rejects a cycle through a mirror of the week before committing a new date" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let a = physical_key(h,"a")
+    let b = physical_key(h,"b")
+    let p = [0u32;4]
+    assert set_week_start(h,0,[],0) == 1 && to_today(h,a,20240225,0,[68],ids,44) == a
+    let week = physical_key(h,ids[108..144])
+    assert day_key(h,week) == 120240225 && edit(h,0,9,[],mut p[..]) == a && day(h,20240225,0) != 0
+    assert edit(h,0,9,[],mut p[..]) == a && week_start(h) == 1 && history(h) == 2
+    assert edit(h,0,10,[],mut p[..]) == a && week_start(h) == 0 && day_key(h,week) == 120240225
+    assert edit(h,0,10,[],mut p[..]) == a && mirror(h,week,b,ids[180..],45) != 0
+    let next = "${ids[..144]}abcdef01-2345-4567-89ab-cdef12345681abcdef01-2345-4567-89ab-cdef12345682"
+    assert today_actions(h,b,20240226) == 0 && day(h,20240226,0) == 0
+    for op in [0u32,1] {
+        assert to_today(h,b,20240226,op,[69],next,46) == 0 && day(h,20240226,0) == 0
+    }
+    assert edit(h,0,9,[],mut p[..]) == week && to_today(h,b,20240226,1,[69],next,46) != 0 && drop_book(h)
+}
+
+test "account Daily captures one step and reopens the moved physical day, not a matching title" {
+    let json = "[{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"Daily\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]"
+    let groups = "7506ab46-fb81-43ab-8378-d7287492eb8a86e96725-f130-4b8b-944b-b109e4c9aa30abcdef01-2345-4567-89ab-cdef12345678"
+    let ids = "${groups}7506ab46-fb81-43ab-8378-d7287492eb8b86e96725-f130-4b8b-944b-b109e4c9aa31abcdef01-2345-4567-89ab-cdef12345679"
+    let h = from_json(json)
+    let root = 0x10000000u32
+    let p = [0u32;4]
+    let buf = [0u8;4096]
+    assert h != 0 && account_day(h,20240229,0,[],[],0) == 0
+    assert account_capture_day(h,20240229,[65],[66],ids,123) == root+6
+    check_row(h,1,root+1,"Daily")
+    check_row(h,2,root+2,"2024",1)
+    check_row(h,3,root+3,"February",2)
+    check_row(h,4,root+4,"Feb 26–Mar 3",3)
+    check_row(h,5,root+5,"A",4)
+    check_row(h,6,root+6,"B",5)
+    assert !continue_day(h,root+5,10) && continue_day(h,root+6,10)
+    p = [1,1,2,2]
+    assert typing(h,root+6,1,20,[66,67],mut p[..]) == root+6
+    p = [2,2,3,3]
+    assert typing(h,root+6,1,40,[66,67,68],mut p[..]) == root+6
+    let first = [0u8;4096]
+    let size = snapshot(h,mut first[..]).to_u64()
+    assert size > 0 && size <= first.len()
+    // A pause starts a second run. Undo that run, then the entire first
+    // word with its six physical insertions, not just its last two letters.
+    p = [3,3,4,4]
+    assert typing(h,root+6,1,1041,[66,67,68,69],mut p[..]) == root+6
+    p = [4,4,5,5]
+    assert typing(h,root+6,1,1050,[66,67,68,69,70],mut p[..]) == root+6
+    assert edit(h,0,9,[],mut p[..]) == root+6 && p[2] == 3 && !continue_day(h,root+6,1100)
+    assert snapshot(h,mut buf[..]).to_u64() == size && buf[..size] == first[..size]
+    assert edit(h,0,9,[],mut p[..]) == root && day(h,20240229,0) == 0
+    let collision = "${ids[..180]}${ids[..36]}"
+    assert account_capture_day(h,20240229,[65],[66],collision,123) == 0 && history(h) == 2
+    assert snapshot(h,mut buf[..]).to_u64() == json.len()+8 && buf[3] == 4 && std.text.from_utf8_lossy(buf[8..8+json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == root+6 && p[2] == 3
+    assert snapshot(h,mut buf[..]).to_u64() == size && buf[..size] == first[..size]
+    assert edit(h,0,10,[],mut p[..]) == root+6 && p[2] == 5
+    check_row(h,6,root+6,"BCDEF",5)
+    assert move_rows(h,root+5,root+5,root,3) == root+5 && mutate(h,root+5,0,[67]) == root+5
+    assert account_delete(h,root,0,true,mut p[..]) == 0 && account_delete(h,root+1,0,true,mut p[..]) == 0
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n <= buf.len() && buf[3] == 8 && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && account_day(copy,20240229,2,[65],ids,123) == root+5 && history(copy) == 0
+    check_row(copy,1,root+5,"C",1)
+    check_row(copy,2,root+6,"BCDEF",2)
+    assert !continue_day(copy,root+6,1200)
+    let next = "${ids[..180]}abcdef01-2345-4567-89ab-cdef12345680"
+    let child = account_capture_day(copy,20240229,[65],[71],next,456)
+    assert child == root+7 && continue_day(copy,child,1200)
+    p = [1,1,2,2]
+    assert typing(copy,child,1,1220,[71,72],mut p[..]) == child
+    p = [2,2,3,3]
+    assert typing(copy,child,1,1230,[71,72,73],mut p[..]) == child
+    assert edit(copy,0,9,[],mut p[..]) == root+5 && history(copy) == 2
+    assert snapshot(copy,mut first[..]).to_u64() == n && first[..n] == buf[..n]
+    assert edit(copy,0,10,[],mut p[..]) == child && p[2] == 3 && !continue_day(copy,child,1250)
+    check_row(copy,3,child,"GHI",2)
+    let quick = account_capture(copy,root+5,[74],"abcdef01-2345-4567-89ab-cdef12345681",789)
+    assert quick == root+8 && !continue_day(copy,quick,1300)
+    assert day_blank(copy,root+5) == 0
+    assert mutate(copy,quick,0,[]) == quick && day_blank(copy,root+5) == quick
+    p = [0;4]
+    assert edit(copy,quick,3,[],mut p[..]) == quick && day_blank(copy,root+5) == 0
+    assert edit(copy,0,9,[],mut p[..]) == quick && day_blank(copy,root+5) == quick
+    assert mirror(copy,quick,0,"abcdef01-2345-4567-89ab-cdef12345682",790) != 0
+    assert day_blank(copy,root+5) == 0
+    assert day_key(copy,root+1) == 1 && day_key(copy,root+5) == 20240229 && drop_book(copy)
+}
+
+test "Daily creates a Monday week owned by Thursday and seeds exactly once across undo and restore" {
+    let h = book(std.utf16.utf8_to_utf16("Daily")[..])
+    let p = [0u32;4]
+    let buf = [0u8;1024]
+    assert day(h,20230229,2) == 0 && day(h,20241230,3) == 0
+    assert day(h,20241230,0) == 0 && day_key(h,1) == 0 && history(h) == 0
+    assert day(h,20241230,2) == 13 && day(h,20241230,2) == 13
+    check_row(h,5,9,"Daily")
+    check_row(h,6,10,"2025",1)
+    check_row(h,7,11,"January",2)
+    check_row(h,8,12,"Dec 30, 2024–Jan 5, 2025",3)
+    check_row(h,9,13,"Monday, December 30, 2024",4)
+    check_row(h,10,14,"",5)
+    assert day_key(h,9) == 1 && day_key(h,10) == 2025 && day_key(h,11) == 202501
+    assert day_key(h,12) == 120241230 && day_key(h,13) == 20241230 && day_key(h,14) == 0
+    assert edit(h,14,9,[],mut p[..]) == 1 && history(h) == 2 && day(h,20241230,0) == 0
+    assert snapshot(h,mut buf[..]) > 0 && buf[3] == 1
+    assert edit(h,1,10,[],mut p[..]) == 14 && day(h,20241230,0) == 13
+    assert edit(h,13,0,[65],mut p[..]) == 13
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && buf[3] == 2 && drop_book(h)
+    let loaded = restore(buf[..n])
+    assert loaded != 0 && day(loaded,20241230,2) == 13 && history(loaded) == 0
+    check_row(loaded,9,13,"A",4)
+    assert drop_book(loaded)
+}
+
+test "Daily sorts new siblings around whole subtrees and before unrelated trailing notes" {
+    let h = book([])
+    let p = [0u32;4]
+    assert day(h,20300307,1) == 13
+    assert quick_capture(h,12,[65]) == 14
+    assert day(h,20300305,2) == 15 && day(h,20300306,1) == 17 && day(h,20300310,1) == 18
+    check_row(h,8,12,"Mar 4–10",3)
+    check_row(h,9,15,"Tuesday, March 5, 2030",4)
+    check_row(h,10,16,"",5)
+    check_row(h,11,17,"Wednesday, March 6, 2030",4)
+    check_row(h,12,13,"Thursday, March 7, 2030",4)
+    check_row(h,13,18,"Sunday, March 10, 2030",4)
+    check_row(h,14,14,"A",4)
+    assert day(h,20300307,2) == 13 && day(h,20300307,2) == 13
+    check_row(h,13,19,"",5)
+    assert edit(h,19,9,[],mut p[..]) == 13 && day(h,20300307,1) == 13
+    check_row(h,13,18,"Sunday, March 10, 2030",4)
+    assert history(h) == 3 && drop_book(h)
+}
+
+test "The first word typed into an empty day undoes and redoes with its page" {
+    let h = book([])
+    let key = capture_day(h,20310812,[72])
+    let p = [1u32,1,2,2]
+    assert !continue_day(h,1,10) && continue_day(h,key,10)
+    assert typing(h,key,1,100,[72,105],mut p[..]) == key
+    assert edit(h,key,9,[],mut p[..]) == 1 && day(h,20310812,0) == 0
+    assert edit(h,1,10,[],mut p[..]) == key && p[2] == 2
+    check_row(h,10,key,"Hi",5)
+    assert drop_book(h)
+}
+
+test "Daily Quick add refuses blanks, undoes the whole first capture and appends subsequent entries" {
+    let h = book([])
+    let p = [0u32;4]
+    assert capture_day(h,20240229,[]) == 0 && capture_day(h,20240229,[32,9,10,160]) == 0
+    assert capture_day(h,20240229,[0xd800u16]) == 0 && day(h,20240229,0) == 0 && history(h) == 0
+    assert capture_day(h,20240229,std.utf16.utf8_to_utf16("🌙 A")[..]) == 14
+    check_row(h,8,12,"Feb 26–Mar 3",3)
+    check_row(h,10,14,"🌙 A",5)
+    assert edit(h,14,9,[],mut p[..]) == 1 && history(h) == 2 && day_key(h,9) == 0 && day(h,20240229,0) == 0
+    assert edit(h,1,10,[],mut p[..]) == 14 && p[2] == 4 && p[3] == 4
+    assert capture_day(h,20240229,[32]) == 0 && capture_day(h,20240229,[66]) == 15
+    check_row(h,10,14,"🌙 A",5)
+    check_row(h,11,15,"B",5)
+    assert edit(h,15,9,[],mut p[..]) == 13 && day(h,20240229,0) == 13
+    check_row(h,10,14,"🌙 A",5)
+    assert drop_book(h)
+}

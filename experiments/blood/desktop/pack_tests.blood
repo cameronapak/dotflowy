@@ -1,0 +1,93 @@
+namespace desk
+
+priv fn pack_fixture(dfo: [u8], keys: [str]) -> Vec<u8> {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("DFP1")
+    buf.push_u32_le(0)
+    buf.push_u32_le(dfo.len().to_u32())
+    buf.push_u32_le(keys.len().to_u32())
+    buf.push_bytes(dfo)
+    for key in keys {
+        buf.push_u32_le(key.len().to_u32())
+        buf.push_str(key)
+        buf.push_u32_le(3)
+        buf.push_bytes([0,255,10])
+    }
+    buf.into_vec()
+}
+
+test "DFP1 inventories physical sources under folds, locks and Trash, never a mirror fallback" {
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    let fields = "\"isTask\":false,\"completed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let root = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"![星/a b](images/$id.webp \\\"thumbnail\\\")\",\"collapsed\":true,\"locked\":true,\"mirrorOf\":null,$fields}"
+    let child = "{\"id\":\"c\",\"parentId\":\"s\",\"prevSiblingId\":null,\"text\":\"![](images/$id.webp)[🌙](files/$id.numbers \\\"3\\\")\",\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let mirror = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":\"s\",\"text\":\"![](images/$id.jpg)\",\"collapsed\":false,\"locked\":false,\"mirrorOf\":\"s\",$fields}"
+    let trash = "{\"id\":\"t\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"![](images/$id.png)\",\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let saved = std.bytes.Bytes.new()
+    saved.push_u32_le(DFO_V5)
+    saved.push_u32_le(0)
+    saved.push_u32_le(1)
+    saved.push_u32_le(0)
+    saved.push_str("[$trash,$mirror,$child,$root]")
+    let crc = std.hash.crc32(saved.view_of()[8..])
+    saved.put_u32_le(4,crc)
+    let h = restore(saved.view_of())
+    let expected = "$id.webp\t星/a b\n$id.numbers\t🌙\n$id.png\t\n"
+    let names = [7u8;180]
+    assert h != 0 && file_keys(h,mut names[..2]).to_u64() == expected.len() && names[0] == 7
+    assert file_keys(h,mut names[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(names[..expected.len()]) == expected
+    let dfo = [0u8;2048]
+    let n = snapshot(h,mut dfo[..]).to_u64()
+    assert n == saved.len() && dfo[..n] == saved.view_of() && drop_book(h)
+    assert file_keys(h,mut names[..]) == 0xffffffff
+
+    // The host could only locate two of three referenced files, out of order.
+    let pack = pack_fixture(dfo[..n],["$id.png","$id.webp"])
+    assert seal_pack(mut pack[..]) == 1 && check_pack(pack[..]) == 1
+    assert std.bytes.load_u32_le(pack[..],4) == std.hash.fnv1a32(pack[8..])
+    let copy = restore(pack[16..16+n])
+    assert copy != 0 && trash_count(copy) == 1 && file_keys(copy,mut names[..]).to_u64() == expected.len() && drop_book(copy)
+    let stale = pack_fixture(dfo[..n],["$id.jpg"])
+    assert seal_pack(mut stale[..]) == 0
+}
+
+test "DFP1 rejects invalid data even with a recomputed outer checksum" {
+    let key = "01234567-89ab-cdef-0123-456789abcdef.png"
+    let text = "![](images/$key)"
+    let h = from_json("[{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"$text\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]")
+    let dfo = [0u8;1024]
+    assert h != 0
+    let n = snapshot(h,mut dfo[..]).to_u64()
+    assert n > 8 && n <= dfo.len() && drop_book(h)
+    let pair = [key.clone(),move key]
+    let pack = pack_fixture(dfo[..n],pair[..1])
+    assert seal_pack(mut pack[..]) == 1 && check_pack(pack[..]) == 1
+    let last = pack.len()-1
+    pack[last] = 11
+    assert check_pack(pack[..]) == 0
+    pack[last] = 10
+    let garbage = pack[..].to_vec()
+    garbage.push(0)
+    let legacy = book(std.utf16.utf8_to_utf16(text)[..])
+    let old = [0u8;1024]
+    let len = snapshot(legacy,mut old[..]).to_u64()
+    assert len > 8 && len <= old.len() && drop_book(legacy)
+    let bad: Vec<Vec<u8>> = [pack_fixture(dfo[..n],[]),pack_fixture(dfo[..n],pair[..]),pack_fixture(old[..len],pair[..1]),
+        pack[..last].to_vec(),move garbage]
+    // Wrong magic, inner CRC, unknown UUID, slash, invalid UTF-8.
+    for i in [0u64,20,20+n,21+n,22+n] {
+        let item = pack[..].to_vec()
+        item[i] = if i == 21+n { 47 } else if i == 22+n { 255 } else { item[i] ^ 1 }
+        bad.push(move item)
+    }
+    for i in [8u64,12,16+n,20+n+pair[0].len()] {
+        let item = pack[..].to_vec()
+        std.bytes.store_u32_le_slice(mut item[..],i,0xffffffff)
+        bad.push(move item)
+    }
+    for i in 0..bad.len() {
+        let checksum = std.hash.fnv1a32(bad[i][8..])
+        std.bytes.store_u32_le_slice(mut bad[i][..],4,checksum)
+        assert check_pack(bad[i][..]) == 0 && seal_pack(mut bad[i][..]) == 0
+    }
+}

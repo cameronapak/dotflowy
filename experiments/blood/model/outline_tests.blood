@@ -1,0 +1,27 @@
+namespace outline
+
+test "Enter before a parent keeps its identity and child; Enter at end inserts first child" {
+    let s = seed()
+    assert update(mut s, .Edit(1, "\nFriday night")) == 1
+    assert s.rows[0].text == "" && s.rows[1].id == 1 && s.rows[2].id == 2
+    assert update(mut s, .Add(1)) == 10
+    assert s.rows[2].id == 10 && s.rows[2].depth == 1 && s.rows[3].id == 2
+}
+
+test "folded branches stay together, even when a child moves out" {
+    let s = seed()
+    let _ = update(mut s, .Fold(5))
+    let _ = update(mut s, .Nest(5, false))
+    assert s.rows[4].id == 7 && s.rows[4].depth == 1
+    assert s.rows[5].id == 5 && s.rows[5].depth == 0 && s.rows[5].folded
+    assert s.rows[6].id == 6 && s.rows[6].depth == 1
+    assert update(mut s, .Add(5)) == 9
+    assert s.rows[7].id == 9 && s.rows[7].depth == 0
+}
+
+test "split and paste keep the suffix and focus the last new row" {
+    let s = seed()
+    assert update(mut s, .Edit(3, "🌙\n星\ntelescope")) == 10
+    assert s.rows[2].text == "🌙" && s.rows[3].text == "星" && s.rows[4].text == "telescope"
+    assert s.rows[5].id == 4
+}

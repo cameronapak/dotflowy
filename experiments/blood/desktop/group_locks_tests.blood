@@ -1,0 +1,83 @@
+namespace desk
+
+test "group locks overlapping roots against one snapshot and undoes even the covered direct flag" {
+    // P > M→S. S > A→T, B→T, C→T. T > L. Selecting P covers M, but
+    // A and T are independent physical roots and both target T.
+    let json = projection_fixture("S").replace("\"locked\":true","\"locked\":false")
+    let h = from_json(json)
+    let p = physical_key(h,"P"); let m = physical_key(h,"M"); let s = physical_key(h,"S")
+    let a = physical_key(h,"A"); let t = physical_key(h,"T"); let l = physical_key(h,"L")
+    let keys = [t,m,a,p]
+    let pos = [0u32;4]; let bytes = [0u8;4096]
+    // Only S, B and C are outside. A's duplicate target must not cause
+    // T's own physical branch (including folded L) to be counted again.
+    assert group_locks(h,keys[..],1) == 0x030002 && history(h) == 0 && lock_owner(h,l) == 0
+    assert lock_group(h,keys[..],1) == p && lock_owner(h,t) == p && lock_bridge(h,l) == m
+    assert group_locks(h,keys[..],1) == 0x0200 && lock_group(h,keys[..],1) == 0
+    assert group_locks(h,keys[..],2) == 0x010101 && lock_group(h,[a,t],2) == 0
+    assert edit(h,0,9,[],mut pos[..]) == p && history(h) == 2 && lock_owner(h,l) == 0
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert edit(h,0,10,[],mut pos[..]) == p && history(h) == 1
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n == json.len()+6 && drop_book(h)
+    // The step is gone after reopening, but both direct flags survive.
+    let copy = restore(bytes[..n])
+    assert copy != 0 && history(copy) == 0 && lock_group(copy,keys[..],2) == p
+    assert lock_owner(copy,s) == 0 && lock_owner(copy,l) == t && lock_action(copy,a) == 2
+    assert group_locks(copy,keys[..],2) == 0x020101 && lock_group(copy,keys[..],2) == a
+    assert lock_owner(copy,l) == 0 && edit(copy,0,9,[],mut pos[..]) == a && lock_owner(copy,l) == t
+    assert edit(copy,0,9,[],mut pos[..]) == p && lock_owner(copy,l) == p && history(copy) == 2
+    assert edit(copy,0,10,[],mut pos[..]) == p && edit(copy,0,10,[],mut pos[..]) == a
+    assert lock_action(copy,l) == 1 && drop_book(copy)
+}
+
+test "group locks count a shared branch only when its effective protection changes" {
+    let fields = "\"text\":\"X\",\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null,\"isTask\":false,\"completed\":false,\"locked\":false"
+    let a = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,$fields}"
+    let b = "{\"id\":\"b\",\"parentId\":null,\"prevSiblingId\":\"a\",\"mirrorOf\":null,$fields}"
+    let l = "{\"id\":\"l\",\"parentId\":\"a\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",$fields}"
+    let r = "{\"id\":\"r\",\"parentId\":\"b\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",$fields}"
+    let s = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"b\",\"mirrorOf\":null,$fields}"
+    let h = from_json("[$s,$l,$r,$b,$a]")
+    let left = physical_key(h,"a"); let right = physical_key(h,"b"); let source = physical_key(h,"s")
+    let pos = [0u32;4]
+    assert group_locks(h,[right,left],1) == 0x010002 && lock_group(h,[right,left],1) == left
+    assert group_locks(h,[left],2) == 1 && group_locks(h,[right],2) == 1
+    assert group_locks(h,[left,right],2) == 0x010002 && lock_group(h,[right,left],2) == left
+    assert lock_owner(h,source) == 0 && edit(h,0,9,[],mut pos[..]) == left && lock_action(h,source) == 0
+    assert edit(h,0,10,[],mut pos[..]) == left && set_locked(h,source,true)
+    assert group_locks(h,[left,right],1) == 2 && drop_book(h)
+}
+
+test "group locks recheck stale picks and skip reserved sources without losing Redo" {
+    // Trash must also be able to repoint the mirror's following sibling.
+    let h = from_json(today_fixture().replace("\"locked\":true","\"locked\":false"))
+    let a = physical_key(h,"a"); let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let pos = [0u32;4]
+    assert group_locks(h,[m,b,a],1) == 2 && account_delete(h,m,0,true,mut pos[..]) == b
+    assert group_locks(h,[b,a],1) == 0x0101 && lock_group(h,[a,b],1) == b && lock_owner(h,a) == 0
+    assert edit(h,0,9,[],mut pos[..]) == b && history(h) == 3
+    for bad in [0u32,b,m] {
+        assert group_locks(h,[b,bad],1) == 0 && lock_group(h,[b,bad],1) == 0
+    }
+    for action in [0u32,3] { assert group_locks(h,[b],action) == 0 && lock_group(h,[b],action) == 0 }
+    assert edit(h,0,10,[],mut pos[..]) == b && lock_owner(h,b) == b && drop_book(h)
+    assert group_locks(h,[b],2) == 0 && lock_group(h,[b],2) == 0
+    let plain = book([])
+    assert group_locks(plain,[1],1) == 0 && lock_group(plain,[1],1) == 0 && drop_book(plain)
+}
+
+test "group locks preflight all unlock bytes and keep a refused Undo retryable after browsing" {
+    let json = today_fixture().replace("\"collapsed\":false","\"collapsed\":true")
+    let bytes = Vec.filled<u8>(67108856,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let a = physical_key(h,"a"); let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let pos = [0u32;4]
+    assert lock_group(h,[m,b],1) == b && fold_view(h,0,false) == 2
+    assert group_locks(h,[b],2) == 1 && group_locks(h,[m,b],2) == 0x0200 && lock_group(h,[b,m],2) == 0
+    assert edit(h,0,9,[],mut pos[..]) == 0 && history(h) == 1 && lock_owner(h,m) == a && lock_owner(h,b) == b
+    assert fold_view(h,0,true) == 2 && group_locks(h,[m,b],2) == 0x020002
+    assert edit(h,0,9,[],mut pos[..]) == b && history(h) == 2 && snapshot(h,mut bytes[..0]) == 67108864
+    assert edit(h,0,10,[],mut pos[..]) == b && drop_book(h)
+}

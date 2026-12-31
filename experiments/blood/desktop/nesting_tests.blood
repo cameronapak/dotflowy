@@ -1,0 +1,101 @@
+namespace desk
+
+test "nest visible siblings across a hidden branch and its mirror, preserving identity and one Undo" {
+    let fields = "\"text\":\"test\",\"isTask\":false,\"bookmarkedAt\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0,\"extra\":[1e0]"
+    let plain = "\"completed\":false,\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields"
+    let p = "{\"id\":\"P\",\"parentId\":null,\"prevSiblingId\":null,$plain}"
+    let t = "{\"id\":\"T\",\"parentId\":\"P\",\"prevSiblingId\":null,\"completed\":false,\"collapsed\":true,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let z = "{\"id\":\"Z\",\"parentId\":\"T\",\"prevSiblingId\":null,$plain}"
+    let a = "{\"id\":\"A\",\"parentId\":\"\\u0050\",\"prevSiblingId\":\"T\",\"completed\":false,\"collapsed\":false,\"locked\":true,\"mirrorOf\":null,$fields}"
+    let x = "{\"id\":\"X\",\"parentId\":\"A\",\"prevSiblingId\":null,$plain}"
+    let hidden = "{\"id\":\"H\",\"parentId\":\"P\",\"prevSiblingId\":\"A\",\"completed\":true,\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let j = "{\"id\":\"J\",\"parentId\":\"H\",\"prevSiblingId\":null,$plain}"
+    let m = "{\"id\":\"M\",\"parentId\":\"P\",\"prevSiblingId\":\"H\",\"completed\":false,\"collapsed\":false,\"locked\":false,\"mirrorOf\":\"H\",$fields}"
+    let b = "{\"id\":\"B\",\"parentId\":\"P\",\"prevSiblingId\":\"M\",$plain}"
+    let w = "{\"id\":\"W\",\"parentId\":\"P\",\"prevSiblingId\":\"B\",$plain}"
+    let f = "{\"id\":\"F\",\"parentId\":null,\"prevSiblingId\":\"P\",$plain}"
+    let json = "[$b,$x,$j,$w,$t,$hidden,$m,$a,$f,$p,$z]"
+    let h = from_json(json)
+    let rows = [0u32;44]; let pos = [0u32;4]; let bytes = [0u8;4096]
+    assert h != 0 && row_index(h,mut rows[..]) == 11
+    let zoom = rows[0]; let target = rows[4]; let tail = rows[8]; let first = rows[12]; let child = rows[16]
+    let gap = rows[20]; let inner = rows[24]; let alias = rows[28]; let last = rows[32]; let left = rows[36]; let follower = rows[40]
+    let keys = [last,child,first]
+    // A covered descendant is not a second parent. Only the two completed
+    // occurrences between the roots disappear when filtering is enabled.
+    for action in [1u32,2,3,4] {
+        assert arrange_reason(h,keys[..],action,0,0) == 3 && arrange_reason(h,keys[..],action,1,0) == 0
+        assert arrange_reason(h,[first,left],action,1,0) == 3 && arrange_reason(h,[target,follower],action,1,0) == 2
+        assert arrange_reason(h,[alias],action,1,0) == 4 && arrange_reason(h,[tail],action,0,0) == 4
+        assert arrange_reason(h,[inner],action,1,0) == 4 && arrange_reason(h,[last],action,1,follower) == 5
+    }
+    assert arrange_reason(h,keys[..],3,1,zoom) == 9 && arrange_reason(h,keys[..],4,1,zoom) == 0
+    assert arrange_reason(h,[last],4,1,0) == 11 && arrange_reason(h,[child],3,0,0) == 6
+    assert arrange_reason(h,[tail],3,0,target) == 9 && arrange_reason(h,[inner],3,1,gap) == 9
+    assert group_nesting(h,keys[..],0,0) == 0 && group_nesting(h,keys[..],1,0) == 3
+    assert group_nesting(h,keys[..],1,zoom) == 1 && nest_group(h,keys[..],2,1,zoom) == 0
+    for root in [first,target,follower,follower+100] { assert group_nesting(h,keys[..],1,root) == 0 }
+    assert group_nesting(h,[tail],1,0) == 0 && group_nesting(h,[last],1,0) == 2
+    assert history(h) == 0 && nest_group(h,keys[..],1,1,zoom) == first
+    assert row_index(h,mut rows[..]) == 11 && rows[4..40] == [target,1,0,6,tail,2,0,3,first,2,0,5,child,3,0,5,last,2,0,6,gap,1,0,8,inner,2,0,8,alias,1,0,9,left,1,0,10][..]
+    assert lock_owner(h,child) == first && mirror_source(h,alias) == gap && group_nesting(h,keys[..],1,zoom) == 3
+    assert edit(h,0,9,[],mut pos[..]) == first && history(h) == 2 && redoes_move(h)
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert nest_group(h,keys[..],1,0,0) == 0 && edit(h,0,10,[],mut pos[..]) == first
+    assert edit(h,0,9,[],mut pos[..]) == first && nest_group(h,keys[..],2,1,0) == first
+    assert row_index(h,mut rows[..]) == 11 && rows[..] == [zoom,0,0,7,target,1,1,3,tail,2,0,3,gap,1,0,5,inner,2,0,5,alias,1,0,6,left,1,0,7,first,0,0,9,child,1,0,9,last,0,0,10,follower,0,0,11][..]
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n > 0 && n <= bytes.len() && edit(h,0,9,[],mut pos[..]) == first && history(h) == 2
+    assert edit(h,0,10,[],mut pos[..]) == first && history(h) == 1 && drop_book(h)
+    let copy = restore(bytes[..n]); let check = [0u32;44]
+    assert copy != 0 && row_index(copy,mut check[..]) == 11 && rows == check && mirror_source(copy,alias) == gap && drop_book(copy)
+}
+
+test "nesting refuses hidden or locked targets, mirrors, projected cycles and scaffold roots without changing history" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let b = physical_key(h,"b"); let c = physical_key(h,"c"); let m = physical_key(h,"m")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let pos = [0u32;4]
+    assert arrange_reason(h,[a],4,0,0) == 8 && arrange_reason(h,[b],3,0,0) == 8
+    assert arrange_reason(h,[l],4,0,0) == 11 && arrange_reason(h,[m,b],4,0,0) == 13
+    assert arrange_reason(h,[b,b],3,0,0) == 1 && arrange_reason(h,[b],0,0,0) == 1 && arrange_reason(h,[b],5,0,0) == 1
+    assert arrange_reason(h,[b],4,2,0) == 1 && arrange_reason(h,[b],4,0,l+1) == 1 && arrange_reason(h,[l+1],3,0,0) == 1
+    assert group_nesting(h,[b],0,0) == 1 && group_nesting(h,[l],0,0) == 0 && group_nesting(h,[m,b],0,0) == 0
+    for bad in [0u32,b,c,l+1] { assert nest_group(h,[b,bad],1,1,0) == 0 }
+    assert nest_group(h,[b],3,1,0) == 0 && nest_group(h,[b],1,2,0) == 0 && history(h) == 0
+    assert edit(h,a,3,[],mut pos[..]) == a && group_nesting(h,[b],1,0) == 0 && group_nesting(h,[c],1,0) == 0
+    assert arrange_reason(h,[b],4,1,0) == 12 && arrange_reason(h,[b],4,0,0) == 0
+    assert group_nesting(h,[b],0,0) == 1 && edit(h,0,9,[],mut pos[..]) == a
+    assert set_locked(h,a,true) && group_nesting(h,[b],0,0) == 0 && group_nesting(h,[c],0,0) == 0
+    assert arrange_reason(h,[b],4,0,0) == 10 && arrange_reason(h,[b],1,0,0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == a && place_group(h,[m],b,0,[],0) == m
+    assert arrange_reason(h,[l,b],4,0,0) == 14
+    assert group_nesting(h,[l,b],0,0) == 0 && nest_group(h,[l,b],1,0,0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == m && history(h) == 2 && mirror_source(h,m) == a
+    let ids = today_ids()
+    let date = account_day(h,20240229,1,[68],ids,44)
+    let week = physical_key(h,ids[108..144])
+    assert arrange_reason(h,[week],3,0,0) == 7 && arrange_reason(h,[date],3,0,0) == 0
+    assert date != 0 && group_nesting(h,[week],0,0) == 0 && nest_group(h,[week],2,0,0) == 0
+    assert group_nesting(h,[date],0,0) == 2 && group_nesting(h,[date],0,week) == 0 && drop_book(h)
+}
+
+test "nesting prices opening the target together with all parent changes before spending Undo" {
+    let fields = "\"text\":\"X\",\"completed\":false,\"isTask\":false,\"bookmarkedAt\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0,\"locked\":false,\"mirrorOf\":null,\"parentId\":null"
+    let t = "{\"id\":\"TARGET\",\"prevSiblingId\":null,\"collapsed\":true,$fields}"
+    let b = "{\"id\":\"B\",\"prevSiblingId\":\"TARGET\",\"collapsed\":false,$fields}"
+    let c = "{\"id\":\"C\",\"prevSiblingId\":\"B\",\"collapsed\":false,$fields}"
+    let json = "[$t,$b,$c]"
+    let bytes = Vec.filled<u8>(67108856-4,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..]); let pos = [0u32;4]; let rows = [0u32;12]
+    let first = physical_key(h,"B"); let last = physical_key(h,"C")
+    assert arrange_reason(h,[first,last],4,0,0) == 15
+    assert group_nesting(h,[first,last],0,0) == 0 && nest_group(h,[last,first],1,0,0) == 0
+    assert history(h) == 0 && row_index(h,mut rows[..]) == 3 && rows[2] == 1 && rows[5] == 0 && rows[9] == 0
+    assert edit(h,first,3,[],mut pos[..]) == first && group_nesting(h,[last,first],0,0) == 1
+    assert arrange_reason(h,[first,last],4,0,0) == 0
+    assert nest_group(h,[last,first],1,0,0) == first && snapshot(h,mut bytes[..0]) == 67108864
+    assert edit(h,0,9,[],mut pos[..]) == first && snapshot(h,mut bytes[..0]) == 67108859
+    assert edit(h,0,10,[],mut pos[..]) == first && snapshot(h,mut bytes[..0]) == 67108864 && drop_book(h)
+}

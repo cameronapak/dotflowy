@@ -1,0 +1,107 @@
+namespace desk
+
+priv const PACK_FILES: u64 = 4096
+priv const PACK_PAYLOAD: u64 = 10000000
+priv const PACK_ERROR: u32 = 0xffffffff
+
+// Inventory adds each storage name once. Validation instead starts with the
+// supplied names and crosses off matches; missing payloads are permitted.
+priv fn scan_file_keys(rows: [outline.Row], mut keys: Set<str>, checking: bool, mut labels: Vec<str>) -> bool {
+    for row in rows {
+        if checking && keys.is_empty() { break }
+        if !row.text.contains("](") { continue }
+        // attachments uses node.attachment_end, including for literal runs.
+        // A label may itself contain slashes, spaces or non-ASCII characters.
+        let units = std.utf16.utf8_to_utf16(row.text)
+        for token in attachments(units[..]) {
+            let path = token.find("](") catch { std.NotFound => return false }
+            let slash = token.find_from("/",path) catch { std.NotFound => return false }
+            let end = token.find_from(" ",slash) ?? token.len()-1
+            let key = token[slash+1..end]
+            if checking { let _ = keys.remove(key) }
+            else if keys.insert_str_view(key) {
+                if keys.len() > PACK_FILES { return false }
+                let start = if token.starts_with("!") { 2u64 } else { 1u64 }
+                labels.push(token[start..path].clone())
+            }
+        }
+    }
+    true
+}
+
+priv fn book_file_keys(book: Notebook, mut keys: Set<str>, checking: bool, mut labels: Vec<str>) -> bool {
+    // These two physical forests hold current source text even under a fold
+    // or lock. Mirror rows are empty here; never follow projections or read
+    // a stale private fallback, undo history, or the original wire bytes.
+    scan_file_keys(book.tree.rows,mut keys,checking,mut labels) && scan_file_keys(book.wire.trash,mut keys,checking,mut labels)
+}
+
+@export("blood_ios_file_keys")
+pub fn file_keys(h: u64, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return PACK_ERROR }
+    defer std.hot.box_put(h,move book)
+    let keys = Set.new<str>()
+    let labels: Vec<str> = []
+    if !book_file_keys(book,mut keys,false,mut labels) { return PACK_ERROR }
+    let size = 0u64
+    for name in keys.items_view() { size += name.len()+2 }
+    for label in labels { size += label.len() }
+    if size <= out.len() {
+        let at = 0u64
+        let i = 0u64
+        for name in keys.items_view() {
+            std.json.put(mut out,mut at,name)
+            std.json.put(mut out,mut at,"\t")
+            std.json.put(mut out,mut at,labels[i])
+            std.json.put(mut out,mut at,"\n")
+            i += 1
+        }
+    }
+    size.to_u32()
+}
+
+// DFP1 | FNV-1a of bytes 8.. | DFO length | file count | DFO | entries.
+// Read all lengths as LE u32, but add in u64. Never copy file payloads.
+priv fn validated_pack(data: [u8], sealing: bool) -> Option<u32> {
+    if data.len() < 16 || data.len() > DFO_BYTES || std.bytes.load_u32_le(data,0) != 0x31504644 { return .None }
+    let n = std.bytes.load_u32_le(data,8).to_u64()
+    let count = std.bytes.load_u32_le(data,12).to_u64()
+    let at = 16+n
+    if at > data.len() || count == 0 || count > PACK_FILES { return .None }
+    let checksum = std.hash.fnv1a32(data[8..])
+    if !sealing && checksum != std.bytes.load_u32_le(data,4) { return .None }
+    let keys = Set.new<str>()
+    for _ in 0..count {
+        if at+4 > data.len() { return .None }
+        let length = std.bytes.load_u32_le(data,at).to_u64()
+        at += 4
+        // UUID, dot, 2..7 extension bytes. Exact ASCII spelling is enforced
+        // by matching keys from the attachment grammar, not a path parser.
+        if length < 39 || length > 44 || at+length+4 > data.len() { return .None }
+        let key = std.text.from_utf8_slice(data[at..at+length]) catch { std.Malformed { .. } => return .None }
+        if !keys.insert(move key) { return .None }
+        at += length
+        let size = std.bytes.load_u32_le(data,at).to_u64()
+        at += 4+size
+        if size == 0 || size > PACK_PAYLOAD || at > data.len() { return .None }
+    }
+    if at != data.len() { return .None }
+    let h = restore_book(data[16..16+n],true)
+    if h == 0 { return .None }
+    let book = std.hot.box_into_inner<Notebook>(h)
+    let labels: Vec<str> = []
+    if !book_file_keys(book,mut keys,true,mut labels) || !keys.is_empty() { return .None }
+    .Some(checksum)
+}
+
+@export("blood_ios_check_pack")
+pub fn check_pack(data: [u8]) -> u32 {
+    if validated_pack(data,false) is .Some(_) { 1 } else { 0 }
+}
+
+@export("blood_ios_seal_pack")
+pub fn seal_pack(mut data: [u8]) -> u32 {
+    let .Some(checksum) = validated_pack(data,true) else { return 0 }
+    std.bytes.store_u32_le_slice(mut data,4,checksum)
+    1
+}

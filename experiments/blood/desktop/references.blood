@@ -1,0 +1,617 @@
+namespace desk
+
+// Keep the editor's [[n_…_…]] grammar, but mark local IDs explicitly.
+// Row keys, unlike preorder indices, survive moves and are never recycled.
+priv fn local_prefix(scope: u64) -> str { "n_local${std.text.fmt_hex_u64(scope,16)}_" }
+
+priv const LEGACY_TARGET: u32 = 2
+
+// Decode only. Callers must also check that the row still exists.
+priv fn local_target(scope: u64, id: str) -> u32 {
+    if id == "n_ab_12" { return LEGACY_TARGET }
+    if scope == 0 || id.len() != 32 || !id.starts_with(local_prefix(scope)) { return 0 }
+    let key = id[24..]
+    if !std.enc.is_lower_hex(key) { return 0 }
+    (std.num.parse_u64_radix(key,16) ?? 0).to_u32()
+}
+
+// Only ASCII IDs accepted by the token parser can round-trip. Leave four
+// UTF-16 units for the brackets in a 16,384-unit account row.
+priv fn account_linkable(id: str) -> bool {
+    id.len() >= 5 && id.len() <= 16380 && node.reference(std.utf16.utf8_to_utf16(id)[..]) == node.NODE
+}
+
+// Seed zero is read-only. The host must commit a full checkpoint before
+// publishing a new local link: a typing overlay cannot carry the namespace.
+@export("blood_ios_reference")
+pub fn reference(h: u64, id: u32, seed: u64, mut out: [u16]) -> u32 {
+    if id == 0 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size != 0 {
+        let at = account_index(book.wire,id)
+        if seed != 0 || at == book.wire.rows.len() { return 0 }
+        let source = book.wire.rows[book.wire.rows[at].source]
+        if source.trashed || source.id.len() > out.len() || !account_linkable(source.id) { return 0 }
+        for i in 0..source.id.len() { out[i] = source.id.byte(i).to_u16() }
+        return source.id.len().to_u32()
+    }
+    if out.len() < 32 || find_row(book.tree,id) == book.tree.rows.len() { return 0 }
+    if book.tree.link_namespace == 0 {
+        if seed == 0 { return 0 }
+        let (size,_) = snapshot_layout(book.tree.rows,seed,book.wire.sunday)
+        if size > DFO_BYTES || book.tree.rows.len() > DFO_ROWS { return 0 }
+        book.tree.link_namespace = seed
+    }
+    let key = local_prefix(book.tree.link_namespace)
+    key.push_hex_u64(id.to_u64(),8)
+    for i in 0..key.len() { out[i] = key.byte(i).to_u16() }
+    key.len().to_u32()
+}
+
+@export("blood_ios_resolve")
+pub fn resolve(h: u64, source: [u16]) -> u32 {
+    if source.len() > 16384 || source.len() < 5 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size != 0 {
+        if node.reference(source) != node.NODE { return 0 }
+        let i = book.wire.by_id.get(std.utf16.utf16_to_utf8_lossy(source)) catch { std.NotFound => return 0 }
+        if book.wire.rows[i].trashed { return 0 }
+        return (ACCOUNT_FIRST+book.wire.rows[i].position).to_u32()
+    }
+    if source.len() != 7 && source.len() != 32 { return 0 }
+    let id = local_target(book.tree.link_namespace,std.utf16.utf16_to_utf8_lossy(source))
+    if find_row(book.tree,id) < book.tree.rows.len() { id } else { 0 }
+}
+
+// A complete [[label]](url) is external; an unfinished destination isn't.
+priv fn raw_reference_end(t: [u16], i: u64, kind: u16) -> u64 {
+    let hit = node.bracketed(t,node.Scan { base:0, at:i, escaped:false, depth:0 },kind)
+    let end = hit.run.end
+    if end != 0 && end < t.len() && t[end] == 40 && node.destination(t,end-1).end != 0 { return 0 }
+    end
+}
+
+// Reverse indexes read raw source (even inside code), not rendered tokens.
+// Classify once per source: a direct link wins even after a date mention.
+priv fn backlink_kind(text: str, scope: u64, key: u32, daily: u32) -> u16 {
+    if !text.contains(if daily == 0 { "[[n_" } else { "[[" }) { return 0 }
+    let t = std.utf16.utf8_to_utf16(text)
+    let result = 0u16
+    for i in 0..t.len() {
+        if t[i] != 91 || i+2 >= t.len() || t[i+1] != 91 { continue }
+        let kind = if t[i+2] == 110 { node.NODE } else { node.DATE }
+        if kind == node.DATE && (daily == 0 || result == node.DATE) { continue }
+        let end = raw_reference_end(t[..],i,kind)
+        if end == 0 { continue }
+        let body = t[i+2..end-2]
+        if kind == node.NODE {
+            if local_target(scope,std.utf16.utf16_to_utf8_lossy(body)) == key { return node.NODE }
+        } else if node.decimal_at(body,0,4)*10000 + node.decimal_at(body,5,2)*100 + node.decimal_at(body,8,2) == daily.to_u64() {
+            result = node.DATE
+        }
+    }
+    result
+}
+
+// buildTreeIndex buckets exact IDs in input order, not projected occurrences.
+// A mirror's own wire text may link elsewhere, independently of its source.
+priv fn account_backlinks(book: Notebook, key: u32, mut out: [u32]) -> u32 {
+    let target = account_index(book.wire,key)
+    if target == book.wire.rows.len() || !account_linkable(book.wire.rows[target].id) { return 0 }
+    let id = std.utf16.utf8_to_utf16(book.wire.rows[target].id)
+    let count = 0u64
+    for row in book.wire.rows {
+        if row.trashed || row.position == target || row.source == target { continue }
+        let text = if row.source == row.position { book.tree.rows[row.live].text } else { row.text }
+        if !text.contains("[[") { continue }
+        let t = std.utf16.utf8_to_utf16(text)
+        for i in 0..t.len() {
+            if t[i] != 91 { continue }
+            let end = raw_reference_end(t[..],i,node.NODE)
+            if end == 0 || t[i+2..end-2] != id[..] { continue }
+            if count < out.len() { out[count] = (ACCOUNT_FIRST+row.position).to_u32() }
+            count += 1
+            break
+        }
+    }
+    count.to_u32()
+}
+
+// Query on zoom / opening the list, not on the typing or row layout path.
+// Preserve preorder within each bucket, buffering only date IDs that might fit.
+@export("blood_ios_backlinks")
+pub fn backlinks(h: u64, key: u32, mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size != 0 { return account_backlinks(book,key,mut out) }
+    let target = find_row(book.tree,key)
+    if target == book.tree.rows.len() { return 0 }
+    let daily = book.tree.rows[target].daily
+    if !day_token(daily) { daily = 0 }
+    let scope = book.tree.link_namespace
+    if scope == 0 && key != LEGACY_TARGET && daily == 0 { return 0 }
+    let links = 0u64
+    let mentions = 0u64
+    let dates: Vec<u32> = []
+    for item in book.tree.rows {
+        if item.id == key.to_u64() { continue }
+        let kind = backlink_kind(item.text,scope,key,daily)
+        if kind == node.NODE {
+            if links < out.len() { out[links] = item.id.to_u32() }
+            links += 1
+        } else if kind == node.DATE {
+            if links+mentions < out.len() { dates.push(item.id.to_u32()) }
+            mentions += 1
+        }
+    }
+    for i in 0..dates.len() {
+        if links+i >= out.len() { break }
+        out[links+i] = dates[i]
+    }
+    (links+mentions).to_u32()
+}
+
+priv fn offer_day(mut days: Vec<u32>, date: std.time.Date) {
+    if date.year < 1000 || date.year > 9999 || days.len() >= 4 { return }
+    // A Monday on Jan 1 can be the start of all three requested periods.
+    days.push(calendar_key(date))
+}
+
+// Resolve intent from the query, not from a possibly shared YYYYMMDD.
+priv fn period_code(words: [str], index: u32) -> u32 {
+    if words.is_empty() || words.len() > 2 || index >= 3 { return 0 }
+    let first: u32 = match words[0] { "next" => 1, "last" => 4, _ => return 0 }
+    if words.len() == 1 { return first+index }
+    if index != 0 { return 0 }
+    if "week".starts_with(words[1]) { return first }
+    if "month".starts_with(words[1]) { return first+1 }
+    if "year".starts_with(words[1]) { return first+2 }
+    0
+}
+
+// For a kind-2 row, pass the text after @ or [[ up to the caret and the
+// zero-based suggestion index. 1..3 = Next week/month/year; 4..6 = Last.
+@export("blood_ios_period")
+pub fn period(query: [u16], index: u32) -> u32 {
+    if query.len() > 60 { return 0 }
+    let words = std.text.split_whitespace(find_lower(std.utf16.utf16_to_utf8_lossy(query).trim()))
+    period_code(words[..],index)
+}
+
+// English month + day, with an optional ordinal and explicit four-digit year.
+// Without a year, choose this or next year before checking calendar validity.
+priv fn named_day(name: str, rest: str, today: u32) -> Option<std.time.Date> {
+    let month: u32 = match name {
+        "jan" | "jan." | "january" => 1, "feb" | "feb." | "february" => 2
+        "mar" | "mar." | "march" => 3, "apr" | "apr." | "april" => 4
+        "may" => 5, "jun" | "jun." | "june" => 6, "jul" | "jul." | "july" => 7
+        "aug" | "aug." | "august" => 8, "sep" | "sep." | "sept" | "sept." | "september" => 9
+        "oct" | "oct." | "october" => 10, "nov" | "nov." | "november" => 11
+        "dec" | "dec." | "december" => 12, _ => return .None
+    }
+    let n = 0u64
+    while n < rest.len() && std.text.is_ascii_digit(rest.byte(n)) { n += 1 }
+    if n == 0 || n > 2 { return .None }
+    let d = (std.num.parse_u64_radix(rest[..n],10) ?? 0).to_u32()
+    let suffix = match d { 1 | 21 | 31 => "st", 2 | 22 => "nd", 3 | 23 => "rd", _ => "th" }
+    if rest[n..].starts_with(suffix) { n += 2 }
+    let md = month*100+d
+    let year = today/10000
+    if n == rest.len() {
+        if md < today%10000 { year += 1 }
+    } else {
+        if rest.byte(n) == 44 { n += 1 }
+        else if rest[n..].trim().len() == rest.len()-n { return .None }
+        let digits = rest[n..].trim()
+        if digits.len() != 4 { return .None }
+        year = (std.num.parse_u64_radix(digits,10) ?? 0).to_u32()
+    }
+    calendar_date(year*10000+md)
+}
+
+// Calendar-only arithmetic: a host supplies its local today, never a timestamp.
+// Period suggestions insert their first day, not a link to a scaffold row.
+priv fn suggest_dates(query: str, today: u32, sunday: bool, mut days: Vec<u32>) {
+    let .Some(date) = calendar_date(today) else { return }
+    if query.len() == 1 { return }
+    if "today".starts_with(query) { offer_day(mut days,date) }
+    if "tomorrow".starts_with(query) { offer_day(mut days,std.time.add_days(date,1)) }
+    if !query.is_empty() && "yesterday".starts_with(query) { offer_day(mut days,std.time.add_days(date,-1)) }
+    if !days.is_empty() { return }
+    if query.len() == 10 && query.byte(4) == 45 {
+        let iso = std.time.parse_date(query) catch { std.Malformed { .. } => return }
+        offer_day(mut days,iso)
+        return
+    }
+    let words = std.text.split_whitespace(query)
+    if words.is_empty() { return }
+    if words.len() == 3 && (words[0] == "in" || words[2] == "ago") {
+        let i = if words[0] == "in" { 1u64 } else { 0u64 }
+        let n = std.num.parse_u64_radix(words[i],10) ?? 0
+        if n == 0 || n > 9999 { return }
+        let offset = if i == 1 { n.to_i64() } else { -n.to_i64() }
+        match words[i+1] {
+            "day" | "days" => offer_day(mut days,std.time.add_days(date,offset))
+            "week" | "weeks" => offer_day(mut days,std.time.add_days(date,offset*7))
+            "month" | "months" => offer_day(mut days,std.time.add_months(date,offset))
+            "year" | "years" => offer_day(mut days,std.time.add_months(date,offset*12))
+            _ => return
+        }
+        return
+    }
+    let shift: i64 = match words[0] { "next" => 1, "last" => -1, _ => 0 }
+    if shift == 0 && words.len() > 1 {
+        if named_day(words[0],query[words[0].len()..].trim(),today) is .Some(day) { offer_day(mut days,day) }
+        return
+    }
+    if words.len() > 2 { return }
+    let stem = if shift != 0 && words.len() == 1 { "" } else { words[words.len()-1] }
+    if shift != 0 {
+        let first = std.time.add_days(date,1-date.day.to_i64())
+        for i in 0..3 {
+            match period_code(words[..],i.to_u32()) {
+                1 | 4 => offer_day(mut days,std.time.add_days(week_of(date,sunday),shift*7))
+                2 | 5 => offer_day(mut days,std.time.add_months(first,shift))
+                3 | 6 => offer_day(mut days,std.time.add_months(first,shift*12+1-date.month.to_i64()))
+                _ => break
+            }
+        }
+    }
+    if stem.len() < 3 || !days.is_empty() { return }
+    for i in 0..7 {
+        let offset = if shift == 0 { i.to_i64() } else { shift*(i.to_i64()+1) }
+        let candidate = std.time.add_days(date,offset)
+        if std.text.lower(std.time.weekday_long(std.time.weekday(candidate))).starts_with(stem) {
+            offer_day(mut days,candidate)
+            return
+        }
+    }
+}
+
+// The query is a literal phrase, not Find's operator language. Reject unlikely
+// sources before projecting markup. In particular "pack **camera**" must still
+// be a candidate for "pack camera"; verify the *whole* phrase on reading text.
+priv fn suggestion_matches(source: str, query: str, words: [str], ascii: bool, mut budget: u64) -> bool {
+    if source.trim().is_empty() { return false }
+    let at = 0u64
+    if ascii {
+        for word in words {
+            let hit = std.text.find_fold_from(source,word,at) catch { std.NotFound => return false }
+            at = hit+word.len()
+        }
+    } else {
+        let lower = find_lower(source)
+        for word in words {
+            let hit = lower.find_from(word,at) catch { std.NotFound => return false }
+            at = hit+word.len()
+        }
+    }
+    if !source.contains("[") && !source.contains("*") && !source.contains("_") && !source.contains("~") &&
+       !source.contains("=") && !source.contains("|") && !source.contains("`") && !source.starts_with("> ") {
+        return query.is_empty() || find_lower(source).contains(query)
+    }
+    // Charge for each projection as well as its bytes. Even tiny rich labels
+    // with the same hidden destination cannot force layout of the whole book.
+    let cost = 128+source.len()
+    if cost > budget { return false }
+    budget -= cost
+    let label = find_text(source,false,true).lower.trim()
+    !label.is_empty() && (query.is_empty() || label.contains(query))
+}
+
+// linkedNodeLabel reduces nested references before flattening, even in code.
+// Never search the IDs or recursively follow links from a picker label.
+priv fn picker_source(source: str) -> str {
+    let t = std.utf16.utf8_to_utf16(source)
+    let i = 0u64
+    let n = 0u64
+    while i < t.len() {
+        let end = if t[i] == 91 { raw_reference_end(t[..],i,node.NODE) } else { 0u64 }
+        if end == 0 { t[n] = t[i]; i += 1 }
+        else { t[n] = 0x2026; i = end }
+        n += 1
+    }
+    std.utf16.utf16_to_utf8_lossy(t[..n])
+}
+
+priv fn suggest_options(book: Notebook, active: u32, raw: [u16], today: u32, mut out: [u32]) -> u32 {
+    let query = find_lower(std.utf16.utf16_to_utf8_lossy(raw).trim())
+    let imported = book.wire.size != 0
+    let days: Vec<u32> = []
+    // Date tokens are portable. Suggesting one needs no Daily scaffold or page ID.
+    suggest_dates(query,today,book.wire.sunday,mut days)
+    for i in 0..days.len() { out[1+2*i] = 2; out[2+2*i] = days[i] }
+    let recent = Map.new<u32,u64>()
+    let exclude = active
+    if imported {
+        let at = account_index(book.wire,active)
+        if at < book.wire.rows.len() { exclude = (ACCOUNT_FIRST+book.wire.rows[at].source).to_u32() }
+    } else {
+        // Local rows have no updatedAt. Prefer recent edits in this session.
+        for i in 0..book.cursor { recent.insert(book.steps[i].after.id,i+1) }
+    }
+    let words = std.text.split_whitespace(query)
+    let ascii = std.bytes.is_ascii(query)
+    let budget = 65536u64
+    let ranks = [0.0f64;8]
+    let count = 0u64
+    let base = 1+days.len()*2
+    // Stable ties follow byId insertion order on import, preorder locally.
+    let size = if imported { book.wire.rows.len() } else { book.tree.rows.len() }
+    for slot in 0..size {
+        if imported && (book.wire.rows[slot].trashed || book.wire.rows[slot].source != slot) { continue }
+        let item = book.tree.rows[if imported { book.wire.rows[slot].live } else { slot }]
+        let id = item.id.to_u32()
+        if id == exclude || (item.daily != 0 && days.contains(item.daily)) { continue }
+        let rank = if imported { book.wire.rows[slot].updated_at } else { (recent.get(id) ?? 0).to_f64() }
+        if count == 8 && rank <= ranks[7] { continue }
+        if imported && !account_linkable(book.wire.rows[slot].id) { continue }
+        if imported && item.text.contains("[[") {
+            if !suggestion_matches(picker_source(item.text),query,words[..],ascii,mut budget) { continue }
+        } else if !suggestion_matches(item.text,query,words[..],ascii,mut budget) { continue }
+        let i = if count == 8 { 7u64 } else { count }
+        out[base+2*i] = 1
+        while i > 0 && ranks[i-1] < rank {
+            ranks[i] = ranks[i-1]
+            out[base+2*i+1] = out[base+2*i-1]
+            i -= 1
+        }
+        ranks[i] = rank
+        out[base+2*i+1] = id
+        if count < 8 { count += 1 }
+    }
+    (days.len()+count).to_u32()
+}
+
+// [UTF-16 trigger offset, kind, value, ...]. Kind 1 is a live row ID;
+// kind 2 is a YYYYMMDD. Only a selection should issue a reference.
+@export("blood_ios_suggest")
+pub fn suggest(h: u64, active: u32, text: [u16], caret: u32, today: u32, mut out: [u32]) -> u32 {
+    if out.len() < 25 || !valid_range(text,caret,caret) { return 0 }
+    let end = caret.to_u64()
+    let i = end
+    let bracket = end
+    let at = end
+    let seen_at = false
+    while i > 0 && end-i <= 60 {
+        i -= 1
+        if text[i] == 93 { break }
+        if text[i] == 91 {
+            if i > 0 && text[i-1] == 91 { bracket = i-1 }
+            break
+        }
+        if text[i] == 64 && !seen_at {
+            seen_at = true
+            if (i == 0 || node.space(text[i-1])) && (i+1 == end || !node.space(text[i+1])) { at = i }
+        }
+    }
+    if bracket == end && at == end { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    for start in [bracket,at] {
+        if start == end { continue }
+        let first = start + (if start == bracket { 2u64 } else { 1u64 })
+        let n = suggest_options(book,active,text[first..end],today,mut out)
+        if n > 0 { out[0] = start.to_u32(); return n }
+    }
+    0
+}
+
+test "imported links copy content IDs but index the exact raw target and each live physical referrer" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":0,\"origin\":null,\"kind\":null"
+    let uuid = "ABCDEF12-3456-abcd-4567-0123456789ab"
+    let source = "{\"id\":\"$uuid\",\"prevSiblingId\":null,\"text\":\"Pack **camera** [[$uuid]]\",\"mirrorOf\":null,\"updatedAt\":2,$fields}"
+    let mirror = "{\"id\":\"n_m_0\",\"prevSiblingId\":\"$uuid\",\"text\":\"Pack camera [[$uuid]]\",\"mirrorOf\":\"$uuid\",\"updatedAt\":3,$fields}"
+    let note = "{\"id\":\"n_a_1\",\"prevSiblingId\":\"n_m_0\",\"text\":\"Pack camera `[[$uuid]]` [[$uuid]]\",\"mirrorOf\":null,\"updatedAt\":2.1,$fields}"
+    let opaque = "{\"id\":\"opaque\",\"prevSiblingId\":\"n_a_1\",\"text\":\"Pack camera [[$uuid]](url) [[n_m_0]]\",\"mirrorOf\":null,\"updatedAt\":4,$fields}"
+    let h = from_json("[$opaque,$mirror,$note,$source]")
+    let idx = [0u32;16]
+    assert h != 0 && row_index(h,mut idx[..]) == 4
+    let s = idx[0]
+    let m = idx[4]
+    let n = idx[8]
+    let o = idx[12]
+    let buf = [99u16;37]
+    let out = [99u32;25]
+    assert reference(h,s,0,mut buf[..35]) == 0 && reference(h,o,0,mut buf[..]) == 0 && buf[0] == 99
+    assert reference(h,m,0,mut buf[..]) == 36 && buf[36] == 99 && resolve(h,buf[..36]) == s
+    assert reference(h,n,0,mut buf[..5]) == 5 && resolve(h,buf[..5]) == n
+    assert backlinks(h,s,mut out[..]) == 1 && out[0] == n && out[1] == 99
+    assert backlinks(h,m,mut out[..]) == 1 && out[0] == o
+    assert suggest(h,0,[64],1,0,mut out[..]) == 2 && out[..5] == [0u32,1,n,1,s][..]
+    assert suggest(h,0,[64],1,20261231,mut out[..]) == 4 && out[..9] == [0u32,2,20261231,2,20270101,1,n,1,s][..]
+    let tomorrow = std.utf16.utf8_to_utf16("🌙[[tomorrow")
+    assert suggest(h,m,tomorrow[..],tomorrow.len().to_u32(),20280228,mut out[..]) == 1 && out[..3] == [2u32,2,20280229][..]
+    let query = std.utf16.utf8_to_utf16("🌙[[pack camera")
+    assert suggest(h,m,query[..],query.len().to_u32(),20261230,mut out[..]) == 1 && out[..3] == [2u32,1,n][..]
+    assert history(h) == 0 && mutate(h,o,0,std.utf16.utf8_to_utf16("[[$uuid]](unfinished [x](url)")[..]) == o
+    assert backlinks(h,s,mut out[..1]) == 2 && out[0] == o && backlinks(h,m,mut out[..]) == 0
+    assert drop_book(h)
+}
+
+test "the picker uses UTF-16 trigger offsets and literal reading phrases, never self or URL destinations" {
+    let h = book(std.utf16.utf8_to_utf16("is:todo Pack camera")[..])
+    let out = [99u32;25]
+    let ref = [0u16;32]
+    let q = std.utf16.utf8_to_utf16("🌙[[IS:todo pack Camera]]")
+    let caret = q.len().to_u32()-2
+    assert suggest(h,1,q[..],caret,0,mut out[..]) == 0
+    assert mutate(h,3,0,std.utf16.utf8_to_utf16("is:todo Pack **camera**")[..]) == 3
+    assert mutate(h,4,0,std.utf16.utf8_to_utf16("is:todo Pack a camera")[..]) == 4
+    assert mutate(h,5,0,std.utf16.utf8_to_utf16("[is:todo pack camera!](https://spotify.com)")[..]) == 5
+    assert suggest(h,1,q[..],caret,0,mut out[..24]) == 0 && out[0] == 99
+    assert suggest(h,1,q[..],caret,0,mut out[..]) == 2
+    assert out[..6] == [2u32,1,5,1,3,99][..]
+    let at = std.utf16.utf8_to_utf16("🌙 @packing list")
+    assert suggest(h,1,at[..],at.len().to_u32(),0,mut out[..]) == 1 && out[..3] == [3u32,1,2][..]
+    for s in ["me@packing", "@ packing", "@nothing here", "[[pack]", "[[pack[", "@pack[", "@spotify.com"] {
+        let t = std.utf16.utf8_to_utf16(s)
+        assert suggest(h,1,t[..],t.len().to_u32(),20260725,mut out[..]) == 0
+    }
+    assert reference(h,2,0,mut ref[..]) == 0 && drop_book(h)
+}
+
+test "the eight-note limit keeps a later recent match ahead of earlier document rows" {
+    let h = book([])
+    let out = [99u32;25]
+    assert seed_rows(h,20) == 20 && mutate(h,23,0,[90]) == 23
+    assert suggest(h,1,[64],1,20260725,mut out[..]) == 10
+    assert out[..22] == [0u32,2,20260725,2,20260726,1,23,1,2,1,3,1,4,1,5,1,9,1,10,1,11,99][..]
+    assert drop_book(h)
+}
+
+test "month names require a real day and prefer an upcoming date unless the year is explicit" {
+    let h = book([])
+    let out = [99u32;25]
+    let queries = ["@Aug 12","[[aUGUST 12, 2025","@Feb 29 2028","@Dec 30","@December 31","@Sept. 3rd, 2030"]
+    let expected = [20270812u32,20250812,20280229,20261230,20261231,20300903]
+    for i in 0..queries.len() {
+        let t = std.utf16.utf8_to_utf16(queries[i])
+        assert suggest(h,1,t[..],t.len().to_u32(),20261230,mut out[..]) == 1
+        assert out[1] == 2 && out[2] == expected[i] && day(h,expected[i],0) == 0
+    }
+    for s in ["@April","@Apr 31","@Feb 29","@February 29 2027","@Jan 0","@Augus 12","@Aug 12 2027 notes","@Jan 2,","@Jan 2 12345"] {
+        let t = std.utf16.utf8_to_utf16(s)
+        assert suggest(h,1,t[..],t.len().to_u32(),20261230,mut out[..]) == 0
+    }
+    assert history(h) == 0 && drop_book(h)
+}
+
+test "period labels follow the filtered suggestion index even when their first days coincide" {
+    let h = book([])
+    let out = [99u32;25]
+    let next = std.utf16.utf8_to_utf16("@next")
+    assert suggest(h,1,next[..],5,20261230,mut out[..]) == 3
+    assert out[..7] == [0u32,2,20270104,2,20270101,2,20270101][..]
+    assert suggest(h,1,next[..],5,20231231,mut out[..]) == 3
+    assert out[..7] == [0u32,2,20240101,2,20240101,2,20240101][..]
+    assert period(next[1..],0) == 1 && period(next[1..],1) == 2 && period(next[1..],2) == 3
+    assert period(next[1..],3) == 0
+    let last = std.utf16.utf8_to_utf16("[[LAST ")
+    assert suggest(h,1,last[..],7,20261230,mut out[..]) == 3
+    assert out[..7] == [0u32,2,20261221,2,20261101,2,20250101][..]
+    assert period(last[2..],0) == 4 && period(last[2..],1) == 5 && period(last[2..],2) == 6
+    let queries = ["@next mon","@last  year","@next monday","@next w","@last m","@in 1 week"]
+    let codes = [2u32,6,0,1,5,0]
+    let expected = [20270101u32,20250101,20270104,20270104,20261101,20270106]
+    for i in 0..queries.len() {
+        let t = std.utf16.utf8_to_utf16(queries[i])
+        assert suggest(h,1,t[..],t.len().to_u32(),20261230,mut out[..]) == 1
+        assert out[1] == 2 && out[2] == expected[i]
+        assert period(t[1..],0) == codes[i] && period(t[1..],1) == 0
+    }
+    assert history(h) == 0 && drop_book(h)
+}
+
+test "date suggestions are local, deduped by mapped identity and never create a day" {
+    let h = book([])
+    let out = [99u32;25]
+    assert suggest(h,1,[64],1,20260725,mut out[..]) == 6 && out[..5] == [0u32,2,20260725,2,20260726][..]
+    assert suggest(h,1,[91,91],2,0,mut out[..]) == 4 && out[..3] == [0u32,1,2][..]
+    let queries = ["@next friday","[[last sat","@sat","@in 2 weeks","@2 days ago","@ye","[[2024-02-29"]
+    let expected = [20260731u32,20260718,20260725,20260808,20260723,20260724,20240229]
+    for i in 0..queries.len() {
+        let t = std.utf16.utf8_to_utf16(queries[i])
+        assert suggest(h,1,t[..],t.len().to_u32(),20260725,mut out[..]) == 1
+        assert out[1] == 2 && out[2] == expected[i] && day(h,expected[i],0) == 0
+    }
+    let invalid = std.utf16.utf8_to_utf16("@2023-02-29")
+    assert suggest(h,1,invalid[..],11,20260725,mut out[..]) == 0
+    let next = std.utf16.utf8_to_utf16("@next")
+    assert suggest(h,1,next[..],5,20260725,mut out[..]) == 3
+    assert out[..7] == [0u32,2,20260727,2,20260801,2,20270101][..]
+    assert history(h) == 0 && day(h,20260725,1) == 13
+    let today = std.utf16.utf8_to_utf16("Today")
+    assert mutate(h,13,0,today[..]) == 13 && mutate(h,2,0,today[..]) == 2
+    let t = std.utf16.utf8_to_utf16("@today")
+    assert suggest(h,1,t[..],6,20260725,mut out[..]) == 2 && out[..5] == [0u32,2,20260725,1,2][..]
+    assert suggest(h,1,t[..],6,0,mut out[..]) == 2 && out[..5] == [0u32,1,2,1,13][..]
+    assert drop_book(h)
+}
+
+test "Daily backlinks use identity, put direct links first and count each source once beyond capacity" {
+    let h = book(std.utf16.utf8_to_utf16("🌙 [[2024-02-29 23:59]] [[2024-02-29 00:00]]")[..])
+    let ref = [0u16;32]
+    let out = [99u32;4]
+    assert backlinks(h,1,mut out[..]) == 0 && day(h,20240229,0) == 0 && history(h) == 0
+    assert day(h,20240229,1) == 13 && backlinks(h,13,mut out[..0]) == 1
+    assert reference(h,13,55,mut ref[..]) == 32
+    let both = std.utf16.utf8_to_utf16("[[2024-02-29]] [[n_local0000000000000037_0000000d]]")
+    assert mutate(h,13,0,both[..]) == 13 && mutate(h,3,0,both[..]) == 3
+    assert mutate(h,4,0,std.utf16.utf8_to_utf16("[[n_local0000000000000037_0000000d]]")[..]) == 4
+    assert mutate(h,5,0,std.utf16.utf8_to_utf16("[[2024-02-29 24:00]] [[2024-02-29 12:60]] [[2024-02-29]](url) [[2024-03-01]]")[..]) == 5
+    assert backlinks(h,12,mut out[..]) == 0 && backlinks(h,0,mut out[..]) == 0
+    assert backlinks(h,13,mut out[..0]) == 3 && backlinks(h,13,mut out[..1]) == 3
+    assert out[..] == [3u32,99,99,99][..]
+    assert backlinks(h,13,mut out[..]) == 3 && out[..] == [3u32,4,1,99][..]
+    assert day(h,20240301,0) == 0 && drop_book(h)
+}
+
+test "local backlinks include folded sources, not external labels, other books or deleted rows" {
+    let h = book(std.utf16.utf8_to_utf16("[[n_ab_12]](url) [[n_local0000000000000002_00000002]]")[..])
+    let ref = [0u16;32]
+    let out = [99u32;3]
+    let p = [0u32;4]
+    assert mutate(h,3,0,std.utf16.utf8_to_utf16("`[[n_ab_12]] [[n_ab_12]]`")[..]) == 3
+    assert edit(h,2,2,[],mut p[..]) == 2
+    assert backlinks(h,2,mut out[..]) == 1 && out[0] == 3 && reference(h,2,0,mut ref[..]) == 0
+    assert reference(h,2,1,mut ref[..]) == 32
+    assert mutate(h,5,0,std.utf16.utf8_to_utf16("[[n_local0000000000000001_00000002]](unfinished [next](url)")[..]) == 5
+    assert backlinks(h,2,mut out[..]) == 2 && out[..] == [3u32,5,99][..]
+    assert block(h,5,5,1,[],mut p[..]) != 0 && backlinks(h,2,mut out[..]) == 1 && out[0] == 3
+    assert edit(h,4,9,[],mut p[..]) == 5
+    assert block(h,2,2,1,[],mut p[..]) != 0 && backlinks(h,2,mut out[..]) == 0
+    assert edit(h,1,9,[],mut p[..]) == 2 && backlinks(h,2,mut out[..]) == 2
+    assert history(h) == 3 && drop_book(h)
+}
+
+test "local links follow the original through move, copy, delete and undo, not the same key in another book" {
+    let h = book([])
+    let other = book([])
+    let key = [0u16;32]
+    let copy = [0u16;32]
+    let p = [0u32;4]
+    let legacy = std.utf16.utf8_to_utf16("n_ab_12")
+    assert resolve(h,legacy[..]) == 2 && reference(h,3,0,mut key[..]) == 0
+    assert reference(h,6,1,mut key[..]) == 0 && reference(h,3,1,mut key[..31]) == 0
+    assert reference(h,3,0xfedcba9876543210,mut key[..]) == 32 && history(h) == 0
+    assert std.utf16.utf16_to_utf8_lossy(key[..]) == "n_localfedcba9876543210_00000003"
+    assert node.reference(key[..]) == node.NODE && resolve(h,key[..]) == 3
+    assert reference(other,3,0x7edcba9876543210,mut copy[..]) == 32 && resolve(other,key[..]) == 0
+    assert mutate(h,3,0,[65]) == 3 && move_rows(h,3,3,5,3) == 3
+    let buf = [0u16;16]
+    let length = copy_block(h,3,3,mut buf[..]).to_u64()
+    assert block(h,3,3,3,buf[..length],mut p[..]) == 9
+    assert reference(h,9,1,mut copy[..]) == 32 && resolve(h,copy[..]) == 9 && resolve(h,key[..]) == 3
+    assert block(h,3,3,1,[],mut p[..]) == 9 && resolve(h,key[..]) == 0
+    assert edit(h,9,9,[],mut p[..]) == 3 && resolve(h,key[..]) == 3
+    assert block(h,2,2,1,[],mut p[..]) != 0 && resolve(h,legacy[..]) == 0
+    assert drop_book(h) && drop_book(other)
+}
+
+test "a full checkpoint then a saved typing overlay retain the link namespace with or without Daily" {
+    for daily in [false,true] {
+        let h = book([])
+        let data = [0u8;1024]
+        let key = [0u16;32]
+        if daily { assert day(h,20240229,1) == 13 }
+        let size = snapshot(h,mut data[..]).to_u64()
+        assert data[3] == (if daily { 2 } else { 1 }) && drop_book(h)
+        let old = restore(data[..size])
+        assert old != 0 && reference(old,4,55,mut key[..]) == 32
+        let n = snapshot(old,mut data[..]).to_u64()
+        assert n == size+8 && data[3] == 3 && drop_book(old)
+        let base = restore(data[..n])
+        assert base != 0 && mutate(base,4,0,[90]) == 4
+        let saved = snapshot(base,mut data[..]).to_u64()
+        let loaded = restore(data[..saved])
+        assert loaded != 0 && history(loaded) == 0 && resolve(loaded,key[..]) == 4
+        check_row(loaded,3,4,"Z")
+        if daily { assert day(loaded,20240229,0) == 13 }
+        assert drop_book(loaded) && drop_book(base)
+        data[saved-1] ^= 1
+        assert restore(data[..saved]) == 0
+    }
+}

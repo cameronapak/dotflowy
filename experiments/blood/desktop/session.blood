@@ -1,0 +1,516 @@
+namespace desk
+
+// Local fixture metadata, independent of the editable Markdown.
+@export("blood_ios_origin")
+pub fn origin(id: u32) -> u32 {
+    if id == 3 { 1 } else if id == 4 { 2 } else if id == 5 { 3 } else { 0 }
+}
+
+// phase, deadline, paused at, round, pomodoro, accumulated focus,
+// current focus segment start, target row, short and long break minutes,
+// rounds per long break. The session owns its settings until it ends.
+@export("blood_ios_clock")
+pub fn clock(mut t: [u32], action: u32, now: u32, minutes: u32) -> u32 {
+    if t.len() != 11 { return 0 }
+    if action == 6 || action == 1 || action == 2 {
+        for i in 0..8 { t[i] = 0 }
+        if action == 6 { return 0 }
+        t[3] = 1
+        if action == 2 { t[4] = 1 }
+    } else if t[0] == 0 { return 0 }
+    if t[2] == 0 && now >= t[1] {
+        if t[0] == 1 && t[4] == 1 {
+            if t[1] > t[6] { t[5] += t[1] - t[6] }
+            t[6] = 0
+            t[0] = 2
+            let rounds = if t[10] >= 1 && t[10] <= 12 { t[10] } else { 4u32 }
+            let long = t[3] % rounds == 0
+            let rest = if long { t[9] } else { t[8] }
+            t[1] += (if rest >= 1 && rest <= 240 { rest } else if long { 15u32 } else { 5u32 }) * 60
+        }
+        if t[0] == 2 && now >= t[1] { t[0] = 3 }
+    }
+    if action == 1 || action == 2 || (action == 5 && t[0] == 3) {
+        if action == 5 { t[3] += 1 }
+        t[0] = 1
+        t[6] = now
+        let limit = if t[4] == 1 { 240u32 } else { 1440u32 }
+        t[1] = now + (if minutes > 0 && minutes <= limit { minutes } else { 25 }) * 60
+    } else if action == 7 && t[0] == 1 && t[4] == 0 {
+        // Overtime counts as work. A paused extension starts on Resume.
+        let anchor = if t[2] != 0 { t[2] } else { now }
+        if anchor >= t[1] { t[1] = anchor + 300 }
+    } else if action == 4 || (action == 3 && t[0] <= 2) {
+        if t[6] > 0 && now > t[6] { t[5] += now - t[6] }
+        t[6] = 0
+        if action == 4 { t[0] = 4; t[2] = 0 }
+        else if t[2] == 0 { t[2] = now }
+        else {
+            if now > t[2] { t[1] += now - t[2] }
+            t[2] = 0
+            if t[0] == 1 { t[6] = now }
+        }
+    }
+    t[0]
+}
+
+// The host supplies the local start date, even if the session ends after
+// midnight. Six focused seconds equal one tenth of a minute.
+@export("blood_ios_reflection")
+pub fn reflection(day: u32, seconds: u32, draft: [u16], mut out: [u16]) -> u32 {
+    let .Some(date) = calendar_date(day) else { return 0 }
+    if draft.len() > 2048 || !valid_units(draft) { return 0 }
+    let tenths = (seconds.to_u64()+3)/6
+    let minutes = tenths/10
+    let fraction = if tenths%10 == 0 { "" } else { ".${tenths%10}" }
+    let label = "Focus session, ${std.time.month_short(date.month)} ${date.day.to_u32()}, $minutes$fraction min: "
+    let line = std.utf16.utf8_to_utf16(label)
+    let start = line.len()
+    let i = 0u64
+    while i < draft.len() {
+        let gap = i
+        let wrap = false
+        while i < draft.len() && node.space(draft[i]) {
+            if draft[i] == 10 || draft[i] == 13 { wrap = true }
+            i += 1
+        }
+        if i == draft.len() { break }
+        if line.len() > start {
+            if wrap { line.push(32) } else { for j in gap..i { line.push(draft[j]) } }
+        }
+        line.push(draft[i]); i += 1
+    }
+    if line.len() == start || line.len() > out.len() { return 0 }
+    for j in 0..line.len() { out[j] = line[j] }
+    line.len().to_u32()
+}
+
+test "reflection keeps the start day, rounds active time and joins pasted lines" {
+    let out = [0u16;128]
+    let draft = std.utf16.utf8_to_utf16("  Check  **route** \r\n  🌙 \n")
+    let n = reflection(20280229,63,draft[..],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == "Focus session, Feb 29, 1.1 min: Check  **route** 🌙"
+    let m = reflection(20261231,62,[65],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..m.to_u64()]) == "Focus session, Dec 31, 1 min: A"
+    assert reflection(20260229,3,[65],mut out[..]) == 0
+    assert reflection(20260101,3,[32,10],mut out[..]) == 0
+    assert reflection(20260101,3,[55296],mut out[..]) == 0
+}
+
+@derive(Copy)
+priv struct SlidePoint { id: u32, stop: u64, faded: bool = false }
+@derive(Copy)
+priv struct Reveal { heading: u32, parent: u32, start: u64, count: u32 = 0 }
+// Inclusive bounds by occurrence, not physical key. A branch starts immediately
+// after its own parent overview (including between siblings), so first doubles
+// as parentStep + 1, or zero at the root. Leaves have no interval.
+@derive(Copy)
+priv struct SlideBranch { first: u32 = 0, last: u32 = 0, faded: bool = false }
+@derive(Copy)
+priv struct Detour { heading: u32, from: u32 }
+priv struct Deck {
+    children: Vec<u32> = []
+    steps: Vec<Reveal> = []
+    branches: Vec<SlideBranch> = []
+    current: u32 = 0
+    detours: Vec<Detour> = []
+}
+
+// Project preorder once, ignoring folds. A query describes physical instances,
+// never the children of an unrelated mirror source. Only the current ancestry
+// guards cycles: a sibling may legitimately project the same source again.
+priv fn deck_branch(book: Notebook, at: u64, show: bool, filter: [u32], mut path: Set<u64>, mut points: Vec<SlidePoint>, ancestor_done: bool = false) -> bool {
+    let local = book.wire.sources.is_empty()
+    let source = if local { at } else { book.wire.sources[at] }
+    if points.len() >= 10000 || path.len() >= 128 || !path.insert(source) { return false }
+    let slot = points.len()
+    // The same source can be projected through both a completed parent and
+    // an active mirror. A search context row does not dim its matching child.
+    let done = ancestor_done || book.tree.rows[at].done
+    points.push(SlidePoint { id:book.tree.rows[at].id.to_u32(), stop:0, faded:done || (!filter.is_empty() && filter[at] != 3) })
+    let branch = if filter.is_empty() { source } else { at }
+    let stop = if local { book.tree.end(branch) } else { book.wire.stops[branch] }
+    let i = branch+1
+    while i < stop {
+        // As in row_index, each instance carries its source's completion.
+        if (filter.is_empty() || filter[i] != 0) && (show || !book.tree.rows[i].done) {
+            if !deck_branch(book,i,show,filter,mut path,mut points,done) { return false }
+        }
+        i = if local { book.tree.end(i) } else { book.wire.stops[i] }
+    }
+    points[slot].stop = points.len()
+    let _ = path.remove(source)
+    true
+}
+
+// One title and one reveal per child. Each step shares a prefix of its
+// heading's children, so even a wide page takes only linear space.
+priv fn reveal(points: [SlidePoint], at: u64, parent: u32, mut plan: Deck) {
+    let page = points[at]
+    let first = plan.steps.len().to_u32()
+    let frame = Reveal { heading:page.id, parent, start:plan.children.len() }
+    plan.steps.push(frame)
+    let last = at
+    let i = at+1
+    while i < page.stop {
+        plan.children.push(points[i].id)
+        frame.count += 1
+        plan.steps.push(frame)
+        if points[i].stop > i+1 { last = i }
+        i = points[i].stop
+    }
+    i = at+1
+    while i <= last {
+        if points[i].stop > i+1 {
+            reveal(points,i,page.id,mut plan)
+            // Revisit the overview after each branch except the root's last.
+            if at != 0 || i != last { plan.steps.push(frame) }
+        }
+        i = points[i].stop
+    }
+    if !plan.branches.is_empty() {
+        plan.branches[at].first = first
+        plan.branches[at].last = plan.steps.len().to_u32()-1
+    }
+}
+
+// The frames are immutable; only navigation changes. IDs start at 1, not at
+// the physical key. keys[id-1] identifies the row in the pinned original book;
+// the unused tail is zero. No text, history or book references survive here.
+@export("blood_ios_deck")
+pub fn deck(h: u64, root: u32, show_completed: u32, filter: [u32], mut keys: [u32]) -> u64 {
+    if show_completed > 1 || keys.len() != 10000 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let at = find_row(book.tree,root)
+    if root != 0 && at == book.tree.rows.len() { return 0 }
+    if !filter.is_empty() {
+        if filter.len() != book.tree.rows.len() || (root != 0 && filter[at] == 0) { return 0 }
+        for role in filter { if role > 4 { return 0 } }
+    }
+    let path = Set.new<u64>()
+    let points: Vec<SlidePoint> = []
+    if root == 0 {
+        // Only the original pilot presents Home. Never interpret an absent
+        // page in an imported account as permission to present everything.
+        if book.wire.size != 0 { return 0 }
+        points.push(SlidePoint { id:0, stop:0 })
+        let i = 0u64
+        while i < book.tree.rows.len() {
+            if (filter.is_empty() || filter[i] != 0) && (show_completed != 0 || !book.tree.rows[i].done) {
+                if !deck_branch(book,i,show_completed != 0,filter,mut path,mut points) { return 0 }
+            }
+            i = book.tree.end(i)
+        }
+        points[0].stop = points.len()
+    } else if !deck_branch(book,at,show_completed != 0,filter,mut path,mut points) { return 0 }
+    for i in 0..points.len() {
+        keys[i] = points[i].id
+        points[i].id = i.to_u32()+1
+    }
+    for i in points.len()..keys.len() { keys[i] = 0 }
+    let plan = Deck { branches:Vec.filled<SlideBranch>(points.len(),SlideBranch {}) }
+    for i in 0..points.len() { plan.branches[i].faded = points[i].faded }
+    reveal(points[..],0,0,mut plan)
+    let .Ok(handle) = std.hot.try_box_new(move plan) else { return 0 }
+    handle
+}
+
+priv fn is_branch(plan: Deck, occurrence: u32) -> bool {
+    occurrence != 0 && occurrence.to_u64() <= plan.branches.len() && plan.branches[occurrence.to_u64()-1].last != 0
+}
+
+@export("blood_ios_slide_branch")
+pub fn slide_branch(plan: u64, occurrence: u32) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Deck>(plan) else { return 0 }
+    defer std.hot.box_put(plan,move d)
+    if is_branch(d,occurrence) { 1 } else { 0 }
+}
+
+@export("blood_ios_slide_faded")
+pub fn slide_faded(plan: u64, occurrence: u32) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Deck>(plan) else { return 0 }
+    defer std.hot.box_put(plan,move d)
+    if occurrence != 0 && occurrence.to_u64() <= d.branches.len() && d.branches[occurrence.to_u64()-1].faded { 1 } else { 0 }
+}
+
+// Only the detour's own heading returns directly to the saved reveal. Its
+// descendants still back up to their normal overview inside this detour.
+priv fn detour_parent(plan: Deck, heading: u32) -> u32 {
+    if plan.detours.is_empty() { return 0 }
+    let top = plan.detours[plan.detours.len()-1]
+    if top.heading == heading { top.from+1 } else { 0 }
+}
+
+// Inspect, previous, advance, parent, or enter a revealed child. Frame reads
+// never move the cursor. Validate before changing either the path or output.
+@export("blood_ios_slide_nav")
+pub fn slide_nav(plan: u64, step: u32, action: u32, occurrence: u32, mut out: [u32]) -> u32 {
+    if out.len() != 5 || action > 4 || (action != 4 && occurrence != 0) { return 0 }
+    let .Some(d) = std.hot.try_box_take<Deck>(plan) else { return 0 }
+    defer std.hot.box_put(plan,move d)
+    if step != d.current { return 0 }
+    let frame = d.steps[step.to_u64()]
+    let bounds = d.branches[frame.heading.to_u64()-1]
+    let back = detour_parent(d,frame.heading)
+    if action == 4 {
+        if !is_branch(d,occurrence) || frame.count == 0 { return 0 }
+        let first = d.branches[occurrence.to_u64()-1].first
+        // Direct siblings are in increasing preorder ID order. The final
+        // visible child bounds the entire prefix without scanning it.
+        if d.steps[first.to_u64()].parent != frame.heading ||
+           occurrence > d.children[frame.start+frame.count.to_u64()-1] { return 0 }
+        d.detours.push(Detour { heading:occurrence, from:step })
+        d.current = first
+    } else if back != 0 && (action == 3 || (action == 1 && step == bounds.first) ||
+                            (action == 2 && step == bounds.last)) {
+        d.detours.truncate(d.detours.len()-1)
+        d.current = back-1
+    } else if action == 3 {
+        if bounds.first == 0 { return 0 }
+        d.current = bounds.first-1
+    } else if action == 1 {
+        if step == 0 { return 0 }
+        d.current -= 1
+    } else if action == 2 {
+        if step.to_u64()+1 == d.steps.len() { return 0 }
+        d.current += 1
+    }
+
+    let heading = d.steps[d.current.to_u64()].heading
+    let branch = d.branches[heading.to_u64()-1]
+    let origin = detour_parent(d,heading)
+    out[0] = d.current
+    out[1] = if origin != 0 { origin } else { branch.first }
+    out[3] = 0
+    out[4] = heading
+    if origin != 0 && d.current == branch.last { out[2] = 4 } // Return, even at deck end
+    else if d.current.to_u64()+1 == d.steps.len() { out[2] = 0 } // Finish
+    else {
+        let next = d.steps[d.current.to_u64()+1].heading
+        if next == heading { out[2] = 1 } // Next
+        else if d.branches[next.to_u64()-1].first == d.current+1 {
+            out[2] = 2; out[3] = next // Zoom in
+        } else { out[2] = 3 } // Zoom out
+    }
+    1
+}
+
+priv fn write_slide(plan: Deck, step: u32, mut ids: [u32]) -> u32 {
+    let total = plan.steps.len().to_u32()
+    if step >= total { return total }
+    let frame = plan.steps[step.to_u64()]
+    if ids.len() >= 3+frame.count.to_u64() {
+        ids[0] = frame.heading; ids[1] = frame.parent; ids[2] = frame.count
+        for i in 0..frame.count.to_u64() { ids[i+3] = plan.children[frame.start+i] }
+    }
+    total
+}
+
+@export("blood_ios_slide")
+pub fn slide(h: u64, root: u32, step: u32, mut ids: [u32]) -> u32 {
+    if std.hot.try_box_take<Deck>(h) is .Some(plan) {
+        defer std.hot.box_put(h,move plan)
+        if root != 1 { return 0 }
+        return write_slide(plan,step,mut ids)
+    }
+    // The original pilot passes a live book and physical keys, including Home.
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let first = 0u64
+    let stop = book.tree.rows.len()
+    if root != 0 {
+        let at = find_row(book.tree,root)
+        if at == stop { return 0 }
+        first = at+1
+        stop = book.tree.end(at)
+    }
+    let points: Vec<SlidePoint> = [SlidePoint { id:root, stop:stop-first+1 }]
+    for i in first..stop {
+        points.push(SlidePoint { id:book.tree.rows[i].id.to_u32(), stop:book.tree.end(i)-first+1 })
+    }
+    let plan = Deck {}
+    reveal(points[..],0,0,mut plan)
+    write_slide(plan,step,mut ids)
+}
+
+test "pause excludes idle time and sleeping through a break waits for next round" {
+    let t = Vec.filled<u32>(11,0)
+    assert clock(mut t[..],2,100,1) == 1
+    assert clock(mut t[..],3,120,1) == 1
+    assert clock(mut t[..],3,200,1) == 1
+    assert t[1] == 240
+    assert clock(mut t[..],0,540,1) == 3
+    assert t[5] == 60
+    assert clock(mut t[..],5,550,1) == 1
+    assert clock(mut t[..],4,554,1) == 4
+    assert t[5] == 64
+}
+
+test "extend from overtime without counting a pause or restarting the session" {
+    let t = Vec.filled<u32>(11,0)
+    assert clock(mut t[..],1,100,1) == 1
+    assert clock(mut t[..],7,159,1) == 1 && t[1] == 160
+    assert clock(mut t[..],3,175,1) == 1
+    assert clock(mut t[..],7,211,1) == 1 && t[1] == 475
+    assert clock(mut t[..],3,240,1) == 1 && t[1] == 540
+    assert clock(mut t[..],7,551,1) == 1 && t[1] == 851
+    assert clock(mut t[..],4,560,1) == 4 && t[5] == 395
+}
+
+test "a two-round schedule counts only focus time, even across a suspended break" {
+    let t = Vec.filled<u32>(11,0)
+    t[8] = 1; t[9] = 3; t[10] = 2
+    assert clock(mut t[..],2,100,2) == 1
+    assert clock(mut t[..],0,219,2) == 1
+    assert clock(mut t[..],0,220,2) == 2 && t[1] == 280
+    assert clock(mut t[..],0,400,2) == 3
+    assert clock(mut t[..],5,450,2) == 1 && t[3] == 2
+    assert clock(mut t[..],0,570,2) == 2 && t[1] == 750
+    assert clock(mut t[..],0,750,2) == 3 && t[5] == 240
+}
+
+test "page reveals folded children without unfolding" {
+    let s = outline.seed()
+    s.rows[0].folded = true
+    let h = std.hot.box_new(Notebook { tree:move s })
+    let ids = Vec.filled<u32>(20,0)
+    assert slide(h,0,5,mut ids[..]) > 6
+    assert ids[0] == 1 && ids[2] == 1 && ids[3] == 2
+    let keys = Vec.filled<u32>(10000,0)
+    let plan = deck(h,0,1,[],mut keys[..])
+    assert plan != 0 && slide(plan,1,5,mut ids[..]) > 6
+    assert keys[0] == 0 && keys[ids[0].to_u64()-1] == 1 && keys[ids[3].to_u64()-1] == 2 && drop_book(plan)
+    let index = [0u32;32]
+    assert row_index(h,mut index[..]) == 8 && index[2] == 1 && drop_book(h)
+}
+
+// Occurrences: R(1) > A(2) [B(3) [4], 5], C(6) [7], 8. Physical keys differ.
+// Steps: R 0..3, A 4..6, B 7..8, A 9, R 10, C 11..12 (inclusive).
+priv fn slide_fixture() -> u64 {
+    let rows: Vec<outline.Row> = []
+    let depths = [0u64,1,2,3,2,1,2,1]
+    for i in 0..depths.len() { rows.push(outline.Row { id:i+11, depth:depths[i], text:"" }) }
+    std.hot.box_new(Notebook { tree:outline.State { rows:move rows } })
+}
+
+test "slide dimming follows completed ancestors, not context ancestors" {
+    let rows: Vec<outline.Row> = [outline.Row { id:11, text:"Page" }, outline.Row { id:12, depth:1, text:"Context" },
+        outline.Row { id:13, depth:2, text:"Hit" }, outline.Row { id:14, depth:1, text:"Done", done:true },
+        outline.Row { id:15, depth:2, text:"Other hit" }]
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:move rows } })
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[1,1,3,3,3],mut keys[..])
+    assert slide_faded(p,2) == 1 && slide_faded(p,3) == 0
+    assert slide_faded(p,4) == 1 && slide_faded(p,5) == 1
+    assert drop_book(p) && drop_book(h)
+}
+
+test "slide navigation returns to each early reveal after nested detours" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    assert drop_book(h)
+    let out = [99u32;5]
+    assert slide_nav(p,0,0,0,mut out[..]) == 1 && out == [0u32,0,1,0,1]
+    assert slide_nav(p,0,2,0,mut out[..]) == 1 && out == [1u32,0,1,0,1]
+    assert slide_nav(p,1,4,2,mut out[..]) == 1 && out == [4u32,2,1,0,2]
+    assert slide_nav(p,4,2,0,mut out[..]) == 1 && out == [5u32,2,1,0,2]
+    assert slide_nav(p,5,4,3,mut out[..]) == 1 && out == [7u32,6,1,0,3]
+    assert slide_nav(p,7,2,0,mut out[..]) == 1 && out == [8u32,6,4,0,3]
+    assert slide_nav(p,8,2,0,mut out[..]) == 1 && out == [5u32,2,1,0,2]
+    assert slide_nav(p,5,2,0,mut out[..]) == 1 && out == [6u32,2,2,3,2]
+    assert slide_nav(p,6,2,0,mut out[..]) == 1 && out == [7u32,7,1,0,3]
+    assert slide_nav(p,7,2,0,mut out[..]) == 1 && out == [8u32,7,3,0,3]
+    assert slide_nav(p,8,2,0,mut out[..]) == 1 && out == [9u32,2,4,0,2]
+    assert slide_nav(p,9,2,0,mut out[..]) == 1 && out == [1u32,0,1,0,1]
+    assert drop_book(p)
+}
+
+test "slide navigation previous only leaves a detour at its first step" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    assert drop_book(h)
+    let out = [0u32;5]
+    assert slide_nav(p,0,2,0,mut out[..]) == 1 && slide_nav(p,1,4,2,mut out[..]) == 1
+    assert slide_nav(p,4,2,0,mut out[..]) == 1 && slide_nav(p,5,4,3,mut out[..]) == 1
+    assert slide_nav(p,7,1,0,mut out[..]) == 1 && out == [5u32,2,1,0,2]
+    assert slide_nav(p,5,1,0,mut out[..]) == 1 && out == [4u32,2,1,0,2]
+    assert slide_nav(p,4,1,0,mut out[..]) == 1 && out == [1u32,0,1,0,1]
+    assert drop_book(p)
+}
+
+test "slide navigation parent distinguishes a descendant overview from a detour origin" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    assert drop_book(h)
+    let out = [0u32;5]
+    assert slide_nav(p,0,2,0,mut out[..]) == 1 && slide_nav(p,1,4,2,mut out[..]) == 1
+    for step in 4..8 { assert slide_nav(p,step.to_u32(),2,0,mut out[..]) == 1 }
+    assert slide_nav(p,8,3,0,mut out[..]) == 1 && out == [6u32,2,2,3,2]
+    assert slide_nav(p,6,3,0,mut out[..]) == 1 && out == [1u32,0,1,0,1]
+    assert drop_book(p)
+}
+
+test "slide navigation returns instead of finishing a detour at the end of the deck" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    assert drop_book(h)
+    let out = [0u32;5]
+    assert slide_nav(p,0,2,0,mut out[..]) == 1 && slide_nav(p,1,2,0,mut out[..]) == 1
+    assert slide_nav(p,2,4,6,mut out[..]) == 1 && out == [11u32,3,1,0,6]
+    assert slide_nav(p,11,2,0,mut out[..]) == 1 && out == [12u32,3,4,0,6]
+    assert slide_nav(p,12,2,0,mut out[..]) == 1 && out == [2u32,0,1,0,1]
+    assert slide_nav(p,2,2,0,mut out[..]) == 1 && out == [3u32,0,2,2,1]
+    assert drop_book(p)
+}
+
+test "slide navigation restores the sibling overview and finishes on the ordinary path" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    assert drop_book(h)
+    let out = [0u32;5]
+    for step in 0..9 { assert slide_nav(p,step.to_u32(),2,0,mut out[..]) == 1 }
+    assert out == [9u32,4,3,0,2]
+    assert slide_nav(p,9,2,0,mut out[..]) == 1 && out == [10u32,0,2,6,1]
+    assert slide_nav(p,10,2,0,mut out[..]) == 1 && out == [11u32,11,1,0,6]
+    assert slide_nav(p,11,2,0,mut out[..]) == 1 && out == [12u32,11,0,0,6]
+    assert slide_nav(p,12,2,0,mut out[..]) == 0
+    assert slide_nav(p,12,3,0,mut out[..]) == 1 && out == [10u32,0,2,6,1]
+    // Re-enter an earlier sibling from the overview, without losing this spot.
+    assert slide_nav(p,10,4,2,mut out[..]) == 1 && out == [4u32,11,1,0,2]
+    assert slide_nav(p,4,3,0,mut out[..]) == 1 && out == [10u32,0,2,6,1]
+    assert drop_book(p)
+}
+
+test "slide navigation refuses invalid and stale requests without touching output or either plan" {
+    let h = slide_fixture()
+    let keys = Vec.filled<u32>(10000,0)
+    let p = deck(h,11,1,[],mut keys[..])
+    let other = deck(h,11,1,[],mut keys[..])
+    let out = [99u32;6]
+    let state = [0u32;5]
+    assert slide_nav(h,0,0,0,mut out[..5]) == 0 && slide_branch(h,1) == 0 && drop_book(h)
+    assert slide_branch(p,1) == 1 && slide_branch(p,2) == 1 && slide_branch(p,6) == 1
+    assert slide_branch(p,4) == 0 && slide_branch(p,0) == 0 && slide_branch(p,4294967295) == 0
+    assert slide_nav(p,1,0,0,mut out[..5]) == 0 && slide_nav(p,0,1,0,mut out[..5]) == 0
+    assert slide_nav(p,0,3,0,mut out[..5]) == 0 && slide_nav(p,0,4,2,mut out[..5]) == 0
+    assert slide_nav(p,0,2,0,mut state[..]) == 1
+    assert slide_nav(p,1,4,6,mut out[..5]) == 0 && slide_nav(p,1,4,0,mut out[..5]) == 0
+    assert slide_nav(p,1,4,2,mut state[..]) == 1
+    assert slide_nav(p,4,2,0,mut state[..]) == 1 && slide_nav(p,5,2,0,mut state[..]) == 1
+    assert slide_nav(p,6,4,5,mut out[..5]) == 0 && slide_nav(p,6,4,1,mut out[..5]) == 0
+    assert slide_nav(p,6,4,4294967295,mut out[..5]) == 0 && slide_nav(p,6,5,0,mut out[..5]) == 0
+    assert slide_nav(p,6,3,0,mut out[..4]) == 0 && slide_nav(p,6,3,0,mut out[..]) == 0
+    assert slide_nav(p,5,3,0,mut out[..5]) == 0 && slide_nav(p,6,2,3,mut out[..5]) == 0
+    assert slide_nav(other,0,0,0,mut state[..]) == 1 && state == [0u32,0,1,0,1]
+    assert slide(other,1,11,mut state[..]) == 13 && slide(p,1,0,mut state[..]) == 13
+    assert slide_nav(p,6,0,0,mut state[..]) == 1 && state == [6u32,2,2,3,2]
+    assert slide_nav(p,6,3,0,mut state[..]) == 1 && state == [1u32,0,1,0,1]
+    assert drop_book(p) && slide_branch(p,2) == 0 && slide_nav(p,1,2,0,mut out[..5]) == 0
+    assert out == [99u32;6] && drop_book(other)
+}

@@ -1,0 +1,138 @@
+namespace desk
+
+test "fold view excludes title and siblings, crosses hidden parents and leaves both typing stacks intact" {
+    let h = book([])
+    let pos = [12u32,12,13,13]
+    let text = std.utf16.utf8_to_utf16("Packing list!")
+    assert typing(h,2,1,20,text[..],mut pos[..]) == 2
+    let before = [0u32;5]
+    let after = [0u32;5]
+    assert project(h,0,[],3,mut before[..]) == 5
+    assert fold_view(h,0,true) == 2 && fold_view(h,0,true) == 1
+    assert project(h,0,[],3,mut after[..]) == 5 && project_focus(h,3,before[..],after[..]) == 4
+    assert edit(h,0,9,[],mut pos[..]) == 2 && history(h) == 2
+    check_row(h,1,2,"Packing list")
+    let index = [0u32;32]
+    assert row_index(h,mut index[..]) == 5 && index[6] == 1
+    assert fold_view(h,99,false) == 0 && fold_view(h,2,false) == 1
+    assert edit(h,0,10,[],mut pos[..]) == 2 && history(h) == 1
+    assert row_index(h,mut index[..]) == 5 && index[6] == 1
+    check_row(h,1,2,"Packing list!")
+    assert quick_capture(h,3,[65]) == 9 && quick_capture(h,9,[66]) == 10
+    assert quick_capture(h,4,[67]) == 11 && fold_view(h,2,true) == 3
+    assert row_index(h,mut index[..]) == 8 && index[6] == 1 && index[10] == 1 && index[14] == 1 && index[22] == 0
+    assert fold_view(h,0,true) == 2 && fold_view(h,2,false) == 3
+    assert row_index(h,mut index[..]) == 8 && index[6] == 1 && index[10] == 0 && index[14] == 0 && index[22] == 1
+    assert drop_book(h) && fold_view(h,0,true) == 0
+}
+
+test "fold view permits locked browsing but never follows mirrors or rewrites leaf flags" {
+    let fields = "\"isTask\":false,\"completed\":true,\"text\":\"X\",\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":2.00e1,\"origin\":null,\"kind\":null"
+    let lock = "{\"id\":\"l\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":true,$fields,\"collapsed\":"
+    let mirror = "{\"id\":\"m\",\"parentId\":\"l\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",\"locked\":false,$fields,\"collapsed\":false}"
+    let source = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"l\",\"mirrorOf\":null,\"locked\":false,$fields,\"collaps\\u0065d\": "
+    let leaf = "{\"id\":\"c\",\"parentId\":\"s\",\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":false,$fields,\"collapsed\":true}"
+    let original = " [ $leaf, ${source}false}, $mirror, ${lock}false} ]\n"
+    let folded = " [ $leaf, ${source}true}, $mirror, ${lock}true} ]\n"
+    let h = from_json(original)
+    let index = [0u32;16]
+    assert h != 0 && row_index(h,mut index[..]) == 4
+    let l = index[0]; let m = index[4]; let s = index[8]
+    assert lock_owner(h,s) == l && mutate(h,s,0,[65]) == 0
+    assert fold_view(h,m,true) == 1 && fold_view(h,l,true) == 1
+    assert fold_view(h,0,true) == 3 && history(h) == 0
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == folded.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == folded
+    let copy = restore(buf[..n])
+    assert copy != 0 && fold_view(copy,0,false) == 3 && history(copy) == 0
+    assert to_json(copy,mut buf[..]).to_u64() == original.len() && std.text.from_utf8_lossy(buf[..original.len()]) == original
+    // A previous single-row disclosure still occupies a history slot. Its
+    // inverse must not become an unauthorized text patch or block Undo.
+    let pos = [0u32;4]
+    assert edit(copy,l,2,[],mut pos[..]) == l && fold_view(copy,0,false) == 2
+    assert edit(copy,0,9,[],mut pos[..]) == l && history(copy) == 2
+    assert mutate(copy,l,0,[65]) == 0 && history(copy) == 2
+    assert drop_book(copy) && drop_book(h)
+}
+
+test "fold view survives account typing and structural history, even on the redo side" {
+    let fields = "\"isTask\":false,\"completed\":false,\"text\":\"A\",\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null,\"mirrorOf\":null,\"locked\":false"
+    let parent = "{\"id\":\"p\",\"parentId\":null,\"prevSiblingId\":null,$fields,\"collapsed\":"
+    let child = "{\"id\":\"c\",\"parentId\":\"p\",\"prevSiblingId\":null,$fields,\"collapsed\":false}"
+    let original = "[$child,${parent}false}]"
+    let folded = "[$child,${parent}true}]"
+    let h = from_json(original)
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 2
+    let p = index[0]; let c = index[4]
+    let pos = [1u32,1,2,2]
+    assert typing(h,p,1,20,[65,66],mut pos[..]) == p
+    assert fold_view(h,0,true) == 2 && edit(h,0,9,[],mut pos[..]) == p && pos[2] == 1
+    let buf = [0u8;2048]
+    assert snapshot(h,mut buf[..]).to_u64() == folded.len()+8 && std.text.from_utf8_lossy(buf[8..folded.len()+8]) == folded
+    assert fold_view(h,0,false) == 2 && history(h) == 2 && edit(h,0,10,[],mut pos[..]) == p
+    assert edit(h,0,9,[],mut pos[..]) == p && to_json(h,mut buf[..]).to_u64() == original.len()
+    let fresh = insert_blank(h,p,3,"7506ab46-fb81-43ab-8378-d7287492eb8a",42)
+    assert fresh != 0 && move_rows(h,fresh,fresh,c,3) == fresh
+    let size = snapshot(h,mut buf[..])
+    assert fold_view(h,0,true) == 3 && snapshot(h,mut buf[..])+2 == size
+    assert edit(h,0,9,[],mut pos[..]) == fresh && edit(h,0,9,[],mut pos[..]) == p && history(h) == 2
+    assert snapshot(h,mut buf[..]).to_u64() == folded.len()+7
+    let copy = restore(buf[..folded.len()+7])
+    assert copy != 0 && row_index(copy,mut index[..]) == 2 && index[2] == 1 && index[6] == 1 && drop_book(copy)
+    assert fold_view(h,0,false) == 2 && edit(h,0,10,[],mut pos[..]) == fresh && edit(h,0,10,[],mut pos[..]) == fresh
+    assert snapshot(h,mut buf[..])+1 == size && drop_book(h)
+}
+
+test "fold view checks the full backup cap atomically, including when returning to a longer sibling token" {
+    let fields = "\"isTask\":false,\"completed\":false,\"text\":\"A\",\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null,\"mirrorOf\":null,\"locked\":false,\"collapsed\":true"
+    let p = "{\"id\":\"p\",\"parentId\":null,\"prevSiblingId\":null,$fields}"
+    let b = "{\"id\":\"b\",\"parentId\":\"p\",\"prevSiblingId\":null,$fields}"
+    let c = "{\"id\":\"c\",\"parentId\":\"b\",\"prevSiblingId\":null,$fields}"
+    let x = "{\"id\":\"x\",\"parentId\":null,\"prevSiblingId\":\"p\",$fields}"
+    let json = "[$p,$b,$c,$x]"
+    let bytes = Vec.filled<u8>(67108856,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let index = [0u32;16]
+    let pos = [0u32;4]
+    assert h != 0 && row_index(h,mut index[..]) == 4 && snapshot(h,mut bytes[..0]) == 67108864
+    let root = index[0]; let last = index[12]
+    assert move_rows(h,last,last,root,3) == last && snapshot(h,mut bytes[..0]) == 67108863
+    assert fold_view(h,0,false) == 0 && history(h) == 1 && snapshot(h,mut bytes[..0]) == 67108863
+    assert row_index(h,mut index[..]) == 4 && index[2] == 1 && index[6] == 1
+    assert fold_view(h,root,false) == 2 && snapshot(h,mut bytes[..0]) == 67108864
+    assert edit(h,0,9,[],mut pos[..]) == 0 && history(h) == 1 && snapshot(h,mut bytes[..0]) == 67108864
+    assert fold_view(h,root,true) == 2 && edit(h,0,9,[],mut pos[..]) == last
+    assert row_index(h,mut index[..]) == 4 && index[13] == 0 && snapshot(h,mut bytes[..0]) == 67108864
+    assert drop_book(h)
+}
+
+test "fold view ignores Trash and preserves inserted identities across paste and auto-open history" {
+    let json = "[{\"id\":\"p\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"A\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]"
+    let h = from_json(json)
+    let p = physical_key(h,"p")
+    let ids = "7506ab46-fb81-43ab-8378-d7287492eb8a86e96725-f130-4b8b-944b-b109e4c9aa30"
+    let pos = [0u32;4]
+    let text = std.utf16.utf8_to_utf16("- B\n  - C\n    - D")
+    let index = [0u32;16]
+    assert p != 0 && paste_markdown(h,p,0,text[..],ids,42,mut pos[..]) == p+2
+    assert fold_view(h,0,true) == 3
+    let buf = [0u8;2048]
+    let size = snapshot(h,mut buf[..]).to_u64()
+    assert edit(h,0,9,[],mut pos[..]) == p && snapshot(h,mut buf[..]).to_u64() == json.len()+7
+    assert edit(h,0,10,[],mut pos[..]) == p+2 && snapshot(h,mut buf[..]).to_u64() == size
+    let fresh = insert_blank(h,p,3,"abcdef01-2345-4567-89ab-cdef12345678",42)
+    assert fresh == p+3 && fold_view(h,0,true) == 2
+    assert edit(h,0,9,[],mut pos[..]) == p && snapshot(h,mut buf[..]).to_u64() == size
+    assert edit(h,0,10,[],mut pos[..]) == fresh && row_index(h,mut index[..]) == 4 && index[2] == 1
+    assert account_delete(h,p+1,p,true,mut pos[..]) == fresh && trash_count(h) == 2
+    assert fold_view(h,p+1,false) == 0 && fold_view(h,0,false) == 2
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    assert copy != 0 && restore_branch(copy,p+1,false,true) == p+1
+    assert row_index(copy,mut index[..]) == 4 && index[2] == 0 && index[6] == 1 && drop_book(copy)
+    assert edit(h,0,9,[],mut pos[..]) == p+1 && edit(h,0,9,[],mut pos[..]) == p
+    assert snapshot(h,mut buf[..]).to_u64() == size+1 && drop_book(h)
+}

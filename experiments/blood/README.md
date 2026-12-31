@@ -1,0 +1,69 @@
+# Dotflowy in Blood
+
+This experiment runs the same outline editor in a browser and an iPhone simulator. Use synthetic notes only. Neither host signs in to Dotflowy. The sync tests create disposable accounts in a local Worker. Opening an external link or loading a media player contacts its provider.
+
+Run the commands below from the repository root. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang 16 or later, Bun 1.5.0 and Node 22.12 or later. The first build fetches pinned packages.
+
+## Run the browser editor
+
+```sh
+bun install --frozen-lockfile
+node experiments/blood/build.mjs
+python3 -m http.server 4666 --bind 127.0.0.1 --directory experiments/blood/web
+```
+
+Open [the pilot](http://127.0.0.1:4666/?pilot) for a fresh outline or [Expedition](http://127.0.0.1:4666/?pilot&local&expedition) for a saved example. The bare root opens a single text field. In Expedition, edit Field notes through its mirror, move a child, undo the move and reload. The source and mirror should agree. Try **More → Recovery Center** to inspect older local copies.
+
+`local` enables IndexedDB saves. Preferences can persist without it. Switching copies clears Undo. A `.dfo` backup includes Trash but omits file bytes. Use `.dfpack` to include available attachments. Keep the original files. Spoilers and Scribble change what you see, not who can read the underlying text.
+
+## Run the native editor
+
+On an Apple silicon Mac with Xcode, build the browser dependencies first. The simulator build uses the same sound definitions. Boot one disposable iPhone simulator before installing. Installing replaces any app with this experiment's bundle ID on that simulator.
+
+```sh
+bash experiments/blood/ios/build.sh
+xcrun simctl install booted experiments/blood/dist/Note.app
+xcrun simctl launch --terminate-running-process booted dev.dotflowy.bloodnote -Pilot YES -Local YES -Scale 5 -Messy NO
+```
+
+Use **More → Import & export → Open backup** to open `web/Expedition.dfo` from Files. For a large multilingual sample, launch with `-Scale 10000 -Messy YES`. These samples use separate SQLite stores. A local copy can survive a relaunch, but a simulator reset can erase it. This build doesn't target physical devices.
+
+## Check the shared rules and hosts
+
+`model/` parses text and defines rows. `desktop/` owns the editing operations, identity, history and validation for both hosts. The browser loads that package as WebAssembly. The simulator build adds `ios/surface.blood` and Blood UI to a temporary copy, then links the same editing operations into UIKit. UIKit owns the text view, keyboard, menus and accessibility. The browser uses the DOM. Rebuild both after changing a shared rule.
+
+```sh
+(
+  cd experiments/blood
+  if [ "$(uname)" = Darwin ]; then export SDKROOT=$(xcrun --sdk macosx --show-sdk-path); fi
+  blood --frozen check desktop/ model/
+  blood --frozen lint desktop/ model/
+  blood --frozen test desktop/ model/ --guard --all-reaching
+)
+bunx playwright install chromium webkit
+node experiments/blood/tests/slash.cjs
+node experiments/blood/tests/daily.cjs
+node experiments/blood/tests/actions.cjs --range
+```
+
+The browser suites use local files in isolated profiles. They don't need the static server. They exercise keyboard editing, mirror protection, Daily routing, failed saves and selection across nested rows. For a different selection case, replace `--range` with `--trash`, `--groups`, `--locks` or `--steps`.
+
+## Reproduce an interrupted sync
+
+The lab runs the repository's Worker fixture in Miniflare. It binds to loopback and rejects external Worker requests. Keep it private. The lab covers selected edits, moves, mirrors, Quick add and completion. Imported outlines never become linked accounts. A group of operations can commit a prefix before a failure.
+
+```sh
+bun scripts/heavy-lane.ts sh experiments/blood/sync/run.sh
+lab="$PWD/experiments/blood/tests"
+bun scripts/heavy-lane.ts env TMPDIR="$lab" bun "$lab/check.ts" --peer-deletion chromium webkit
+```
+
+The test drops the first successful edit reply, keeps a newer local draft, and deletes the original through a second session. After a restart, retry sends only the earlier edit. **Keep deleted** leaves the shared copy at revision 4 and the draft in the previous local copy. Replace `--peer-deletion` with `--peer-removal` to test a removed mirror instead. Add `--capture` for screenshots under `tests/screens/`.
+
+For the simulator, start `bun experiments/blood/sync/fault.mjs --peer-deletion --lose-choice` in a separate terminal. Launch the pilot with `-SyncLab YES` and open the shared test outline. Replace Check the weather with `Published wording`, sync once and dismiss the interrupted reply. Change it to `Private wording ||north gate||`, relaunch and retry. Copy the earlier edit before choosing **Keep deleted**. The lab drops that reply too. Relaunch, choose **Check again**, then compare the copies. Stop the lab with Ctrl+C. The next run creates a different account.
+
+## Sources and licenses
+
+The browser build bundles the repository's raster validator, Effect predicates and Cuelume. It copies the existing Scribble and Redacted Script fonts and uses the same source icons as the native host. The browser and simulator share the Geist and Geist Mono fonts and map illustration. The missing Map.pdf is intentional sample data.
+
+See [Blood](LICENSE-blood), [grab-bcv](LICENSE-grab-bcv) for the Bible reference table, [Cuelume](ios/Cuelume-LICENSE) for timer cues, [Geist](web/Geist-LICENSE), [Geist Mono](web/GeistMono-LICENSE), [Redacted Script](web/Redacted-LICENSE) and the repository's [third-party notices](../../THIRD_PARTY_NOTICES.md).

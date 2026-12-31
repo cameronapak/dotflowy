@@ -1,0 +1,554 @@
+namespace desk
+
+// A complete NodeSchema array, not a sync frame.
+// Keep transport order and original bytes (including unknown fields and number
+// spellings). Replace only edited content, view and relationship tokens.
+priv const WIRE_BYTES: u64 = 67108864
+priv const WIRE_ROWS: u64 = 200000
+
+@derive(Copy, Eq)
+priv enum WireKind { Unset, Paragraph, Embed, Numbered }
+
+@derive(Copy, Eq)
+priv struct WireMarker { kind: WireKind = .Unset, task: bool = false }
+
+// Keep the distinction between an untouched imported number (possibly zero,
+// fractional or exponential) and a host-supplied integer millisecond stamp.
+@derive(Copy)
+priv struct WireBookmark { stamp: Option<f64> = .None, original: bool = true }
+
+// Null must not become a real index when the transport array grows.
+priv const WIRE_NULL: u64 = WIRE_ROWS
+
+// Both indices refer to input rows, with WIRE_NULL standing for JSON null.
+// Restoring the original relationship also restores its original escaping.
+priv struct WireRef {
+    start: u64 = 0
+    end: u64 = 0
+    original: u64 = 0
+    current: u64 = 0
+}
+
+priv struct WireNode {
+    id: str = ""
+    parent_id: Option<str> = .None
+    prev_sibling_id: Option<str> = .None
+    parent: WireRef = WireRef {}
+    prev: WireRef = WireRef {}
+    text: str = ""
+    marker: WireMarker = WireMarker {}
+    original_marker: WireMarker = WireMarker {}
+    completed: bool = false
+    collapsed: bool = false
+    bookmark: WireBookmark = WireBookmark {}
+    locked: bool = false
+    original_locked: bool = false
+    mirror_of: Option<str> = .None
+    created_at: f64 = 0.0
+    updated_at: f64 = 0.0
+    origin: Option<str> = .None
+
+    object_start: u64 = 0
+    object_end: u64 = 0
+    start: u64 = 0
+    end: u64 = 0
+    task_at: u64 = 0
+    kind_at: u64 = 0
+    kind_end: u64 = 0
+    completed_at: u64 = 0
+    collapsed_at: u64 = 0
+    bookmark_at: u64 = 0
+    bookmark_end: u64 = 0
+    locked_at: u64 = 0
+    mirror_at: u64 = 0
+    mirror_end: u64 = 0
+    // position is the immutable transport offset used by keys and links.
+    position: u64 = 0
+    // live indexes either the editor or the local recovery forest, never both.
+    trashed: bool = false
+    gap: Option<TrashGap> = .None
+    live: u64 = 0
+    source: u64 = 0
+    edited: bool = false
+    // Input index + 1 of a real protecting lock, including via a mirror.
+    lock_owner: u64 = 0
+    lock_bridge: u64 = 0
+    lock_reserved: bool = false
+    occurrences: u32 = 0
+    shared_path: bool = false
+}
+
+priv struct WireOutline {
+    // Both kinds of notebook own this preference, even before the first day.
+    sunday: bool = false
+    original: Vec<u8> = []
+    close: u64 = 0
+    size: u64 = 0
+    rows: Vec<WireNode> = []
+    by_id: Map<str,u64> = Map.new<str,u64>()
+    // Local only. Slots are stable physical records, never live preorder.
+    // The reverse key is cached in outline.Row.daily, not in NodeSchema.
+    daily: Map<u32,u64> = Map.new<u32,u64>()
+    trash: Vec<outline.Row> = []
+    gap_bytes: u64 = 0
+    home_tail: u64 = WIRE_NULL
+    // Unknown fields stay byte-for-byte in original. Retain bounded spans
+    // so a destructive action can check for unmodelled identity references.
+    opaque: Vec<[u64;2]> = []
+    // Original preorder -> input row. Also decodes legacy DFO v4 overlays.
+    preorder: Vec<u64> = []
+    // Live preorder -> canonical live position and physical subtree end.
+    sources: Vec<u64> = []
+    stops: Vec<u64> = []
+}
+
+priv fn wire_nullable(mut p: std.json.Pull) -> Option<str> fails { std.json.Bad } {
+    if p.peek_kind()? is .Null { p.read_null()?; return .None }
+    .Some(p.read_str()?)
+}
+
+// Match decoded names so escaped spellings cannot bypass duplicate checks.
+// All 14 fields must be present, including nullable ones. Historical kind +
+// isTask combinations are readable; never synthesize or normalize either.
+priv fn wire_decode(bytes: [u8], mut doc: WireOutline) -> bool fails { std.json.Bad } {
+    let p = std.json.Pull.with_surrogates(bytes,.Reject)
+    p.enter_array()?
+    while p.next_elem_kind()? is .Some(_) {
+        if doc.rows.len() >= WIRE_ROWS { return false }
+        let row = WireNode { object_start:p.offset() }
+        p.enter_object()?
+        let seen = 0u32
+        loop {
+            let .Some(raw) = p.next_field_key()? else { break }
+            let field: u32 = match std.json.key_str(raw)? {
+                "id" => { row.id = p.read_str()?; 1 }
+                "parentId" => {
+                    row.parent.start = p.offset()
+                    row.parent_id = wire_nullable(mut p)?
+                    row.parent.end = p.offset()
+                    2
+                }
+                "prevSiblingId" => {
+                    row.prev.start = p.offset()
+                    row.prev_sibling_id = wire_nullable(mut p)?
+                    row.prev.end = p.offset()
+                    4
+                }
+                "text" => {
+                    row.start = p.offset()
+                    row.text = p.read_str()?
+                    row.end = p.offset()
+                    8
+                }
+                "isTask" => { row.task_at = p.offset(); row.marker.task = p.read_bool()?; 16 }
+                "completed" => { row.completed_at = p.offset(); row.completed = p.read_bool()?; 32 }
+                "collapsed" => { row.collapsed_at = p.offset(); row.collapsed = p.read_bool()?; 64 }
+                "bookmarkedAt" => {
+                    row.bookmark_at = p.offset()
+                    if p.peek_kind()? is .Null { p.read_null()? }
+                    else { row.bookmark.stamp = .Some(p.read_f64()?) }
+                    row.bookmark_end = p.offset()
+                    128
+                }
+                "locked" => { row.locked_at = p.offset(); row.locked = p.read_bool()?; 256 }
+                "mirrorOf" => {
+                    row.mirror_at = p.offset()
+                    row.mirror_of = wire_nullable(mut p)?
+                    row.mirror_end = p.offset()
+                    512
+                }
+                "createdAt" => { row.created_at = p.read_f64()?; 1024 }
+                "updatedAt" => { row.updated_at = p.read_f64()?; 2048 }
+                "origin" => { row.origin = wire_nullable(mut p)?; 4096 }
+                "kind" => {
+                    row.kind_at = p.offset()
+                    if p.peek_kind()? is .Null { p.read_null()? }
+                    else {
+                        row.marker.kind = match p.read_str()? {
+                            "paragraph" => .Paragraph
+                            "embed" => .Embed
+                            "numbered" => .Numbered
+                            _ => return false
+                        }
+                    }
+                    row.kind_end = p.offset()
+                    8192
+                }
+                _ => {
+                    let start = p.offset()
+                    p.skip_value()?
+                    if doc.opaque.len() <= WIRE_ROWS { doc.opaque.push([start,p.offset()]) }
+                    0
+                }
+            }
+            if (seen & field) != 0 { return false }
+            seen |= field
+        }
+        if seen != 16383 || doc.by_id.contains(row.id) { return false }
+        row.object_end = p.offset()
+        row.original_marker = row.marker
+        row.original_locked = row.locked
+        doc.by_id.insert(row.id.clone(),doc.rows.len())
+        doc.rows.push(move row)
+    }
+    doc.close = p.offset()-1
+    p.at_end()
+}
+
+// Like sibling-chain.ts, order by predecessor, never by arrival, timestamps
+// or lexical id. Unlike the app's recovery reader, reject ambiguous chains.
+// n is a private index sentinel; no string id doubles as null or Home.
+priv fn wire_index(mut doc: WireOutline) -> bool {
+    let n = doc.rows.len()
+    // DFO v5 has two independent, closed forests in one transport array.
+    // JSON readers cannot opt into the second head via an unknown field.
+    let head = Vec.filled<u64>(n+2,n)
+    let next = Vec.filled<u64>(n,n)
+    for i in 0..n {
+        let parent = n
+        let trash = doc.rows[i].trashed
+        if doc.rows[i].parent_id is .Some(id) {
+            parent = doc.by_id.get(id) ?? n
+            if parent == n || doc.rows[parent].mirror_of is .Some(_) || doc.rows[parent].trashed != trash { return false }
+        }
+        let prev = n
+        if doc.rows[i].prev_sibling_id is .Some(id) {
+            prev = doc.by_id.get(id) ?? n
+            if prev == n || next[prev] != n || doc.rows[prev].trashed != trash || doc.rows[prev].parent_id != doc.rows[i].parent_id { return false }
+            next[prev] = i
+        } else {
+            let owner = if parent == n && trash { n+1 } else { parent }
+            if head[owner] != n { return false }
+            head[owner] = i
+        }
+        let canonical = i
+        if doc.rows[i].mirror_of is .Some(id) {
+            canonical = doc.by_id.get(id) ?? n
+            if canonical == n || doc.rows[canonical].trashed || doc.rows[canonical].mirror_of is .Some(_) { return false }
+            // Only a detached leaf can cross forests. It contributes neither
+            // an edge nor a lock; account_open also requires a v7 restore gap.
+            if trash && (parent != n || doc.rows[i].locked) { return false }
+        }
+        doc.rows[i].parent.original = if parent == n { WIRE_NULL } else { parent }
+        doc.rows[i].parent.current = doc.rows[i].parent.original
+        doc.rows[i].prev.original = if prev == n { WIRE_NULL } else { prev }
+        doc.rows[i].prev.current = doc.rows[i].prev.original
+        doc.rows[i].source = canonical
+        if !trash || canonical == i { doc.rows[canonical].occurrences += 1 }
+    }
+
+    // Every row owns exactly one incoming head/next slot. A parent cycle
+    // or detached sibling cycle therefore leaves rows unreachable from Home.
+    let stack: Vec<u64> = []
+    if head[n+1] != n { stack.push(head[n+1]) }
+    if head[n] != n { stack.push(head[n]) }
+    while stack.len() > 0 {
+        let i = stack.pop() ?? n
+        if i == n || doc.preorder.len() == n { return false }
+        doc.rows[i].position = i
+        doc.rows[i].live = doc.preorder.len()
+        doc.preorder.push(i)
+        if next[i] != n { stack.push(next[i]) }
+        if head[i] != n { stack.push(head[i]) }
+    }
+    doc.preorder.len() == n && wire_locks(mut doc)
+}
+
+@derive(Copy)
+priv struct WireLock { direct: bool = false, owner: u64 = 0, bridge: u64 = 0 }
+
+priv fn wire_locks(mut doc: WireOutline) -> bool {
+    let .Some(locks) = wire_lock_state(doc,[],false) else { return false }
+    install_locks(mut doc,locks[..])
+    true
+}
+
+priv fn install_locks(mut doc: WireOutline, locks: [WireLock]) {
+    for i in 0..locks.len() {
+        doc.rows[i].locked = locks[i].direct
+        doc.rows[i].lock_owner = locks[i].owner
+        doc.rows[i].lock_bridge = locks[i].bridge
+    }
+}
+
+// Preview and history need the same propagation without changing live state.
+// Use current relationships, not the imported preorder: moves, additions
+// and Trash can all precede a lock change. Detached mirrors have no parent
+// edge and cannot carry a direct lock. Keep the two forests independent.
+priv fn wire_lock_state(doc: WireOutline, targets: [u64], locked: bool) -> Option<Vec<WireLock>> {
+    let n = doc.rows.len()
+    let head = Vec.filled<u64>(n,n)
+    let next = Vec.filled<u64>(n,n)
+    let incoming = Vec.filled<u64>(n,0)
+    let locks = Vec.filled<WireLock>(n,WireLock {})
+    for i in 0..n { locks[i].direct = doc.rows[i].locked }
+    for i in targets { locks[i].direct = locked }
+    for i in 0..n {
+        let canonical = doc.rows[i].source
+        let parent = doc.rows[i].parent.current
+        if parent != WIRE_NULL {
+            let prev = doc.rows[i].prev.current
+            if prev == WIRE_NULL { head[parent] = i } else { next[prev] = i }
+            incoming[canonical] += 1
+        }
+        // Prefer another covering lock over the source's own flag. Then
+        // owner == source+1 means ignoring that flag leaves it unlocked.
+        if locks[i].direct && (locks[canonical].owner == 0 || locks[canonical].owner == canonical+1) {
+            locks[canonical].owner = i+1
+            locks[canonical].bridge = if i == canonical { 0 } else { i+1 }
+        }
+    }
+
+    // tree.ts computeLockedContentIds: a child mirror is an edge to the
+    // source, including its descendants. Topological order both propagates
+    // every inherited lock and detects indirect mirror cycles without ever
+    // expanding the potentially exponential rendered tree.
+    let stack: Vec<u64> = []
+    for i in 0..n { if incoming[i] == 0 { stack.push(i) } }
+    let visited = 0u64
+    while stack.len() > 0 {
+        let i = stack.pop() ?? n
+        if i == n { return .None }
+        visited += 1
+        let child = head[i]
+        while child != n {
+            let target = doc.rows[child].source
+            let owner = locks[target].owner
+            if (owner == 0 || owner == target+1) && locks[i].owner != 0 {
+                locks[target].owner = locks[i].owner
+                // Keep the first mirror under the lock, even across other mirrors.
+                let bridge = locks[i].bridge
+                locks[target].bridge = if bridge == 0 && target != child { child+1 } else { bridge }
+            }
+            incoming[target] -= 1
+            if incoming[target] == 0 { stack.push(target) }
+            child = next[child]
+        }
+    }
+    if visited != n { return .None }
+    .Some(move locks)
+}
+
+priv fn wire_read(bytes: [u8], mut doc: WireOutline, slots: [u8] = []) -> bool {
+    if bytes.len() > WIRE_BYTES { return false }
+    let decoded = wire_decode(bytes,mut doc) catch { std.json.Bad { .. } => return false }
+    if !decoded { return false }
+    for i in 0..slots.len()/4 {
+        let slot = std.bytes.load_u32_le(slots,i*4).to_u64()
+        if slot >= doc.rows.len() || doc.rows[slot].trashed { return false }
+        doc.rows[slot].trashed = true
+    }
+    if !wire_index(mut doc) { return false }
+    doc.original = bytes.to_vec()
+    doc.size = bytes.len()
+    true
+}
+
+@export("blood_ios_wire_open")
+pub fn wire_open(bytes: [u8]) -> u64 {
+    let doc = WireOutline {}
+    if !wire_read(bytes,mut doc) { return 0 }
+    std.hot.box_new(move doc)
+}
+
+// Return physical preorder as zero-based offsets into the input array.
+@export("blood_ios_wire_order")
+pub fn wire_order(h: u64, mut out: [u32]) -> u32 {
+    let .Some(doc) = std.hot.try_box_take<WireOutline>(h) else { return 0 }
+    let n = doc.preorder.len()
+    if n <= out.len() { for i in 0..n { out[i] = doc.preorder[i].to_u32() } }
+    std.hot.box_put(h,move doc)
+    n.to_u32()
+}
+
+// Raw UTF-8 id and replacement, not JSON strings. Never redirect a mirror
+// write, update its fallback text or invent a server timestamp.
+@export("blood_ios_wire_edit")
+pub fn wire_edit(h: u64, key: [u8], replacement: [u8]) -> bool {
+    if key.len() > WIRE_BYTES || replacement.len() > WIRE_BYTES { return false }
+    let id = std.text.from_utf8_slice(key) catch { std.Malformed { .. } => return false }
+    let text = std.text.from_utf8_slice(replacement) catch { std.Malformed { .. } => return false }
+    let .Some(doc) = std.hot.try_box_take<WireOutline>(h) else { return false }
+    defer std.hot.box_put(h,move doc)
+    let i = doc.by_id.get(id) ?? doc.rows.len()
+    if i == doc.rows.len() || doc.rows[i].lock_owner != 0 || doc.rows[i].mirror_of is .Some(_) { return false }
+    if doc.rows[i].text == text { return true }
+    let old = if doc.rows[i].edited { std.json.str_encoded_len(doc.rows[i].text) }
+              else { doc.rows[i].end - doc.rows[i].start }
+    let size = doc.size - old + std.json.str_encoded_len(text)
+    if size > WIRE_BYTES { return false }
+    doc.size = size
+    doc.rows[i].text = move text
+    doc.rows[i].edited = true
+    true
+}
+
+@export("blood_ios_wire_export")
+pub fn wire_export(h: u64, mut out: [u8]) -> u32 {
+    let .Some(doc) = std.hot.try_box_take<WireOutline>(h) else { return 0 }
+    defer std.hot.box_put(h,move doc)
+    wire_write(doc,mut out)
+}
+
+priv fn wire_ref_size(doc: WireOutline, token: WireRef, index: u64) -> u64 {
+    if token.start != 0 && index == token.original { return token.end-token.start }
+    if index == WIRE_NULL { return 4 }
+    std.json.str_encoded_len(doc.rows[index].id)
+}
+
+priv fn wire_put_ref(doc: WireOutline, index: u64, mut out: [u8], mut at: u64) {
+    if index == WIRE_NULL { std.json.put(mut out,mut at,"null") }
+    else { std.json.put_str(mut out,mut at,doc.rows[index].id) }
+}
+
+priv fn wire_kind_token(kind: WireKind) -> str {
+    match kind {
+        .Unset => "null"
+        .Paragraph => "\"paragraph\""
+        .Numbered => "\"numbered\""
+        .Embed => "\"embed\""
+    }
+}
+
+priv fn wire_marker_size(row: WireNode, marker: WireMarker) -> u64 {
+    let kind = if row.kind_at != 0 && marker.kind == row.original_marker.kind { row.kind_end-row.kind_at }
+               else { wire_kind_token(marker.kind).len() }
+    kind + (if marker.task { 4u64 } else { 5u64 })
+}
+
+priv fn wire_bookmark_token(mark: WireBookmark) -> str {
+    if mark.stamp is .Some(stamp) { return "${stamp.to_u64()}" }
+    "null"
+}
+
+priv fn wire_bookmark_size(row: WireNode, mark: WireBookmark) -> u64 {
+    if mark.original && row.bookmark_at != 0 { return row.bookmark_end-row.bookmark_at }
+    wire_bookmark_token(mark).len()
+}
+
+// New rows have no original tokens until the next v4 restore. Use the same
+// writer with an empty buffer to price an insertion before touching history.
+priv fn wire_put_new(doc: WireOutline, node: WireNode, row: outline.Row, mut out: [u8], mut at: u64, comma: bool = true, standalone: bool = false) {
+    std.json.put(mut out,mut at,if comma { ",{\"id\":" } else { "{\"id\":" })
+    std.json.put_str(mut out,mut at,node.id)
+    std.json.put(mut out,mut at,",\"parentId\":")
+    wire_put_ref(doc,node.parent.current,mut out,mut at)
+    std.json.put(mut out,mut at,",\"prevSiblingId\":")
+    wire_put_ref(doc,node.prev.current,mut out,mut at)
+    std.json.put(mut out,mut at,",\"text\":")
+    // A mirror projects live completion but stores the createNode defaults
+    // and the source's text at creation, even after that source is edited.
+    if node.mirror_of is .Some(_) { std.json.put_str(mut out,mut at,node.text) }
+    else { std.json.put_str(mut out,mut at,row.text) }
+    std.json.put(mut out,mut at,",\"isTask\":")
+    std.Json.to_json(node.marker.task,mut out,mut at)
+    std.json.put(mut out,mut at,",\"completed\":")
+    std.Json.to_json(row.done && node.mirror_of is .None,mut out,mut at)
+    std.json.put(mut out,mut at,",\"collapsed\":")
+    std.Json.to_json(row.folded,mut out,mut at)
+    std.json.put(mut out,mut at,",\"bookmarkedAt\":")
+    std.json.put(mut out,mut at,wire_bookmark_token(node.bookmark))
+    std.json.put(mut out,mut at,",\"locked\":")
+    std.Json.to_json(node.locked,mut out,mut at)
+    std.json.put(mut out,mut at,",\"mirrorOf\":")
+    if standalone { std.json.put(mut out,mut at,"null") }
+    else if node.mirror_of is .Some(id) { std.json.put_str(mut out,mut at,id) }
+    else { std.json.put(mut out,mut at,"null") }
+    std.json.put(mut out,mut at,",\"createdAt\":")
+    std.Json.to_json(node.created_at.to_u64(),mut out,mut at)
+    std.json.put(mut out,mut at,",\"updatedAt\":")
+    std.Json.to_json(node.updated_at.to_u64(),mut out,mut at)
+    std.json.put(mut out,mut at,",\"origin\":null,\"kind\":")
+    std.json.put(mut out,mut at,wire_kind_token(node.marker.kind))
+    std.json.put(mut out,mut at,"}")
+}
+
+priv fn wire_copy(bytes: [u8], mut out: [u8], mut at: u64) {
+    if !out.is_empty() { for i in 0..bytes.len() { out[at+i] = bytes[i] } }
+    at += bytes.len()
+}
+
+// Walk changed tokens in input order, including escaped names and kinds.
+// A standalone export includes one forest only; a checkpoint retains every
+// byte and slot. Size the projection before writing even its first byte.
+priv fn wire_write(doc: WireOutline, mut out: [u8], live: [outline.Row] = [], forest: Option<bool> = .None, measure: bool = false) -> u32 {
+    let size = doc.size
+    if forest is .Some(_) && !out.is_empty() { size = wire_write(doc,mut out[..0],live,forest).to_u64() }
+    if size <= out.len() || (out.is_empty() && (measure || forest is .Some(_))) {
+        let at = 0u64
+        let from = 0u64
+        if forest is .Some(_) { std.json.put(mut out,mut at,"[") }
+        for row in doc.rows[..doc.preorder.len()] {
+            if forest is .Some(trash) {
+                if row.trashed != trash { continue }
+                if at > 1 { std.json.put(mut out,mut at,",") }
+                from = row.object_start
+            }
+            let offsets = [0u64;10]
+            // A separate Trash copy cannot reference a live source. Export
+            // its private fallback as a plain row; only DFO retains the edge.
+            if forest is .Some(true) && row.mirror_of is .Some(_) { offsets[8] = row.mirror_at }
+            if row.edited { offsets[0] = row.start }
+            if !live.is_empty() {
+                let current = if row.trashed { doc.trash[row.live] } else { live[row.live] }
+                // A later lock must not discard edits made while writable.
+                if row.mirror_of is .None {
+                    if current.text != row.text { offsets[0] = row.start }
+                    if current.done != row.completed { offsets[1] = row.completed_at }
+                    if row.marker.task != row.original_marker.task { offsets[5] = row.task_at }
+                    if row.marker.kind != row.original_marker.kind { offsets[6] = row.kind_at }
+                }
+                if current.folded != row.collapsed { offsets[2] = row.collapsed_at }
+                if row.parent.current != row.parent.original { offsets[3] = row.parent.start }
+                if row.prev.current != row.prev.original { offsets[4] = row.prev.start }
+                if !row.bookmark.original { offsets[7] = row.bookmark_at }
+                if row.locked != row.original_locked { offsets[9] = row.locked_at }
+            }
+            if offsets == [0u64;10] && forest is .None { continue }
+            std.slice.sort_unstable(mut offsets[..])
+            for start in offsets {
+                if start == 0 { continue }
+                wire_copy(doc.original[from..start],mut out,mut at)
+                if start == row.start {
+                    if live.is_empty() { std.json.put_str(mut out,mut at,row.text) }
+                    else if row.trashed { std.json.put_str(mut out,mut at,doc.trash[row.live].text) }
+                    else { std.json.put_str(mut out,mut at,live[row.live].text) }
+                    from = row.end
+                } else if start == row.parent.start || start == row.prev.start {
+                    let token = if start == row.parent.start { row.parent } else { row.prev }
+                    wire_put_ref(doc,token.current,mut out,mut at)
+                    from = token.end
+                } else if start == row.kind_at {
+                    std.json.put(mut out,mut at,wire_kind_token(row.marker.kind))
+                    from = row.kind_end
+                } else if start == row.bookmark_at {
+                    std.json.put(mut out,mut at,wire_bookmark_token(row.bookmark))
+                    from = row.bookmark_end
+                } else if start == row.mirror_at {
+                    std.json.put(mut out,mut at,"null")
+                    from = row.mirror_end
+                } else {
+                    let old = if start == row.completed_at { row.completed } else if start == row.task_at { row.original_marker.task }
+                              else if start == row.locked_at { row.original_locked } else { row.collapsed }
+                    std.json.put(mut out,mut at,if old { "false" } else { "true" })
+                    from = start + (if old { 4u64 } else { 5u64 })
+                }
+            }
+            if forest is .Some(_) { wire_copy(doc.original[from..row.object_end],mut out,mut at) }
+        }
+        if forest is .None { wire_copy(doc.original[from..doc.close],mut out,mut at) }
+        for row in doc.rows[doc.preorder.len()..] {
+            if forest is .Some(trash) { if row.trashed != trash { continue } }
+            let comma = at > 1
+            if row.trashed { wire_put_new(doc,row,doc.trash[row.live],mut out,mut at,comma,forest is .Some(true)) }
+            else { wire_put_new(doc,row,live[row.live],mut out,mut at,comma) }
+        }
+        if forest is .None { wire_copy(doc.original[doc.close..],mut out,mut at) }
+        else { std.json.put(mut out,mut at,"]") }
+        return at.to_u32()
+    }
+    size.to_u32()
+}
+
+@export("blood_ios_wire_drop")
+pub fn wire_drop(h: u64) -> bool { std.hot.try_box_drop<WireOutline>(h) }

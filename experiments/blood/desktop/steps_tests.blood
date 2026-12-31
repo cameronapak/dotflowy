@@ -1,0 +1,72 @@
+namespace desk
+
+test "one visible step skips completed sources and mirrors, carries locked subtrees and reopens the shifted destination" {
+    let fields = "\"text\":\"test\",\"isTask\":false,\"bookmarkedAt\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0,\"extra\":[1e0]"
+    let plain = "\"completed\":false,\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields"
+    let p = "{\"id\":\"P\",\"parentId\":null,\"prevSiblingId\":null,$plain}"
+    let a = "{\"id\":\"A\",\"parentId\":\"\\u0050\",\"prevSiblingId\":null,\"completed\":false,\"collapsed\":false,\"locked\":true,\"mirrorOf\":null,$fields}"
+    let x = "{\"id\":\"X\",\"parentId\":\"A\",\"prevSiblingId\":null,$plain}"
+    let gap = "{\"id\":\"H\",\"parentId\":\"P\",\"prevSiblingId\":\"A\",\"completed\":true,\"collapsed\":false,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let m = "{\"id\":\"M\",\"parentId\":\"P\",\"prevSiblingId\":\"H\",\"completed\":false,\"collapsed\":false,\"locked\":false,\"mirrorOf\":\"H\",$fields}"
+    let b = "{\"id\":\"B\",\"parentId\":\"P\",\"prevSiblingId\":\"M\",$plain}"
+    let q = "{\"id\":\"Q\",\"parentId\":null,\"prevSiblingId\":\"P\",\"completed\":false,\"collapsed\":true,\"locked\":false,\"mirrorOf\":null,$fields}"
+    let y = "{\"id\":\"Y\",\"parentId\":\"Q\",\"prevSiblingId\":null,$plain}"
+    let json = "[$b,$q,$gap,$p,$x,$m,$y,$a]"
+    let h = from_json(json); let rows = [0u32;32]; let pos = [0u32;4]; let bytes = [0u8;4096]
+    assert h != 0 && row_index(h,mut rows[..]) == 8
+    let zoom = rows[0]; let first = rows[4]; let child = rows[8]; let hidden = rows[12]; let alias = rows[16]
+    let last = rows[20]; let target = rows[24]; let tail = rows[28]
+    let keys = [last,child,first]
+    assert group_steps(h,keys[..],0,0) == 0 && group_steps(h,keys[..],1,zoom) == 0 && group_steps(h,keys[..],1,0) == 2
+    assert step_parent(h,keys[..],2,1,0) == target && step_parent(h,keys[..],2,1,zoom) == 0
+    assert step_parent(h,[first],2,1,0) == 0 && history(h) == 0
+    assert group_steps(h,[tail],1,0) == 0 && group_steps(h,[last],1,zoom) == 1
+    assert step_group(h,[last],1,1,zoom) == last && row_index(h,mut rows[..]) == 8
+    assert rows[4..24] == [last,1,0,2,first,1,0,4,child,2,0,4,hidden,1,0,5,alias,1,0,6][..]
+    assert edit(h,0,9,[],mut pos[..]) == last && step_group(h,[first],2,1,zoom) == first
+    assert row_index(h,mut rows[..]) == 8 && rows[4..24] == [hidden,1,0,2,alias,1,0,3,last,1,0,4,first,1,0,6,child,2,0,6][..]
+    assert edit(h,0,9,[],mut pos[..]) == first && step_group(h,keys[..],2,1,0) == first
+    assert row_index(h,mut rows[..]) == 8 && rows[..] == [zoom,0,0,3,hidden,1,0,2,alias,1,0,3,target,0,0,8,first,1,0,6,child,2,0,6,last,1,0,7,tail,1,0,8][..]
+    assert group_steps(h,keys[..],1,0) == 3 && group_steps(h,keys[..],1,target) == 2
+    assert edit(h,0,9,[],mut pos[..]) == first && history(h) == 2 && redoes_move(h)
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert step_group(h,keys[..],2,1,zoom) == 0 && edit(h,0,10,[],mut pos[..]) == first && history(h) == 1
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n > 0 && n <= bytes.len() && drop_book(h)
+    let copy = restore(bytes[..n]); let check = [0u32;32]
+    assert copy != 0 && row_index(copy,mut check[..]) == 8 && rows == check
+    assert lock_owner(copy,child) == first && mirror_source(copy,alias) == hidden
+    assert step_group(copy,keys[..],1,1,0) == first && row_index(copy,mut rows[..]) == 8
+    assert rows[..] == [zoom,0,0,6,hidden,1,0,2,alias,1,0,3,first,1,0,5,child,2,0,5,last,1,0,6,target,0,0,8,tail,1,0,8][..]
+    // With completed rows visible, the alias itself may cross. Its source stays in P.
+    assert step_group(copy,[last,first,alias],2,0,0) == alias && row_index(copy,mut check[..]) == 8
+    assert check[3] == 2 && check[4] == hidden && check[8] == target && check[12] == alias && mirror_source(copy,alias) == hidden
+    assert edit(copy,0,9,[],mut pos[..]) == alias && row_index(copy,mut check[..]) == 8 && rows == check && drop_book(copy)
+}
+
+test "steps reject bad runs, hidden, mirror and locked parents, calendar scaffolds and projected cycles without history" {
+    let h = from_json(today_fixture()); let pos = [0u32;4]
+    let a = physical_key(h,"a"); let b = physical_key(h,"b"); let c = physical_key(h,"c"); let m = physical_key(h,"m")
+    assert arrange_reason(h,[c],1,0,0) == 8 && arrange_reason(h,[c],2,0,0) == 0 && step_parent(h,[c],2,0,0) == b
+    assert arrange_reason(h,[c],2,0,a) == 9 && step_parent(h,[c],2,0,a) == 0
+    assert group_steps(h,[c],0,0) == 2 && group_steps(h,[c],0,a) == 0
+    for bad in [0u32,c,m,b,b+100] { assert step_group(h,[c,bad],2,0,0) == 0 }
+    assert step_group(h,[c],3,0,0) == 0 && step_group(h,[c],2,2,0) == 0 && history(h) == 0
+    assert edit(h,b,3,[],mut pos[..]) == b && group_steps(h,[c],1,0) == 0 && step_group(h,[c],2,1,0) == 0
+    assert arrange_reason(h,[c],2,1,0) == 12 && arrange_reason(h,[c],2,0,0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == b && set_locked(h,b,true) && group_steps(h,[c],0,0) == 0
+    assert arrange_reason(h,[c],2,0,0) == 10 && step_parent(h,[c],2,0,0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == b && step_group(h,[c],2,0,0) == c
+    // B's next sibling is a mirror of A; moving C into that instance is unsafe.
+    assert arrange_reason(h,[c],2,0,0) == 11 && arrange_reason(h,[c],1,0,0) == 0
+    assert group_steps(h,[c],0,0) == 1 && step_group(h,[c],2,0,0) == 0
+    assert place_group(h,[m],c,0,[],0) == m
+    // C now reaches A via M. The other possible parent is locked.
+    assert arrange_reason(h,[c],1,0,0) == 14 && arrange_reason(h,[c],2,0,0) == 10
+    assert group_steps(h,[c],0,0) == 0 && step_group(h,[c],1,0,0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == m && edit(h,0,9,[],mut pos[..]) == c && history(h) == 2
+    let ids = today_ids()
+    assert account_day(h,20240229,1,[68],ids,44) != 0
+    let week = physical_key(h,ids[108..144])
+    assert group_steps(h,[week],0,0) == 0 && step_group(h,[week],2,0,0) == 0 && drop_book(h)
+}

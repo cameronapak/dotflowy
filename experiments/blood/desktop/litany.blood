@@ -1,0 +1,91 @@
+namespace desk
+
+@export("blood_ios_seed_litany")
+pub fn seed_litany(h: u64) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    let root = 0u32
+    if book.wire.size == 0 && book.tree.next == 9 && book.tree.rows.len() == 5 {
+        book.tree.rows.push(outline.Row { id:9, text:"::litany" })
+        book.tree.rows.push(outline.Row { id:10, depth:1, text:"For the night shift at Mercy" })
+        book.tree.rows.push(outline.Row { id:11, depth:1, text:"For neighbors" })
+        book.tree.rows.push(outline.Row { id:12, depth:1, text:"::slot{name=\"refrain\"}" })
+        book.tree.rows.push(outline.Row { id:13, depth:2, text:"Lord, hear our prayer." })
+        book.tree.next = 14
+        root = 9
+    }
+    std.hot.box_put(h,move book)
+    root
+}
+
+priv fn header(text: str, slot: bool) -> bool {
+    let t = std.utf16.utf8_to_utf16(text)
+    let hit = node.component(t[..],0,true,[])
+    if hit.end == 0 { return false }
+    let name = std.utf16.utf16_to_utf8_lossy(t[hit.name..hit.name_end])
+    if !slot { return name == "litany" && hit.key == 0 }
+    name == "slot" && std.utf16.utf16_to_utf8_lossy(t[hit.key..hit.key_end]) == "name" &&
+        std.utf16.utf16_to_utf8_lossy(t[hit.value..hit.value_end]) == "refrain"
+}
+
+// Only project branches we can represent without silently skipping children.
+priv fn binding(s: outline.State, active: u32) -> Vec<u32> {
+    let at = 0u64
+    while at < s.rows.len() && s.rows[at].id != active.to_u64() { at += 1 }
+    if at == s.rows.len() { return [] }
+    let root = at
+    let depth = s.rows[at].depth
+    while !header(s.rows[root].text,false) {
+        if depth == 0 || s.rows[at].depth-depth >= 2 { return [] }
+        while root > 0 && s.rows[root].depth >= depth { root -= 1 }
+        depth -= 1
+    }
+    let end = s.end(root)
+    if end < root+4 || s.rows[end-2].depth != depth+1 || s.rows[end-1].depth != depth+2 || !header(s.rows[end-2].text,true) { return [] }
+    let keys: Vec<u32> = [s.rows[root].id.to_u32(),s.rows[end-2].id.to_u32(),s.rows[end-1].id.to_u32()]
+    for i in root+1..end-2 {
+        if s.rows[i].depth != depth+1 || s.rows[i].text.starts_with("::") { return [] }
+        keys.push(s.rows[i].id.to_u32())
+    }
+    move keys
+}
+
+@export("blood_ios_litany")
+pub fn litany(h: u64, active: u32, mut out: [u32]) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    let keys = binding(book.tree,active)
+    std.hot.box_put(h,move book)
+    if keys.len() <= out.len() { for i in 0..keys.len() { out[i] = keys[i] } }
+    keys.len().to_u32()
+}
+
+@export("blood_ios_respond")
+pub fn respond(h: u64, keys: [u32], previous: [u16], value: [u16]) -> u32 {
+    if keys.len() < 4 || value.len() == 0 || value.len() > 16384 || previous == value { return 0 }
+    let book = std.hot.box_take<Notebook>(h)
+    let valid = binding(book.tree,keys[0])[..] == keys
+    if valid {
+        for row in book.tree.rows {
+            if row.id == keys[2].to_u64() { valid = std.utf16.utf8_to_utf16(row.text)[..] == previous; break }
+        }
+    }
+    std.hot.box_put(h,move book)
+    if !valid || attachments(previous) != attachments(value) { return 0 }
+    let pos = [0u32;4]
+    edit(h,keys[2],0,value,mut pos[..])
+}
+
+test "a shared response follows the branch and rejects stale text and changed membership" {
+    let h = book([])
+    let ids = [0u32;5]
+    let p = [0u32;4]
+    let old = std.utf16.utf8_to_utf16("Lord, hear our prayer.")
+    assert seed_litany(h) == 9 && litany(h,13,mut ids[..]) == 5
+    assert ids[..] == [9u32,12,13,10,11][..]
+    assert move_rows(h,9,9,2,3) == 9 && respond(h,ids[..],old[..],[65]) == 13
+    assert respond(h,ids[..],old[..],[66]) == 0
+    assert edit(h,13,9,[],mut p[..]) == 13
+    assert respond(h,ids[..],old[..],[67]) == 13
+    assert move_rows(h,10,10,4,3) == 10 && respond(h,ids[..],[67],[68]) == 0
+    assert litany(h,11,mut ids[..]) == 4 && litany(h,10,mut ids[..]) == 0
+    assert drop_book(h)
+}

@@ -1,0 +1,114 @@
+namespace desk
+
+// Land immediately before/after the nearest visible sibling. At a visible
+// edge only the adjacent stored parent qualifies; never skip or redirect it.
+priv fn step_plan(book: Notebook, runs: [[u64;2]], up: bool, hide_completed: u32, view_root: u32) -> Vec<Patch> fails { ArrangeRefusal } {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let first = doc.rows[runs[0][0]]
+    let last = runs[runs.len()-1][1]
+    let old = first.parent.current
+    let end = if old == WIRE_NULL { rows.len() } else { doc.stops[doc.rows[old].live] }
+    let depth = rows[first.live].depth
+    let length = run_length(doc,runs)
+    let anchor = WIRE_NULL
+    if up {
+        anchor = first.prev.current
+        while anchor != WIRE_NULL && hide_completed == 1 && rows[doc.sources[doc.rows[anchor].live]].done {
+            anchor = doc.rows[anchor].prev.current
+        }
+    } else {
+        let next = doc.stops[doc.rows[last].live]
+        while next < end && hide_completed == 1 && rows[doc.sources[next]].done { next = doc.stops[next] }
+        if next < end { anchor = rows[next].id-ACCOUNT_FIRST }
+    }
+
+    let parent: Option<u64> = .None
+    let unfold = WIRE_NULL
+    let picked = 0u64
+    let prev = WIRE_NULL
+    if anchor != WIRE_NULL {
+        if up {
+            picked = doc.rows[anchor].live
+            prev = doc.rows[anchor].prev.current
+        } else {
+            end = doc.stops[doc.rows[anchor].live]
+            picked = end-length
+            prev = anchor
+        }
+    } else {
+        if old == WIRE_NULL { fail ArrangeRefusal { code:ARRANGE_EDGE } }
+        if old+ACCOUNT_FIRST == view_root.to_u64() { fail ArrangeRefusal { code:ARRANGE_ZOOM } }
+        let target = doc.rows[old].prev.current
+        if up {
+            picked = doc.rows[old].live
+            prev = account_previous(rows,picked,depth)
+        } else {
+            if end == rows.len() || rows[end].depth+1 != depth { fail ArrangeRefusal { code:ARRANGE_EDGE } }
+            target = rows[end].id-ACCOUNT_FIRST
+            picked = end+1-length
+        }
+        arrange_target(book,target,hide_completed)?
+        let row = rows[doc.rows[target].live]
+        if row.folded { unfold = target }
+        parent = .Some(target)
+    }
+
+    let kept = if up { first.live+length } else { first.live }
+    let patch = branch_patch(book,runs,end,picked,kept,prev,parent,true)?
+    if up {
+        // Shift the crossed prefix intact. When appending under a different
+        // parent this prefix starts with the old parent, not a sibling.
+        let before = if anchor == WIRE_NULL { doc.rows[old].prev.current } else { last }
+        let count = first.live-picked
+        patch.edge.push(EdgeSpan { at:picked, dest:picked+length, count, prev:before })
+        patch.count += count
+    } else {
+        // A prepend shifts the next parent too, but not its old children.
+        if anchor == WIRE_NULL {
+            patch.edge.push(EdgeSpan { at:end, dest:end-length, count:1, prev:old })
+            patch.count += 1
+            end += 1
+        }
+        if end < rows.len() && rows[end].depth == depth {
+            patch.edge.push(EdgeSpan { at:end, dest:end, count:0, prev:last })
+        }
+    }
+    branch_patches(book,move patch,unfold,if up { 0 } else { length })?
+}
+
+@export("blood_ios_group_steps")
+pub fn group_steps(h: u64, keys: [u32], hide_completed: u32, view_root: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let mask = 0u32
+    for action in [1u32,2] {
+        let _ = step_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { .. } => continue }
+        mask |= action
+    }
+    mask
+}
+
+// Hosts can name a different destination before a step crosses a boundary.
+// Only a cross-list step assigns a parent on the first picked span.
+@export("blood_ios_step_parent")
+pub fn step_parent(h: u64, keys: [u32], action: u32, hide_completed: u32, view_root: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let patches = step_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let .Some(target) = patches[0].edge[0].parent else { return 0 }
+    (ACCOUNT_FIRST+target).to_u32()
+}
+
+@export("blood_ios_step_group")
+pub fn step_group(h: u64, keys: [u32], action: u32, hide_completed: u32, view_root: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    let patches = step_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { .. } => return 0 }
+    remember_group(mut book,(ACCOUNT_FIRST+runs[0][0]).to_u32(),move patches)
+}

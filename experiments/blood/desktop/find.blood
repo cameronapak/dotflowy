@@ -1,0 +1,1100 @@
+namespace desk
+
+// Local subset of src/data/filter-query.ts. An unknown operator searches its
+// literal spelling. A registered predicate requiring absent metadata cannot hit.
+@derive(Copy)
+priv enum FindKind { Text, Literal, Absent, Case, Word, Pattern, Tag, Site, Todo, Bullet, Kind(WireKind), Mirror, Agent, From, Complete, Quote, Children, Link, Highlight(u16) }
+priv struct FindTerm {
+    kind: FindKind = .Text
+    value: str = ""
+    pattern: FindPattern = FindPattern {}
+    negative: bool = false
+    alternative: bool = false
+}
+
+priv fn without_www(host: str) -> str {
+    if host.starts_with("www.") { host[4..].clone() } else { host.clone() }
+}
+
+// word: uses Unicode simple case folding (/iu), unlike JS toLowerCase() in
+// text and tags. In particular, final sigma and long s are equivalent only here.
+priv fn word_fold(s: str) -> str {
+    let out = ""
+    for c in s.chars() { std.text.push_char(mut out,std.text.fold_char(c)) }
+    move out
+}
+
+priv fn find_lower(s: str) -> str {
+    if !s.contains("Σ") && !s.contains("İ") { return std.text.lower(s) }
+    let out = ""
+    let cased = false
+    let sigma = false
+    for c in s.chars() {
+        let next = std.text.upper_char(c) != std.text.lower_char(c)
+        if sigma { out.push(if next { "σ" } else { "ς" }) }
+        sigma = c == 0x3a3 && cased
+        if c == 0x130 { out.push("i̇") }
+        else if !sigma { std.text.push_char(mut out,std.text.lower_char(c)) }
+        cased = next
+    }
+    if sigma { out.push("ς") }
+    move out
+}
+
+// The portable package has no regex dependency or host callbacks. Compile the
+// regular subset once into a bounded Thompson machine. Like compilePattern,
+// invalid, unsafe or unsupported forms fall through to literal search.
+@derive(Copy)
+priv enum FindOp { Jump, Fork, Start, End, Boundary(bool), Dot, Class(u64,u64,bool) }
+@derive(Copy)
+priv struct FindStep { op: FindOp = .Jump, target: u64 = 0 }
+@derive(Copy)
+priv struct FindRange { lo: u32 = 0, hi: u32 = 0, escape: u16 = 0 }
+priv struct FindPattern {
+    steps: Vec<FindStep> = []
+    ranges: Vec<FindRange> = []
+    unbounded: u64 = 0
+    risks: u64 = 0
+}
+
+priv fn find_linebreak(c: u32) -> bool { c == 10 || c == 13 || c == 0x2028 || c == 0x2029 }
+
+priv fn pattern_char(t: [u16], mut i: u64, in_class: bool) -> FindRange fails { std.Malformed } {
+    if i >= t.len() { fail std.Malformed { at:i } }
+    let c: u32 = node.scalar(t,i)
+    i += if c > 65535 { 2 } else { 1 }
+    if c == 92 {
+        if i == t.len() { fail std.Malformed { at:i } }
+        let code = t[i]
+        i += 1
+        c = match code {
+            100 | 68 | 115 | 83 | 119 | 87 => return FindRange { escape:code }
+            110 => 10, 114 => 13, 116 => 9, 102 => 12, 118 => 11, 98 => 8
+            45 => if in_class { 45 } else { fail std.Malformed { at:i } }
+            94 | 36 | 92 | 46 | 42 | 43 | 63 | 40 | 41 | 91 | 93 | 123 | 125 | 124 | 47 => code.to_u32()
+            _ => fail std.Malformed { at:i }
+        }
+    }
+    FindRange { lo:c, hi:c }
+}
+
+priv fn pattern_count(t: [u16], mut i: u64) -> u64 fails { std.Malformed } {
+    let start = i
+    let n = 0u64
+    while i < t.len() && t[i] >= 48 && t[i] <= 57 {
+        n = n*10+(t[i]-48).to_u64()
+        if n > 512 { fail std.Malformed { at:i } }
+        i += 1
+    }
+    if start == i { fail std.Malformed { at:i } }
+    n
+}
+
+// Each atom starts with a jump that can become an optional fork. A bounded
+// repeat copies that fragment, never the subject. An unbounded one loops back.
+priv fn pattern_repeat(mut p: FindPattern, t: [u16], mut i: u64, start: u64, risky: bool) fails { std.Malformed } {
+    if i == t.len() { return }
+    let q = t[i]
+    if q != 42 && q != 43 && q != 63 && q != 123 { return }
+    if risky && q != 63 { fail std.Malformed { at:i } }
+    p.risks += 1
+    i += 1
+    let min = if q == 43 { 1u64 } else { 0u64 }
+    let max = 1u64
+    let infinite = q == 42 || q == 43
+    if q == 123 {
+        min = pattern_count(t,mut i)?
+        max = min
+        if i < t.len() && t[i] == 44 {
+            i += 1
+            if i < t.len() && t[i] == 125 { infinite = true; if min == 0 { max = 1 } }
+            else { max = pattern_count(t,mut i)? }
+        }
+        if i == t.len() || t[i] != 125 || max < min { fail std.Malformed { at:i } }
+        i += 1
+    }
+    if i < t.len() && t[i] == 63 { i += 1 }
+    if max == 0 { p.steps.truncate(start); return }
+    let width = p.steps.len()-start
+    if start+width*max > 512 { fail std.Malformed { at:i } }
+    for n in 1..max {
+        for j in start..start+width {
+            let step = p.steps[j]
+            if step.op is .Jump || step.op is .Fork { step.target += n*width }
+            p.steps.push(step)
+        }
+    }
+    for n in min..max { p.steps[start+n*width] = FindStep { op:.Fork, target:start+max*width } }
+    if infinite {
+        p.unbounded += 1
+        if p.unbounded > 2 { fail std.Malformed { at:i } }
+        p.steps.push(FindStep { op:.Fork, target:start+(max-1)*width+1 })
+    }
+}
+
+priv fn pattern_group(mut p: FindPattern, t: [u16], mut i: u64, nested: bool) fails { std.Malformed } {
+    let branch = p.steps.len()
+    let exits: Vec<u64> = []
+    p.steps.push(FindStep { target:branch+1 })
+    while i < t.len() && t[i] != 41 {
+        if p.steps.len() >= 512 { fail std.Malformed { at:i } }
+        let c = t[i]
+        if c == 124 {
+            p.risks += 1
+            exits.push(p.steps.len())
+            p.steps.push(FindStep {})
+            let next = p.steps.len()
+            p.steps[branch] = FindStep { op:.Fork, target:next }
+            branch = next
+            p.steps.push(FindStep { target:branch+1 })
+            i += 1
+            continue
+        }
+        if c == 94 || c == 36 {
+            p.steps.push(FindStep { op:if c == 94 { .Start } else { .End } })
+            i += 1
+            continue
+        }
+        if c == 92 && i+1 < t.len() && (t[i+1] | 32) == 98 {
+            p.steps.push(FindStep { op:.Boundary(t[i+1] == 98) })
+            i += 2
+            continue
+        }
+        if c == 42 || c == 43 || c == 63 || c == 123 || c == 125 || c == 93 { fail std.Malformed { at:i } }
+        let start = p.steps.len()
+        let risks = p.risks
+        p.steps.push(FindStep { target:start+1 })
+        if c == 40 {
+            i += 1
+            if node.attachment_at(t,i,"?:") { i += 2 }
+            pattern_group(mut p,t,mut i,true)?
+        } else if c == 46 {
+            p.steps.push(FindStep { op:.Dot })
+            i += 1
+        } else {
+            let lo = p.ranges.len()
+            let inverse = false
+            if c == 91 {
+                i += 1
+                inverse = i < t.len() && t[i] == 94
+                if inverse { i += 1 }
+                while i < t.len() && t[i] != 93 {
+                    let part = pattern_char(t,mut i,true)?
+                    if i+1 < t.len() && t[i] == 45 && t[i+1] != 93 {
+                        i += 1
+                        let last = pattern_char(t,mut i,true)?
+                        if part.escape != 0 || last.escape != 0 || last.lo < part.lo { fail std.Malformed { at:i } }
+                        part.hi = last.lo
+                    }
+                    p.ranges.push(part)
+                }
+                if i == t.len() { fail std.Malformed { at:i } }
+                i += 1
+            } else { p.ranges.push(pattern_char(t,mut i,false)?) }
+            let hi = p.ranges.len()
+            p.steps.push(FindStep { op:.Class(lo,hi,inverse) })
+        }
+        let risky = p.risks != risks
+        pattern_repeat(mut p,t,mut i,start,risky)?
+    }
+    if nested != (i < t.len()) { fail std.Malformed { at:i } }
+    if nested { i += 1 }
+    let end = p.steps.len()
+    for exit in exits { p.steps[exit].target = end }
+}
+
+priv fn pattern_word(c: u32) -> bool { c == 95 || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) }
+
+priv fn pattern_class(ranges: [FindRange], c: std.text.Char) -> bool {
+    let folded = std.text.fold_char(c)
+    for part in ranges {
+        if part.escape != 0 {
+            let hit = match part.escape | 32 {
+                100 => c >= 48 && c <= 57
+                115 => c <= 65535 && node.space(c.to_u16())
+                _ => pattern_word(folded)
+            }
+            if hit == (part.escape >= 97) { return true }
+        } else if part.lo == part.hi {
+            if std.text.fold_char(std.text.Char(part.lo)) == folded { return true }
+        } else {
+            for v in [c,folded,std.text.upper_char(folded)] { if v >= part.lo && v <= part.hi { return true } }
+        }
+    }
+    false
+}
+
+// At a single input boundary each instruction runs at most once, even with
+// empty alternatives or optional groups. No backtracking or recursive matching.
+priv fn pattern_matches(p: FindPattern, s: str) -> bool {
+    let active: Vec<u64> = []
+    let next: Vec<u64> = []
+    let seen = Vec.filled<u64>(p.steps.len(),std.u64.MAX)
+    let i = 0u64
+    let before = false
+    loop {
+        let done = i == s.len()
+        let c = if done { std.text.Char(0) } else { std.text.decode_char(s,i).c }
+        let after = !done && pattern_word(std.text.fold_char(c))
+        active.push(0)
+        while !active.is_empty() {
+            let j = active.pop() ?? p.steps.len()
+            if j == p.steps.len() { return true }
+            if seen[j] == i { continue }
+            seen[j] = i
+            let step = p.steps[j]
+            match step.op {
+                .Jump => active.push(step.target)
+                .Fork => { active.push(step.target); active.push(j+1) }
+                .Start => { if i == 0 { active.push(j+1) } }
+                .End => { if done { active.push(j+1) } }
+                .Boundary(edge) => { if (before != after) == edge { active.push(j+1) } }
+                .Dot => { if !done && !find_linebreak(c) { next.push(j+1) } }
+                .Class(lo,hi,inverse) => { if !done && pattern_class(p.ranges[lo..hi],c) != inverse { next.push(j+1) } }
+            }
+        }
+        if done { return false }
+        std.mem.swap(mut active,mut next)
+        before = after
+        i += std.text.decode_char(s,i).len
+    }
+}
+
+priv fn find_term(token: [u16]) -> FindTerm {
+    let raw = std.utf16.utf16_to_utf8_lossy(token)
+    let lower = find_lower(raw)
+    let multiline = for c in token { if find_linebreak(c.to_u32()) { break true } } else { false }
+    if !multiline && token.len() >= 3 && token.len() <= 102 && token[0] == 47 && token[token.len()-1] == 47 {
+        let pattern = FindPattern {}
+        let i = 0u64
+        pattern_group(mut pattern,token[1..token.len()-1],mut i,false) catch {
+            std.Malformed { .. } => return FindTerm { value:lower.replace("\"","") }
+        }
+        return FindTerm { kind:.Pattern, pattern:move pattern, value:move lower }
+    }
+    if token[0] == 35 && node.tag_end(token,0) == token.len() { return FindTerm { kind:.Tag, value:move lower } }
+    let colon = raw.find(":") ?? 0
+    let operator = colon > 0
+    for i in 0..colon {
+        let c = raw.byte(i) | 32
+        if c < 'a' || c > 'z' { operator = false; break }
+    }
+    if !operator || multiline {
+        if !raw.contains("\"") { return FindTerm { value:move lower } }
+        return FindTerm { value:find_lower(raw.replace("\"","")) }
+    }
+    if lower.starts_with("case:") { return FindTerm { kind:.Case, value:raw[5..].clone().replace("\"","") } }
+    if lower.starts_with("word:") { return FindTerm { kind:.Word, value:word_fold(raw[5..].clone().replace("\"","")) } }
+    if lower.starts_with("site:") {
+        let domain = lower[5..].clone().replace("\"","")
+        let scheme = 0u64
+        while scheme < domain.len() && domain.byte(scheme) >= 'a' && domain.byte(scheme) <= 'z' { scheme += 1 }
+        let start = if scheme > 0 && domain[scheme..].starts_with("://") { scheme+3 } else { 0u64 }
+        let end = start
+        while end < domain.len() && domain.byte(end) != '/' && domain.byte(end) != '?' && domain.byte(end) != '#' { end += 1 }
+        return FindTerm { kind:.Site, value:without_www(domain[start..end].clone()) }
+    }
+    if lower.starts_with("from:") { return FindTerm { kind:.From, value:move lower } }
+    let kind: FindKind = match lower {
+        "has:source-link" |
+        "source:amp" | "source:gmail" | "source:web" | "source:obsidian" | "source:slack" => .Absent
+        "is:agent" => .Agent
+        "is:mirror" => .Mirror
+        "is:paragraph" => .Kind(.Paragraph)
+        "is:numbered" => .Kind(.Numbered)
+        "is:embed" => .Kind(.Embed)
+        "is:todo" => .Todo
+        "is:bullet" => .Bullet
+        "is:complete" => .Complete
+        "is:quote" => .Quote
+        "has:children" => .Children
+        "has:link" => .Link
+        "highlight:" => .Highlight(0)
+        "highlight:red" => .Highlight(1)
+        "highlight:orange" => .Highlight(2)
+        "highlight:yellow" => .Highlight(3)
+        "highlight:green" => .Highlight(4)
+        "highlight:blue" => .Highlight(5)
+        "highlight:purple" => .Highlight(6)
+        _ => .Literal
+    }
+    FindTerm { kind:move kind, value:move lower }
+}
+
+priv fn find_tokens(query: [u16]) -> Vec<[u64;2]> {
+    let tokens: Vec<[u64;2]> = []
+    let i = 0u64
+    while i < query.len() {
+        if node.space(query[i]) { i += 1; continue }
+        let start = i
+        let quoted = false
+        while i < query.len() && (quoted || !node.space(query[i])) {
+            if query[i] == 34 { quoted = !quoted }
+            i += 1
+        }
+        tokens.push([start,i])
+    }
+    move tokens
+}
+
+// A saved filter is a shortcut, not a note. Match every whitespace-separated
+// word in either the name or the raw query, including literal operators.
+@export("blood_ios_saved_match")
+pub fn saved_match(input: [u16], name: [u16], query: [u16]) -> u32 {
+    if !valid_units(input) || !valid_units(name) || !valid_units(query) { return 0 }
+    let title = find_lower(std.utf16.utf16_to_utf8_lossy(name))
+    let source = find_lower(std.utf16.utf16_to_utf8_lossy(query))
+    let i = 0u64
+    while i < input.len() {
+        if node.space(input[i]) { i += 1; continue }
+        let start = i
+        while i < input.len() && !node.space(input[i]) { i += 1 }
+        let token = find_lower(std.utf16.utf16_to_utf8_lossy(input[start..i]))
+        if !title.contains(token) && !source.contains(token) { return 0 }
+    }
+    1
+}
+
+test "a saved filter is searchable by its name and literal query together" {
+    let title = std.utf16.utf8_to_utf16("Café 🌙")
+    let query = std.utf16.utf8_to_utf16("is:todo OR #trail")
+    assert saved_match([],title[..],query[..]) == 1
+    assert saved_match(std.utf16.utf8_to_utf16("TODO　café 🌙")[..],title[..],query[..]) == 1
+    assert saved_match(std.utf16.utf8_to_utf16("OR camp")[..],title[..],query[..]) == 0
+    assert saved_match([0xd800],title[..],query[..]) == 0
+}
+
+// Mirror setFilterTerm: change polarity in place, preserving quoted text.
+// Remove only one adjacent OR per removed operand, never its neighbor.
+@export("blood_ios_filter")
+pub fn filter_term(query: [u16], term: [u16], mode: u32, mut out: [u16]) -> u32 {
+    if mode > 3 || term.is_empty() || !valid_units(query) || !valid_units(term) { return 0xffffffff }
+    let key = std.utf16.utf16_to_utf8_lossy(term)
+    let lower = find_lower(key)
+    let next = if mode == 2 { "-$key" } else { key.clone() }
+    let tokens = find_tokens(query)
+    let parts: Vec<str> = []
+    let state = 0u32
+    let replaced = false
+    for bounds in tokens { parts.push(std.utf16.utf16_to_utf8_lossy(query[bounds[0]..bounds[1]])) }
+    for i in 0..parts.len() {
+        let word = parts[i]
+        let neg = word.starts_with("-")
+        if find_lower(word[if neg { 1 } else { 0 }..]) != lower { continue }
+        state |= if neg { 2 } else { 1 }
+        if mode == 0 { continue }
+        if mode != 3 && !replaced { parts[i] = next.clone(); replaced = true; continue }
+        parts[i] = ""
+        if i > 0 && parts[i-1] == "OR" { parts[i-1] = "" }
+        else if i+1 < parts.len() && parts[i+1] == "OR" { parts[i+1] = "" }
+    }
+    if mode == 0 { return state }
+    if mode != 3 && !replaced { parts.push(move next) }
+    let value = ""
+    for part in parts {
+        if part.is_empty() { continue }
+        if !value.is_empty() { value.push(" ") }
+        value.push(part)
+    }
+    let units = std.utf16.utf8_to_utf16(value)
+    if units.len() > out.len() { return 0xffffffff }
+    for i in 0..units.len() { out[i] = units[i] }
+    units.len().to_u32()
+}
+
+// A standalone uppercase OR joins adjacent terms. Don't commit it until
+// the right operand arrives: a dangling OR searches for the word itself.
+priv fn find_terms(query: [u16]) -> Vec<FindTerm> {
+    let terms: Vec<FindTerm> = []
+    let pending = false
+    for bounds in find_tokens(query) {
+        let start = bounds[0]
+        let i = bounds[1]
+        if query[start..i] == [79u16,82][..] && terms.len() > 0 {
+            if pending { terms.push(FindTerm { value:"or" }) }
+            pending = true
+            continue
+        }
+        let negative = query[start] == 45 && i > start+1
+        if negative { start += 1 }
+        let term = find_term(query[start..i])
+        if term.value.is_empty() { continue }
+        term.negative = negative
+        term.alternative = pending
+        pending = false
+        terms.push(move term)
+    }
+    if pending { terms.push(FindTerm { value:"or" }) }
+    move terms
+}
+
+// Private source links are deliberately absent from portable copies. A
+// negative filter can return every row, so warn even when there are hits.
+@export("blood_ios_missing_sources")
+pub fn missing_sources(query: [u16]) -> bool {
+    for term in find_terms(query) { if term.kind is .Absent { return true } }
+    false
+}
+
+test "source warning follows parsed predicates, not creator names or literal searches" {
+    for term in ["source:gmail","-has:source-link","red OR SOURCE:SLACK"] {
+        assert missing_sources(std.utf16.utf8_to_utf16(term)[..])
+    }
+    for term in ["source:unknown","\"source:gmail\"","from:\"legacy source:amp\"","from:amp"] {
+        assert !missing_sources(std.utf16.utf8_to_utf16(term)[..])
+    }
+}
+
+priv struct FindText {
+    visible: str = ""
+    lower: str = ""
+    tags: Vec<str> = []
+    hosts: Vec<str> = []
+    colors: Vec<u16> = []
+    link: bool = false
+    todo: bool = false
+    checked: bool = false
+    quote: bool = false
+    kind: WireKind = .Unset
+    mirror: bool = false
+    origin: Option<str> = .None
+}
+
+// linkHosts, hasLink and highlight: inspect raw source independently. A code
+// span shields its reading text and its tags, not these three predicates.
+priv fn find_source(t: [u16], mut text: FindText) {
+    let next_host = 0u64
+    let next_color = 0u64
+    for i in 0..t.len() {
+        if !text.link && t[i] == 91 && node.link(t,i).end != 0 { text.link = true }
+        if t[i] == 61 && i >= next_color {
+            let run = node.container(t,i)
+            if run.end != 0 {
+                let color = if i+4 < run.close { node.highlight_color(t,i+2) } else { 0u16 }
+                text.colors.push(if color == 0 { 5 } else { color })
+                next_color = run.end
+            }
+        }
+        if i < next_host || i+8 > t.len() || (t[i] | 32) != 104 || (t[i+1] | 32) != 116 ||
+           (t[i+2] | 32) != 116 || (t[i+3] | 32) != 112 { continue }
+        let colon = if (t[i+4] | 32) == 115 { i+5 } else { i+4 }
+        if !node.attachment_at(t,colon,"://") { continue }
+        next_host = colon+3
+        while next_host < t.len() && !node.space(t[next_host]) && t[next_host] != 41 && t[next_host] != 93 { next_host += 1 }
+        let url = std.utf16.utf16_to_utf8_lossy(t[i..next_host])
+        let parsed = std.url.parse(url) catch { std.Malformed { .. } => continue }
+        text.hosts.push(without_www(parsed.host))
+    }
+}
+
+// Read the editor's actual token runs, not a substring approximation of
+// #tags or checkboxes. Unlike a preview, personal Find sees inside spoilers.
+priv fn find_text(source: str, search: bool = false, export_title: bool = false, local_markers: bool = true) -> FindText {
+    let text = FindText {}
+    let units = std.utf16.utf8_to_utf16(source)
+    let offset = 0u64
+    if local_markers && source.starts_with("[") {
+        let rules = node.rules()
+        let first = node.dispatch(rules[..],0,false,units[..],node.Scan { base:0, at:0, escaped:false, depth:0 })
+        text.checked = first.style == node.DONE
+        text.todo = text.checked || first.style == node.TODO
+        // OPML already strips one task marker before projecting the title.
+        if search && text.todo {
+            offset = first.run.end
+            if offset < units.len() && units[offset] == 32 { offset += 1 }
+        }
+    }
+    let t = units[offset..]
+    text.quote = t.len() >= 2 && t[0] == 62 && t[1] == 32
+    if search { find_source(t,mut text) }
+    if text.quote && t.len() == 2 { return move text }
+    find_readable(t,mut text,false,export_title)
+    text.lower = find_lower(text.visible)
+    move text
+}
+
+priv fn find_readable(t: [u16], mut text: FindText, label: bool, export_title: bool = false) {
+    let styles = Vec.filled<u16>(t.len(),0)
+    let ranges = Vec.filled<u32>(t.len()*2,0)
+    // Attachment labels support formatting, but like link labels they cannot
+    // contribute tags or further attachments. Only the outer pass can recurse.
+    let rules = node.rules()
+    let count = if label {
+        node.render(rules[..],0,t,mut styles[..],mut ranges[..],0,0xffffffff,0xffffffff,node.LINK,0)/4
+    } else { node.layout(t,0xffffffff,0xffffffff,mut styles[..],mut ranges[..]).to_u64() }
+    for n in 0..count {
+        let start = ranges[n*4].to_u64()
+        let body = ranges[n*4+1].to_u64()
+        let close = ranges[n*4+2].to_u64()
+        if t[start] == 124 {
+            // Layout masks the entire interior after recording nested runs.
+            let scratch = Vec.filled<u32>((close-body)*2,0)
+            let inherited = styles[body] & node.LINK
+            let _ = node.render(rules[..],0,t[..close],mut styles[..],mut scratch[..],body,0xffffffff,0xffffffff,inherited,0)
+        }
+    }
+    let i = 0u64
+    let attached = false
+    while i < t.len() {
+        let start = i
+        let style = styles[i]
+        i += 1
+        while i < t.len() && styles[i] == style { i += 1 }
+        if style == node.FOLD || style == node.URL { continue }
+        let part = std.utf16.utf16_to_utf8_lossy(t[start..i])
+        if (style & node.TAG) != 0 { text.tags.push(find_lower(part)) }
+        let kind = style & 0xfff7
+        if !label && (kind == node.FILE || kind == node.IMAGE) {
+            attached = true
+            let body = start + (if kind == node.FILE { 1u64 } else { 2u64 })
+            let end = body
+            while end < i && t[end] != 93 { end += 1 }
+            text.visible.push(" ")
+            if end == body { text.visible.push("Image") }
+            else { find_readable(t[body..end],mut text,true) }
+        } else if kind == node.DATE { text.visible.push(part[2..part.len()-2]) }
+        else if export_title && kind == node.NODE { text.visible.push("[Linked note]") }
+        else { text.visible.push(part) }
+    }
+    if attached { text.visible = std.text.trim_start(text.visible) }
+}
+
+// WORD_CHAR from filter-query.ts. These are the Han, Hiragana, Katakana,
+// Thai, Lao, Khmer and Myanmar ranges among Unicode letters and numbers
+// (Bun 1.5, like model/categories.blood). Common marks like ー still extend.
+priv fn extends_word(s: str, i: u64) -> bool {
+    let c = std.text.decode_char(s,i).c
+    if (c >= 0xe01 && c <= 0xedf) || (c >= 0x1000 && c <= 0x1099) || (c >= 0x1780 && c <= 0x17f9) ||
+       c == 0x3005 || (c >= 0x3007 && c <= 0x3029) || (c >= 0x3038 && c <= 0x303b) ||
+       (c >= 0x3041 && c <= 0x30fa) || (c >= 0x30fd && c <= 0x30ff) || (c >= 0x31f0 && c <= 0x31ff) ||
+       (c >= 0x3400 && c <= 0x9fff) || (c >= 0xa9e0 && c <= 0xa9fe) || (c >= 0xaa60 && c <= 0xaa7f) ||
+       (c >= 0xf900 && c <= 0xfad9) || (c >= 0xff66 && c <= 0xff6f) || (c >= 0xff71 && c <= 0xff9d) ||
+       (c >= 0x116d0 && c <= 0x116e3) || (c >= 0x16fe3 && c <= 0x16ff6) ||
+       (c >= 0x1aff0 && c <= 0x1b167) || (c >= 0x20000 && c <= 0x33479) { return false }
+    let kind = node.category(c)
+    c == 95 || kind == 1 || kind == 2
+}
+
+priv fn whole_word(s: str, word: str) -> bool {
+    let i = 0u64
+    while i < s.len() {
+        let at = s.find_from(word,i) catch { std.NotFound => return false }
+        let end = at+word.len()
+        if (at == 0 || !extends_word(s,s.floor_char_boundary(at-1))) &&
+           (end == s.len() || !extends_word(s,end)) { return true }
+        i = at+std.text.decode_char(s,at).len
+    }
+    false
+}
+
+// SOURCE_APPS in src/data/source-apps.ts. Capture connections also have
+// search aliases, but are not registered apps. Never put legacy text on slides.
+priv fn creator_app(name: str) -> str {
+    match name {
+        "claude" => "Claude"
+        "claude code" => "Claude Code"
+        "chatgpt" => "ChatGPT"
+        "codex" => "Codex"
+        "dots" => "Dots"
+        "gemini" => "Gemini"
+        "gemini cli" => "Gemini CLI"
+        "grok" => "Grok"
+        "grok bot" => "Grok Bot"
+        "grok cli" => "Grok CLI"
+        "cursor" => "Cursor"
+        "github copilot" => "GitHub Copilot"
+        "windsurf" => "Windsurf"
+        "zed" => "Zed"
+        "cline" => "Cline"
+        "opencode" => "OpenCode"
+        "openclaw" => "OpenClaw"
+        "hermes agent" => "Hermes Agent"
+        "goose" => "Goose"
+        "pi" => "Pi"
+        "warp" => "Warp"
+        "kody" => "Kody"
+        "amp" => "Amp"
+        "devin" => "Devin"
+        "poke" => "Poke"
+        "muse" => "Muse"
+        "muse code" => "Muse Code"
+        "perplexity" => "Perplexity"
+        "raycast" => "Raycast"
+        "le chat" => "Le Chat"
+        "dotflowy cli" => "Dotflowy CLI"
+        _ => ""
+    }
+}
+
+priv fn external_creator(name: str) -> str {
+    match name {
+        "sandbar stream" => "Sandbar Stream"
+        "apple shortcut" => "Apple Shortcut"
+        "dotflowy cli" => "Dotflowy CLI"
+        _ => ""
+    }
+}
+
+// Only registered names have short spellings. A legacy origin named
+// Claude-Code must never be attributed to the registered Claude Code app.
+priv fn short_origin(name: str) -> str {
+    match name {
+        "sandbar stream" => "from:sandbar"
+        "apple shortcut" => "from:shortcut"
+        "voicenotes" => "from:voicenotes"
+        _ => {
+            if creator_app(name).is_empty() { return "" }
+            let slug = name.replace(" ","-")
+            "from:$slug"
+        }
+    }
+}
+
+// Quoted saved searches still refer to the full name even after registration.
+priv fn quoted_origin(name: str) -> str {
+    let escaped = name.replace("%","%25").replace("\"","%22")
+    "from:\"$escaped\""
+}
+
+priv fn from_origin(value: str, name: str) -> bool {
+    if value.starts_with("from:\"") { value == quoted_origin(name) } else { value == short_origin(name) }
+}
+
+// str.trim() is ASCII-only. Match the same Unicode whitespace as Find's
+// tokenizer, so a padded creator and its query agree on the registered name.
+priv fn trim_origin(raw: str) -> str {
+    let lo = 0u64
+    let hi = raw.len()
+    while lo < hi {
+        let ch = std.text.decode_char(raw,lo)
+        if ch.c > 65535 || !node.space(ch.c.to_u16()) { break }
+        lo += ch.len
+    }
+    while lo < hi {
+        let last = raw.floor_char_boundary(hi-1)
+        let c = std.text.decode_char(raw,last).c
+        if c > 65535 || !node.space(c.to_u16()) { break }
+        hi = last
+    }
+    raw[lo..hi].clone()
+}
+
+// Imported copies only. Use the physical key to exclude Trash, then read
+// the live source's write-once metadata, never a mirror's fallback or text.
+@export("blood_ios_creator")
+pub fn creator(h: u64, key: u32, mode: u32, mut out: [u16]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() || mode > 3 { return 0 }
+    let .Some(raw) = doc.rows[doc.rows[at].source].origin else { return 0 }
+    // wire_decode rejects malformed UTF-8 and unpaired surrogates. Bound
+    // work before allocating; reject even controls that trim would remove.
+    if raw.len() > 3*256 { return 0 }
+    let length = 0u64
+    for c in raw.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || c == 0xfffd || c == 0x061c ||
+           c == 0x200e || c == 0x200f || (c >= 0x2028 && c <= 0x202e) ||
+           (c >= 0x2066 && c <= 0x2069) { return 0 }
+        length += if c > 65535 { 2 } else { 1 }
+    }
+    if length > 256 { return 0 }
+    let name = trim_origin(raw)
+    if name.is_empty() || name.contains("://") { return 0 }
+    let lower = find_lower(name)
+    let result = match mode {
+        0 => move name
+        1 => {
+            let short = short_origin(lower)
+            if short.is_empty() { quoted_origin(lower) } else { move short }
+        }
+        2 => {
+            let external = external_creator(lower)
+            if lower == "voicenotes" { "AI-generated by Voicenotes" }
+            else if !external.is_empty() { "Sent from $external" }
+            else { "Created by $name" }
+        }
+        _ => creator_app(lower)
+    }
+    let units = std.utf16.utf8_to_utf16(result)
+    // Find.h's filter buffer and saved queries allow 512 UTF-16 units,
+    // including the from: prefix, quotes and expanded percent escapes.
+    if units.len() > out.len() || units.len() > 512 { return 0 }
+    for i in 0..units.len() { out[i] = units[i] }
+    units.len().to_u32()
+}
+
+priv fn find_match(term: FindTerm, text: FindText, row: outline.Row, children: bool) -> bool {
+    let value = term.value
+    match term.kind {
+        .Text => text.lower.contains(value) || for host in text.hosts { if host.contains(value) { break true } } else { false }
+        .Literal => text.lower.contains(value)
+        .Absent => false
+        .Case => text.visible.contains(value)
+        .Pattern => pattern_matches(term.pattern,text.visible)
+        .Word => whole_word(word_fold(text.visible),value)
+        .Tag => text.tags.contains(value)
+        .Site => for host in text.hosts {
+            if value.contains(".") {
+                if host == value || host.ends_with(".$value") { break true }
+            } else if host.split(".").contains(value) { break true }
+        } else { false }
+        .Todo => text.todo
+        .Bullet => !text.todo && text.kind is .Unset
+        .Kind(kind) => text.kind == kind
+        .Mirror => text.mirror
+        .Agent => if text.origin is .Some(name) { external_creator(name).is_empty() } else { false }
+        .From => if text.origin is .Some(name) { from_origin(value,name) } else { false }
+        .Complete => row.done || text.checked
+        .Quote => text.quote
+        .Children => children
+        .Link => text.link
+        .Highlight(color) => if color == 0 { !text.colors.is_empty() } else { text.colors.contains(color) }
+    }
+}
+
+// Both Find and Show in outline evaluate the same physical instance. Imported
+// mirrors borrow the live source's fields, never its identity or fold.
+priv fn find_hit(tree: outline.State, doc: WireOutline, i: u64, terms: [FindTerm]) -> bool {
+    let local = doc.sources.is_empty()
+    let source = if local { i } else { doc.sources[i] }
+    let children = source+1 < tree.rows.len() && tree.rows[source+1].depth > tree.rows[source].depth
+    let text = find_text(tree.rows[source].text,true,false,local)
+    if !local {
+        let content = doc.rows[tree.rows[source].id-ACCOUNT_FIRST]
+        text.mirror = source != i
+        text.kind = content.marker.kind
+        text.todo = content.marker.kind is .Unset && content.marker.task
+        if content.origin is .Some(name) { text.origin = .Some(find_lower(trim_origin(name))) }
+    }
+    let hit = false
+    for j in 0..terms.len() {
+        if !terms[j].alternative {
+            if j > 0 && !hit { return false }
+            hit = false
+        }
+        if !hit { hit = find_match(terms[j],text,tree.rows[i],children) != terms[j].negative }
+    }
+    hit
+}
+
+// Imported rows (including mirrors) carry live content completion in done.
+// A notebook can also have a checked local Markdown task, as in is:complete.
+// Don't infer a task from literal account text or a link labelled "x".
+priv fn view_completed(row: outline.Row, local: bool) -> bool {
+    if row.done { return true }
+    if !local || !row.text.starts_with("[") { return false }
+    linked_marker(std.utf16.utf8_to_utf16(row.text)[..]).style == node.DONE
+}
+
+priv fn find_in(tree: outline.State, root: u32, terms: [FindTerm], mut out: [u32], doc: WireOutline = WireOutline {}, show_completed: bool = true) -> u32 {
+    let first = 0u64
+    let stop = tree.rows.len()
+    if root != 0 {
+        first = find_row(tree,root)
+        if first == stop { return 0 }
+        stop = tree.end(first)
+    }
+    let total = 0u64
+    let i = first
+    while i < stop {
+        // A scope starts afresh under its title. Even a completed title
+        // must not prune its children. Folds never limit Find membership.
+        if !show_completed && view_completed(tree.rows[i],doc.sources.is_empty()) {
+            i = if root != 0 && i == first { i+1 } else { tree.end(i) }
+            continue
+        }
+        if find_hit(tree,doc,i,terms) {
+            if total < out.len() { out[total] = i.to_u32() }
+            total += 1
+        }
+        i += 1
+    }
+    total.to_u32()
+}
+
+// Keep global Find and picker searches independent of outline preferences.
+@export("blood_ios_find")
+pub fn find(h: u64, root: u32, query: [u16], mut out: [u32]) -> u32 {
+    find_query(h,root,query,true,mut out)
+}
+
+// Opt-in physical Find. Includes the scoped title if eligible, as before.
+@export("blood_ios_find_view")
+pub fn find_view(h: u64, root: u32, query: [u16], show_completed: u32, mut out: [u32]) -> u32 {
+    if show_completed > 1 || !valid_units(query) { return 0 }
+    find_query(h,root,query,show_completed == 1,mut out)
+}
+
+priv fn find_query(h: u64, root: u32, query: [u16], show_completed: bool, mut out: [u32]) -> u32 {
+    let terms = find_terms(query)
+    if terms.is_empty() { return 0 }
+    let .Some(notebook) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    let total = find_in(notebook.tree,root,terms[..],mut out,notebook.wire,show_completed)
+    std.hot.box_put(h,move notebook)
+    total
+}
+
+// One word per global preorder index, not per visible row. A scoped title is
+// navigation context, outside the query walk even when folded or focused.
+// Clearing the query restores normal folded visibility, without focus pinning.
+@export("blood_ios_project")
+pub fn project(h: u64, root: u32, query: [u16], focused: u32, mut out: [u32]) -> u32 {
+    project_view(h,root,query,focused,1,0,mut out)
+}
+
+// Only zoom-out may exempt a completed instance, never ordinary focus.
+// The host clears returning on blur; no preference lives on the book.
+@export("blood_ios_project_view")
+pub fn project_view(h: u64, root: u32, query: [u16], focused: u32, show_completed: u32, returning: u32, mut out: [u32]) -> u32 {
+    if show_completed > 1 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let rows = book.tree.rows
+    let count = rows.len()
+    if out.len() < count || !valid_units(query) { return 0 }
+    let first = 0u64
+    let stop = count
+    let base = 0u64
+    if root != 0 {
+        let title = find_row(book.tree,root)
+        if title == count { return 0 }
+        first = title+1
+        stop = book.tree.end(title)
+        base = rows[title].depth+1
+    }
+    let terms = find_terms(query)
+    let filtering = !terms.is_empty()
+    let path: Vec<u64> = []
+    for i in 0..count { out[i] = 0 }
+    if root != 0 { out[first-1] = 1 }
+    let i = first
+    while i < stop {
+        // Prune before matching, parent reveal and focus retention. Preorder
+        // subtrees are contiguous; skipped ranges never overlap.
+        if show_completed == 0 && rows[i].id != returning.to_u64() && view_completed(rows[i],book.wire.sources.is_empty()) {
+            i = book.tree.end(i)
+            continue
+        }
+        let depth = rows[i].depth-base
+        path.truncate(depth)
+        let revealed = !filtering
+        if depth > 0 {
+            let parent = path[depth-1]
+            // Context (1) and retained focus (4) never reveal a subtree.
+            revealed = !rows[parent].folded && (out[parent] == 2 || out[parent] == 3)
+        }
+        if filtering && find_hit(book.tree,book.wire,i,terms[..]) { out[i] = 3 }
+        else if revealed { out[i] = 2 }
+        else if filtering && rows[i].id == focused.to_u64() { out[i] = 4 }
+
+        // Each hidden ancestor becomes context at most once. Stop on the
+        // first visible one: its entire path is already reachable.
+        if out[i] != 0 {
+            let j = depth
+            while j > 0 && out[path[j-1]] == 0 {
+                j -= 1
+                out[path[j]] = 1
+            }
+        }
+        path.push(i)
+        i += 1
+    }
+    count.to_u32()
+}
+
+// Disclosures describe children that could be revealed, independent of
+// current folds. Compute once per view, including mirrors before their source.
+@export("blood_ios_open_branches")
+pub fn open_branches(h: u64, mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let rows = book.tree.rows
+    let local = book.wire.sources.is_empty()
+    if out.len() < rows.len() { return 0 }
+    let path: Vec<u64> = []
+    for i in 0..rows.len() {
+        out[i] = 0
+        path.truncate(rows[i].depth)
+        if !path.is_empty() && !view_completed(rows[i],local) { out[path[path.len()-1]] = 1 }
+        path.push(i)
+    }
+    if !local {
+        for i in 0..rows.len() { out[i] = out[book.wire.sources[i]] }
+    }
+    rows.len().to_u32()
+}
+
+// A completion change doesn't reorder rows. Hand off an exiting editor to
+// the next survivor of the old view, then the previous (including the title).
+// Zero means no row: focus the add control or filter instead.
+@export("blood_ios_project_focus")
+pub fn project_focus(h: u64, active: u32, before: [u32], after: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let rows = book.tree.rows
+    if before.len() != rows.len() || after.len() != rows.len() { return 0 }
+    let at = find_row(book.tree,active)
+    if at == rows.len() || before[at] == 0 { return 0 }
+    if after[at] != 0 { return active }
+    for i in at+1..rows.len() {
+        if before[i] != 0 && after[i] != 0 { return rows[i].id.to_u32() }
+    }
+    let i = at
+    while i > 0 {
+        i -= 1
+        if before[i] != 0 && after[i] != 0 { return rows[i].id.to_u32() }
+    }
+    0
+}
+
+test "Show in outline crosses folds for hits, retains only the edited path and restores normal visibility" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:6, text:"Pack", folded:true },
+        outline.Row { id:3, depth:1, text:"Closed", folded:true },
+        outline.Row { id:8, depth:2, text:"Pack 🌙" },
+        outline.Row { id:1, depth:3, text:"Tripod" },
+        outline.Row { id:5, depth:2, text:"Other" },
+        outline.Row { id:2, text:"Pack" },
+    ] } })
+    let out = [99u32;7]
+    let q = std.utf16.utf8_to_utf16("PACK")
+    assert project(h,6,q[..],8,mut out[..5]) == 0
+    assert project(h,42,q[..],8,mut out[..]) == 0
+    assert project(h,6,[0xd800],8,mut out[..]) == 0 && out[0] == 99
+    assert project(h,0,q[..],1,mut out[..]) == 6 && out[..] == [3u32,1,3,2,0,3,99][..]
+    assert project(h,6,q[..],8,mut out[..]) == 6 && out[..6] == [1u32,1,3,2,0,0][..]
+    let p = [0u32;4]
+    assert edit(h,8,0,[88],mut p[..]) == 8
+    assert project(h,6,q[..],8,mut out[..]) == 6 && out[..6] == [1u32,1,4,0,0,0][..]
+    assert project(h,6,q[..],0,mut out[..]) == 6 && out[..6] == [1u32,0,0,0,0,0][..]
+    assert project(h,0,[],8,mut out[..]) == 6 && out[..6] == [2u32,0,0,0,0,2][..]
+    assert history(h) == 1 && edit(h,8,9,[],mut p[..]) == 8 && drop_book(h)
+    assert project(h,0,[],0,mut out[..]) == 0
+}
+
+test "hide completed prunes before focus and match, and hands off only to surviving editors" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:8, text:"[x](https://example.org)" },
+        outline.Row { id:5, text:"[X] Pack" },
+        outline.Row { id:7, depth:1, text:"Pack" },
+        outline.Row { id:4, text:"Done", done:true, folded:true },
+        outline.Row { id:2, depth:1, text:"Pack" },
+        outline.Row { id:6, text:"Bag", folded:true },
+        outline.Row { id:1, depth:1, text:"Pack" },
+    ] } })
+    let old = [0u32;7]
+    let view = [99u32;7]
+    let q = std.utf16.utf8_to_utf16("pack")
+    assert open_branches(h,mut view[..]) == 7 && view == [0u32,1,0,1,0,1,0]
+    assert project(h,0,[],0,mut old[..]) == 7 && old == [2u32,2,2,2,0,2,0]
+    assert project_view(h,0,[],7,0,0,mut view[..]) == 7 && view == [2u32,0,0,0,0,2,0]
+    assert project_focus(h,7,old[..],view[..]) == 6 && project_focus(h,8,old[..],view[..]) == 8
+    assert project_focus(h,2,old[..],view[..]) == 0 && project_focus(h,7,old[..6],view[..]) == 0
+    assert project_view(h,0,q[..],7,0,7,mut view[..]) == 7 && view == [0u32,0,0,0,0,1,3]
+    assert project_view(h,0,q[..],5,0,5,mut view[..]) == 7 && view == [0u32,3,3,0,0,1,3]
+    assert project_view(h,4,[],0,0,0,mut view[..]) == 7 && view == [0u32,0,0,1,2,0,0]
+    assert find_view(h,4,q[..],0,mut view[..]) == 1 && view[0] == 4
+    assert find_view(h,0,q[..],0,mut view[..]) == 1 && view[0] == 6
+    assert find(h,0,q[..],mut view[..]) == 4 && view[..4] == [1u32,2,4,6][..]
+    let pos = [0u32;4]
+    assert edit(h,6,3,[],mut pos[..]) == 6
+    assert project_view(h,0,[],6,0,0,mut view[..]) == 7 && project_focus(h,6,old[..],view[..]) == 8
+    assert project(h,0,q[..],0,mut old[..]) == 7 && project_view(h,0,q[..],7,0,0,mut view[..]) == 7
+    assert project_focus(h,7,old[..],view[..]) == 0
+    assert history(h) == 1 && drop_book(h)
+}
+
+test "find counts beyond capacity and scopes folded rows by ID without changing history" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:8, text:"Pack" },
+        outline.Row { id:5, text:"Pack the **camera**" },
+        outline.Row { id:2, depth:1, text:"Bag", folded:true },
+        outline.Row { id:7, depth:2, text:"Packed 🌙" },
+        outline.Row { id:3, text:"Packing" },
+    ] } })
+    let p = [0u32;4]
+    assert edit(h,5,2,[],mut p[..]) == 5
+    let out = [99u32;5]
+    let q = std.utf16.utf8_to_utf16("PACK")
+    assert find(h,5,q[..],mut out[..1]) == 2 && out[0] == 1 && out[1] == 99
+    assert find(h,2,q[..],mut out[..]) == 1 && out[0] == 3
+    assert find(h,0,q[..],mut out[..0]) == 4
+    assert find(h,0,q[..],mut out[..]) == 4 && out[..] == [0u32,1,3,4,99][..]
+    assert find(h,42,q[..],mut out[..]) == 0 && find(h,0,[32,9],mut out[..]) == 0
+    let saved = std.hot.box_take<Notebook>(h)
+    assert saved.tree.rows[1].folded && saved.tree.rows[2].folded
+    std.hot.box_put(h,move saved)
+    assert history(h) == 1 && edit(h,5,9,[],mut p[..]) == 5 && drop_book(h)
+}
+
+priv fn check_find(tree: outline.State, query: str, expected: [u32]) {
+    let out = Vec.filled<u32>(expected.len(),99)
+    let terms = find_terms(std.utf16.utf8_to_utf16(query)[..])
+    assert find_in(tree,0,terms[..],mut out[..]) == expected.len().to_u32()
+    assert out[..] == expected
+}
+
+test "find combines literal phrases, alternatives, tags and independent completion flags" {
+    let tree = outline.State { rows:[
+        outline.Row { id:1, text:"[ ] Pack **night sky** #Work" },
+        outline.Row { id:2, depth:1, text:"[X] Pack sky tonight #workflow" },
+        outline.Row { id:3, text:"[] Night sky #work", done:true },
+        outline.Row { id:4, text:"is:todo or is:foo\n🌙 ||**#work**||", done:true },
+        outline.Row { id:5, text:"`#work` [#work #123 #ff5733](https://x)" },
+    ] }
+    check_find(tree,"is:TODO -is:complete",[0])
+    check_find(tree,"is:complete",[1,2,3])
+    check_find(tree,"is:bullet is:complete",[3])
+    check_find(tree,"has:children",[0])
+    check_find(tree,"#WORK",[0,2,3])
+    check_find(tree,"#123 #FF5733",[4])
+    check_find(tree,"pack -\"night sky\"",[1])
+    check_find(tree,"\"pack night sky",[0])
+    check_find(tree,"pack OR 🌙 -#work",[1])
+    check_find(tree,"\"is:todo\" is:foo OR",[3])
+    check_find(tree,"-#work -is:complete",[4])
+}
+
+test "find uses visible link labels, domain boundaries, whole words and highlight colors" {
+    let tree = outline.State { rows:[
+        outline.Row { id:1, text:"> [==🔴API== docs](https://gist.github.com/hidden)" },
+        outline.Row { id:2, text:"rapid api ==Cat== https://mygithub.com" },
+        outline.Row { id:3, text:"Category 我在北京工作 ||café||" },
+    ] }
+    check_find(tree,"is:quote has:link highlight:red case:\"API docs\"",[0])
+    check_find(tree,"highlight:blue word:cat",[1])
+    check_find(tree,"highlight: -has:link",[1])
+    check_find(tree,"site:https://www.github.com/path",[0])
+    check_find(tree,"github",[0,1])
+    check_find(tree,"case:github",[1])
+    check_find(tree,"hidden",[])
+    check_find(tree,"CAFÉ word:北京",[2])
+}
+
+test "find patterns search reading text; invalid and unsafe patterns stay literal" {
+    let tree = outline.State { rows:[
+        outline.Row { id:1, text:"[x] > **Cat** food #work" },
+        outline.Row { id:2, text:"Concatenate 2026-12-10" },
+        outline.Row { id:3, text:"typo: /(a+)+/ or /(cat/" },
+        outline.Row { id:4, text:"[Cat](https://site.test/2026-12)" },
+    ] }
+    check_find(tree,"/^cat/ is:quote is:todo -\"[x]\"",[0])
+    check_find(tree,"/(?:ca)+t/ -has:link",[0,1,2])
+    check_find(tree,"/\\d{4}-\\d{2}/ OR #work",[0,1])
+    check_find(tree,"/^(cat|dog)\\b/ -#work",[3])
+    check_find(tree,"/(a+)+/ /(cat/",[2])
+    check_find(tree,"/((c)+)*/",[])
+}
+
+test "find raw predicates read code and destinations without exposing them as tags or reading text" {
+    let tree = outline.State { rows:[
+        outline.Row { id:1, text:"`[==🟠x== #home](https://www.site.test/code)`" },
+        outline.Row { id:2, text:"[||#home||](HTTPS://www.site.test/==🟢hide==)" },
+        outline.Row { id:3, text:"from:claude is:mirror is:foo" },
+    ] }
+    check_find(tree,"has:link site:site -#home highlight:orange OR highlight:green",[0,1])
+    check_find(tree,"highlight:green -case:hide",[1])
+    check_find(tree,"is:foo -from:claude -is:mirror \"is:mirror\"",[2])
+}

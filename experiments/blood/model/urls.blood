@@ -1,0 +1,83 @@
+namespace node
+
+// Approximate the authority check in unfurlLinks. Hosts still parse the URL
+// before opening it; this scanner doesn't normalize domains or IP addresses.
+fn url_authority(t: [u16], first: u64, end: u64) -> bool {
+    let i = first
+    while i < end && (t[i] == 47 || t[i] == 92) { i += 1 }
+    let host = i
+    while i < end {
+        let c = t[i]
+        if c == 47 || c == 92 || c == 63 || c == 35 { break }
+        if c == 58 {
+            if i == host { return false }
+            i += 1
+            let port: u64 = 0
+            while i < end && t[i] >= 48 && t[i] <= 57 {
+                port = port*10 + (t[i]-48).to_u64()
+                if port > 65535 { return false }
+                i += 1
+            }
+            return i == end || t[i] == 47 || t[i] == 92 || t[i] == 63 || t[i] == 35
+        }
+        if c == 64 || c == 94 || c <= 32 || c == 127 { return false }
+        i += 1
+    }
+    i > host
+}
+
+// Like the plain-url regex, there's no word boundary before the scheme.
+pub fn bare_end(t: [u16], base: u64, start: u64) -> u64 {
+    if start < base || start >= t.len() || t.len()-start < 8 { return start }
+    if (t[start] | 32) != 104 || (t[start+1] | 32) != 116 || (t[start+2] | 32) != 116 || (t[start+3] | 32) != 112 { return start }
+    let i = start+4
+    if (t[i] | 32) == 115 { i += 1 }
+    if t[i] != 58 || t[i+1] != 47 || t[i+2] != 47 { return start }
+    i += 3
+    let first = i
+    let opens: u64 = 0
+    let closes: u64 = 0
+    while i < t.len() {
+        let c = t[i]
+        if space(c) || c == 60 || c == 62 || c == 96 || c == 124 || c == 91 || c == 93 { break }
+        if c == 40 { opens += 1 }
+        if c == 41 { closes += 1 }
+        if c >= 0xd800 && c <= 0xdfff {
+            i += 1
+            if c > 0xdbff || i == t.len() || t[i] < 0xdc00 || t[i] > 0xdfff { return start }
+        }
+        i += 1
+    }
+    // Trim punctuation once, then only excess closing parentheses.
+    while i > first {
+        let c = t[i-1]
+        if c != 46 && c != 44 && c != 59 && c != 58 && c != 33 && c != 63 { break }
+        i -= 1
+    }
+    while closes > opens && i > first && t[i-1] == 41 { i -= 1; closes -= 1 }
+    if url_authority(t,first,i) { i } else { start }
+}
+
+test "bare URL keeps balanced parentheses and UTF-16 offsets, excluding sentence punctuation" {
+    let line = std.utf16.utf8_to_utf16("go(HttPS://x/a(🌙))).,;:!? next")
+    assert bare_end(line[..],0,3) == 18
+    let adjacent = std.utf16.utf8_to_utf16("xhttp://a/@b?c#d.))")
+    assert bare_end(adjacent[..],0,1) == 17
+}
+
+test "bare URL stops before whitespace and neighboring markup" {
+    let line = std.utf16.utf8_to_utf16("http://x tail")
+    for c in [60u16,62,96,124,91,93,9,10,0xa0,0xfeff] {
+        line[8] = c
+        assert bare_end(line[..],0,0) == 8
+    }
+    line[8] = 0xd800
+    assert bare_end(line[..],0,0) == 0
+}
+
+test "bare URL requires HTTP(S) with a host and no credentials" {
+    for s in ["ftp://x.y", "http:/abc", "https://", "http://?q", "https://user@x/", "http://x:65536/", "http://x:bad"] {
+        let line = std.utf16.utf8_to_utf16(s)
+        assert bare_end(line[..],0,0) == 0
+    }
+}

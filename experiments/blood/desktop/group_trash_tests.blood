@@ -1,0 +1,54 @@
+namespace desk
+
+test "group Trash rolls back a second gap one byte over capacity and fits both after one completion" {
+    let fields = "\"parentId\":null,\"text\":\"note\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let json = "[{\"id\":\"A\",\"prevSiblingId\":null,$fields},{\"id\":\"B\",\"prevSiblingId\":\"A\",$fields},{\"id\":\"C\",\"prevSiblingId\":\"B\",$fields}]"
+    // Two 17-byte gaps, two slots, two lengths, and C's "B" -> null.
+    let bytes = Vec.filled<u8>(67108806,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let a = physical_key(h,"A"); let b = physical_key(h,"B"); let c = physical_key(h,"C")
+    let info = [0u32;7]; let pos = [0u32;4]
+    assert group_trash(h,[a],0,0,mut info[..]) == 1
+    assert group_trash(h,[b,a],0,0,mut info[..]) == 13 && info[..5] == [2u32,2,0,b,0][..]
+    assert trash_group(h,[b,a],0,0,info[..]) == 0 && trash_count(h) == 0 && history(h) == 0
+    assert snapshot(h,mut bytes[..0]) == 67108814 && physical_key(h,"A") == a
+    assert edit(h,c,3,[],mut pos[..]) == c
+    assert group_trash(h,[b,a],0,0,mut info[..]) == 1 && info[..4] == [2u32,2,0,c][..]
+    assert trash_group(h,[b,a],0,0,info[..]) == c && snapshot(h,mut bytes[..0]) == 67108864
+    assert edit(h,0,9,[],mut pos[..]) == a && trash_count(h) == 0 && snapshot(h,mut bytes[..0]) == 67108813
+    assert edit(h,0,10,[],mut pos[..]) == c && trash_count(h) == 2 && drop_book(h)
+}
+
+test "two selected mirrors leave their source and children live through grouped Trash and restore" {
+    let fields = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":2,\"origin\":null,\"kind\":null"
+    let prev = "null"
+    let json = "{\"id\":\"kid\",\"parentId\":\"s\",\"prevSiblingId\":null,\"text\":\"child\",\"mirrorOf\":null,$fields}"
+    for id in ["a","m","b","n","s"] {
+        let source = if id == "m" || id == "n" { "\"s\"" } else { "null" }
+        json = "{\"id\":\"$id\",\"parentId\":null,\"prevSiblingId\":$prev,\"text\":\"$id\",\"mirrorOf\":$source,$fields},$json"
+        prev = "\"$id\""
+    }
+    let h = from_json("[$json]")
+    let a = physical_key(h,"a"); let m = physical_key(h,"m"); let b = physical_key(h,"b"); let n = physical_key(h,"n")
+    let s = physical_key(h,"s"); let kid = physical_key(h,"kid")
+    let info = [0u32;7]; let pos = [0u32;4]; let bytes = [0u8;4096]
+    assert group_trash(h,[n,m,s],0,0,mut info[..]) == 5 && occurrences(h,s) == 3
+    assert group_trash(h,[n,m,kid],0,0,mut info[..]) == 5 && trash_count(h) == 0
+    assert group_trash(h,[n,b,m],0,0,mut info[..]) == 1 && info[..4] == [3u32,3,0,a][..]
+    assert trash_group(h,[n,b,m],0,0,info[..]) == a && occurrences(h,s) == 1 && physical_key(h,"kid") == kid
+    assert edit(h,0,9,[],mut pos[..]) == m && history(h) == 2 && occurrences(h,s) == 3
+    assert edit(h,0,10,[],mut pos[..]) == a && trash_count(h) == 3
+    let len = snapshot(h,mut bytes[..]).to_u64()
+    assert drop_book(h)
+    let copy = restore(bytes[..len])
+    assert copy != 0 && mutate(copy,s,0,[88]) == s
+    assert restore_group(copy,[m,b,n],true) == m && occurrences(copy,s) == 3
+    let title = [0u16;1]; let child = [0u32;5]
+    for i in [1u32,3] {
+        let key = if i == 1 { m } else { n }
+        assert row(copy,i,false,mut title[..],mut info[..5]) == key && title[0] == 88
+        assert mirror_children(copy,key,mut child[..]) == 1 && child[0] == kid
+    }
+    assert edit(copy,0,9,[],mut pos[..]) == a && trash_count(copy) == 3 && drop_book(copy)
+}

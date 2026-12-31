@@ -1,0 +1,129 @@
+namespace node
+
+// ASCII literals in src/data/images.ts, compared directly against editor units.
+fn attachment_at(t: [u16], i: u64, literal: str) -> bool {
+    if i+literal.len() > t.len() { return false }
+    for j in 0..literal.len() {
+        if t[i+j] != literal.byte(j).to_u16() { return false }
+    }
+    true
+}
+
+fn unsafe_file_unit(c: u16) -> bool {
+    c <= 31 || (c >= 127 && c <= 159) || c == 0x061c || c == 0x200e || c == 0x200f ||
+    (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) ||
+    c == 92 || c == 47 || c == 58 || c == 42 || c == 63 || c == 34 || c == 60 || c == 62 || c == 124
+}
+
+fn attachment_digits(t: [u16], start: u64, positive: bool) -> u64 {
+    if positive && start < t.len() && t[start] == 48 { return start }
+    let i = start
+    while i < t.len() && i-start < 8 && t[i] >= 48 && t[i] <= 57 { i += 1 }
+    i
+}
+
+fn image_title_end(t: [u16], start: u64) -> u64 {
+    let i = start
+    if attachment_at(t,i,"thumbnail") { i += 9 }
+    else {
+        i = attachment_digits(t,start,true)
+        if i == start || (i-start > 2 && !attachment_at(t,start,"100%")) || !attachment_at(t,i,"%") { return start }
+        i += 1
+    }
+    if attachment_at(t,i," ") {
+        let width = attachment_digits(t,i+1,true)
+        if width == i+1 || !attachment_at(t,width,"x") { return start }
+        i = attachment_digits(t,width+1,true)
+        if i == width+1 { return start }
+    }
+    i
+}
+
+pub fn attachment_end(t: [u16], start: u64) -> u64 {
+    if start >= t.len() { return start }
+    let image = t[start] == 33
+    let i = start
+    if image { i += 1 }
+    if !attachment_at(t,i,"[") { return start }
+    i += 1
+    // Both regexes use /u: limits count code points, offsets count UTF-16 units.
+    let limit: u64 = if image { 300 } else { 150 }
+    let count: u64 = 0
+    while i < t.len() && t[i] != 93 {
+        let c = t[i]
+        if count == limit || c == 91 || c == 13 || c == 10 || (!image && unsafe_file_unit(c)) { return start }
+        i += if scalar(t,i) > 65535 { 2 } else { 1 }
+        count += 1
+    }
+    if !image && count == 0 { return start }
+    let path = if image { "](images/" } else { "](files/" }
+    if !attachment_at(t,i,path) { return start }
+    i += path.len()
+    let key_end = attachment_key_end(t,i,image)
+    if key_end == i { return start }
+    i = key_end
+    if image && attachment_at(t,i,")") { return i+1 }
+    if !attachment_at(t,i," \"") { return start }
+    i += 2
+    let end = if image { image_title_end(t,i) } else { attachment_digits(t,i,false) }
+    if end != i && attachment_at(t,end,"\")") { end+2 } else { start }
+}
+
+// Insertion requires this to consume the entire storage key. The reader
+// instead continues at the title or closing parenthesis.
+fn attachment_key_end(t: [u16], start: u64, image: bool) -> u64 {
+    let i = start
+    if i+36 >= t.len() || t[i+36] != 46 { return start }
+    for j in 0..36 {
+        let c = t[i+j]
+        if j == 8 || j == 13 || j == 18 || j == 23 {
+            if c != 45 { return start }
+        } else if !(c >= 48 && c <= 57) && !(c >= 97 && c <= 102) { return start }
+    }
+    i += 37
+    let extensions = if image { "jpg png webp gif" } else {
+        "pdf doc docx odt rtf pages xls xlsx ods numbers csv tsv ppt pptx odp key txt md epub zip 7z rar tar gz tgz bz2 xz mp3 m4a aac ogg wav flac opus mp4 m4v mov webm avi mkv gpx heic heif json yaml yml xml opml ics vcf"
+    }
+    // Match a whole extension (e.g. doc vs docx), without splitting the list.
+    let ext = i
+    while i < t.len() && i-ext < 7 && t[i] != 32 && t[i] != 41 { i += 1 }
+    let from: u64 = 0
+    while from < extensions.len() {
+        let end = from
+        while end < extensions.len() && extensions.byte(end) != 32 { end += 1 }
+        if end-from == i-ext && attachment_at(t,ext,extensions[from..end]) { break }
+        from = end+1
+    }
+    if from >= extensions.len() { start } else { i }
+}
+
+test "attachment distinguishes image titles from file byte counts at UTF-16 offsets" {
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    for token in ["![](images/$id.jpg)", "![a/b](images/$id.webp \"100% 1x99999999\")", "![星](images/$id.gif \"thumbnail\")", "[🌙](files/$id.docx \"00000000\")", "[x](files/$id.numbers \"1\")"] {
+        let t = std.utf16.utf8_to_utf16("🌙${token}!")
+        assert attachment_end(t[..],2) == t.len()-1
+        assert attachment_end(t[..t.len()-2],2) == 2
+    }
+}
+
+test "attachment rejects invalid labels, paths, extensions and numeric ranges" {
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    for token in ["![a\nb](images/$id.png)", "![](images/$id.pdf)", "![](images/$id.png \"101%\")", "![](images/$id.png \"1% 01x2\")", "[](files/$id.pdf \"0\")", "[a/b](files/$id.pdf \"1\")", "[x](files/$id.pdf)", "[x](files/$id.pdf \"123456789\")", "[x](files/A1234567-89ab-cdef-0123-456789abcdef.pdf \"1\")"] {
+        let t = std.utf16.utf8_to_utf16("-$token")
+        assert attachment_end(t[..],1) == 1
+    }
+}
+
+test "attachment label limits count astral characters once" {
+    let label = ""
+    for _ in 0..150 { label.push("🌙") }
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    let file = std.utf16.utf8_to_utf16("[$label](files/$id.7z \"0\")")
+    let image = std.utf16.utf8_to_utf16("![$label$label](images/$id.png \"99%\")")
+    assert attachment_end(file[..],0) == file.len()
+    assert attachment_end(image[..],0) == image.len()
+    let long_file = std.utf16.utf8_to_utf16("[a$label](files/$id.7z \"0\")")
+    let long_image = std.utf16.utf8_to_utf16("![a$label$label](images/$id.png)")
+    assert attachment_end(long_file[..],0) == 0
+    assert attachment_end(long_image[..],0) == 0
+}

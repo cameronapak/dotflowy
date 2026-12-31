@@ -1,0 +1,443 @@
+namespace node
+
+struct BibleRef { book: str = "", chapter: u64 = 0, verse: u64 = 0, last: u64 = 0 }
+
+// grab-bcv 0.1.8: BOOK_ALIAS_TO_OSIS minus EVERYDAY_WORD_ALIASES.
+// Each row indexes BOOK_VERSE_COUNTS by chapter. For aliases where
+// tryParsePassage selects a second book beyond the first book's last
+// chapter, the remaining caps come from that fallback (e.g. Jud 2).
+fn bible_cap(key: str, chapter: u64, mut passage: BibleRef) -> u64 {
+    if key == "gen" || key == "genesis" || key == "ge" || key == "gn" {
+        passage.book = "gen"
+        return chapter_cap([31,25,24,26,32,22,24,22,29,32,32,20,18,24,21,16,27,33,38,18,34,24,20,67,34,35,46,22,35,43,55,32,20,31,29,43,36,30,23,23,57,38,34,34,28,34,31,22,33,26],chapter)
+    }
+    if key == "exo" || key == "exodus" || key == "exod" {
+        passage.book = "exo"
+        return chapter_cap([22,25,22,31,23,30,25,32,35,29,10,51,22,31,27,36,16,27,25,26,36,31,33,18,40,37,21,43,46,38,18,35,23,35,35,38,29,31,43,38],chapter)
+    }
+    if key == "lev" || key == "leviticus" || key == "le" || key == "lv" {
+        passage.book = "lev"
+        return chapter_cap([17,16,17,35,19,30,38,36,24,20,47,8,59,57,33,34,16,30,37,27,24,33,44,23,55,46,34],chapter)
+    }
+    if key == "num" || key == "numbers" || key == "nu" || key == "nm" {
+        passage.book = "num"
+        return chapter_cap([54,34,51,49,31,27,89,26,23,36,35,16,33,45,41,50,13,32,22,29,35,41,30,25,18,65,23,31,40,16,54,42,56,29,34,13],chapter)
+    }
+    if key == "deu" || key == "deuteronomy" || key == "deut" || key == "de" || key == "dt" {
+        passage.book = "deu"
+        return chapter_cap([46,37,29,49,33,25,26,20,29,22,32,32,18,29,23,22,20,22,21,20,23,30,25,22,19,19,26,68,29,20,30,52,29,12],chapter)
+    }
+    if key == "jos" || key == "joshua" || key == "josh" {
+        passage.book = "jos"
+        return chapter_cap([18,24,17,24,15,27,26,35,27,43,23,24,33,15,63,10,18,28,51,9,45,34,16,33],chapter)
+    }
+    if key == "jdg" || key == "judges" || key == "judg" {
+        passage.book = "jdg"
+        return chapter_cap([36,23,31,24,31,40,25,35,57,18,40,15,25,20,20,31,13,31,30,48,25],chapter)
+    }
+    if key == "rut" || key == "ruth" || key == "ru" {
+        passage.book = "rut"
+        return chapter_cap([22,23,18,22],chapter)
+    }
+    if key == "1sa" || key == "1stsa" || key == "firstsa" || key == "1samuel" || key == "1stsamuel" || key == "firstsamuel" || key == "1sam" || key == "1stsam" || key == "firstsam" {
+        passage.book = "1sa"
+        return chapter_cap([28,36,21,22,12,21,17,22,27,27,15,25,23,52,35,23,58,30,24,42,15,23,29,22,44,25,12,25,11,31,13],chapter)
+    }
+    if key == "isa" || key == "isaiah" {
+        passage.book = "isa"
+        return chapter_cap([31,22,26,6,30,13,25,22,21,34,16,6,22,32,9,14,14,7,25,6,17,25,18,23,12,21,13,29,24,33,9,20,24,17,10,22,38,22,8,31,29,25,28,28,25,13,15,22,26,11,23,15,12,17,13,12,21,14,21,22,11,12,19,12,25,24],chapter)
+    }
+    if key == "isamuel" || key == "isam" {
+        passage.book = if chapter > 31 { "isa" } else { "1sa" }
+        return chapter_cap([28,36,21,22,12,21,17,22,27,27,15,25,23,52,35,23,58,30,24,42,15,23,29,22,44,25,12,25,11,31,13,20,24,17,10,22,38,22,8,31,29,25,28,28,25,13,15,22,26,11,23,15,12,17,13,12,21,14,21,22,11,12,19,12,25,24],chapter)
+    }
+    if key == "2sa" || key == "2ndsa" || key == "secondsa" || key == "iisa" || key == "2samuel" || key == "2ndsamuel" || key == "secondsamuel" || key == "iisamuel" || key == "2sam" || key == "2ndsam" || key == "secondsam" || key == "iisam" {
+        passage.book = "2sa"
+        return chapter_cap([27,32,39,12,25,23,29,18,13,19,27,31,39,33,37,23,29,33,43,26,22,51,39,25],chapter)
+    }
+    if key == "1ki" || key == "1stki" || key == "firstki" || key == "iki" || key == "1kings" || key == "1stkings" || key == "firstkings" || key == "ikings" || key == "1kgs" || key == "1stkgs" || key == "firstkgs" || key == "ikgs" {
+        passage.book = "1ki"
+        return chapter_cap([53,46,28,34,18,38,51,66,28,29,43,33,34,31,34,34,24,46,21,43,29,53],chapter)
+    }
+    if key == "2ki" || key == "2ndki" || key == "secondki" || key == "iiki" || key == "2kings" || key == "2ndkings" || key == "secondkings" || key == "iikings" || key == "2kgs" || key == "2ndkgs" || key == "secondkgs" || key == "iikgs" {
+        passage.book = "2ki"
+        return chapter_cap([18,25,27,44,27,33,20,29,37,36,21,21,25,29,38,20,41,37,37,21,26,20,37,20,30],chapter)
+    }
+    if key == "1ch" || key == "1stch" || key == "firstch" || key == "ich" || key == "1chronicles" || key == "1stchronicles" || key == "firstchronicles" || key == "ichronicles" || key == "1chron" || key == "1stchron" || key == "firstchron" || key == "ichron" || key == "1chr" || key == "1stchr" || key == "firstchr" || key == "ichr" {
+        passage.book = "1ch"
+        return chapter_cap([54,55,24,43,26,81,40,40,44,14,47,40,14,17,29,43,27,17,19,8,30,19,32,31,31,32,34,21,30],chapter)
+    }
+    if key == "2ch" || key == "2ndch" || key == "secondch" || key == "iich" || key == "2chronicles" || key == "2ndchronicles" || key == "secondchronicles" || key == "iichronicles" || key == "2chron" || key == "2ndchron" || key == "secondchron" || key == "iichron" || key == "2chr" || key == "2ndchr" || key == "secondchr" || key == "iichr" {
+        passage.book = "2ch"
+        return chapter_cap([17,18,17,22,14,42,22,18,31,19,23,16,22,15,19,14,19,34,11,37,20,12,21,27,28,23,9,27,36,27,21,33,25,33,27,23],chapter)
+    }
+    if key == "ezr" || key == "ezra" || key == "ez" {
+        passage.book = "ezr"
+        return chapter_cap([11,70,13,24,17,22,28,36,15,44],chapter)
+    }
+    if key == "neh" || key == "nehemiah" || key == "ne" {
+        passage.book = "neh"
+        return chapter_cap([11,20,32,23,19,19,73,18,38,39,36,47,31],chapter)
+    }
+    if key == "est" || key == "esther" || key == "esth" || key == "es" {
+        passage.book = "est"
+        return chapter_cap([22,23,15,17,14,14,10,17,32,3],chapter)
+    }
+    if key == "job" || key == "jb" {
+        passage.book = "job"
+        return chapter_cap([22,13,26,21,27,30,21,22,35,22,20,25,28,22,35,22,16,21,29,29,34,30,17,25,6,14,23,28,25,31,40,22,33,37,16,33,24,41,30,24,34,17],chapter)
+    }
+    if key == "psa" || key == "psalms" || key == "psalm" || key == "ps" {
+        passage.book = "psa"
+        return chapter_cap([6,12,8,8,12,10,17,9,20,18,7,8,6,7,5,11,15,50,14,9,13,31,6,10,22,12,14,9,11,12,24,11,22,22,28,12,40,22,13,17,13,11,5,26,17,11,9,14,20,23,19,9,6,7,23,13,11,11,17,12,8,12,11,10,13,20,7,35,36,5,24,20,28,23,10,12,20,72,13,19,16,8,18,12,13,17,7,18,52,17,16,15,5,23,11,13,12,9,9,5,8,28,22,35,45,48,43,13,31,7,10,10,9,8,18,19,2,29,176,7,8,9,4,8,5,6,5,6,8,8,3,18,3,3,21,26,9,8,24,13,10,7,12,15,21,10,20,14,9,6],chapter)
+    }
+    if key == "proverbs" || key == "prov" {
+        passage.book = "pro"
+        return chapter_cap([33,22,35,27,23,35,27,36,18,32,31,28,25,35,33,33,28,24,29,30,31,29,35,34,28,28,27,28,27,33,31],chapter)
+    }
+    if key == "ecc" || key == "ecclesiastes" || key == "eccles" || key == "eccl" || key == "ec" {
+        passage.book = "ecc"
+        return chapter_cap([18,26,22,16,20,12,29,17,18,20,10,14],chapter)
+    }
+    if key == "sng" || key == "songofsolomon" || key == "songofsongs" || key == "song" || key == "sos" || key == "ss" || key == "canticles" {
+        passage.book = "sng"
+        return chapter_cap([17,17,11,16,16,13,13,14],chapter)
+    }
+    if key == "jer" || key == "jeremiah" || key == "je" {
+        passage.book = "jer"
+        return chapter_cap([19,37,25,31,31,30,34,22,26,25,23,17,27,22,21,21,27,23,15,18,14,30,40,10,38,24,22,17,32,24,40,44,26,22,19,32,21,28,18,16,18,22,13,30,5,28,7,47,39,46,64,34],chapter)
+    }
+    if key == "lam" || key == "lamentations" || key == "la" {
+        passage.book = "lam"
+        return chapter_cap([22,22,66,22,22],chapter)
+    }
+    if key == "ezk" || key == "ezekiel" || key == "ezek" || key == "eze" {
+        passage.book = "ezk"
+        return chapter_cap([28,10,27,17,17,14,27,18,11,22,25,28,23,23,8,63,24,32,14,49,32,31,49,27,17,21,36,26,21,26,18,32,33,31,15,38,28,23,29,49,26,20,27,31,25,24,23,35],chapter)
+    }
+    if key == "dan" || key == "daniel" || key == "da" {
+        passage.book = "dan"
+        return chapter_cap([21,49,30,37,31,28,28,27,27,21,45,13],chapter)
+    }
+    if key == "hos" || key == "hosea" || key == "ho" {
+        passage.book = "hos"
+        return chapter_cap([11,23,5,19,15,11,16,14,17,15,12,14,16,9],chapter)
+    }
+    if key == "jol" || key == "joel" || key == "joe" || key == "jl" {
+        passage.book = "jol"
+        return chapter_cap([20,32,21],chapter)
+    }
+    if key == "amo" || key == "amos" {
+        passage.book = "amo"
+        return chapter_cap([15,16,15,13,27,14,17,14,15],chapter)
+    }
+    if key == "oba" || key == "obadiah" || key == "obad" || key == "ob" {
+        passage.book = "oba"
+        return chapter_cap([21],chapter)
+    }
+    if key == "jon" || key == "jnh" {
+        passage.book = if chapter > 4 { "jhn" } else { "jon" }
+        return chapter_cap([17,10,10,11,47,71,53,59,41,42,57,50,38,31,27,33,26,40,42,31,25],chapter)
+    }
+    if key == "jonah" || key == "jona" {
+        passage.book = "jon"
+        return chapter_cap([17,10,10,11],chapter)
+    }
+    if key == "mic" || key == "micah" || key == "mc" || key == "mi" {
+        passage.book = "mic"
+        return chapter_cap([16,13,12,13,15,16,20],chapter)
+    }
+    if key == "nam" || key == "nahum" || key == "nah" || key == "na" {
+        passage.book = "nam"
+        return chapter_cap([15,13,19],chapter)
+    }
+    if key == "hab" || key == "habakkuk" || key == "hb" {
+        passage.book = "hab"
+        return chapter_cap([17,20,19],chapter)
+    }
+    if key == "zep" || key == "zephaniah" || key == "zeph" {
+        passage.book = "zep"
+        return chapter_cap([18,15,20],chapter)
+    }
+    if key == "hag" || key == "haggai" || key == "hg" {
+        passage.book = "hag"
+        return chapter_cap([15,23],chapter)
+    }
+    if key == "zec" || key == "zechariah" || key == "zech" {
+        passage.book = "zec"
+        return chapter_cap([21,13,10,14,11,15,14,23,17,12,17,14,9,21],chapter)
+    }
+    if key == "mal" || key == "malachi" || key == "ml" {
+        passage.book = "mal"
+        return chapter_cap([14,17,18,6],chapter)
+    }
+    if key == "mat" || key == "matthew" || key == "matt" || key == "mt" {
+        passage.book = "mat"
+        return chapter_cap([25,23,17,25,48,34,29,34,38,42,30,49,58,36,39,28,27,35,30,34,46,46,39,51,46,75,66,20],chapter)
+    }
+    if key == "mrk" || key == "mark" || key == "mk" || key == "mr" {
+        passage.book = "mrk"
+        return chapter_cap([45,28,35,41,43,56,37,38,50,52,33,44,37,72,47,20],chapter)
+    }
+    if key == "luk" || key == "luke" || key == "lk" || key == "lu" {
+        passage.book = "luk"
+        return chapter_cap([80,52,38,44,39,49,50,56,62,42,54,59,35,35,32,31,37,43,48,47,38,71,56,53],chapter)
+    }
+    if key == "jhn" || key == "john" || key == "jn" {
+        passage.book = "jhn"
+        return chapter_cap([51,25,36,54,47,71,53,59,41,42,57,50,38,31,27,33,26,40,42,31,25],chapter)
+    }
+    if key == "joh" {
+        passage.book = if chapter > 21 { "jos" } else { "jhn" }
+        return chapter_cap([51,25,36,54,47,71,53,59,41,42,57,50,38,31,27,33,26,40,42,31,25,34,16,33],chapter)
+    }
+    if key == "acts" || key == "ac" {
+        passage.book = "act"
+        return chapter_cap([26,47,26,37,42,15,60,40,43,48,30,25,52,28,41,40,34,28,41,38,40,30,35,27,27,32,44,31],chapter)
+    }
+    if key == "rom" || key == "romans" || key == "ro" || key == "rm" {
+        passage.book = "rom"
+        return chapter_cap([32,29,31,25,21,23,25,39,33,21,36,21,14,23,33,27],chapter)
+    }
+    if key == "1co" || key == "1stco" || key == "firstco" || key == "ico" || key == "1corinthians" || key == "1stcorinthians" || key == "firstcorinthians" || key == "icorinthians" || key == "1cor" || key == "1stcor" || key == "firstcor" || key == "icor" {
+        passage.book = "1co"
+        return chapter_cap([31,16,23,21,13,20,40,13,27,33,34,31,13,40,58,24],chapter)
+    }
+    if key == "2co" || key == "2ndco" || key == "secondco" || key == "iico" || key == "2corinthians" || key == "2ndcorinthians" || key == "secondcorinthians" || key == "iicorinthians" || key == "2cor" || key == "2ndcor" || key == "secondcor" || key == "iicor" {
+        passage.book = "2co"
+        return chapter_cap([24,17,18,18,21,18,16,24,15,18,33,21,14],chapter)
+    }
+    if key == "gal" || key == "galatians" || key == "ga" {
+        passage.book = "gal"
+        return chapter_cap([24,21,29,31,26,18],chapter)
+    }
+    if key == "eph" || key == "ephesians" || key == "ephes" {
+        passage.book = "eph"
+        return chapter_cap([23,22,21,32,33,24],chapter)
+    }
+    if key == "php" || key == "philippians" || key == "phil" {
+        passage.book = "php"
+        return chapter_cap([30,30,21,23],chapter)
+    }
+    if key == "col" || key == "colossians" || key == "co" {
+        passage.book = "col"
+        return chapter_cap([29,23,25,18],chapter)
+    }
+    if key == "1th" || key == "1stth" || key == "firstth" || key == "ith" || key == "1thessalonians" || key == "1stthessalonians" || key == "firstthessalonians" || key == "ithessalonians" || key == "1thess" || key == "1stthess" || key == "firstthess" || key == "ithess" || key == "1thes" || key == "1stthes" || key == "firstthes" || key == "ithes" {
+        passage.book = "1th"
+        return chapter_cap([10,20,13,18,28],chapter)
+    }
+    if key == "2th" || key == "2ndth" || key == "secondth" || key == "iith" || key == "2thessalonians" || key == "2ndthessalonians" || key == "secondthessalonians" || key == "iithessalonians" || key == "2thess" || key == "2ndthess" || key == "secondthess" || key == "iithess" || key == "2thes" || key == "2ndthes" || key == "secondthes" || key == "iithes" {
+        passage.book = "2th"
+        return chapter_cap([12,17,18],chapter)
+    }
+    if key == "1ti" || key == "1stti" || key == "firstti" || key == "iti" || key == "1timothy" || key == "1sttimothy" || key == "firsttimothy" || key == "itimothy" || key == "1tim" || key == "1sttim" || key == "firsttim" || key == "itim" {
+        passage.book = "1ti"
+        return chapter_cap([20,15,16,16,25,21],chapter)
+    }
+    if key == "2ti" || key == "2ndti" || key == "secondti" || key == "iiti" || key == "2timothy" || key == "2ndtimothy" || key == "secondtimothy" || key == "iitimothy" || key == "2tim" || key == "2ndtim" || key == "secondtim" || key == "iitim" {
+        passage.book = "2ti"
+        return chapter_cap([18,26,17,22],chapter)
+    }
+    if key == "tit" || key == "titus" {
+        passage.book = "tit"
+        return chapter_cap([16,15,15],chapter)
+    }
+    if key == "phm" || key == "phlm" {
+        passage.book = "phm"
+        return chapter_cap([25],chapter)
+    }
+    if key == "philemon" {
+        passage.book = if chapter > 1 { "php" } else { "phm" }
+        return chapter_cap([25,30,21,23],chapter)
+    }
+    if key == "heb" || key == "hebrews" {
+        passage.book = "heb"
+        return chapter_cap([14,18,19,16,14,20,28,13,28,39,40,29,25],chapter)
+    }
+    if key == "jas" || key == "james" || key == "jm" {
+        passage.book = "jas"
+        return chapter_cap([27,26,18,17,20],chapter)
+    }
+    if key == "1pe" || key == "1stpe" || key == "firstpe" || key == "ipe" || key == "1peter" || key == "1stpeter" || key == "firstpeter" || key == "ipeter" || key == "1pet" || key == "1stpet" || key == "firstpet" || key == "ipet" {
+        passage.book = "1pe"
+        return chapter_cap([25,25,22,19,14],chapter)
+    }
+    if key == "2pe" || key == "2ndpe" || key == "secondpe" || key == "iipe" || key == "2peter" || key == "2ndpeter" || key == "secondpeter" || key == "iipeter" || key == "2pet" || key == "2ndpet" || key == "secondpet" || key == "iipet" {
+        passage.book = "2pe"
+        return chapter_cap([21,22,18],chapter)
+    }
+    if key == "1jn" || key == "1stjn" || key == "firstjn" || key == "ijn" || key == "1john" || key == "1stjohn" || key == "firstjohn" || key == "ijohn" || key == "1jo" || key == "1stjo" || key == "firstjo" || key == "ijo" {
+        passage.book = "1jn"
+        return chapter_cap([10,29,24,21,21],chapter)
+    }
+    if key == "2jn" || key == "2ndjn" || key == "secondjn" || key == "iijn" || key == "2john" || key == "2ndjohn" || key == "secondjohn" || key == "iijohn" || key == "2jo" || key == "2ndjo" || key == "secondjo" || key == "iijo" {
+        passage.book = "2jn"
+        return chapter_cap([13],chapter)
+    }
+    if key == "3jn" || key == "3rdjn" || key == "thirdjn" || key == "iiijn" || key == "3john" || key == "3rdjohn" || key == "thirdjohn" || key == "iiijohn" || key == "3jo" || key == "3rdjo" || key == "thirdjo" || key == "iiijo" {
+        passage.book = "3jn"
+        return chapter_cap([14],chapter)
+    }
+    if key == "jud" {
+        passage.book = if chapter > 1 { "jdg" } else { "jud" }
+        return chapter_cap([25,23,31,24,31,40,25,35,57,18,40,15,25,20,20,31,13,31,30,48,25],chapter)
+    }
+    if key == "jude" || key == "ju" {
+        passage.book = "jud"
+        return chapter_cap([25],chapter)
+    }
+    if key == "rev" || key == "revelation" || key == "rv" || key == "apocalypse" {
+        passage.book = "rev"
+        return chapter_cap([20,29,22,11,14,17,17,13,21,11,19,17,18,20,8,21,18,24,21,15,27,21],chapter)
+    }
+    0
+}
+
+fn chapter_cap(caps: [u8], chapter: u64) -> u64 {
+    if chapter == 0 || chapter > caps.len() { return 0 }
+    caps[chapter-1].to_u64()
+}
+
+fn bible_letter(c: u16) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn bible_digit(t: [u16], i: u64) -> bool {
+    i < t.len() && t[i] >= 48 && t[i] <= 57
+}
+
+fn bible_spaces(t: [u16], at: u64) -> u64 {
+    let i = at
+    while i < t.len() && space(t[i]) { i += 1 }
+    i
+}
+
+fn bible_number(t: [u16], mut i: u64) -> u64 {
+    let n: u64 = 0
+    while bible_digit(t,i) {
+        // Consume arbitrarily long numbers without overflowing. The largest cap is 176.
+        if n < 177 { n = n*10 + (t[i]-48).to_u64() }
+        i += 1
+    }
+    n
+}
+
+fn bible_boundary(t: [u16], i: u64) -> bool {
+    if i == t.len() { return true }
+    !bible_letter(t[i]) && !bible_digit(t,i) && t[i] != 95 && !(t[i] == 58 && bible_digit(t,i+1))
+}
+
+// Match BIBLE_REF_PATTERN at one UTF-16 offset. Only normalize and look up
+// a book after seeing a chapter; ordinary words need no string conversion.
+// Markdown's global replacement consumes even rejected candidates: e.g.
+// "3 John 3" must not get another chance to link the inner "John 3".
+pub fn bible_end(t: [u16], base: u64, start: u64, candidate: bool = false) -> u64 {
+    if start < base || start >= t.len() { return start }
+    if start > base && t[start-1] != 40 && !space(t[start-1]) { return start }
+    let passage = BibleRef {}
+    bible_match(t,start,mut passage,candidate)
+}
+
+// Only a complete chip token resolves. Never format a URL during scanning.
+pub fn bible_url(t: [u16]) -> str {
+    let p = BibleRef {}
+    if t.len() == 0 || bible_match(t,0,mut p) != t.len() { return "" }
+    if p.verse == 0 { return "https://route.bible/${p.book}.${p.chapter}?src=dotflowy" }
+    if p.last > p.verse { return "https://route.bible/${p.book}.${p.chapter}.${p.verse}-${p.last}?src=dotflowy" }
+    "https://route.bible/${p.book}.${p.chapter}.${p.verse}?src=dotflowy"
+}
+
+fn bible_match(t: [u16], start: u64, mut passage: BibleRef, candidate: bool = false) -> u64 {
+    let i = start
+    if t[i] >= 49 && t[i] <= 51 { i = bible_spaces(t,i+1) }
+    let word = i
+    while i < t.len() && bible_letter(t[i]) { i += 1 }
+    if i == word || (!candidate && i-word > 19) { return start }
+    let book_end = i
+    i = bible_spaces(t,i)
+    if i == book_end { return start }
+    // The registry uses /gu, so only the literal lowercase connector matches.
+    if i+2 < t.len() && t[i] == 111 && t[i+1] == 102 && space(t[i+2]) {
+        i = bible_spaces(t,i+2)
+        let last = i
+        while i < t.len() && bible_letter(t[i]) { i += 1 }
+        if i == last { return start }
+        book_end = i
+        i = bible_spaces(t,i)
+        if i == book_end { return start }
+    }
+    if !bible_digit(t,i) { return start }
+    let chapter = bible_number(t,mut i)
+    let cap = 0u64
+    if !candidate {
+        let key = [0u8; 19]
+        let size: u64 = 0
+        for j in start..book_end {
+            if space(t[j]) { continue }
+            if size == key.len() { return start }
+            key[size] = (t[j] | 32).to_u8()
+            size += 1
+        }
+        cap = bible_cap(std.text.from_utf8_lossy(key[..size]),chapter,mut passage)
+        if cap == 0 { return start }
+    }
+    passage.chapter = chapter
+    // Regex backtracking can discard a glued range or space-verse, but
+    // never a colon followed by a digit. Invalid caps do not backtrack.
+    let chapter_end = i
+    if i < t.len() && (t[i] == 58 || space(t[i])) && bible_digit(t,i+1) {
+        i += 1
+        let verse = bible_number(t,mut i)
+        let verse_end = i
+        if i < t.len() && t[i] == 45 && bible_digit(t,i+1) {
+            i += 1
+            let last = bible_number(t,mut i)
+            if bible_boundary(t,i) {
+                if !candidate && (verse == 0 || last < verse || last > cap) { return start }
+                passage.verse = verse
+                passage.last = last
+                return i
+            }
+        }
+        if bible_boundary(t,verse_end) {
+            if !candidate && (verse == 0 || verse > cap) { return start }
+            passage.verse = verse
+            return verse_end
+        }
+    }
+    if bible_boundary(t,chapter_end) { chapter_end } else { start }
+}
+
+test "bible URLs canonicalize a complete chip including fallback books and ranges" {
+    assert bible_url(std.utf16.utf8_to_utf16("John 03 016-018")) == "https://route.bible/jhn.3.16-18?src=dotflowy"
+    assert bible_url(std.utf16.utf8_to_utf16("1 JOHN 1:1-1")) == "https://route.bible/1jn.1.1?src=dotflowy"
+    assert bible_url(std.utf16.utf8_to_utf16("Jud 1")) == "https://route.bible/jud.1?src=dotflowy"
+    assert bible_url(std.utf16.utf8_to_utf16("Jud 2:2-3")) == "https://route.bible/jdg.2.2-3?src=dotflowy"
+    assert bible_url(std.utf16.utf8_to_utf16("isam 32:1")) == "https://route.bible/isa.32.1?src=dotflowy"
+    for text in ["", "John 3:16.", "John 3:16-18a", "John 3:37", "PR 3", "John 3:17-16"] {
+        assert bible_url(std.utf16.utf8_to_utf16(text)) == ""
+    }
+}
+
+test "bible aliases, exclusions and UTF-16 boundaries" {
+    let t = std.utf16.utf8_to_utf16("🌙(1 JOHN 2:1-3),")
+    assert bible_end(t[..],0,3) == 15
+    let nested = std.utf16.utf8_to_utf16("**Song of Solomon 8:14**")
+    assert bible_end(nested[..],0,2) == 2
+    assert bible_end(nested[..],2,2) == 22
+    for text in ["is 3", "Act 3", "PR 3", "Jhon 3", "John 3:16a", "John 3_", "Song OF Songs 1"] {
+        assert bible_end(std.utf16.utf8_to_utf16(text),0,0) == 0
+    }
+}
+
+test "bible validates chapters, verses and ranges after greedy matching" {
+    for text in ["John 3:37", "Psalm 151", "Jude 5", "Rev 22:20-22", "John 3 16-15", "Gen 0", "John 3:0"] {
+        assert bible_end(std.utf16.utf8_to_utf16(text),0,0) == 0
+    }
+    for text in ["2Cor 1:1", "Ps 119:176", "John 03 16-36", "Jud 2", "Isa 53:5", "John 3:16-16"] {
+        assert bible_end(std.utf16.utf8_to_utf16(text),0,0) == text.len()
+    }
+    assert bible_end(std.utf16.utf8_to_utf16("John 3 16a"),0,0) == 6
+    assert bible_end(std.utf16.utf8_to_utf16("John 3:16-18a"),0,0) == 9
+}

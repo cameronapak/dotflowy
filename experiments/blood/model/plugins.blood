@@ -1,0 +1,517 @@
+namespace node
+
+// First successful rule wins. A failed delimiter may consume multiple
+// literal characters; a failed plugin must leave the next rule a chance.
+@derive(Copy)
+struct Scan { base: u64, at: u64, escaped: bool, depth: u64 }
+@derive(Copy)
+struct Token { run: Run = Run {}, style: u16 = 0, literal: u64 = 0 }
+@derive(Copy)
+struct Rule {
+    read: fn([u16], Scan) -> Token
+    formatting: bool = false
+    feature: u32 = 0
+}
+
+fn rules() -> [Rule; 11] {
+    [Rule { read:attachment }, Rule { read:rich_link },
+     Rule { read:automatic }, Rule { read:node_ref }, Rule { read:day_ref, feature:2 },
+     Rule { read:task }, Rule { read:inline_code, formatting:true },
+     Rule { read:passage_ref, feature:1 }, Rule { read:hashtag },
+     Rule { read:em, formatting:true }, Rule { read:decorated, formatting:true }]
+}
+
+fn dispatch(registry: [Rule], disabled: u32, label: bool, t: [u16], pos: Scan) -> Token {
+    for i in 0..registry.len() {
+        if label && !registry[i].formatting || (disabled & registry[i].feature) != 0 { continue }
+        let read = registry[i].read
+        let hit = read(t,pos)
+        if hit.run.end > pos.at || hit.literal > 0 { return hit }
+    }
+    Token { literal:1 }
+}
+
+fn atom(style: u16, end: u64) -> Token { Token { style, run:Run { end } } }
+fn attachment(t: [u16], p: Scan) -> Token {
+    let c = t[p.at]
+    if c != 33 && c != 91 { return Token {} }
+    atom(if c == 33 { IMAGE } else { FILE },attachment_end(t,p.at))
+}
+fn rich_link(t: [u16], p: Scan) -> Token {
+    if t[p.at] != 91 { return Token {} }
+    Token { style:LINK, run:link(t,p.at) }
+}
+fn automatic(t: [u16], p: Scan) -> Token {
+    if (t[p.at] | 32) != 104 { return Token {} }
+    atom(BARE,bare_end(t,p.base,p.at))
+}
+fn bracketed(t: [u16], p: Scan, kind: u16) -> Token {
+    let i = p.at+2
+    if t[p.at] != 91 || i >= t.len() || t[i-1] != 91 { return Token {} }
+    let j = i
+    while j < t.len() && t[j] != 93 && t[j] != 91 { j += 1 }
+    if j+1 < t.len() && t[j] == 93 && t[j+1] == 93 && reference(t[i..j]) == kind { return atom(kind,j+2) }
+    Token {}
+}
+fn node_ref(t: [u16], p: Scan) -> Token { bracketed(t,p,NODE) }
+fn day_ref(t: [u16], p: Scan) -> Token { bracketed(t,p,DATE) }
+fn task(t: [u16], p: Scan) -> Token {
+    if p.at != 0 || t[0] != 91 || t.len() < 2 { return Token {} }
+    if t[1] == 93 { return atom(TODO,2) }
+    if t.len() >= 3 && t[2] == 93 && (t[1] == 32 || (t[1] | 32) == 120) {
+        return atom(if t[1] == 32 { TODO } else { DONE },3)
+    }
+    Token {}
+}
+fn inline_code(t: [u16], p: Scan) -> Token {
+    if t[p.at] != 96 { return Token {} }
+    Token { style:CODE, run:container(t,p.at) }
+}
+fn passage_ref(t: [u16], p: Scan) -> Token {
+    if p.at != p.base && t[p.at-1] != 40 && !space(t[p.at-1]) { return Token {} }
+    atom(BIBLE,bible_end(t,p.base,p.at))
+}
+fn hashtag(t: [u16], p: Scan) -> Token {
+    if t[p.at] != 35 || (p.at != p.base && !space(t[p.at-1])) { return Token {} }
+    atom(TAG,tag_end(t,p.at))
+}
+fn em(t: [u16], p: Scan) -> Token {
+    let c = t[p.at]
+    if c != 42 && c != 95 && c != 126 { return Token {} }
+    let opening = delimiter(t,p.base,p.at)
+    let run = if p.depth < 64 && opening.opens && !p.escaped { emphasis(t,p.base,p.at,opening) } else { Run {} }
+    let style = if c == 126 { if run.width == 2 { STRIKE } else { UNDERLINE } }
+                else if run.width == 2 { BOLD } else { ITALIC }
+    Token { run, style, literal:opening.length }
+}
+fn decorated(t: [u16], p: Scan) -> Token {
+    let c = t[p.at]
+    if c != 61 && c != 124 { return Token {} }
+    Token { style:if c == 61 { HIGHLIGHT } else { MASK }, run:container(t,p.at) }
+}
+
+// Host actions: plain, select source, protected attachment, passage,
+// editable URL, complete, reopen. Alternate adjacent runs share policy.
+pub fn interaction(flags: u16) -> u32 {
+    match flags & 0xfff7 {
+        IMAGE => 2
+        FILE => 2
+        NODE => 1
+        DATE => 1
+        BIBLE => 3
+        BARE => 4
+        TODO => 5
+        DONE => 6
+        _ => 0
+    }
+}
+
+priv fn file_trim(t: [u16]) -> (u64,u64) {
+    let lo = 0u64
+    let hi = t.len()
+    while lo < hi && space(t[lo]) { lo += 1 }
+    while hi > lo && space(t[hi-1]) { hi -= 1 }
+    (lo,hi)
+}
+
+// cleanFileName on a trimmed label with its final extension. The display can
+// need shortening when a hand-written label lacks the storage suffix.
+priv fn clean_file_name(t: [u16], strict: bool = false) -> Vec<u16> {
+    let name = t.to_vec()
+    let offsets: Vec<u64> = []
+    let i = 0u64
+    while i < t.len() {
+        offsets.push(i)
+        if scalar(t,i) > 65535 { i += 2; continue }
+        let c = t[i]
+        let unpaired = c >= 0xd800 && c <= 0xdfff
+        if strict && unpaired { return [] }
+        if c == 91 || c == 93 || unsafe_file_unit(c) || unpaired { name[i] = 95 }
+        i += 1
+    }
+    if offsets.len() <= 150 { return move name }
+    let short = name[..offsets[117]].to_vec()
+    short.push(0x2026)
+    for c in name[offsets[offsets.len()-32]..] { short.push(c) }
+    move short
+}
+
+pub fn image_markdown(key: [u16], width: u32, height: u32, mut out: [u16]) -> u32 {
+    if key.len() == 0 || attachment_key_end(key,0,true) != key.len() ||
+       width == 0 || height == 0 || width > 99999999 || height > 99999999 { return 0 }
+    let token = std.utf16.utf8_to_utf16("![](images/")
+    for c in key { token.push(c) }
+    std.utf16.utf8_to_utf16_into(" \"60% $width",mut token)
+    std.utf16.utf8_to_utf16_into("x$height\")",mut token)
+    if token.len() > out.len() { return 0 }
+    for i in 0..token.len() { out[i] = token[i] }
+    token.len().to_u32()
+}
+
+test "new images keep natural dimensions and explicit size across platforms" {
+    let key = std.utf16.utf8_to_utf16("01234567-89ab-cdef-0123-456789abcdef.webp")
+    let want = std.utf16.utf8_to_utf16("![](images/01234567-89ab-cdef-0123-456789abcdef.webp \"60% 720x405\")")
+    let out = Vec.filled<u16>(want.len(),0)
+    assert image_markdown(key[..],0,405,mut out[..]) == 0
+    assert image_markdown(key[..],720,100000000,mut out[..]) == 0
+    assert image_markdown(key[..],720,405,mut out[..want.len()-1]) == 0
+    for c in out { assert c == 0 }
+    assert image_markdown(key[..],720,405,mut out[..]) == want.len().to_u32()
+    assert out[..] == want[..] && attachment_end(out[..],0) == want.len()
+}
+
+pub fn file_markdown(label: [u16], key: [u16], size: u32, mut out: [u16]) -> u32 {
+    if size == 0 || size > 10000000 || key.len() == 0 || attachment_key_end(key,0,false) != key.len() { return 0 }
+    // isSupportedFile checks the original filename, not a trimmed or repaired
+    // suffix. Its non-Unicode /i matches ASCII case only for these extensions.
+    let suffix = key[36..]
+    if label.len() < suffix.len() { return 0 }
+    for i in 0..suffix.len() {
+        let c = label[label.len()-suffix.len()+i]
+        if c >= 65 && c <= 90 { c += 32 }
+        if c != suffix[i] { return 0 }
+    }
+    // Controls turn into '_' before trim. The verified suffix ends in a
+    // non-space, so only safe leading whitespace can disappear.
+    let start = 0u64
+    while start < label.len() && space(label[start]) && !unsafe_file_unit(label[start]) { start += 1 }
+    let name = clean_file_name(label[start..],true)
+    if name.len() == 0 { return 0 }
+    let token: Vec<u16> = [91]
+    for c in name { token.push(c) }
+    std.utf16.utf8_to_utf16_into("](files/",mut token)
+    for c in key { token.push(c) }
+    std.utf16.utf8_to_utf16_into(" \"$size\")",mut token)
+    if token.len() > out.len() { return 0 }
+    for i in 0..token.len() { out[i] = token[i] }
+    token.len().to_u32()
+}
+
+test "file insertion cleans the original title and writes one complete file or nothing" {
+    let key = std.utf16.utf8_to_utf16("01234567-89ab-cdef-0123-456789abcdef.pdf")
+    let label = std.utf16.utf8_to_utf16("  \t🌙 [Q4]/A.PdF")
+    let want = std.utf16.utf8_to_utf16("[_🌙 _Q4__A.PdF](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"10000000\")")
+    let out = Vec.filled<u16>(want.len(),0)
+    assert file_markdown(label[..],key[..],10000001,mut out[..]) == 0
+    assert file_markdown(label[..],key[..],10000000,mut out[..want.len()-1]) == 0
+    for c in out { assert c == 0 }
+    assert file_markdown(label[..],key[..],10000000,mut out[..]) == want.len().to_u32()
+    assert out[..] == want[..]
+    assert attachment_end(out[..],0) == want.len()
+}
+
+// The host presents the intent. Blood checks the complete token against the
+// current source, including feature gates, label boundaries and code spans.
+// Inspect (0) returns day (1), tag (2), attachment (3), passage (6) or node ID (7).
+// Reschedule (4), detach (5), change passage (8), resize (9) and rename (10)
+// return edits. Rename takes only a basename. Read it with 11, the dotted suffix with 12.
+pub fn plan_token(text: [u16], start: u32, end: u32, request: u32, arg: [u16], mut out: [u16], mut info: [u32], disabled: u32) -> u32 {
+    let a = start.to_u64()
+    let b = end.to_u64()
+    if a >= b || b > text.len() || info.len() != 3 { return 0 }
+    let flags = Vec.filled<u16>(text.len(),0)
+    let ranges = Vec.filled<u32>(text.len()*2,0)
+    let _ = layout(text,4294967295,4294967295,mut flags[..],mut ranges[..],disabled)
+    let f = flags[a]
+    if (a > 0 && flags[a-1] == f) || (b < text.len() && flags[b] == f) { return 0 }
+    for i in a+1..b { if flags[i] != f { return 0 } }
+    let kind = f & 0xfff7
+    let action: u32 = 0
+    let count = b-a
+    if kind == DATE {
+        if request == 0 { action = 1; count = 10 }
+        else if request == 4 && arg.len() == 10 && reference(arg) == DATE { action = 4 }
+    } else if kind == NODE && request == 0 {
+        action = 7
+        count -= 4
+    } else if kind == NODE && request == 5 {
+        action = 5
+        count = 0
+    } else if kind == BIBLE {
+        if request == 0 { action = 6 }
+        else if request == 8 && arg.len() > 0 && bible_end(arg,0,0) == arg.len() {
+            action = 8
+            count = arg.len()
+        }
+    } else if kind == IMAGE && request == 14 {
+        // A fresh image_markdown supplies the key and natural dimensions.
+        // Preserve the original description and display size, never its pixels.
+        if !attachment_at(arg,0,"![](images/") || attachment_end(arg,0) != arg.len() { return 0 }
+        let key_end = attachment_key_end(arg,11,true)
+        if !attachment_at(arg,key_end," \"60% ") { return 0 }
+        let close = a+2
+        while close < b && text[close] != 93 { close += 1 }
+        let title = attachment_key_end(text,close+9,true)
+        let width = title+2
+        let stop = width
+        while stop < b && text[stop] != 32 && text[stop] != 34 { stop += 1 }
+        let replacement = text[a..close].to_vec()
+        for c in arg[2..key_end+2] { replacement.push(c) }
+        if title == b-1 { for c in arg[key_end+2..key_end+5] { replacement.push(c) } }
+        else { for c in text[width..stop] { replacement.push(c) } }
+        for c in arg[key_end+5..] { replacement.push(c) }
+        count = replacement.len()
+        if count > out.len() || attachment_end(replacement[..],0) != count { return 0 }
+        for i in 0..count { out[i] = replacement[i] }
+        action = 14
+    } else if kind == IMAGE && request == 13 {
+        // Change only the description. Keep the exact width spelling,
+        // dimensions, key and extension, including old title-less images.
+        if arg.len() > 300 { return 0 }
+        for c in arg { if c == 91 || c == 93 || c == 10 || c == 13 { return 0 } }
+        let close = a+2
+        while close < b && text[close] != 93 { close += 1 }
+        count = 2+arg.len()+b-close
+        if close == b || count > out.len() { return 0 }
+        out[0] = 33
+        out[1] = 91
+        for i in 0..arg.len() { out[2+i] = arg[i] }
+        for i in 0..b-close { out[2+arg.len()+i] = text[close+i] }
+        if attachment_end(out[..count],0) != count { return 0 }
+        action = 13
+    } else if kind == IMAGE && request == 9 {
+        if arg.len() == 0 || arg.len() > 9 || image_title_end(arg,0) != arg.len() { return 0 }
+        for i in 0..arg.len() { if arg[i] == 32 { return 0 } }
+        // Skip the alt text first: it can itself contain quotes and spaces.
+        let left = a+2
+        while left < b && text[left] != 93 { left += 1 }
+        while left < b-1 && text[left] != 32 { left += 1 }
+        let right = left
+        if left < b-1 {
+            right += 2
+            while right < b-1 && text[right] != 32 && text[right] != 34 { right += 1 }
+        }
+        let dimensions = if right < b-2 { b-2-right } else { 0 }
+        let plain = dimensions == 0 && arg.len() == 3 && attachment_at(arg,0,"60%")
+        count = left-a+1
+        if !plain { count += 3+arg.len()+dimensions }
+        if count > out.len() { return 0 }
+        for i in 0..left-a { out[i] = text[a+i] }
+        let pos = left-a
+        if !plain {
+            out[pos] = 32
+            out[pos+1] = 34
+            pos += 2
+            for i in 0..arg.len() { out[pos+i] = arg[i] }
+            pos += arg.len()
+            while right < b-2 { out[pos] = text[right]; pos += 1; right += 1 }
+            out[pos] = 34
+            pos += 1
+        }
+        out[pos] = 41
+        action = 9
+    } else if kind == FILE && request >= 10 && request <= 12 {
+        // attachment_end already verified the complete file. Preserve the
+        // source from ']' onward, including any leading zeroes in the size.
+        let close = a+1
+        while text[close] != 93 { close += 1 }
+        let dot = close
+        while text[dot] != 46 { dot += 1 }
+        let title = dot
+        while text[title] != 32 { title += 1 }
+        let suffix = text[dot..title]
+        let (lo,hi) = file_trim(text[a+1..close])
+        let label = text[a+1+lo..a+1+hi].to_vec()
+        let matches = label.len() >= suffix.len()
+        if matches {
+            for i in 0..suffix.len() {
+                let c = scalar(label[..],label.len()-suffix.len()+i)
+                // JS lowercases İ to two scalars, never an ASCII suffix.
+                if c == 0x130 || std.text.lower_char(c) != suffix[i].to_u32() { matches = false; break }
+            }
+        }
+        if !matches { for c in suffix { label.push(c) } }
+        let name = clean_file_name(label[..])
+        let split = name.len()-suffix.len()
+        if request == 10 {
+            let (left,right) = file_trim(arg)
+            if left == right || right-left > 300 { return 0 }
+            let next = arg[left..right].to_vec()
+            for c in name[split..] { next.push(c) }
+            count = 1+next.len()+b-close
+            if count > out.len() || clean_file_name(next[..])[..] != next[..] { return 0 }
+            out[0] = 91
+            for i in 0..next.len() { out[1+i] = next[i] }
+            for i in 0..b-close { out[1+next.len()+i] = text[close+i] }
+        } else {
+            let from = if request == 11 { 0u64 } else { split }
+            count = if request == 11 { split } else { suffix.len() }
+            if count > out.len() { return 0 }
+            for i in 0..count { out[i] = name[from+i] }
+        }
+        action = request
+    } else if kind == IMAGE || kind == FILE {
+        if request == 0 { action = 3 }
+        else if request == 5 { action = 5; count = 0 }
+    } else if (f & TAG) != 0 && request == 0 { action = 2 }
+    if action == 0 || count > out.len() { return 0 }
+    for i in 0..(if action >= 9 { 0 } else { count }) {
+        out[i] = if action == 1 || action == 7 { text[a+2+i] }
+                 else if action == 8 { arg[i] }
+                 else if action == 4 && i >= 2 && i < 12 { arg[i-2] }
+                 else { text[a+i] }
+    }
+    info[0] = start
+    info[1] = end-start
+    info[2] = count.to_u32()
+    action
+}
+
+test "replacing an absent image keeps its description and width but uses the new dimensions" {
+    let key = "01234567-89ab-cdef-0123-456789abcdef.webp"
+    let fresh = std.utf16.utf8_to_utf16("![](images/$key \"60% 640x320\")")
+    let out = Vec.filled<u16>(512,0)
+    let info = Vec.filled<u32>(3,0)
+    for width in ["thumbnail","95%","60%"] {
+        let suffix = if width == "60%" { ")" } else { " \"$width 10x15\")" }
+        let t = std.utf16.utf8_to_utf16("🌙![Blue \"route](images/12345678-1234-1234-1234-123456789012.png$suffix!")
+        let end = t.len().to_u32()-1
+        assert plan_token(t[..],2,end,14,fresh[..],mut out[..],mut info[..],0) == 14
+        assert info[0] == 2 && info[1] == end-2
+        assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "![Blue \"route](images/$key \"$width 640x320\")"
+        assert plan_token(t[..],2,end,14,fresh[..fresh.len()-1],mut out[..],mut info[..],0) == 0
+    }
+}
+
+test "file rename changes only the selected adjacent label and preserves the displayed extension" {
+    let tail = "](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"00123456\")"
+    let file = "[  Café 🌙.v2.PDF $tail"
+    let t = std.utf16.utf8_to_utf16("📎$file$file `$file`")
+    let n = std.utf16.utf8_to_utf16(file).len().to_u32()
+    let a = 2+n
+    let b = a+n
+    let out = Vec.filled<u16>(128,0)
+    let info = [0u32,0,0]
+    assert plan_token(t[..],a,b,11,[],mut out[..],mut info[..],0) == 11
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "Café 🌙.v2"
+    assert plan_token(t[..],a,b,12,[],mut out[..],mut info[..],0) == 12
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == ".PDF"
+    let arg = std.utf16.utf8_to_utf16("\t 旅行 📷 (final)　")
+    assert plan_token(t[..],a,b,10,arg[..],mut out[..],mut info[..],0) == 10
+    assert info[0] == a && info[1] == n
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "[旅行 📷 (final).PDF$tail"
+    let small = info[2].to_u64()-1
+    assert plan_token(t[..],a,b,10,arg[..],mut out[..small],mut info[..],0) == 0
+    for request in [10u32,11,12] {
+        assert plan_token(t[..],2,b,request,arg[..],mut out[..],mut info[..],0) == 0
+        assert plan_token(t[..],a+1,b,request,arg[..],mut out[..],mut info[..],0) == 0
+        assert plan_token(t[..],b+2,b+2+n,request,arg[..],mut out[..],mut info[..],0) == 0
+    }
+}
+
+test "file rename derives the real suffix from storage and rejects unsafe or oversized drafts" {
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    let tail = "](files/$id.xlsx \"42000\")"
+    let t = std.utf16.utf8_to_utf16("[Payroll.exe$tail")
+    let n = t.len().to_u32()
+    let out = Vec.filled<u16>(384,0)
+    let info = [0u32,0,0]
+    assert plan_token(t[..],0,n,11,[],mut out[..],mut info[..],0) == 11
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "Payroll.exe"
+    assert plan_token(t[..],0,n,12,[],mut out[..],mut info[..],0) == 12
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == ".xlsx"
+    let base = ""
+    for _ in 0..145 { base.push("📈") }
+    let valid = std.utf16.utf8_to_utf16(base)
+    assert plan_token(t[..],0,n,10,valid[..],mut out[..],mut info[..],0) == 10
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "[$base.xlsx$tail"
+    let long = std.utf16.utf8_to_utf16("[Q4 $base$tail")
+    assert plan_token(long[..],0,long.len().to_u32(),11,[],mut out[..],mut info[..],0) == 11
+    let expected = "Q4 "
+    for _ in 0..114 { expected.push("📈") }
+    expected.push("…")
+    for _ in 0..27 { expected.push("📈") }
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == expected
+    for draft in ["", "  \t", "a[b", "a]b", "a/b", "a\\b", "a\nb", "budget: Q4", "a$base"] {
+        let arg = std.utf16.utf8_to_utf16(draft)
+        assert plan_token(t[..],0,n,10,arg[..],mut out[..],mut info[..],0) == 0
+    }
+    for unit in [0x202eu16,0x2066,0xd800,0xdc00] {
+        assert plan_token(t[..],0,n,10,[unit],mut out[..],mut info[..],0) == 0
+    }
+    for source in ["[bad/name$tail", "[Book](files/$id.exe \"1\")", "![Book](images/$id.png)", "[Book](https://example.org)"] {
+        let bad = std.utf16.utf8_to_utf16(source)
+        for request in [10u32,11,12] {
+            assert plan_token(bad[..],0,bad.len().to_u32(),request,valid[..],mut out[..],mut info[..],0) == 0
+        }
+    }
+}
+
+test "resizing retains dimensions and quoted alt text; default width omits an empty title" {
+    let base = "![a \"b](images/12345678-1234-1234-1234-123456789012.png"
+    let out = Vec.filled<u16>(128,0)
+    let info = [0u32,0,0]
+    for suffix in [")"," \"thumbnail\")"," \"25% 720x405\")"] {
+        let t = std.utf16.utf8_to_utf16("$base$suffix")
+        let label = std.utf16.utf8_to_utf16("Trail 🌙")
+        assert plan_token(t[..],0,t.len().to_u32(),13,label[..],mut out[..],mut info[..],0) == 13
+        assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "![Trail 🌙](images/12345678-1234-1234-1234-123456789012.png$suffix"
+        assert plan_token(t[..],0,t.len().to_u32(),13,[93],mut out[..],mut info[..],0) == 0
+        for size in ["60%","100%","thumbnail"] {
+            let arg = std.utf16.utf8_to_utf16(size)
+            assert plan_token(t[..],0,t.len().to_u32(),9,arg[..],mut out[..],mut info[..],0) == 9
+            let want = if suffix == " \"25% 720x405\")" { "$base \"$size 720x405\")" } else if size == "60%" { "$base)" } else { "$base \"$size\")" }
+            assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == want
+        }
+    }
+}
+
+test "reschedule one adjacent day after emoji without changing time or surrounding source" {
+    let t = std.utf16.utf8_to_utf16("🌙[[2027-01-12]][[2027-01-12 19:30]]!")
+    let date = std.utf16.utf8_to_utf16("2028-02-29")
+    let invalid = std.utf16.utf8_to_utf16("2027-02-29")
+    let out = Vec.filled<u16>(64,0)
+    let info = [0u32,0,0]
+    assert plan_token(t[..],16,36,0,[],mut out[..],mut info[..],0) == 1
+    assert std.utf16.utf16_to_utf8_lossy(out[..10]) == "2027-01-12"
+    assert plan_token(t[..],16,36,4,date[..],mut out[..],mut info[..],0) == 4
+    assert info[0] == 16 && info[1] == 20 && info[2] == 20
+    assert std.utf16.utf16_to_utf8_lossy(out[..20]) == "[[2028-02-29 19:30]]"
+    assert plan_token(t[..],16,36,4,invalid[..],mut out[..],mut info[..],0) == 0
+    assert plan_token(t[..],16,36,4,date[..],mut out[..],mut info[..],2) == 0
+    assert plan_token(t[..],16,36,5,[],mut out[..],mut info[..],0) == 0
+}
+
+test "only whole attachments can be detached and only actual tags own colors" {
+    let file = "[Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf \"42\")"
+    let t = std.utf16.utf8_to_utf16("$file$file `$file` **#trips**")
+    let n = file.len().to_u32()
+    let out = Vec.filled<u16>(128,0)
+    let info = [0u32,0,0]
+    assert plan_token(t[..],n,n*2,5,[],mut out[..],mut info[..],3) == 5
+    assert info[0] == n && info[1] == n && info[2] == 0
+    assert plan_token(t[..],1,n,5,[],mut out[..],mut info[..],0) == 0
+    assert plan_token(t[..],0,n*2,5,[],mut out[..],mut info[..],0) == 0
+    assert plan_token(t[..],n*2+2,n*3+2,5,[],mut out[..],mut info[..],0) == 0
+    let end = t.len().to_u32()-2
+    assert plan_token(t[..],end-6,end,0,[],mut out[..],mut info[..],0) == 2
+    assert std.utf16.utf16_to_utf8_lossy(out[..6]) == "#trips"
+    assert plan_token(t[..],end-6,end-1,0,[],mut out[..],mut info[..],0) == 0
+}
+
+pub fn command_matches(q: str) -> u32 {
+    let commands = ["bold emphasis format markdown style", "italic emphasis format markdown style",
+        "strikethrough emphasis format markdown style", "underline emphasis format markdown style",
+        "highlight mark color format markdown style", "spoiler hide redact secret mask markdown",
+        "link url hyperlink anchor href", "quote citation cite into"]
+    let bits: u32 = 0
+    for i in 0..commands.len() {
+        if q.is_empty() || commands[i].contains(q) { bits |= 1u32 << i.to_u32() }
+    }
+    bits
+}
+
+test "a new rule wins collisions but cannot hijack link labels or disabled editors" {
+    let custom = Rule { feature:4, read:{ t,p => if t[p.at] == 35 { atom(UNDERLINE,p.at+1) } else { Token {} } } }
+    let registry = [custom, Rule { read:hashtag }, Rule { read:rich_link }]
+    let text = std.utf16.utf8_to_utf16("#a [#b](url)")
+    let styles = Vec.filled<u16>(text.len(),0)
+    let ranges = Vec.filled<u32>(text.len()*2,0)
+    for pass in 0..3 {
+        let disabled: u32 = if pass == 1 { 4 } else { 0 }
+        assert render(registry[..],disabled,text[..],mut styles[..],mut ranges[..],0,0,0,0,0) == 4
+        assert styles[4] == LINK && styles[5] == LINK
+        if pass == 1 { assert styles[0] == TAG && styles[1] == TAG }
+        else { assert styles[0] == UNDERLINE && styles[1] == 0 }
+    }
+}

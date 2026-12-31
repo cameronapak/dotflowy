@@ -1,0 +1,154 @@
+namespace desk
+
+// IDs are shared by both hosts. Only the host knows which intents can run
+// against its current target. Keep aliases folded, separate from the title.
+priv fn action_entry(id: u32) -> (str,str) {
+    match id {
+        1 => ("Quick add","capture new inbox note bullet")
+        2 => ("Today","daily note journal calendar date")
+        3 => ("Collapse all","fold close hide children")
+        4 => ("Expand all","unfold open show children")
+        5 => ("Show completed","done checked finished filter reveal")
+        6 => ("Hide completed","done checked finished filter conceal")
+        7 => ("Turn on Spotlight","focus dim zen mode enable")
+        8 => ("Turn off Spotlight","focus dim zen mode disable")
+        9 => ("Copy as Markdown","export text clipboard md")
+        10 => ("Lock branch…","protect readonly read-only freeze subtree")
+        11 => ("Unlock branch…","edit unprotect unfreeze subtree")
+        12 => ("Zoom in","focus root open")
+        13 => ("Move to…","reparent relocate under")
+        14 => ("Mirror to…","reference clone synced link")
+        15 => ("Appearance","settings theme colors palette dark light mode font text size")
+        16 => ("Bookmark","favorite star pin")
+        17 => ("Remove bookmark","unfavorite unstar unpin")
+        18 => ("Focus session…","pomodoro timer concentrate")
+        19 => ("Trash…","deleted restore bin")
+        20 => ("Plugins","settings extensions integrations")
+        21 => ("Present this page","presentation slides deck")
+        22 => ("Recovery Center","versions restore backup history")
+        23 => ("Undo","reverse edit")
+        24 => ("Redo","repeat edit")
+        25 => ("Move up","reorder above previous sibling")
+        26 => ("Move down","reorder below next sibling")
+        27 => ("Send to Today","daily journal")
+        28 => ("Mirror to Today","daily synced")
+        _ => ("","")
+    }
+}
+
+// A missing target cannot silently fall back to a previously selected bullet.
+@export("blood_ios_target_actions")
+pub fn target_actions() -> u32 { 0x7c00 | (1u32 << 16) | (1u32 << 17) | (1u32 << 18) | (1u32 << 25) | (1u32 << 26) | (1u32 << 27) | (1u32 << 28) }
+
+// Return the required UTF-16 length, never a partial label.
+@export("blood_ios_action_title")
+pub fn action_title(id: u32, mut out: [u16]) -> u32 {
+    let (title,_) = action_entry(id)
+    let units = std.utf16.utf8_to_utf16(title)
+    if units.len() <= out.len() { for i in 0..units.len() { out[i] = units[i] } }
+    units.len().to_u32()
+}
+
+// Unlike outline Find, all tokens are literal; hosts strip the optional >.
+// As with Find, a short buffer receives the first results, not a shorter count.
+@export("blood_ios_actions")
+pub fn actions(query: [u16], available: u32, mut out: [u32]) -> u32 {
+    if !valid_units(query) { return 0 }
+    let words: Vec<str> = []
+    let i = 0u64
+    while i < query.len() {
+        if node.space(query[i]) { i += 1; continue }
+        let start = i
+        while i < query.len() && !node.space(query[i]) { i += 1 }
+        words.push(word_fold(std.utf16.utf16_to_utf8_lossy(query[start..i])))
+    }
+
+    // Browsing starts with actions on the chosen bullet. Once someone types,
+    // all words in the title outrank any match that needs an alias.
+    let titles = 0u32
+    let aliases = 0u32
+    for id in 1u32..29 {
+        let bit = 1u32 << id
+        if available & bit == 0 { continue }
+        let (title,keywords) = action_entry(id)
+        let folded = word_fold(title)
+        let needs_alias = false
+        let matched = true
+        for word in words {
+            if folded.contains(word) { continue }
+            if !keywords.contains(word) { matched = false; break }
+            needs_alias = true
+        }
+        if !matched { continue }
+        if needs_alias || (words.len() == 0 && target_actions() & bit == 0) { aliases |= bit } else { titles |= bit }
+    }
+    // Browsing should open the bullet before offering to change its locks.
+    let locks = if words.len() == 0 { titles & ((1u32 << 10) | (1u32 << 11)) } else { 0 }
+    let total = 0u64
+    for group in [titles ^ locks,locks,aliases] {
+        for id in 1u32..29 {
+            if group & (1u32 << id) == 0 { continue }
+            if total < out.len() { out[total] = id }
+            total += 1
+        }
+    }
+    total.to_u32()
+}
+
+test "actions honor availability, order and the full count even for short buffers" {
+    let out = [99u32;16]
+    assert actions([],0xffffffff,mut out[..]) == 28
+    assert out == [12u32,13,14,16,17,18,25,26,27,28,10,11,1,2,3,4]
+    assert actions([32,9],0x80008005,mut out[..]) == 2 && out[..2] == [2u32,15][..]
+    let q = std.utf16.utf8_to_utf16("SHOW")
+    assert actions(q[..],0xffffffff,mut out[..1]) == 2 && out[0] == 5 && out[1] == 15
+    assert actions(q[..],0xffffffff,mut out[..]) == 2 && out[..2] == [5u32,4][..]
+    assert actions(q[..],1u32 << 4,mut out[..]) == 1 && out[0] == 4
+    assert actions(q[..],0,mut out[..]) == 0 && out[0] == 4
+}
+
+test "action words match literally across titles and aliases in either order" {
+    let out = [0u32;15]
+    let q = std.utf16.utf8_to_utf16("  Md　CoPY\t")
+    assert actions(q[..],0xffffffff,mut out[..]) == 1 && out[0] == 9
+    assert actions(std.utf16.utf8_to_utf16("off focus")[..],0xffffffff,mut out[..]) == 1 && out[0] == 8
+    assert actions(std.utf16.utf8_to_utf16("copy OR add")[..],0xffffffff,mut out[..]) == 0
+    assert actions(std.utf16.utf8_to_utf16(">copy")[..],0xffffffff,mut out[..]) == 0
+    assert actions([0xd800],0xffffffff,mut out[..]) == 0
+}
+
+test "action titles report UTF-16 length without truncating the ellipsis" {
+    let out = [99u16;16]
+    assert action_title(11,mut out[..13]) == 14 && out[0] == 99
+    assert action_title(11,mut out[..]) == 14 && out[14] == 99
+    assert std.utf16.utf16_to_utf8_lossy(out[..14]) == "Unlock branch…"
+    assert action_title(0,mut out[..]) == 0 && action_title(29,mut out[..]) == 0
+}
+
+test "Today navigation remains available independently of either target action" {
+    let out = [0u32;3]
+    let q = std.utf16.utf8_to_utf16("today")
+    assert actions(q[..],0xffffffff,mut out[..]) == 3 && out == [2u32,27,28]
+    assert actions(q[..],~target_actions(),mut out[..]) == 1 && out[0] == 2
+    assert actions(std.utf16.utf8_to_utf16("daily send")[..],target_actions(),mut out[..]) == 1 && out[0] == 27
+    assert actions(std.utf16.utf8_to_utf16("today mirror")[..],target_actions(),mut out[..]) == 1 && out[0] == 28
+}
+
+test "Move to stays first and each sibling direction needs its own target bit" {
+    let out = [0u32;3]
+    let mask = target_actions() & ((1u32 << 13) | (1u32 << 25) | (1u32 << 26))
+    assert actions(std.utf16.utf8_to_utf16("move")[..],mask,mut out[..]) == 3 && out == [13u32,25,26]
+    let q = std.utf16.utf8_to_utf16("reorder")
+    assert actions(q[..],mask,mut out[..1]) == 2 && out[0] == 25
+    assert actions(q[..],mask ^ (1u32 << 25),mut out[..]) == 1 && out[0] == 26
+    assert actions(std.utf16.utf8_to_utf16("move down")[..],1u32 << 25,mut out[..]) == 0
+}
+
+test "Focus session outranks Spotlight and Zoom only with a physical target" {
+    let out = [0u32;3]
+    let q = std.utf16.utf8_to_utf16("focus")
+    let enabled = (1u32 << 7) | target_actions()
+    assert actions(q[..],enabled,mut out[..]) == 3 && out == [18u32,7,12]
+    assert actions(q[..],enabled ^ target_actions(),mut out[..]) == 1 && out[0] == 7
+    assert actions(std.utf16.utf8_to_utf16("timer")[..],target_actions(),mut out[..]) == 1 && out[0] == 18
+}

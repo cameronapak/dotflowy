@@ -1,0 +1,292 @@
+namespace desk
+
+// Only validated resource fields cross into a player URL. Never copy an
+// authority, a raw query string or markup into the host's output buffer.
+priv fn embed_id(s: str, letters: bool = true, underscore: bool = false, dash: bool = false) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= '0' && c <= '9' { continue }
+        if letters && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { continue }
+        if (underscore && c == '_') || (dash && c == '-') { continue }
+        return false
+    }
+    true
+}
+
+priv fn embed_param(query: str, key: str) -> str {
+    for field in query.split("&") {
+        if field == key { return "" }
+        if field.starts_with("$key=") { return field[key.len()+1..].clone() }
+    }
+    ""
+}
+
+priv fn youtube_player(id: str) -> str {
+    if id.len() != 11 || !embed_id(id,true,true,true) { return "" }
+    "https://www.youtube.com/embed/$id"
+}
+
+priv fn embed_player(host: str, route: str, query: str) -> str {
+    let parts = Vec.new<str>()
+    for part in route.split("/") {
+        if part.len() > 0 { parts.push(part.clone()) }
+    }
+    let n = parts.len()
+    if host == "youtu.be" && n == 1 { return youtube_player(parts[0]) }
+    if host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com" || host == "music.youtube.com" {
+        if route == "watch" { return youtube_player(embed_param(query,"v")) }
+        if n == 2 && (parts[0] == "shorts" || parts[0] == "embed" || parts[0] == "live" || parts[0] == "v") {
+            return youtube_player(parts[1])
+        }
+    }
+    if host == "vimeo.com" && (n == 1 || n == 2) && embed_id(parts[0],false) {
+        let hash = if n == 2 { parts[1].clone() } else { embed_param(query,"h") }
+        if n == 1 && hash.len() == 0 { return "https://player.vimeo.com/video/${parts[0]}" }
+        if embed_id(hash) { return "https://player.vimeo.com/video/${parts[0]}?h=$hash" }
+    }
+    if host == "open.spotify.com" && n == 2 && embed_id(parts[1]) {
+        for kind in ["album", "artist", "episode", "playlist", "show", "track"] {
+            if parts[0] == kind { return "https://open.spotify.com/embed/$kind/${parts[1]}" }
+        }
+    }
+    // X is an external link only, not a script or frame.
+    if host == "x.com" || host == "www.x.com" || host == "twitter.com" || host == "www.twitter.com" {
+        if n == 3 && parts[0].len() <= 15 && embed_id(parts[0],true,true) && parts[1] == "status" && embed_id(parts[2],false) {
+            return "https://x.com/${parts[0]}/status/${parts[2]}"
+        }
+    }
+    ""
+}
+
+@export("blood_ios_embed")
+pub fn embed(text: [u16], mut out: [u8]) -> u32 {
+    write_embed(text,mut out)
+}
+
+// The saved URL keeps sharing parameters and fragments. It is never the
+// player address. Both the menu and the player use the same allowlist.
+priv struct EmbedSource { url: str, player: str, markdown: bool }
+
+priv fn embed_source(text: [u16]) -> Option<EmbedSource> {
+    let lo: u64 = 0
+    let hi = text.len()
+    while lo < hi && node.space(text[lo]) { lo += 1 }
+    while lo < hi && node.space(text[hi-1]) { hi -= 1 }
+    if lo == hi { return .None }
+    let markdown = text[lo] == 91
+    if markdown {
+        let link = node.link(text[..hi],lo)
+        if link.end != hi { return .None }
+        lo = link.close+2
+        hi -= 1
+    }
+    for c in text[lo..hi] {
+        if c <= 32 || c >= 127 || c == 92 || c == 40 || c == 41 || c == 60 || c == 62 || c == 34 { return .None }
+    }
+    let url = std.utf16.utf16_to_utf8_lossy(text[lo..hi])
+    let end = url.find("#") ?? url.len()
+    let q = url[..end].find("?") ?? end
+    if q <= 8 || std.text.lower(url[..8]) != "https://" { return .None }
+    let query = if q < end { url[q+1..end].clone() } else { "" }
+    let path = url[8..q]
+    let slash = path.find("/") ?? path.len()
+    if slash == path.len() { return .None }
+    let authority = path[..slash]
+    let host = std.text.lower(if authority.ends_with(":443") { authority[..slash-4] } else { authority })
+    let player = embed_player(host,path[slash+1..],query)
+    if player.is_empty() { return .None }
+    let search = url[q..end].clone().replace("'","%27")
+    let fragment = url[end..].clone().replace("`","%60")
+    .Some(EmbedSource { url:"https://$host${path[slash..]}$search$fragment", player:move player, markdown })
+}
+
+priv fn write_embed(text: [u16], mut out: [u8]) -> u32 {
+    let .Some(media) = embed_source(text) else { return 0 }
+    let player = media.player
+    if player.len() > out.len() || player.len() > 0xffffffff { return 0 }
+    for i in 0..player.len() { out[i] = player.byte(i) }
+    player.len().to_u32()
+}
+
+// encodeLinkLabel keeps one level of balanced brackets readable. The
+// accepted ASCII URL already excludes backslashes, spaces and parentheses.
+priv fn display_link(url: str) -> str {
+    let open = false
+    let balanced = true
+    for i in 0..url.len() {
+        let c = url.byte(i)
+        if (c == '[' && open) || (c == ']' && !open) { balanced = false; break }
+        if c == '[' || c == ']' { open = !open }
+    }
+    if balanced && !open { return "[$url]($url)" }
+    let label = url.replace("[","\\[").replace("]","\\]")
+    "[$label]($url)"
+}
+
+// 0 queries eligibility; 1 plain, 2 link, 3 Embed. Only the source is
+// patched. Keep the invoking occurrence and selection for Undo.
+@export("blood_ios_display")
+pub fn display(h: u64, key: u32, text: [u16], action: u32, mut pos: [u32]) -> u32 {
+    if action > 3 || pos.len() != 4 || text.len() > 16384 || !valid_range(text,pos[0],pos[1]) { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let source = doc.rows[at].source
+    if !account_writable(doc,source) { return 0 }
+    let i = doc.rows[source].live
+    let row = book.tree.rows[i]
+    if calendar_group(row.daily) || std.utf16.utf8_to_utf16(row.text)[..] != text { return 0 }
+    let .Some(media) = embed_source(text) else { return 0 }
+    if !attachments(text).is_empty() { return 0 }
+    let mode: u32 = if doc.rows[source].marker.kind is .Embed { 3 } else if media.markdown { 2 } else { 1 }
+    if action == 0 {
+        // Warn only when switching back to Link title would lose a label.
+        pos[2] = if mode == 2 && row.text.trim() != display_link(media.url) { 1 } else { 0 }
+        return mode
+    }
+    if action == mode { return 0 }
+    let value = if action == 2 { display_link(media.url) } else { media.url.clone() }
+    if value.len() > 16384 { return 0 }
+    let caret = value.len().to_u32()
+    let patch = capture(book.tree,i,i+1,1)
+    if action == 3 { patch.marker = .Some(WireMarker { kind:.Embed }) }
+    else if mode == 3 { patch.marker = .Some(WireMarker {}) }
+    patch.saved[0].text = move value
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],Focus { id:key, a:pos[0], b:pos[1] },Focus { id:key, a:caret, b:caret },0,0)
+    pos[2] = caret; pos[3] = caret
+    key
+}
+
+priv fn check_embed(source: str, expected: str) {
+    let t = std.utf16.utf8_to_utf16(source)
+    let out = Vec.filled<u8>(128,255)
+    assert write_embed(t[..],mut out[..]) == expected.len().to_u32()
+    for i in 0..expected.len() { assert out[i] == expected.byte(i) }
+    assert out[expected.len()] == 255
+}
+
+test "embed recognizes YouTube routes and keeps only the video identity" {
+    for s in ["https://youtu.be/a-B_5678901?t=3", " [🎵 [live]](HTTPS://YouTube.COM:443/watch?t=4&v=a-B_5678901#abc) ",
+        "https://m.youtube.com/shorts/a-B_5678901", "https://music.youtube.com/live/a-B_5678901",
+        "https://www.youtube.com/embed/a-B_5678901", "https://youtube.com/v/a-B_5678901/"] {
+        check_embed(s,"https://www.youtube.com/embed/a-B_5678901")
+    }
+}
+
+test "embed canonicalizes Vimeo privacy, Spotify resource types and external posts" {
+    check_embed("https://vimeo.com/123#at", "https://player.vimeo.com/video/123")
+    check_embed("https://vimeo.com/123/Ab3?share=copy", "https://player.vimeo.com/video/123?h=Ab3")
+    check_embed("https://vimeo.com/123?h=Ab3", "https://player.vimeo.com/video/123?h=Ab3")
+    for kind in ["album", "artist", "episode", "playlist", "show", "track"] {
+        check_embed("https://open.spotify.com/$kind/Ab3?si=xyz", "https://open.spotify.com/embed/$kind/Ab3")
+    }
+    for host in ["x.com", "www.x.com", "twitter.com", "www.twitter.com"] {
+        check_embed("https://$host/User_1/status/9007199254740993?s=20", "https://x.com/User_1/status/9007199254740993")
+    }
+}
+
+test "embed refuses mixed nodes, untrusted authorities and loose identifiers" {
+    for s in ["", "  ", "[a]()", "see https://vimeo.com/1", "https://vimeo.com/1 more", "[a](https://vimeo.com/1) tail",
+        "[a](https://vimeo.com/1)[b](https://vimeo.com/2)", "[a](https://vimeo.com/1?q=(x)",
+        "http://vimeo.com/1", "https:///vimeo.com/1", "https://x@vimeo.com/1", "https://vimeo.com@evil.test/1",
+        "https://vimeo.com.evil.test/1", "https://vimeo.com:8443/1", "https://vimeo.com\\@evil.test/1",
+        "https://vimeo.com/123/bad-hash", "https://vimeo.com/１２３", "https://vimeo.com/1/abc/more",
+        "https://youtu.be/short", "https://youtube.com/watch#?v=a-B_5678901", "https://youtube.com/watch/extra?v=a-B_5678901",
+        "https://open.spotify.com/embed/track/abc", "https://open.spotify.com/track/a-b", "https://open.spotify.com/song/abc",
+        "https://x.com/abcdefghijklmnop/status/1", "https://x.com/user/status/no", "https://x.com/bad-user/status/1"] {
+        check_embed(s,"")
+    }
+}
+
+test "embed accepts exact capacity and never writes a partial URL" {
+    let t = std.utf16.utf8_to_utf16("https://vimeo.com/1")
+    let n = "https://player.vimeo.com/video/1".len()
+    let out = Vec.filled<u8>(n,255)
+    assert embed(t[..],mut out[..n-1]) == 0
+    for c in out { assert c == 255 }
+    assert embed(t[..],mut out[..]) == n.to_u32()
+}
+
+test "display through a mirror exports one source edit and undoes its text, marker and selection together" {
+    let fields = "\"parentId\":null,\"completed\":true,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":2.0e1,\"origin\":null"
+    let mirror = "{\"id\":\"m\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",\"text\":\"fallback\",\"isTask\":false,\"kind\":null,$fields}"
+    let start = "[$mirror,{\"id\":\"s\",\"prevSiblingId\":\"m\",\"mirrorOf\":null,$fields,\"future\":42,\"text\":"
+    let title = " [🎵 [live]](HTTPS://YouTube.COM:443/watch?t=4&v=a-B_5678901#abc) "
+    let url = "https://youtube.com/watch?t=4&v=a-B_5678901#abc"
+    let original = "$start\"$title\",\"kind\":null,\"isTask\":true}]"
+    let embedded = "$start\"$url\",\"kind\":\"embed\",\"isTask\":false}]"
+    let h = from_json(original)
+    let m = physical_key(h,"m"); let s = physical_key(h,"s")
+    let t = std.utf16.utf8_to_utf16(title)
+    let plain = std.utf16.utf8_to_utf16(url)
+    let p = [2u32,4,91,92]
+    let buf = [0u8;2048]
+    assert m != 0 && s != 0 && display(h,m,t[..],0,mut p[..]) == 2
+    assert display(h,m,t[..],2,mut p[..]) == 0 && p == [2u32,4,1,92] && history(h) == 0
+    assert display(h,m,t[..],3,mut p[..]) == m && p[2] == url.len().to_u32() && p[3] == p[2]
+    assert account_kind(h,m) == 5 && display(h,s,plain[..],0,mut p[..]) == 3
+    assert to_json(h,mut buf[..]).to_u64() == embedded.len() && std.text.from_utf8_lossy(buf[..embedded.len()]) == embedded
+    assert edit(h,0,9,[],mut p[..]) == m && p[2] == 2 && p[3] == 4 && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == original.len() && std.text.from_utf8_lossy(buf[..original.len()]) == original
+    assert display(h,m,plain[..],3,mut p[..]) == 0 && history(h) == 2
+    assert edit(h,0,10,[],mut p[..]) == m && p[2] == url.len().to_u32() && p[3] == p[2]
+    assert display(h,m,plain[..],2,mut p[..]) == m && account_kind(h,s) == 1
+    check_row(h,1,s,"[$url]($url)")
+    assert edit(h,0,9,[],mut p[..]) == m && display(h,s,plain[..],1,mut p[..]) == s
+    assert account_kind(h,m) == 1 && display(h,m,plain[..],0,mut p[..]) == 1
+    assert set_locked(h,s,true) && display(h,m,plain[..],0,mut p[..]) == 0 && display(h,m,plain[..],3,mut p[..]) == 0
+    assert edit(h,0,9,[],mut p[..]) == s && display(h,m,plain[..],0,mut p[..]) == 1 && drop_book(h)
+}
+
+test "display link and plain retain task and numbered markers and escape only unbalanced labels" {
+    let url = "https://vimeo.com/123?h=Ab3&q=[x]"
+    let link = "[$url]($url)"
+    let t = std.utf16.utf8_to_utf16(url)
+    let linked = std.utf16.utf8_to_utf16(link)
+    let p = [0u32;4]
+    for kind in ["null","\"numbered\""] {
+        let doc = "[{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"$url\",\"isTask\":true,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":$kind}]"
+        let h = from_json(doc)
+        let key = physical_key(h,"s")
+        let buf = [0u8;1024]
+        assert key != 0 && display(h,key,t[..],2,mut p[..]) == key && p[2] == link.len().to_u32()
+        assert display(h,key,linked[..],0,mut p[..]) == 2 && p[2] == 0
+        let expected = doc.replace(url,link)
+        assert to_json(h,mut buf[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(buf[..expected.len()]) == expected
+        assert display(h,key,linked[..],1,mut p[..]) == key
+        assert to_json(h,mut buf[..]).to_u64() == doc.len() && std.text.from_utf8_lossy(buf[..doc.len()]) == doc
+        assert mutate(h,key,0,t[..t.len()-1]) == key && display(h,key,t[..t.len()-1],2,mut p[..]) == key
+        check_row(h,0,key,"[https://vimeo.com/123?h=Ab3&q=\\[x](https://vimeo.com/123?h=Ab3&q=[x)")
+        assert drop_book(h)
+    }
+}
+
+test "display declines malformed, stale, oversized and non-media edits without touching focus or history" {
+    let title = "[🌙](https://vimeo.com/1)"
+    let h = from_json("[{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"$title\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]")
+    let key = physical_key(h,"s")
+    let t = std.utf16.utf8_to_utf16(title)
+    let p = [0u32,0,91,92]
+    assert key != 0 && display(h,0,t[..],3,mut p[..]) == 0 && display(h,key,t[..],4,mut p[..]) == 0
+    assert display(h,key,t[..],1,mut p[..3]) == 0 && display(h,key,t[..],0,mut p[..]) == 2
+    for b in [2u32,99] { p[1] = b; assert display(h,key,t[..],1,mut p[..]) == 0 }
+    p[1] = 0
+    let stale = std.utf16.utf8_to_utf16("[other](https://vimeo.com/1)")
+    assert display(h,key,stale[..],0,mut p[..]) == 0 && display(h,key,stale[..],3,mut p[..]) == 0 && history(h) == 0
+    for value in ["[a](https://vimeo.com/1) extra", "https://vimeo.com.evil.test/1", "https://user@vimeo.com/1",
+        "https://youtu.be/short", "https://example.org/", "![image](images/12345678-1234-1234-1234-123456789012.png)"] {
+        let units = std.utf16.utf8_to_utf16(value)
+        assert mutate(h,key,0,units[..]) == key
+        for a in [0u32,1,2,3] { assert display(h,key,units[..],a,mut p[..]) == 0 }
+        check_row(h,0,key,value)
+    }
+    let long = std.utf16.utf8_to_utf16("https://vimeo.com/1?${std.text.repeat("x",8192)}")
+    assert mutate(h,key,0,long[..]) == key && display(h,key,long[..],2,mut p[..]) == 0
+    assert p == [0u32,0,1,92] && edit(h,0,9,[],mut p[..]) == key
+    check_row(h,0,key,"![image](images/12345678-1234-1234-1234-123456789012.png)")
+    assert drop_book(h)
+}

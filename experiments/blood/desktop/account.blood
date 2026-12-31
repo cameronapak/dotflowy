@@ -1,0 +1,1591 @@
+namespace desk
+
+// The input array never reorders. Version the key, not the DFO v4 payload:
+// old typing overlays used 16 + preorder, so their IDs must never collide
+// with a new key. Opaque wire IDs are never parsed as integers.
+priv const ACCOUNT_FIRST: u64 = 0x10000000
+priv const ACCOUNT_LEGACY: u64 = 16
+
+priv fn account_index(doc: WireOutline, key: u32) -> u64 {
+    if key.to_u64() < ACCOUNT_FIRST || key.to_u64() >= ACCOUNT_FIRST+doc.rows.len() { return doc.rows.len() }
+    let i = key.to_u64()-ACCOUNT_FIRST
+    if doc.rows[i].trashed { doc.rows.len() } else { i }
+}
+
+priv fn account_reindex(mut doc: WireOutline, rows: [outline.Row]) {
+    for i in 0..rows.len() {
+        let index = rows[i].id-ACCOUNT_FIRST
+        doc.rows[index].live = i
+        doc.rows[index].lock_reserved = false
+        // Trash previews must not walk the same deep ancestry for every root.
+        let parent = doc.rows[index].parent.current
+        if parent == WIRE_NULL { doc.home_tail = index }
+        doc.rows[index].shared_path = doc.rows[index].occurrences > 1 || (parent != WIRE_NULL && doc.rows[parent].shared_path)
+    }
+    // Work backwards so each child subtree is skipped in one hop, even on
+    // deeply nested imports. Mirrors have no physical children.
+    let i = rows.len()
+    while i > 0 {
+        i -= 1
+        let index = rows[i].id-ACCOUNT_FIRST
+        doc.sources[i] = doc.rows[doc.rows[index].source].live
+        let stop = i+1
+        while stop < rows.len() && rows[stop].depth > rows[i].depth { stop = doc.stops[stop] }
+        doc.stops[i] = stop
+    }
+    if doc.daily.len() != 0 || !doc.trash.is_empty() { account_reserve_locks(mut doc,rows) }
+}
+
+// DFO v7 requires a detached mirror's source to remain writable; v8/v9
+// require the same of indexed Daily identities. Mark all ancestors through
+// every live occurrence so no successful lock makes a backup unreadable.
+priv fn account_reserve_locks(mut doc: WireOutline, rows: [outline.Row]) {
+    let stack: Vec<u64> = []
+    for item in doc.trash {
+        let slot = item.id-ACCOUNT_FIRST
+        if doc.rows[slot].source != slot { stack.push(doc.rows[slot].source) }
+    }
+    if stack.is_empty() && doc.daily.len() == 0 { return }
+    let head = Vec.filled<u64>(doc.rows.len(),WIRE_NULL)
+    let next = Vec.filled<u64>(doc.rows.len(),WIRE_NULL)
+    for item in rows {
+        let slot = item.id-ACCOUNT_FIRST
+        if item.daily != 0 { stack.push(slot) }
+        let source = doc.rows[slot].source
+        next[slot] = head[source]
+        head[source] = slot
+    }
+    while !stack.is_empty() {
+        let source = stack.pop() catch { std.NotFound => return }
+        if doc.rows[source].lock_reserved { continue }
+        doc.rows[source].lock_reserved = true
+        let slot = head[source]
+        while slot != WIRE_NULL {
+            let parent = doc.rows[slot].parent.current
+            if parent != WIRE_NULL { stack.push(parent) }
+            slot = next[slot]
+        }
+    }
+}
+
+priv fn account_upgrade(doc: WireOutline, key: u32) -> u32 {
+    if doc.size == 0 || account_index(doc,key) < doc.rows.len() { return key }
+    if !doc.trash.is_empty() { return 0 }
+    if key.to_u64() < ACCOUNT_LEGACY || key.to_u64() >= ACCOUNT_LEGACY+doc.preorder.len() { return 0 }
+    (ACCOUNT_FIRST+doc.preorder[key.to_u64()-ACCOUNT_LEGACY]).to_u32()
+}
+
+// Resolve saved UI state against its original base before the first move.
+// Current keys and keys in ordinary local books pass through unchanged.
+@export("blood_ios_upgrade_key")
+pub fn upgrade_key(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    account_upgrade(book.wire,key)
+}
+
+// Sync addresses the physical record, even for IDs the link grammar rejects.
+@export("blood_ios_physical_id")
+pub fn physical_id(h: u64, key: u32, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let at = account_index(book.wire,key)
+    if at == book.wire.rows.len() { return 0 }
+    let id = book.wire.rows[at].id
+    if id.len() <= out.len() { for i in 0..id.len() { out[i] = id.byte(i) } }
+    id.len().to_u32()
+}
+
+// Recovery crosses book handles: neither the old slot nor the Markdown link
+// decoder can identify an arbitrary imported ID in the newly opened copy.
+@export("blood_ios_physical_key")
+pub fn physical_key(h: u64, bytes: [u8]) -> u32 {
+    let id = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size == 0 { return 0 }
+    let i = book.wire.by_id.get(id) catch { std.NotFound => return 0 }
+    if book.wire.rows[i].trashed { return 0 }
+    (ACCOUNT_FIRST+book.wire.rows[i].position).to_u32()
+}
+
+@export("blood_ios_from_json")
+pub fn from_json(bytes: [u8]) -> u64 {
+    account_open(bytes,[])
+}
+
+priv fn account_open(bytes: [u8], slots: [u8], gaps: [u8] = [], detached: bool = false, daily: [u8] = [], sunday: bool = false) -> u64 {
+    if bytes.len()+account_header(slots.len()/4,gaps.len(),daily.len()/40,sunday) > DFO_BYTES { return 0 }
+    let doc = WireOutline { sunday }
+    if !wire_read(bytes,mut doc,slots) || doc.rows.len() <= slots.len()/4 { return 0 }
+    let rows = Vec.with_capacity<outline.Row>(doc.rows.len())
+    for i in doc.preorder {
+        let row = doc.rows[i]
+        if row.text.len() > 49152 || (row.text.len() > 16384 && std.utf16.utf8_to_utf16(row.text).len() > 16384) { return 0 }
+        let parent = row.parent.current
+        let depth = if parent == WIRE_NULL { 0u64 }
+                    else if row.trashed { doc.trash[doc.rows[parent].live].depth+1 }
+                    else { rows[doc.rows[parent].live].depth+1 }
+        // Never copy a potentially long source into each instance. Mirrors
+        // read through sources[]; their private fallback stays in the JSON.
+        let text = if row.source == i { row.text.clone() } else { "" }
+        let item = outline.Row { id:ACCOUNT_FIRST+row.position, depth, text:move text,
+            done:doc.rows[row.source].completed, folded:row.collapsed }
+        if row.trashed {
+            if std.bytes.load_u32_le(slots,doc.trash.len()*4).to_u64() != i { return 0 }
+            doc.rows[i].live = doc.trash.len()
+            doc.trash.push(move item)
+        } else { rows.push(move item) }
+    }
+    if !read_gaps(mut doc,gaps) || !read_daily(mut doc,mut rows[..],daily) { return 0 }
+    let found = false
+    for item in doc.trash {
+        let row = doc.rows[item.id-ACCOUNT_FIRST]
+        if row.mirror_of is .None { continue }
+        let .Some(gap) = row.gap else { return 0 }
+        if !account_writable(doc,row.source) || gap.parent == row.source { return 0 }
+        found = true
+    }
+    if detached != found { return 0 }
+    doc.sources = Vec.filled<u64>(rows.len(),0)
+    doc.stops = Vec.filled<u64>(rows.len(),0)
+    account_reindex(mut doc,rows)
+    let tree = outline.State { rows:move rows, next:4294967296 }
+    std.hot.box_new(Notebook { tree:move tree, wire:move doc })
+}
+
+@export("blood_ios_to_json")
+pub fn to_json(h: u64, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size == 0 { return 0 }
+    if !book.wire.trash.is_empty() { return wire_write(book.wire,mut out,book.tree.rows,.Some(false)) }
+    wire_write(book.wire,mut out,book.tree.rows)
+}
+
+// Recovery remains possible even after the undo stack expires or relaunches.
+@export("blood_ios_trash_json")
+pub fn trash_json(h: u64, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.trash.is_empty() { return 0 }
+    wire_write(book.wire,mut out,book.tree.rows,.Some(true))
+}
+
+// Bookmarks point to physical locations, even when a mirror shares its text.
+priv struct Bookmark { key: u32, stamp: f64 }
+
+@export("blood_ios_bookmarks")
+pub fn account_bookmarks(h: u64, mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let marks: Vec<Bookmark> = []
+    for row in book.wire.rows {
+        if row.trashed { continue }
+        if row.bookmark.stamp is .Some(stamp) {
+            marks.push(Bookmark { key:(ACCOUNT_FIRST+row.position).to_u32(), stamp })
+        }
+    }
+    if marks.len() <= out.len() {
+        marks.sort_by { a, b =>
+            if a.stamp > b.stamp { .Less }
+            else if a.stamp < b.stamp { .Greater }
+            else { a.key.cmp(b.key) }
+        }
+        for i in 0..marks.len() { out[i] = marks[i].key }
+    }
+    marks.len().to_u32()
+}
+
+@export("blood_ios_is_bookmarked")
+pub fn is_bookmarked(h: u64, key: u32) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    let i = account_index(book.wire,key)
+    i < book.wire.rows.len() && book.wire.rows[i].bookmark.stamp is .Some(_)
+}
+
+// Like planUpdateNode, request a state rather than blindly inverting it:
+// retries cannot change the pin's order. This is physical view state even
+// on a locked mirror. As with collapse, leave server updatedAt untouched.
+@export("blood_ios_set_bookmark")
+pub fn set_bookmark(h: u64, key: u32, bookmarked: bool, stamp: u64) -> u32 {
+    if bookmarked && (stamp == 0 || stamp > 9007199254740991) { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let i = account_index(book.wire,key)
+    if i == book.wire.rows.len() || (book.wire.rows[i].bookmark.stamp is .Some(_)) == bookmarked { return 0 }
+    let next = WireBookmark { original:false }
+    if bookmarked { next.stamp = .Some(stamp.to_f64()) }
+    let at = book.wire.rows[i].live
+    let patch = Patch { at, dest:at, count:0, saved:[], bookmark:.Some(next) }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    let focus = Focus { id:key, a:0, b:0 }
+    remember(mut book,[move patch],focus,focus,0,0)
+    key
+}
+
+// Bit 0 also works at Home. Lock means effective shared-content lock,
+// independent of whether this particular physical row is a mirror.
+@export("blood_ios_row_policy")
+pub fn row_policy(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    if doc.size == 0 { return 0 }
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return if key == 0 { 1 } else { 0 } }
+    let source = doc.rows[at].source
+    let content = doc.rows[source]
+    let flags = 1u32
+    if content.lock_owner != 0 { flags |= 2 }
+    if at != source { flags |= 4 }
+    // As in TaskCheckbox, a historical kind wins over a stale isTask.
+    if content.marker.task && content.marker.kind is .Unset { flags |= 8 }
+    flags
+}
+
+// Effective presentation at this occurrence. Keep row_policy bits stable.
+@export("blood_ios_kind")
+pub fn account_kind(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let marker = doc.rows[doc.rows[at].source].marker
+    match marker.kind {
+        .Unset => if marker.task { 2 } else { 1 }
+        .Paragraph => 3
+        .Numbered => 4
+        .Embed => 5
+    }
+}
+
+@export("blood_ios_mirror_source")
+pub fn mirror_source(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() || at == doc.rows[at].source { return 0 }
+    (ACCOUNT_FIRST+doc.rows[doc.rows[at].source].position).to_u32()
+}
+
+@export("blood_ios_lock_owner")
+pub fn lock_owner(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let origin = doc.rows[doc.rows[at].source].lock_owner
+    if origin == 0 { return 0 }
+    (ACCOUNT_FIRST+doc.rows[origin-1].position).to_u32()
+}
+
+// 1 locks shared content; 2 removes only the source's own direct lock.
+// An inherited lock (including a historical lock on a mirror) permits
+// neither action. Unlocking writes the longer JSON token, false.
+priv fn account_lock_action(doc: WireOutline, at: u64) -> u32 {
+    if at >= doc.rows.len() || doc.rows[at].trashed { return 0 }
+    let source = doc.rows[at].source
+    let row = doc.rows[source]
+    if row.lock_owner == 0 && !row.lock_reserved { return 1 }
+    if row.locked && row.lock_owner == source+1 && doc.size < account_limit(doc) { return 2 }
+    0
+}
+
+@export("blood_ios_lock_action")
+pub fn lock_action(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    account_lock_action(book.wire,account_index(book.wire,key))
+}
+
+// Confirmation only. Follow shared content like the mirror picker, then
+// count live physical occurrences outside the requested row's own branch.
+@export("blood_ios_lock_reach")
+pub fn lock_reach(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if account_lock_action(doc,at) != 1 { return 0 }
+    let rows = book.tree.rows
+    let start = doc.rows[at].live
+    let reached = Set.new<u64>()
+    if !account_edge_safe(doc,rows,start,WIRE_NULL,mut reached) { return 0 }
+    let count = 0u32
+    for i in 0..rows.len() {
+        if i >= start && i < doc.stops[start] { continue }
+        let source = doc.sources[i]
+        if reached.contains(source) && doc.rows[rows[source].id-ACCOUNT_FIRST].lock_owner == 0 { count += 1 }
+    }
+    count
+}
+
+@export("blood_ios_set_locked")
+pub fn set_locked(h: u64, key: u32, locked: bool) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    let at = account_index(book.wire,key)
+    if at == book.wire.rows.len() { return false }
+    let patch = Patch { at, dest:book.wire.rows[at].source, count:0, saved:[], locked:.Some(locked) }
+    remember_group(mut book,key,[move patch]) != 0
+}
+
+@export("blood_ios_occurrences")
+pub fn occurrences(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    doc.rows[doc.rows[at].source].occurrences
+}
+
+// Physical row positions, source first even if a mirror precedes it. Keep
+// the outline scan out of rendering and out of the per-row host bridge.
+@export("blood_ios_places")
+pub fn mirror_places(h: u64, key: u32, mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let content = doc.rows[doc.rows[at].source]
+    let source = content.live
+    let count = content.occurrences
+    if out.len() < count.to_u64() || out.is_empty() { return 0 }
+    out[0] = source.to_u32()
+    let used = 1u64
+    for i in 0..doc.sources.len() {
+        if i != source && doc.sources[i] == source {
+            if used >= out.len() { return 0 }
+            out[used] = i.to_u32(); used += 1
+        }
+    }
+    used.to_u32()
+}
+
+@export("blood_ios_lock_bridge")
+pub fn lock_bridge(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let bridge = doc.rows[doc.rows[at].source].lock_bridge
+    if bridge == 0 || bridge-1 == at { return 0 }
+    (ACCOUNT_FIRST+doc.rows[bridge-1].position).to_u32()
+}
+
+priv fn account_text_size(row: WireNode, text: str) -> u64 {
+    if row.start != 0 && text == row.text { return row.end-row.start }
+    std.json.str_encoded_len(text)
+}
+
+priv fn account_limit(doc: WireOutline, extra: u64 = 0) -> u64 {
+    DFO_BYTES-account_header(doc.trash.len(),doc.gap_bytes,doc.daily.len()+extra,doc.sunday)
+}
+
+// A Daily step can contain the container, date and child. Unwind the
+// successful prefix on rejection, without touching history or focus.
+priv fn account_step(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patches: Vec<Patch>, undo: bool) -> bool {
+    let count = patches.len()
+    // One lock step always has a single direction. Replaying one patch at
+    // a time would let an earlier root protect a later one through a mirror.
+    if count != 0 && patches[0].locked is .Some(next) { return exchange_locks(mut doc,mut patches[..],next,undo) }
+    for n in 0..count {
+        let j = if undo { count-1-n } else { n }
+        let applied = account_exchange(mut doc,mut rows,mut patches[j],undo)
+        // A structural inverse can now be too large after Expand all, even
+        // if the new view fits the current tree. Preserve the cursor for retry.
+        if !applied || doc.size > account_limit(doc) {
+            if applied { let _ = account_exchange(mut doc,mut rows,mut patches[j],!undo) }
+            for k in 0..n {
+                let i = if undo { j+1+k } else { j-1-k }
+                let _ = account_exchange(mut doc,mut rows,mut patches[i],!undo)
+            }
+            return false
+        }
+    }
+    true
+}
+
+// Apply the very same swap for forward edits and history. Check the
+// live token size before changing anything, including the mirror projections.
+priv fn account_exchange(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patch: Patch, undo: bool = false) -> bool {
+    // Today can extend the state immediately after a week-start change.
+    if patch.calendar is .Some(_) { return exchange_calendar(mut doc,mut rows,mut patch,undo) }
+    if patch.bookmark is .Some(next) {
+        let slot = rows[patch.at].id-ACCOUNT_FIRST
+        let row = doc.rows[slot]
+        let size = doc.size-wire_bookmark_size(row,row.bookmark)+wire_bookmark_size(row,next)
+        if size > account_limit(doc) { return false }
+        patch.bookmark = .Some(row.bookmark)
+        doc.rows[slot].bookmark = next
+        doc.size = size
+        return true
+    }
+    if patch.splice is .Some(splice) { return account_splice(mut doc,mut rows,mut patch,splice) }
+    if !patch.edge.is_empty() { return exchange_edge(mut doc,mut rows,mut patch) }
+    if !patch.pasted.is_empty() { return exchange_paste(mut doc,mut rows,mut patch) }
+    if patch.addition is .Some(add) {
+        if !account_add_wire(mut doc,mut rows,add,patch) { return false }
+        // The old live index still addresses the source on either side of
+        // the insertion. Swap before shifting the gap, including for Above.
+        if add.source != WIRE_NULL {
+            std.mem.swap(mut rows[doc.rows[add.source].live].text,mut patch.account_text)
+        }
+        exchange(mut rows,mut patch)
+        account_reindex(mut doc,rows)
+        return true
+    }
+    let at = patch.at
+    if at != patch.dest || patch.count != 1 || patch.saved.len() != 1 || doc.sources[at] != at { return false }
+    let before = rows[at]
+    let row = doc.rows[before.id-ACCOUNT_FIRST]
+    let after = patch.saved[0]
+    if before.id != after.id || before.depth != after.depth { return false }
+    let completion = before.done != after.done
+    let shared = row.occurrences > 1
+    let fold = before.folded != after.folded
+    // Bulk browsing can already have restored a disclosure's target. Only
+    // a known fold patch may replay as a no-op through a content lock.
+    if patch.fold_only && !fold { return true }
+    if calendar_group(before.daily) {
+        if completion || !valid_daily_title(after.text) { return false }
+        // Paragraph alone can format a scaffold title. Undo must restore
+        // its previous marker, never turn a typed prefix into a title edit.
+        if patch.marker is .Some(next) && (before.text != after.text || next.task || (!undo && !(next.kind is .Paragraph))) { return false }
+    }
+    // Collapse is physical view state, not authored content under a lock.
+    if !fold && row.lock_owner != 0 { return false }
+    let size = doc.size
+    if fold {
+        if completion || before.text != after.text || patch.marker is .Some(_) { return false }
+        patch.fold_only = true
+        size = if after.folded { size-1 } else { size+1 }
+    } else {
+        // Typing [x] changes the marker, source and completion as one edit.
+        if completion { size = if after.done { size-1 } else { size+1 } }
+        size = size-account_text_size(row,before.text)+account_text_size(row,after.text)
+        if patch.marker is .Some(next) {
+            size = size-wire_marker_size(row,row.marker)+wire_marker_size(row,next)
+        }
+    }
+    if size > account_limit(doc) { return false }
+    if patch.marker is .Some(next) {
+        patch.marker = .Some(row.marker)
+        doc.rows[before.id-ACCOUNT_FIRST].marker = next
+    }
+    doc.size = size
+    exchange(mut rows,mut patch)
+    // Search and Markdown read done from each physical row. Only the
+    // source is a wire edit or a history patch, irrespective of fan-out.
+    if completion && shared {
+        let done = rows[at].done
+        for i in 0..doc.sources.len() {
+            if doc.sources[i] == at { rows[i].done = done }
+        }
+    }
+    true
+}
+
+// Outdent and restore can have both an old and a new follower. Keep the opposite
+// links, not a copy of every descendant's text for each history step.
+@derive(Copy)
+priv struct AccountSplice {
+    parent: u64
+    prev: u64
+    followers: [u64;2]
+    predecessors: [u64;2]
+    unfold: u64
+    depth: u64
+    size: u64
+    trash_root: u64 = WIRE_NULL
+    trash_at: u64 = 0
+    gap: Option<TrashGap> = .None
+}
+
+priv fn account_splice(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patch: Patch, next: AccountSplice) -> bool {
+    let at = patch.at
+    let dest = patch.dest
+    let count = patch.count
+    let root = if next.trash_root == WIRE_NULL { rows[at].id-ACCOUNT_FIRST } else { next.trash_root }
+    let base = if doc.rows[root].trashed { 0u64 } else { rows[at].depth }
+    let inverse = next
+    inverse.depth = base
+    std.mem.swap(mut doc.rows[root].parent.current,mut inverse.parent)
+    std.mem.swap(mut doc.rows[root].prev.current,mut inverse.prev)
+    for j in 0..2 {
+        let i = next.followers[j]
+        if i != WIRE_NULL { std.mem.swap(mut doc.rows[i].prev.current,mut inverse.predecessors[j]) }
+    }
+    if next.unfold != WIRE_NULL {
+        let i = doc.rows[next.unfold].live
+        rows[i].folded = !rows[i].folded
+    }
+    std.mem.swap(mut doc.size,mut inverse.size)
+    if next.trash_root != WIRE_NULL {
+        doc.gap_bytes = doc.gap_bytes-gap_size(doc,doc.rows[root].gap)+gap_size(doc,next.gap)
+        std.mem.swap(mut doc.rows[root].gap,mut inverse.gap)
+        patch.splice = .Some(inverse)
+        account_transfer(mut doc,mut rows,at,count,root,base,next.depth,next.trash_at)
+        account_reindex(mut doc,rows)
+        return true
+    }
+    patch.splice = .Some(inverse)
+    for i in at..at+count { rows[i].depth = next.depth+(rows[i].depth-base) }
+    if dest < at { std.slice.rotate(mut rows[..],dest,at,at+count) }
+    if dest > at { std.slice.rotate(mut rows[..],at,at+count,dest+count) }
+    patch.at = dest
+    patch.dest = at
+    account_reindex(mut doc,rows)
+    true
+}
+
+// An intact move changes two child lists, not the content being moved.
+// Check the old physical parent here (even for a mirror), and the destination
+// separately. Days can move, but the calendar scaffolding must stay intact.
+priv fn account_can_detach(doc: WireOutline, rows: [outline.Row], root: u64) -> bool {
+    let row = doc.rows[root]
+    let parent = row.parent.current
+    !calendar_group(rows[row.live].daily) && (parent == WIRE_NULL || account_writable(doc,parent))
+}
+
+// Source-side eligibility only. The picker still checks each destination.
+@export("blood_ios_can_detach")
+pub fn can_detach(h: u64, key: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let root = account_index(doc,key)
+    if doc.size == 0 || root == doc.rows.len() { return 0 }
+    if account_can_detach(doc,book.tree.rows,root) { 1 } else { 0 }
+}
+
+// The new edge must not close a cycle even through a nested mirror. Follow
+// each source once, without materializing projected children or recursing.
+priv fn account_edge_safe(doc: WireOutline, rows: [outline.Row], start: u64, parent: u64, mut seen: Set<u64>) -> bool {
+    // Resolve even the first edge: a physical mirror is a leaf, but adding
+    // it below anything reachable from its source would cycle on reopen.
+    let stack: Vec<u64> = [doc.sources[start]]
+    while !stack.is_empty() {
+        let i = stack.pop() catch { std.NotFound => return false }
+        if !seen.insert(i) { continue }
+        let index = rows[i].id-ACCOUNT_FIRST
+        if index == parent { return false }
+        let child = i+1
+        while child < doc.stops[i] {
+            stack.push(doc.sources[child])
+            child = doc.stops[child]
+        }
+    }
+    true
+}
+
+// Price the part common to every destination once: remove the old links
+// and repair the next sibling, even if that sibling is locked or a mirror.
+priv fn account_detached(doc: WireOutline, rows: [outline.Row], row: WireNode, previous: u64) -> (u64,u64,u64) {
+    let removed = wire_ref_size(doc,row.parent,row.parent.current)+wire_ref_size(doc,row.prev,previous)
+    let stop = doc.stops[row.live]
+    if stop == rows.len() || rows[stop].depth != rows[row.live].depth { return (removed,0,WIRE_NULL) }
+    let follower = rows[stop].id-ACCOUNT_FIRST
+    let token = doc.rows[follower].prev
+    (removed+wire_ref_size(doc,token,token.current),wire_ref_size(doc,token,previous),follower)
+}
+
+// Removing adjacent siblings leaves the same predecessor for each. Price
+// those rewrites once, including the original spelling of escaped references.
+@derive(Copy)
+priv struct MovePrice { root: u64, previous: u64, removed: u64, repair: u64, linked: u64 }
+
+priv fn move_prices(doc: WireOutline, rows: [outline.Row], roots: [u32]) -> (Vec<MovePrice>,u64) {
+    let prices: Vec<MovePrice> = []
+    let last = WIRE_NULL
+    let previous = WIRE_NULL
+    let bound = doc.size
+    let first = doc.rows[roots[0].to_u64()-ACCOUNT_FIRST]
+    for key in roots {
+        let root = key.to_u64()-ACCOUNT_FIRST
+        let row = doc.rows[root]
+        if row.prev.current != last { previous = row.prev.current }
+        let (removed,repair,_) = account_detached(doc,rows,row,previous)
+        let linked = wire_ref_size(doc,row.prev,last)
+        prices.push(MovePrice { root, previous, removed, repair, linked })
+        // Bound every positive delta. Only a tight backup needs to check
+        // the intermediate size of each of the (at most 200) splices.
+        bound += repair+linked+(row.parent.end-row.parent.start)+wire_ref_size(doc,first.prev,previous)
+        last = root
+    }
+    (move prices,bound)
+}
+
+priv fn move_fits(doc: WireOutline, prices: [MovePrice], bound: u64, parent: u64, tail: u64) -> bool {
+    let limit = account_limit(doc)
+    let parent_size = wire_ref_size(doc,WireRef {},parent)
+    let first = doc.rows[prices[0].root]
+    let link = wire_ref_size(doc,first.prev,tail)
+    if bound+prices.len()*parent_size+link <= limit { return true }
+    let size = doc.size
+    for step in prices {
+        let row = doc.rows[step.root]
+        let cost = if row.parent.start != 0 && row.parent.original == parent { row.parent.end-row.parent.start } else { parent_size }
+        size = size-step.removed+step.repair+cost
+        size += if step.root == prices[0].root { link } else { step.linked }
+        // When the old tail also moves, its new follower is the first
+        // appended root. That follower wasn't in the original sibling list.
+        if step.root == tail { size = size-link+wire_ref_size(doc,first.prev,step.previous) }
+        if size > limit { return false }
+    }
+    true
+}
+
+// One byte per physical row, then Home. Scan the selected graph once and
+// skip each child subtree in one hop. Commit still checks the live edit.
+@export("blood_ios_group_destinations")
+pub fn group_destinations(h: u64, keys: [u32], mirror: u32, mut out: [u8]) -> u32 {
+    if mirror > 1 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let rows = book.tree.rows
+    let n = rows.len()
+    if doc.size == 0 || out.len() <= n { return 0 }
+    let roots = selection_roots(book,keys)
+    let seen = Set.new<u64>()
+    if !group_edges(book,roots[..],WIRE_NULL,mirror == 1,mut seen) { return 0 }
+    let (prices,bound) = if mirror == 0 { move_prices(doc,rows,roots[..]) } else { (Vec.with_capacity<MovePrice>(0),0u64) }
+    for i in 0..n+1 {
+        let parent = if i == n { WIRE_NULL } else { rows[i].id-ACCOUNT_FIRST }
+        out[i] = 0
+        if i != n && (!account_writable(doc,parent) || seen.contains(i)) { continue }
+        if mirror == 0 {
+            let skip = placed_prefix(doc,roots[..],parent)
+            if skip == roots.len() { continue }
+            // Find the physical tail, not the source's. Skipping subtrees
+            // visits each child once across the entire picker, even folded.
+            let prev = WIRE_NULL
+            let child = if i == n { 0u64 } else { i+1 }
+            let end = if i == n { n } else { doc.stops[i] }
+            while child < end { prev = rows[child].id-ACCOUNT_FIRST; child = doc.stops[child] }
+            if !move_fits(doc,prices[skip..],bound,parent,prev) { continue }
+        }
+        out[i] = 1
+    }
+    (n+1).to_u32()
+}
+
+@export("blood_ios_destinations")
+pub fn destinations(h: u64, key: u32, mut out: [u8]) -> u32 {
+    group_destinations(h,[key],0,mut out)
+}
+
+@export("blood_ios_mirror_destinations")
+pub fn mirror_destinations(h: u64, key: u32, mut out: [u8]) -> u32 {
+    group_destinations(h,[key],1,mut out)
+}
+
+// The last physical row can be a grandchild. Link to the last direct
+// child, not to that grandchild or the last visible child.
+priv fn account_previous(rows: [outline.Row], gap: u64, depth: u64) -> u64 {
+    if gap == 0 || rows[gap-1].depth < depth { return WIRE_NULL }
+    let i = gap-1
+    while rows[i].depth > depth { i -= 1 }
+    rows[i].id-ACCOUNT_FIRST
+}
+
+// Local sibling runs never change parents, so only three predecessor links
+// can change. Rotate the whole physical span once, including folded children.
+// This is not the exact-position sync lane: the anchors may be locked/mirrors.
+priv fn plan_edge(book: Notebook, first: u64, last: u64, action: u32) -> Option<Patch> {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let row = doc.rows[first]
+    let parent = row.parent.current
+    let at = row.live
+    let depth = rows[at].depth
+    let stop = doc.stops[doc.rows[last].live]
+    let end = if parent == WIRE_NULL { rows.len() } else { doc.stops[doc.rows[parent].live] }
+    let dest = at
+    let prev = WIRE_NULL
+    let followers = [WIRE_NULL,WIRE_NULL]
+    let predecessors = [row.prev.current,last]
+    if action == 1 {
+        if row.prev.current == WIRE_NULL { return .None }
+        dest = if parent == WIRE_NULL { 0 } else { doc.rows[parent].live+1 }
+        followers[1] = rows[dest].id-ACCOUNT_FIRST
+    } else {
+        if action != 2 || stop == end { return .None }
+        dest = end-(stop-at)
+        prev = account_previous(rows,end,depth)
+    }
+    if stop < end { followers[0] = rows[stop].id-ACCOUNT_FIRST }
+    let size = doc.size-wire_ref_size(doc,row.prev,row.prev.current)+wire_ref_size(doc,row.prev,prev)
+    for j in 0..2 {
+        if followers[j] == WIRE_NULL { continue }
+        let token = doc.rows[followers[j]].prev
+        size = size-wire_ref_size(doc,token,token.current)+wire_ref_size(doc,token,predecessors[j])
+    }
+    if size > account_limit(doc) { return .None }
+    let splice = AccountSplice { parent, prev, followers, predecessors, unfold:WIRE_NULL, depth, size }
+    .Some(Patch { at, dest, count:stop-at, saved:[], splice:.Some(splice) })
+}
+
+// A filtered run can contain several picked spans separated by unpicked
+// branches. Only each span's first predecessor can change. Nesting also
+// gives each picked branch its own span and an explicit physical parent.
+@derive(Copy)
+priv struct EdgeSpan { at: u64, dest: u64, count: u64, prev: u64, parent: Option<u64> = .None, same_depth: bool = false }
+
+// Price the complete permutation, never intermediate orders. Reprice on
+// replay because folding the view can change the available backup space.
+priv fn edge_size(doc: WireOutline, rows: [outline.Row], spans: [EdgeSpan]) -> u64 {
+    let size = doc.size
+    for span in spans {
+        let row = doc.rows[rows[span.at].id-ACCOUNT_FIRST]
+        let token = row.prev
+        size = size-wire_ref_size(doc,token,token.current)+wire_ref_size(doc,token,span.prev)
+        if span.parent is .Some(parent) {
+            size = size-wire_ref_size(doc,row.parent,row.parent.current)+wire_ref_size(doc,row.parent,parent)
+        }
+    }
+    size
+}
+
+priv fn exchange_edge(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patch: Patch) -> bool {
+    let size = edge_size(doc,rows,patch.edge[..])
+    if size > account_limit(doc) { return false }
+    // Gather changed ranges before writing any destination. A stationary
+    // span can still have a new predecessor, e.g. the first trailing sibling.
+    let moved = Vec.with_capacity<outline.Row>(patch.count)
+    for span in patch.edge {
+        if span.at == span.dest { continue }
+        for i in span.at..span.at+span.count {
+            moved.push(std.mem.replace(mut rows[i],outline.Row { id:0, text:"" }))
+        }
+    }
+    let cursor = 0u64
+    for j in 0..patch.edge.len() {
+        let span = patch.edge[j]
+        if span.at != span.dest {
+            for i in span.dest..span.dest+span.count {
+                std.mem.swap(mut rows[i],mut moved[cursor])
+                cursor += 1
+            }
+        }
+        let slot = rows[span.dest].id-ACCOUNT_FIRST
+        std.mem.swap(mut doc.rows[slot].prev.current,mut patch.edge[j].prev)
+        if span.parent is .Some(parent) {
+            // Nesting leaves both parents stationary. A sideways step can
+            // shift a parent, so its old live index isn't valid until reindex.
+            if !span.same_depth {
+                let base = rows[span.dest].depth
+                let depth = if parent == WIRE_NULL { 0u64 } else { rows[doc.rows[parent].live].depth+1 }
+                for i in span.dest..span.dest+span.count { rows[i].depth = depth+(rows[i].depth-base) }
+            }
+            patch.edge[j].parent = .Some(doc.rows[slot].parent.current)
+            doc.rows[slot].parent.current = parent
+        }
+        patch.edge[j].at = span.dest
+        patch.edge[j].dest = span.at
+    }
+    doc.size = size
+    account_reindex(mut doc,rows)
+    true
+}
+
+// Both hosts check visibility separately. Never skip a hidden sibling to
+// reach the next visible one. A downward move lifts the next branch instead.
+@export("blood_ios_swap_neighbor")
+pub fn swap_neighbor(h: u64, key: u32, down: bool) -> u32 {
+    account_swap(h,key,down,0,0,0)
+}
+
+// Keep history on the selected row, even when Down lifts its neighbor.
+@export("blood_ios_swap")
+pub fn swap_selected(h: u64, key: u32, down: bool, expected: u32, a: u32, b: u32) -> u32 {
+    if expected == 0 { return 0 }
+    account_swap(h,key,down,expected,a,b)
+}
+
+priv fn account_swap(h: u64, key: u32, down: bool, expected: u32, a: u32, b: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let i = account_index(doc,key)
+    if !account_writable(doc,i) { return 0 }
+    let at = doc.rows[i].live
+    let rows = book.tree.rows
+    let other = doc.rows[i].prev.current
+    if down {
+        let next = doc.stops[at]
+        if next >= rows.len() || rows[next].depth != rows[at].depth { return 0 }
+        other = rows[next].id-ACCOUNT_FIRST
+    }
+    if !account_writable(doc,other) || calendar_group(rows[at].daily) || calendar_group(rows[doc.rows[other].live].daily) { return 0 }
+    let neighbor = (ACCOUNT_FIRST+other).to_u32()
+    if expected != 0 && (expected != neighbor || !valid_range(std.utf16.utf8_to_utf16(rows[at].text)[..],a,b)) { return 0 }
+    let source = if down { other } else { i }
+    let anchor = if down { i } else { other }
+    let focus = Focus { id:key, a, b }
+    if account_reparent(mut book,source,doc.rows[anchor].parent.current,focus,expected != 0,1,anchor) == key { neighbor } else { 0 }
+}
+
+// Place 1 names the physical follower. Place 3 still names a parent or Home.
+priv fn account_move(mut book: Notebook, key: u32, target: u32, place: u32, commit: bool) -> u32 {
+    let doc = book.wire
+    let root = account_index(doc,key)
+    let slot = if target == 0 { WIRE_NULL } else { account_index(doc,target) }
+    let focus = Focus { id:key, a:0, b:0 }
+    if place == 1 {
+        if !account_writable(doc,slot) || root == slot { return 0 }
+        return account_reparent(mut book,root,doc.rows[slot].parent.current,focus,commit,1,slot)
+    }
+    if target != 0 && slot == doc.rows.len() { return 0 }
+    account_reparent(mut book,root,slot,focus,commit,0)
+}
+
+// A zoom root is a boundary, not a row to reparent. Use the live physical
+// subtree (including folded rows), never a mirror's projected children.
+@export("blood_ios_nest")
+pub fn account_nest(h: u64, key: u32, root: u32, action: u32, commit: bool, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 || (action != 4 && action != 5) { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let source = account_index(doc,key)
+    if source == doc.rows.len() { return 0 }
+    let row = doc.rows[source]
+    let zoom = if root == 0 { WIRE_NULL } else { account_index(doc,root) }
+    if root != 0 {
+        if !account_writable(doc,zoom) { return 0 }
+        let start = doc.rows[zoom].live
+        if row.live <= start || row.live >= doc.stops[start] { return 0 }
+    }
+    let parent = row.prev.current
+    if action == 4 {
+        if parent == WIRE_NULL { return 0 }
+    } else {
+        if row.parent.current == WIRE_NULL || row.parent.current == zoom { return 0 }
+        parent = doc.rows[row.parent.current].parent.current
+    }
+    if !valid_range(std.utf16.utf8_to_utf16(book.tree.rows[row.live].text)[..],pos[0],pos[1]) { return 0 }
+    let focus = Focus { id:key, a:pos[0], b:pos[1] }
+    let result = account_reparent(mut book,source,parent,focus,commit,action)
+    if commit && result != 0 { pos[2] = focus.a; pos[3] = focus.b }
+    result
+}
+
+priv fn account_reparent(mut book: Notebook, root: u64, parent: u64, focus: Focus, commit: bool, action: u32, before: u64 = WIRE_NULL) -> u32 {
+    let .Some(patch) = plan_reparent(book,root,parent,action,before) else { return 0 }
+    if !commit { return focus.id }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],focus,focus,0,0)
+    focus.id
+}
+
+// A batch prices each move against the live links left by its predecessor,
+// but must not commit history until every splice has succeeded.
+priv fn plan_reparent(book: Notebook, root: u64, parent: u64, action: u32, before: u64 = WIRE_NULL) -> Option<Patch> {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let n = rows.len()
+    if root >= doc.rows.len() || doc.rows[root].trashed || (parent != WIRE_NULL && !account_writable(doc,parent)) { return .None }
+    let row = doc.rows[root]
+    // Only picker-style appends can move a mirror by its own wire ID.
+    if (action != 0 && row.source != root) || !account_can_detach(doc,rows,root) { return .None }
+    let at = row.live
+    let stop = doc.stops[at]
+    let gap = n
+    let depth = 0u64
+    let unfold = WIRE_NULL
+    if parent != WIRE_NULL {
+        let i = doc.rows[parent].live
+        if i >= at && i < stop { return .None }
+        gap = doc.stops[i]
+        depth = rows[i].depth+1
+        if action == 4 && rows[i].folded { unfold = parent }
+    }
+    if before != WIRE_NULL {
+        gap = doc.rows[before].live
+        if gap >= at && gap < stop { return .None }
+        // The exact sync lane never redirects a projected occurrence or
+        // carries a mirror as part of the moved branch.
+        for i in at..stop { if !account_writable(doc,rows[i].id-ACCOUNT_FIRST) { return .None } }
+    }
+    // Lift after the whole old parent, leaving later siblings inside it.
+    if action == 5 { gap = doc.stops[doc.rows[row.parent.current].live] }
+    let count = stop-at
+    let dest = if gap >= stop { gap-count } else { gap }
+    if dest == at && depth == rows[at].depth { return .None }
+    let seen = Set.new<u64>()
+    if !account_edge_safe(doc,rows,at,parent,mut seen) { return .None }
+
+    let prev = if action == 5 { row.parent.current } else { account_previous(rows,gap,depth) }
+    let (removed,repair,follower) = account_detached(doc,rows,row,row.prev.current)
+    if before != WIRE_NULL {
+        for anchor in [row.prev.current,prev,follower] {
+            if anchor != WIRE_NULL && !account_writable(doc,anchor) { return .None }
+        }
+    }
+    let size = doc.size-removed+repair+wire_ref_size(doc,row.parent,parent)+wire_ref_size(doc,row.prev,prev)
+    if unfold != WIRE_NULL { size += 1 }
+    let followers = [follower,WIRE_NULL]
+    let predecessors = [row.prev.current,root]
+    if gap < n && rows[gap].depth == depth {
+        followers[1] = rows[gap].id-ACCOUNT_FIRST
+        let token = doc.rows[followers[1]].prev
+        size = size-wire_ref_size(doc,token,token.current)+wire_ref_size(doc,token,root)
+    }
+    if size > account_limit(doc) { return .None }
+    let splice = AccountSplice { parent, prev, followers, predecessors, unfold, depth, size }
+    .Some(Patch { at, dest, count, saved:[], splice:.Some(splice) })
+}
+
+// Each insertion appends one transport record regardless of where its
+// physical row appears. History unwinds later edits first, so this record
+// is always the tail again by the time its insertion is undone.
+priv struct AccountInsert {
+    id: str
+    stamp: u64
+    marker: WireMarker
+    parent: u64
+    prev: u64
+    follower: u64
+    unfold: bool
+    before: u64
+    // A split/join exchanges source text. A mirror only snapshots it.
+    source: u64 = WIRE_NULL
+    mirror: u64 = WIRE_NULL
+}
+
+priv fn account_add_wire(mut doc: WireOutline, mut rows: Vec<outline.Row>, add: AccountInsert, patch: Patch, offset: u64 = 0) -> bool {
+    let n = doc.rows.len()
+    let inserting = patch.count == 0
+    let daily = if inserting { patch.saved[offset].daily } else { rows[patch.at].daily }
+    if add.source != WIRE_NULL && calendar_group(rows[doc.rows[add.source].live].daily) { return false }
+    if inserting {
+        if n >= WIRE_ROWS || doc.by_id.contains(add.id) || (daily != 0 && doc.daily.contains(daily)) { return false }
+        let node = WireNode { id:add.id.clone(), position:n, source:n, occurrences:1, marker:add.marker,
+            parent:WireRef { current:add.parent }, prev:WireRef { current:add.prev },
+            created_at:add.stamp.to_f64(), updated_at:add.stamp.to_f64() }
+        if add.mirror != WIRE_NULL {
+            let content = doc.rows[add.mirror]
+            node.source = add.mirror
+            node.occurrences = 0
+            node.mirror_of = .Some(content.id.clone())
+            node.text = rows[content.live].text.clone()
+        }
+        let size = doc.size
+        if add.source != WIRE_NULL {
+            let source = doc.rows[add.source]
+            size = size-account_text_size(source,rows[source.live].text)+account_text_size(source,patch.account_text)
+        }
+        let empty = [0u8;1]
+        wire_put_new(doc,node,patch.saved[offset],mut empty[..0],mut size)
+        if add.unfold { size += 1 }
+        if add.follower != WIRE_NULL {
+            let token = doc.rows[add.follower].prev
+            size = size-wire_ref_size(doc,token,add.prev)+std.json.str_encoded_len(add.id)
+        }
+        if size > account_limit(doc,if daily == 0 { 0 } else { 1 }) { return false }
+        doc.size = size
+        if daily != 0 { doc.daily.insert(daily,n) }
+        if add.mirror != WIRE_NULL { doc.rows[add.mirror].occurrences += 1 }
+        if add.follower != WIRE_NULL { doc.rows[add.follower].prev.current = n }
+        doc.by_id.insert(add.id.clone(),n)
+        doc.rows.push(move node)
+        doc.sources.push(0)
+        doc.stops.push(0)
+    } else {
+        if n <= doc.preorder.len() || doc.rows[n-1].id != add.id { return false }
+        // Backspace can retire a session-created tail. Never allow a future
+        // insertion in that slot to impersonate a saved anchor or source.
+        for item in doc.trash {
+            let retired = doc.rows[item.id-ACCOUNT_FIRST]
+            if retired.source == n-1 { return false }
+            if retired.gap is .Some(gap) {
+                if gap.parent == n-1 || gap.prev == n-1 || gap.next == n-1 { return false }
+            }
+        }
+        doc.size = add.before
+        if daily != 0 { let _ = doc.daily.remove(daily) }
+        if add.mirror != WIRE_NULL { doc.rows[add.mirror].occurrences -= 1 }
+        if add.follower != WIRE_NULL { doc.rows[add.follower].prev.current = add.prev }
+        let _ = doc.by_id.remove(add.id)
+        doc.rows.truncate(n-1)
+        doc.sources.truncate(rows.len()-1)
+        doc.stops.truncate(rows.len()-1)
+    }
+    if add.unfold { rows[doc.rows[add.parent].live].folded = !inserting }
+    true
+}
+
+priv fn account_writable(doc: WireOutline, i: u64) -> bool {
+    i < doc.rows.len() && !doc.rows[i].trashed && doc.rows[i].source == i && doc.rows[i].lock_owner == 0
+}
+
+// split_text protects Markdown links, delimiters and attachment tokens.
+// Atomic plugin runs (e.g. [[node]], dates and bare URLs) have no spans.
+// Equal adjacent flags mean one run; adjacent chips alternate bit 3.
+priv fn account_boundaries(text: [u16], pos: [u32]) -> bool {
+    let flags = Vec.filled<u16>(text.len(),0)
+    let runs = Vec.filled<u32>(text.len()*2,0)
+    let _ = node.layout(text,0,0,mut flags[..],mut runs[..])
+    for edge in pos[..2] {
+        let i = edge.to_u64()
+        if i != 0 && i < text.len() && flags[i-1] == flags[i] && node.interaction(flags[i]) != 0 { return false }
+    }
+    true
+}
+
+// A generated prefix must not swallow a link, create a new Markdown span
+// or change the interpretation of an existing plugin token.
+priv fn account_prefix_safe(old: [u16], next: [u16], offset: u64) -> bool {
+    let a = Vec.filled<u16>(old.len(),0)
+    let b = Vec.filled<u16>(next.len(),0)
+    let left = Vec.filled<u32>(old.len()*2,0)
+    let right = Vec.filled<u32>(next.len()*2,0)
+    let count = node.layout(old,0,0,mut a[..],mut left[..])
+    if node.layout(next,0,0,mut b[..],mut right[..]) != count { return false }
+    for i in 0..count.to_u64()*4 { if left[i].to_u64()+offset != right[i].to_u64() { return false } }
+    for i in 0..offset { if node.interaction(b[i]) != 0 { return false } }
+    for i in 0..a.len() { if node.interaction(a[i]) != node.interaction(b[i+offset]) { return false } }
+    true
+}
+
+priv fn account_marker(kind: u32) -> Option<WireMarker> {
+    match kind {
+        1 => .Some(WireMarker {})
+        2 => .Some(WireMarker { task:true })
+        3 => .Some(WireMarker { kind:.Paragraph })
+        4 => .Some(WireMarker { kind:.Numbered })
+        _ => .None
+    }
+}
+
+priv fn marker_source(doc: WireOutline, key: u32) -> Option<u64> {
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return .None }
+    let source = doc.rows[at].source
+    if !account_writable(doc,source) || doc.rows[source].marker.kind is .Embed { return .None }
+    .Some(source)
+}
+
+priv struct RowSlash { mask: u32, start: u32, kept: Vec<u16> }
+
+// Menu and commit use the same live source. A calendar scaffold cannot
+// exchange a marker and title together, even for Paragraph.
+priv fn plan_row_slash(marker: WireMarker, daily: u32, text: [u16], caret: u32) -> Option<RowSlash> {
+    if calendar_group(daily) || !valid_range(text,caret,caret) { return .None }
+    let kinds = 0u32
+    if marker.task || !(marker.kind is .Unset) { kinds |= 0x100 }
+    if !marker.task { kinds |= 0x200 }
+    if !(marker.kind is .Paragraph) { kinds |= 0x400 }
+    if !(marker.kind is .Numbered) { kinds |= 0x800 }
+    let start = [0u32]
+    let mask = slash_matches(text,caret,mut start[..],kinds)
+    if mask == 0 { return .None }
+    let lo = start[0].to_u64()
+    let hi = caret.to_u64()
+    let styles = account_styles(text)
+    for f in styles[lo..hi] {
+        if f & (node.URL | node.LINK | node.FOLD | node.MASK | node.CODE) != 0 || node.interaction(f) != 0 { return .None }
+    }
+    let kept = text[..lo].to_vec()
+    for c in text[hi..] { kept.push(c) }
+    // Removing a slash can also turn a previously invalid filename into a reference.
+    if attachments(text) != attachments(kept[..]) { return .None }
+    .Some(RowSlash { mask, start:start[0], kept:move kept })
+}
+
+// [trigger offset, ranked command IDs + 1, zero padding]. Return and Tab
+// must pick the same command on both hosts, including ambiguous aliases.
+@export("blood_ios_row_slash")
+pub fn row_slash(h: u64, key: u32, text: [u16], caret: u32, mut start: [u32]) -> u32 {
+    if start.len() != 32 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let .Some(source) = marker_source(book.wire,key) else { return 0 }
+    let content = book.wire.rows[source]
+    let row = book.tree.rows[content.live]
+    if std.utf16.utf8_to_utf16(row.text)[..] != text { return 0 }
+    let .Some(hit) = plan_row_slash(content.marker,row.daily,text,caret) else { return 0 }
+    start[0] = hit.start
+    let labels = ["bold","italic","strikethrough","underline","highlight","spoiler","link","quote"]
+    let query = std.text.lower(std.utf16.utf16_to_utf8_lossy(text[hit.start.to_u64()+1..caret.to_u64()]))
+    let next = 1u64
+    // Hosts filter live eligibility without reordering. Delete trails each rank.
+    for prefix in [true,false] {
+        for id in [9u32,8,10,11,7,6,12,13,14,0,1,2,3,4,5,15,16,17,18,19,20,21,22,23,24,25,27,28,26] {
+            if hit.mask & (1u32 << id) == 0 { continue }
+            let label = if id < 8 { labels[id.to_u64()] } else { ROW_COMMANDS[id.to_u64()-8] }
+            if label.starts_with(query) == prefix {
+                start[next] = id+1
+                next += 1
+            }
+        }
+    }
+    while next < start.len() { start[next] = 0; next += 1 }
+    hit.mask
+}
+
+// 1..4 are explicit row kinds; 101..104 consume the active slash query.
+// For a typed space or closing bracket the host asks before insertion.
+// Declining leaves normal text input untouched.
+@export("blood_ios_marker")
+pub fn set_marker(h: u64, key: u32, action: u32, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let .Some(source) = marker_source(doc,key) else { return 0 }
+    let prior = doc.rows[source].marker
+    let i = doc.rows[source].live
+    let row = book.tree.rows[i]
+    let text = std.utf16.utf8_to_utf16(row.text)
+    if !valid_range(text[..],pos[0],pos[1]) { return 0 }
+    let kind = action
+    let checked = false
+    let before = Focus { id:key, a:pos[0], b:pos[1] }
+    let after = before
+    let replacement: Option<str> = .None
+    if action >= 101 && action <= 104 {
+        if pos[0] != pos[1] { return 0 }
+        let .Some(hit) = plan_row_slash(prior,row.daily,text[..],pos[0]) else { return 0 }
+        kind = action-100
+        if hit.mask & (1u32 << (7+kind)) == 0 { return 0 }
+        replacement = .Some(std.utf16.utf16_to_utf8_lossy(hit.kept[..]))
+        after = Focus { id:key, a:hit.start, b:hit.start }
+    } else if action == 32 || action == 93 {
+        if pos[0] != pos[1] || pos[0] < 1 || pos[0] > 2 || prior.task { return 0 }
+        let strip = pos[0].to_u64()
+        if action == 32 {
+            if strip == 2 && row.text.starts_with("1.") && (prior.kind is .Paragraph || prior.kind is .Unset) { kind = 4 }
+            else if strip == 1 && row.text.starts_with("-") && prior.kind is .Paragraph { kind = 1 }
+            else { return 0 }
+        } else {
+            let candidate = text[..strip].to_vec()
+            candidate.push(93)
+            for c in text[strip..] { candidate.push(c) }
+            let token = linked_marker(candidate[..])
+            if token.run.end != strip+1 { return 0 }
+            checked = token.style == node.DONE
+            kind = 2
+        }
+        if !account_prefix_safe(text[strip..],text[..],strip) { return 0 }
+        replacement = .Some(row.text[strip..].clone())
+        after = Focus { id:key, a:0, b:0 }
+    }
+    let .Some(marker) = account_marker(kind) else { return 0 }
+    if replacement is .None && marker == prior { return 0 }
+    let patch = capture(book.tree,i,i+1,1)
+    patch.marker = .Some(marker)
+    if replacement is .Some(value) { patch.saved[0].text = move value }
+    if checked { patch.saved[0].done = true }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],before,after,0,0)
+    pos[2] = after.a; pos[3] = after.b
+    key
+}
+
+priv fn account_demote(mut book: Notebook, key: u32, action: u32, mut pos: [u32]) -> u32 {
+    let doc = book.wire
+    let source = account_index(doc,key)
+    if !account_writable(doc,source) { return 0 }
+    let node = doc.rows[source]
+    if node.marker.kind is .Embed { return 0 }
+    let i = node.live
+    let row = book.tree.rows[i]
+    let text = std.utf16.utf8_to_utf16(row.text)
+    if !valid_range(text[..],pos[0],pos[1]) { return 0 }
+    let marker = node.marker
+    let prefix = ""
+    let strip = false
+    if action == 7 {
+        if row.text == "> " { strip = true }
+        else if row.text.is_empty() && marker.kind is .Numbered { marker = WireMarker { kind:.Paragraph } }
+        else { return 0 }
+    } else {
+        if action != 8 || pos[0] != pos[1] { return 0 }
+        if row.text.starts_with("> ") && pos[0] <= 2 { strip = true }
+        else if pos[0] != 0 || marker.kind is .Paragraph { return 0 }
+        else if marker.kind is .Numbered {
+            // Count physical siblings, not viewport rows or descendants.
+            let ordinal = 1u64
+            let prev = node.prev.current
+            while prev != WIRE_NULL && doc.rows[doc.rows[prev].source].marker.kind is .Numbered {
+                ordinal += 1
+                prev = doc.rows[prev].prev.current
+            }
+            prefix = "${ordinal}."
+            marker = WireMarker { kind:.Paragraph }
+        } else if marker.task {
+            prefix = if row.done { "[x" } else { "[ " }
+            marker = WireMarker {}
+        } else {
+            prefix = "-"
+            marker = WireMarker { kind:.Paragraph }
+        }
+    }
+    let caret = prefix.len().to_u32()
+    let value = if strip { row.text[2..].clone() } else { "$prefix${row.text}" }
+    let units = std.utf16.utf8_to_utf16(value)
+    if units.len() > 16384 || (!text.is_empty() && editable_row(text[..]).text.is_empty()) { return 0 }
+    if !prefix.is_empty() && !account_prefix_safe(text[..],units[..],prefix.len()) { return 0 }
+    let patch = capture(book.tree,i,i+1,1)
+    patch.marker = .Some(marker)
+    patch.saved[0].text = move value
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],Focus { id:key, a:pos[0], b:pos[1] },Focus { id:key, a:caret, b:caret },0,0)
+    pos[2] = caret; pos[3] = caret
+    key
+}
+
+@export("blood_ios_demote")
+pub fn demote(h: u64, key: u32, action: u32, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    account_demote(mut book,key,action,mut pos)
+}
+
+priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, stamp: u64, mut pos: [u32]) -> u32 {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let n = doc.rows.len()
+    let source = account_index(doc,key)
+    // Add below uses the physical occurrence only as a position. Return
+    // and Add Child still require a writable source, even for empty text.
+    if source == n || (place != 2 && !account_writable(doc,source)) { return 0 }
+    let anchor = doc.rows[source]
+    let i = anchor.live
+    if place == 7 && (rows[i].text == "> " || (rows[i].text.is_empty() && anchor.marker.kind is .Numbered)) {
+        if doc.by_id.contains(id) { return 0 }
+        return account_demote(mut book,key,place,mut pos)
+    }
+    if n >= WIRE_ROWS { return 0 }
+    let stop = doc.stops[i]
+    let parts = RowSplit { above:false, kept:"", added:"", caret:0 }
+    let split = place == 7 || place == 12
+    if split {
+        if anchor.marker.kind is .Embed { return 0 }
+        let text = std.utf16.utf8_to_utf16(rows[i].text)
+        if !valid_range(text[..],pos[0],pos[1]) || !account_boundaries(text[..],pos) { return 0 }
+        let .Some(plan) = split_text(text[..],place == 12,pos,place == 7) else { return 0 }
+        parts = move plan
+    }
+    let first = place == 12 || (parts.at_end && stop > i+1 && !rows[i].folded && anchor.marker.kind != .Numbered)
+    let child = place == 3 || first
+    let at = if parts.above { i } else if first { i+1 } else { stop }
+    let depth = rows[i].depth + (if child { 1u64 } else { 0u64 })
+    let parent = if child { source } else { anchor.parent.current }
+    // As in insertSibling / validateLockedWrite, the parent owns its list.
+    // Repointing a sibling's predecessor doesn't edit its locked subtree.
+    if parent != WIRE_NULL && !account_writable(doc,parent) { return 0 }
+    let prev = if parts.above { anchor.prev.current } else if child { account_previous(rows,at,depth) } else { source }
+    let follower = WIRE_NULL
+    if at < rows.len() && rows[at].depth == depth {
+        follower = rows[at].id-ACCOUNT_FIRST
+        if doc.rows[follower].parent.current != parent || doc.rows[follower].prev.current != prev { return 0 }
+    }
+    if id.is_empty() { return key }
+    // A zoomed Return, unlike explicit Add Child, preserves the view's fold.
+    let unfold = place == 3 && rows[i].folded
+    let changed = if split && rows[i].text != parts.kept { source } else { WIRE_NULL }
+    let marker = if place == 7 { anchor.marker } else { WireMarker {} }
+    if marker.kind != .Unset { marker.task = false }
+    let add = AccountInsert { id:move id, stamp, marker, parent, prev, follower, unfold, before:doc.size, source:changed }
+    let fresh = ACCOUNT_FIRST+n
+    let prior = Focus { id:key, a:pos[0], b:pos[1] }
+    let focus = Focus { id:if parts.above { key } else { fresh.to_u32() }, a:parts.caret, b:parts.caret }
+    let patch = Patch { at, dest:at, count:0, saved:[outline.Row { id:fresh, depth, text:parts.added.clone() }],
+        addition:.Some(move add), account_text:if changed != WIRE_NULL { parts.kept.clone() } else { "" } }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],prior,focus,0,0)
+    pos[2] = focus.a; pos[3] = focus.b
+    focus.id
+}
+
+// Structural eligibility only; commit also checks UUID, timestamp and bytes.
+@export("blood_ios_can_insert")
+pub fn can_insert(h: u64, key: u32, place: u32) -> u32 {
+    if place != 2 && place != 3 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let pos = [0u32;4]
+    account_insert(mut book,key,place,"",0,mut pos[..])
+}
+
+priv fn account_uuid(uuid: [u8]) -> Option<str> {
+    if uuid.len() != 36 { return .None }
+    let id = std.text.from_utf8_slice(uuid) catch { std.Malformed { .. } => return .None }
+    let parsed = std.Uuid.parse(id) catch { std.Malformed { .. } => return .None }
+    if parsed.version() != 4 || parsed.lo >> 62 != 2 { return .None }
+    .Some(move id)
+}
+
+priv fn account_new_id(uuid: [u8], stamp: u64) -> Option<str> {
+    if stamp == 0 || stamp > 9007199254740991 { return .None }
+    account_uuid(uuid)
+}
+
+priv fn account_create(h: u64, key: u32, place: u32, uuid: [u8], stamp: u64, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 { return 0 }
+    let .Some(id) = account_new_id(uuid,stamp) else { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    account_insert(mut book,key,place,move id,stamp,mut pos)
+}
+
+// Append a physical instance without opening its parent. The live row reads
+// content through sources[]; only its wire record owns the private fallback.
+@export("blood_ios_mirror")
+pub fn mirror(h: u64, key: u32, parent: u32, uuid: [u8], stamp: u64) -> u32 {
+    if key == 0 { return 0 }
+    account_append(h,parent,[],uuid,stamp,key)
+}
+
+@export("blood_ios_account_capture")
+pub fn account_capture(h: u64, parent: u32, text: [u16], uuid: [u8], stamp: u64) -> u32 {
+    if text.len() > 16384 || !has_daily_text(text) || !valid_units(text) { return 0 }
+    account_append(h,parent,text,uuid,stamp,0)
+}
+
+// Both picker actions append at the physical tail, even under a folded row.
+// Quick add puts the entire text in the insertion patch, not a second edit.
+priv fn account_append(h: u64, parent: u32, text: [u16], uuid: [u8], stamp: u64, mirror_key: u32) -> u32 {
+    let .Some(id) = account_new_id(uuid,stamp) else { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    account_append_live(mut book,parent,text,move id,stamp,mirror_key)
+}
+
+priv fn account_append_live(mut book: Notebook, parent: u32, text: [u16], move id: str, stamp: u64, mirror_key: u32) -> u32 {
+    let doc = book.wire
+    let rows = book.tree.rows
+    if doc.size == 0 || doc.rows.len() >= WIRE_ROWS { return 0 }
+    let target = WIRE_NULL
+    let at = rows.len()
+    let depth = 0u64
+    if parent != 0 {
+        target = account_index(doc,parent)
+        if !account_writable(doc,target) { return 0 }
+        let p = doc.rows[target].live
+        at = doc.stops[p]
+        depth = rows[p].depth+1
+    }
+    // Home isn't focusable. Undo must return a surviving physical row.
+    let prior = if parent == 0 { rows[0].id.to_u32() } else { parent }
+    let source = WIRE_NULL
+    let done = false
+    if mirror_key != 0 {
+        let root = account_index(doc,mirror_key)
+        if root == doc.rows.len() { return 0 }
+        if target != WIRE_NULL {
+            let seen = Set.new<u64>()
+            if !account_edge_safe(doc,rows,doc.rows[root].live,target,mut seen) { return 0 }
+        }
+        source = doc.rows[root].source
+        done = rows[doc.rows[source].live].done
+        prior = mirror_key
+    }
+    let fresh = ACCOUNT_FIRST+doc.rows.len()
+    let add = AccountInsert { id:move id, stamp, marker:WireMarker {}, parent:target, prev:account_previous(rows,at,depth),
+        follower:WIRE_NULL, unfold:false, before:doc.size, mirror:source }
+    let row = outline.Row { id:fresh, depth, text:std.utf16.utf16_to_utf8_lossy(text), done }
+    let patch = Patch { at, dest:at, count:0, saved:[move row], addition:.Some(move add) }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    let caret = text.len().to_u32()
+    remember(mut book,[move patch],Focus { id:prior, a:0, b:0 },Focus { id:fresh.to_u32(), a:caret, b:caret },0,0)
+    fresh.to_u32()
+}
+
+// 2 = after the occurrence's branch, 3 = append a child and open the source.
+@export("blood_ios_insert")
+pub fn insert_blank(h: u64, key: u32, place: u32, uuid: [u8], stamp: u64) -> u32 {
+    if place != 2 && place != 3 { return 0 }
+    let pos = [0u32;4]
+    account_create(h,key,place,uuid,stamp,mut pos[..])
+}
+
+@export("blood_ios_return")
+pub fn account_return(h: u64, key: u32, action: u32, uuid: [u8], stamp: u64, mut pos: [u32]) -> u32 {
+    if action != 7 && action != 12 { return 0 }
+    account_create(h,key,action,uuid,stamp,mut pos)
+}
+
+priv fn account_styles(text: [u16]) -> Vec<u16> {
+    let flags = Vec.filled<u16>(text.len(),0)
+    let runs = Vec.filled<u32>(text.len()*2,0)
+    let _ = node.layout(text,0xffffffff,0xffffffff,mut flags[..],mut runs[..])
+    move flags
+}
+
+// Plan against a pair, never the live tree. A sibling with a subtree is
+// not necessarily the row above; a blank target must not inherit identity.
+priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32) -> Option<(str,u32)> {
+    let target = book.wire.rows[prev]
+    if target.live+1 != at || target.occurrences != 1 || target.marker.task ||
+       target.marker.kind != book.wire.rows[book.tree.rows[at].id-ACCOUNT_FIRST].marker.kind || target.origin is .Some(_) { return .None }
+    let rows = book.tree.rows
+    let left = rows[at-1]
+    let right = rows[at]
+    if left.text.is_empty() || left.folded || left.done || left.depth != right.depth { return .None }
+    let a = std.utf16.utf8_to_utf16(left.text)
+    let b = std.utf16.utf8_to_utf16(right.text)
+    if !attachments(a[..]).is_empty() || !attachments(b[..]).is_empty() { return .None }
+
+    // Return can reopen fences after leading spaces. Only that exact split
+    // grants a nonzero start, and only a collapsed split is losslessly
+    // invertible. Never resurrect a deleted selection or an earlier edit.
+    let start = 0u32
+    if book.cursor > 0 {
+        let step = book.steps[book.cursor-1]
+        let patch = step.patches[0]
+        if patch.addition is .Some(add) {
+            if patch.count == 1 && add.source == prev && step.after.id.to_u64() == right.id {
+                start = step.after.a
+                if step.before.a == step.before.b && (offset == 0 || offset == start) {
+                    return .Some((patch.account_text.clone(),step.before.a))
+                }
+            }
+        }
+    }
+    if offset != 0 && offset != start { return .None }
+    // Reuse the notebook's fence fusion and length checks for live edits.
+    // Also reject a seam that changes the meaning of any retained unit
+    // (e.g. accidentally completing a [[link]] or swallowing a URL).
+    let pair = outline.State { rows:rows[at-1..at+1].to_vec() }
+    let seam = [0u32;4]
+    if merge_row(mut pair,1,b[..],mut seam[..]) == 0 { return .None }
+    let text = pair.rows[0].text
+    let joined = std.utf16.utf8_to_utf16(text)
+    let flags = account_styles(joined[..])
+    let cut = seam[2].to_u64()
+    let kept = joined.len()-cut
+    if kept > b.len() || flags[..cut] != account_styles(a[..])[..cut] ||
+       flags[cut..] != account_styles(b[..])[b.len()-kept..] { return .None }
+    .Some((text.clone(),seam[2]))
+}
+
+// A balanced split can put the caret after several hidden opening fences.
+// Do not intercept ordinary deletion at that offset after further typing.
+priv fn split_edge(book: Notebook, key: u32, offset: u32) -> bool {
+    if book.cursor == 0 { return false }
+    let step = book.steps[book.cursor-1]
+    if step.after.id != key || step.after.a != offset || step.patches.len() != 1 { return false }
+    let patch = step.patches[0]
+    let .Some(add) = patch.addition else { return false }
+    patch.count == 1 && add.source != WIRE_NULL && add.prev == add.source && !add.marker.task &&
+        (add.marker.kind is .Unset || add.marker.kind is .Paragraph)
+}
+
+@export("blood_ios_split_edge")
+pub fn at_split_edge(h: u64, key: u32, offset: u32) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    split_edge(book,key,offset)
+}
+
+// A fresh blank above the caret is the inverse of making room with Return.
+// Otherwise expose the Markdown marker first, as in Dotflowy's keymap.
+// Choose once: a refused marker edit must never fall through to a deletion.
+@export("blood_ios_erase_start")
+pub fn erase_start(h: u64, key: u32, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 || pos[0] != pos[1] { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    let doc = book.wire
+    let i = account_index(doc,key)
+    let marker = false
+    if account_writable(doc,i) {
+        let row = doc.rows[i]
+        let text = book.tree.rows[row.live].text
+        let prev = row.prev.current
+        let room = prev >= doc.preorder.len() && prev+1 == doc.rows.len() && book.tree.rows[doc.rows[prev].live].text.is_empty()
+        marker = (text.starts_with("> ") && pos[0] <= 2) || row.marker.kind is .Numbered ||
+            (row.marker.kind is .Unset && (row.marker.task || (!text.is_empty() && !room && !split_edge(book,key,pos[0]))))
+    }
+    std.hot.box_put(h,move book)
+    if marker { demote(h,key,8,mut pos) } else { account_backspace(h,key,mut pos) }
+}
+
+// Only a session-created transport tail can disappear without rekeying a
+// surviving row. After v4 restore all rows are original again.
+@export("blood_ios_backspace")
+pub fn account_backspace(h: u64, key: u32, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 || pos[0] != pos[1] { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let rows = book.tree.rows
+    let n = doc.rows.len()
+    let active = account_index(doc,key)
+    if n <= doc.preorder.len() || !account_writable(doc,active) { return 0 }
+    let tail = n-1
+    let node = doc.rows[tail]
+    if node.trashed { return 0 }
+    let at = node.live
+    let row = rows[at]
+    if row.daily != 0 || !account_writable(doc,tail) || node.occurrences != 1 || doc.stops[at] != at+1 ||
+       node.marker.task || !(node.marker.kind is .Unset || node.marker.kind is .Paragraph) || node.bookmark.stamp is .Some(_) ||
+       node.origin is .Some(_) || row.done || row.folded { return 0 }
+    let parent = node.parent.current
+    let prev = node.prev.current
+    if parent != WIRE_NULL && !account_writable(doc,parent) { return 0 }
+    let follower = WIRE_NULL
+    if at+1 < rows.len() && rows[at+1].depth == row.depth {
+        follower = rows[at+1].id-ACCOUNT_FIRST
+        if doc.rows[follower].parent.current != parent || doc.rows[follower].prev.current != tail { return 0 }
+    }
+    // Return at the start makes room above and keeps focus on the source.
+    if active != tail && active != follower { return 0 }
+    let target = active
+    let caret = 0u32
+    let source = WIRE_NULL
+    let joined = ""
+    if !row.text.is_empty() {
+        // Removing a blank only relinks siblings. A join also writes text
+        // to the predecessor, so its content must be writable in its own right.
+        if active != tail || !account_writable(doc,prev) { return 0 }
+        let .Some((value,seam)) = account_join(book,prev,at,pos[0]) else { return 0 }
+        if value.contains(node.id) { return 0 }
+        source = prev; target = prev; caret = seam; joined = move value
+    } else if pos[0] != 0 { return 0 }
+    else if active == tail {
+        target = if prev != WIRE_NULL { prev } else { parent }
+        if target == WIRE_NULL { target = follower }
+        // Keep focus on the occurrence, but measure its displayed source.
+        else { caret = std.utf16.utf8_to_utf16(rows[doc.sources[doc.rows[target].live]].text).len().to_u32() }
+    }
+    if target == WIRE_NULL { return 0 }
+    // Refuse even a possible backlink, including a mirror's private fallback.
+    for item in doc.rows {
+        if item.trashed { continue }
+        if rows[item.live].text.contains(node.id) || (item.mirror_of is .Some(_) && item.text.contains(node.id)) { return 0 }
+    }
+    let bytes = 0u64
+    let empty = [0u8;1]
+    wire_put_new(doc,node,row,mut empty[..0],mut bytes)
+    let size = doc.size-bytes
+    if source != WIRE_NULL {
+        let prior = doc.rows[source]
+        size = size-account_text_size(prior,rows[prior.live].text)+account_text_size(prior,joined)
+    }
+    if follower != WIRE_NULL {
+        let token = doc.rows[follower].prev
+        size = size-wire_ref_size(doc,token,tail)+wire_ref_size(doc,token,prev)
+    }
+    if size > account_limit(doc) { return 0 }
+    let add = AccountInsert { id:node.id.clone(), stamp:node.created_at.to_u64(), marker:node.marker, parent, prev, follower, unfold:false, before:size, source }
+    let patch = Patch { at, dest:at, count:1, saved:[], addition:.Some(move add), account_text:move joined }
+    let focus = Focus { id:(ACCOUNT_FIRST+target).to_u32(), a:caret, b:caret }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],Focus { id:key, a:pos[0], b:pos[1] },focus,0,0)
+    pos[2] = caret; pos[3] = caret
+    focus.id
+}

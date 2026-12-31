@@ -1,0 +1,79 @@
+namespace desk
+
+test "Week start survives an empty checkpoint, changes suggestions and owns a Sunday by Wednesday" {
+    let h = book([])
+    let buf = [0u8;4096]
+    let pos = [0u32;4]
+    assert week_start(h) == 1 && set_week_start(h,1,[],0) == 2 && history(h) == 0
+    assert set_week_start(h,0,[],0) == 1 && week_start(h) == 0
+    assert week_history(h) == 1
+    assert edit(h,0,9,[],mut pos[..]) == 1 && week_start(h) == 1 && history(h) == 2
+    assert week_history(h) == 2
+    assert set_week_start(h,9,[],0) == 0 && edit(h,0,10,[],mut pos[..]) == 1
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert buf[3] == 9 && drop_book(h)
+    let a = restore(buf[..n])
+    assert a != 0 && week_start(a) == 0 && history(a) == 0
+    let query = std.utf16.utf8_to_utf16("@next week")
+    let out = [0u32;25]
+    assert suggest(a,1,query[..],10,20251228,mut out[..]) == 1 && out[2] == 20260104
+    assert day(a,20260101,1) == 13 && day(a,20251228,2) == 14
+    assert week_history(a) == 0
+    check_row(a,6,10,"2025",1)
+    check_row(a,7,11,"December",2)
+    check_row(a,8,12,"Dec 28, 2025–Jan 3, 2026",3)
+    check_row(a,9,14,"Sunday, December 28, 2025",4)
+    check_row(a,11,13,"Thursday, January 1, 2026",4)
+    assert day_key(a,12) == 120251228 && drop_book(a)
+}
+
+test "Week start moves only the seam subtree; renamed days, direct notes and overlapping week IDs survive" {
+    let h = book([])
+    let pos = [0u32;4]
+    let buf = [0u8;4096]
+    assert capture_day(h,20261011,[65]) == 14 && capture_day(h,20261012,[66]) == 17
+    assert quick_capture(h,15,[67]) == 18 && edit(h,13,0,[68],mut pos[..]) == 13
+    assert set_week_start(h,0,[],0) == 1 && day_key(h,12) == 120261004 && day_key(h,15) == 120261011
+    check_row(h,8,12,"Oct 4–10",3)
+    check_row(h,9,15,"Oct 11–17",3)
+    check_row(h,10,13,"D",4)
+    check_row(h,11,14,"A",5)
+    check_row(h,13,17,"B",5)
+    check_row(h,14,18,"C",4)
+    assert edit(h,0,9,[],mut pos[..]) == 9 && week_start(h) == 1 && redoes_move(h)
+    check_row(h,9,13,"D",4)
+    check_row(h,10,14,"A",5)
+    assert edit(h,0,10,[],mut pos[..]) == 9 && week_start(h) == 0
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && drop_book(h)
+    let a = restore(buf[..n])
+    assert a != 0 && day(a,20261011,2) == 13 && history(a) == 0
+    assert set_week_start(a,1,[],0) == 1 && day_key(a,15) == 120261012
+    check_row(a,9,13,"D",4)
+    check_row(a,10,14,"A",5)
+    check_row(a,14,18,"C",4)
+    assert drop_book(a)
+}
+
+test "Week start moves an intact week across the year and prunes only obsolete empty local scaffold" {
+    let h = book([])
+    let pos = [0u32;4]
+    assert capture_day(h,20251230,[81]) == 14 && set_week_start(h,0,[],0) == 1
+    assert day_key(h,10) == 0 && day_key(h,11) == 0 && day_key(h,12) == 120251228
+    check_row(h,6,15,"2025",1)
+    check_row(h,7,16,"December",2)
+    check_row(h,10,14,"Q",5)
+    assert edit(h,0,9,[],mut pos[..]) == 9 && day_key(h,10) == 2026 && day_key(h,11) == 202601
+    assert edit(h,12,0,[65],mut pos[..]) == 12 && set_week_start(h,0,[],0) == 0
+    assert week_start(h) == 1 && day_key(h,12) == 120251229 && drop_book(h)
+}
+
+test "Week start inserts after direct notes when the last original month disappears" {
+    let h = book([])
+    assert day(h,20261001,1) == 13 && quick_capture(h,10,[78]) == 14
+    assert set_week_start(h,0,[],0) == 1 && day_key(h,11) == 0
+    check_row(h,7,14,"N",2)
+    check_row(h,8,15,"September",2)
+    check_row(h,9,12,"Sep 27–Oct 3",3)
+    assert drop_book(h)
+}

@@ -1,0 +1,143 @@
+namespace desk
+
+priv struct TagOption { key: str, display: str, slot: u64 }
+
+// Like Find, read the live tree, not transport text. Unlike Find, never
+// unmask spoilers: a picker would disclose them in unrelated notes.
+priv fn collect_tags(source: str, slot: u64, mut seen: Set<str>, mut options: Vec<TagOption>, omit: u64 = 0xffff) {
+    if !source.contains("#") { return }
+    let t = std.utf16.utf8_to_utf16(source)
+    let flags = account_styles(t[..])
+    let i = 0u64
+    while i < t.len() {
+        if flags[i] & node.TAG == 0 { i += 1; continue }
+        let start = i
+        while i < t.len() && flags[i] & node.TAG != 0 { i += 1 }
+        if start == omit { continue }
+        let display = std.utf16.utf16_to_utf8_lossy(t[start..i])
+        let key = find_lower(display[1..])
+        if seen.insert_str_view(key) { options.push(TagOption { key:move key, display:move display, slot }) }
+    }
+}
+
+// Keep one mutable row outside the sorted corpus. A run of typing only
+// needs its own layout plus a scan of matching keys, even across 10k rows.
+priv struct TagCorpus {
+    ready: bool = false
+    count: u64 = 0
+    editor: u32 = 0
+    position: u64 = 0
+    slot: u64 = 0
+    options: Vec<TagOption> = []
+}
+
+priv fn tag_corpus(book: Notebook, source: u32) -> TagCorpus {
+    let imported = book.wire.size != 0
+    let index = TagCorpus { ready:true, count:book.tree.rows.len() }
+    let seen = Set.new<str>()
+    // Match the reference picker: imported byId insertion order, local
+    // preorder including folded descendants. Ignore mirror fallbacks.
+    let count = if imported { book.wire.rows.len() } else { book.tree.rows.len() }
+    for slot in 0..count {
+        if imported && (book.wire.rows[slot].trashed || book.wire.rows[slot].source != slot) { continue }
+        let position = if imported { book.wire.rows[slot].live } else { slot }
+        let row = book.tree.rows[position]
+        if row.id == source.to_u64() {
+            index.editor = source
+            index.position = position
+            index.slot = slot
+        } else { collect_tags(row.text,slot,mut seen,mut index.options) }
+    }
+    index.options.sort_by { a, b => a.key.cmp(b.key) }
+    move index
+}
+
+// Merge sorted keys before the limit. Where both rows have the same
+// key, keep the spelling of the first physical source, not the editor.
+priv fn tag_results(base: [TagOption], current: [TagOption], typed: [u16], mut out: [u16]) -> u32 {
+    let query = find_lower(std.utf16.utf16_to_utf8_lossy(typed[1..]))
+    let used = 1u64
+    let count = 0u32
+    // Return should finish a valid name as written, even if the only
+    // existing match is a substring. Never offer a numeric or hex literal.
+    let keep = node.tag_end(typed,0) == typed.len()
+    if keep {
+        if typed.len()+2 > out.len() { return 0 }
+        out[1] = typed.len().to_u16()
+        used += 1
+        for c in typed { out[used] = c; used += 1 }
+        count = 1
+    }
+    // First show unused prefixes, then unused substrings. Still allow
+    // intentionally repeating a tag that occurs elsewhere in this bullet.
+    for rank in 0..4 {
+        let prefix = rank%2 == 0
+        let repeated = rank >= 2
+        if count == 12 || (repeated && current.is_empty()) { break }
+        if !prefix && query.is_empty() { continue }
+        let i = 0u64
+        let j = 0u64
+        while count < 12 && (i < base.len() || j < current.len()) {
+            let same = i < base.len() && j < current.len() && base[i].key == current[j].key
+            let live = i == base.len() || (j < current.len() && (current[j].key < base[i].key || (same && current[j].slot < base[i].slot)))
+            let item = if live { current[j] } else { base[i] }
+            if !live || same { i += 1 }
+            if live || same { j += 1 }
+            if repeated != (live || same) || item.key == query { continue }
+            if item.key.starts_with(query) != prefix || (!prefix && !item.key.contains(query)) { continue }
+            let units = std.utf16.utf8_to_utf16(item.display)
+            if units.len() > 65535 || used+1+units.len() > out.len() { continue }
+            out[used] = units.len().to_u16()
+            used += 1
+            for c in units { out[used] = c; used += 1 }
+            count += 1
+        }
+    }
+    if keep && count == 1 { return 0 }
+    count
+}
+
+// [trigger UTF-16 offset, length, #tag units, ...]. A prefix can be
+// numeric, an underscore, a hyphen or empty before it becomes a tag.
+@export("blood_ios_tag_suggest")
+pub fn tag_suggest(h: u64, active: u32, text: [u16], caret: u32, mut out: [u16]) -> u32 {
+    tag_options(h,active,text,caret,mut out)
+}
+
+priv fn tag_options(h: u64, active: u32, text: [u16], caret: u32, mut out: [u16]) -> u32 {
+    if out.len() < 4 || text.len() > 16384 || !valid_range(text,caret,caret) { return 0 }
+    let end = caret.to_u64()
+    let start = end
+    while start > 0 {
+        start -= 1
+        if text[start] == 35 { break }
+        if std.utf16.is_low_surrogate(text[start]) && start > 0 { start -= 1 }
+        let c = node.scalar(text,start)
+        let kind = node.category(c)
+        if c != 95 && c != 45 && kind != 1 && kind != 2 { return 0 }
+    }
+    if start == end || text[start] != 35 || (start > 0 && !node.space(text[start-1])) || !valid_units(text) { return 0 }
+    let flags = account_styles(text)
+    for f in flags[start..end] {
+        if f & (node.URL | node.LINK | node.FOLD | node.MASK | node.CODE) != 0 || node.interaction(f) != 0 { return 0 }
+    }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let source = active
+    if book.wire.size != 0 {
+        let at = account_index(book.wire,active)
+        if at < book.wire.rows.len() { source = (ACCOUNT_FIRST+book.wire.rows[at].source).to_u32() }
+    }
+    if !book.tags.ready || book.tags.count != book.tree.rows.len() || book.tags.editor != source { book.tags = tag_corpus(book,source) }
+    let current: Vec<TagOption> = []
+    if book.tags.editor != 0 {
+        let seen = Set.new<str>()
+        let row = book.tree.rows[book.tags.position].text
+        let omit = if std.utf16.utf8_to_utf16(row)[..] == text { start } else { 0xffffu64 }
+        collect_tags(row,book.tags.slot,mut seen,mut current,omit)
+        current.sort_by { a, b => a.key.cmp(b.key) }
+    }
+    let count = tag_results(book.tags.options[..],current[..],text[start..end],mut out)
+    if count > 0 { out[0] = start.to_u16() }
+    count
+}

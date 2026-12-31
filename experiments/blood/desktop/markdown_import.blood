@@ -1,0 +1,145 @@
+namespace desk
+
+// Identity-free preorder, not the private range clipboard format. No inline
+// parsing: the remaining text is the Markdown source the editor stores.
+@derive(Copy, Eq)
+pub enum MdKind { Unset, Paragraph, Numbered }
+
+@derive(Eq)
+pub struct MdNode {
+    pub text: str
+    pub depth: u64 = 0
+    pub task: bool = false
+    pub completed: bool = false
+    pub kind: MdKind = .Unset
+    // Only fence lines suppress post-paste effects, not literal-mode paste.
+    pub literal: bool = false
+}
+
+priv fn md_skip_space(line: str, start: u64) -> u64 {
+    let i = start
+    while i < line.len() {
+        let ch = std.text.decode_char(line,i)
+        if ch.c > 65535 || !node.space(ch.c.to_u16()) { break }
+        i += ch.len
+    }
+    i
+}
+
+priv fn md_separator(c: u8) -> bool { c == ' ' || c == '\t' }
+
+// Return the first content byte or zero for no match. Consume exactly one
+// separator: additional padding (including code indentation) is content.
+priv fn md_marker(s: str) -> u64 {
+    let i = 0u64
+    while i < s.len() && i < 9 && s.byte(i) >= '0' && s.byte(i) <= '9' { i += 1 }
+    if i == s.len() { return 0 }
+    let c = s.byte(i)
+    if i == 0 {
+        if c != '-' && c != '+' && c != '*' { return 0 }
+    } else if c != '.' && c != ')' { return 0 }
+    i += 1
+    if i == s.len() { return i }
+    if md_separator(s.byte(i)) { i+1 } else { 0 }
+}
+
+priv fn md_strip(s: str, quoted: bool, depth: u64) -> MdNode {
+    let start = md_marker(s)
+    let kind: MdKind = .Unset
+    let task = false
+    let completed = false
+    if start == 0 {
+        if !quoted { kind = .Paragraph }
+    } else {
+        if s.byte(0) >= '0' && s.byte(0) <= '9' { kind = .Numbered }
+        let end = start+3
+        if end <= s.len() && s.byte(start) == '[' && s.byte(end-1) == ']' &&
+           (end == s.len() || md_separator(s.byte(end))) {
+            let mark = s.byte(start+1)
+            if mark == ' ' || mark == 'x' || mark == 'X' {
+                task = true
+                completed = mark != ' '
+                kind = .Unset
+                start = if end == s.len() { end } else { end+1 }
+            }
+        }
+    }
+    let text = if quoted { "> " } else { "" }
+    text.push(s[start..])
+    MdNode { text:move text, depth, task, completed, kind }
+}
+
+// Equivalent to parseMarkdownForest in src/data/markdown-import.ts. Each
+// heading or new indent opens at most one level, so the two stacks already
+// clamp skipped levels. A fence freezes both stacks until its closing line.
+pub fn parse_markdown_forest(source: str, literal: bool = false) -> Vec<MdNode> {
+    let rows: Vec<MdNode> = []
+    let headings: Vec<u64> = []
+    let indents: Vec<u64> = []
+    let fence = 0u8
+    let fence_len = 0u64
+    let fence_depth = 0u64
+    let at = 0u64
+    // Treat CRLF, CR and LF alike. One final break terminates the preceding
+    // line; even an empty string splits to one line when grammar is off.
+    if literal && source.is_empty() { return [MdNode { text:"" }] }
+    while at < source.len() {
+        // Retain one excess row so a refusal cannot be mistaken for blank input.
+        if rows.len() > 50000 { break }
+        let start = at
+        while at < source.len() && source.byte(at) != '\r' && source.byte(at) != '\n' { at += 1 }
+        let line = source[start..at]
+        if at < source.len() {
+            if source.byte(at) == '\r' && at+1 < source.len() && source.byte(at+1) == '\n' { at += 1 }
+            at += 1
+        }
+        if literal { rows.push(MdNode { text:line.clone() }); continue }
+
+        // Only ASCII indent counts toward the column; trimStart removes the
+        // full ECMAScript whitespace set before recognizing syntax.
+        let width = 0u64
+        let i = 0u64
+        while i < line.len() && md_separator(line.byte(i)) {
+            width += if line.byte(i) == '\t' { 4-width%4 } else { 1 }
+            i += 1
+        }
+        let content = line[md_skip_space(line,i)..]
+        let run = 0u64
+        // JS (.*)$ in the heading and fence patterns cannot span LS or PS.
+        if !content.is_empty() && (content.byte(0) == '`' || content.byte(0) == '~' || content.byte(0) == '#') &&
+           !content.contains("\u{2028}") && !content.contains("\u{2029}") {
+            while run < content.len() && content.byte(run) == content.byte(0) { run += 1 }
+        }
+        if fence_len != 0 {
+            rows.push(MdNode { text:line.clone(), depth:fence_depth, literal:true })
+            if run >= fence_len && content.byte(0) == fence && md_skip_space(content,run) == content.len() { fence_len = 0 }
+            continue
+        }
+        if run > 0 && content.byte(0) == '#' && run <= 6 && run < content.len() && content.byte(run) == ' ' {
+            while !headings.is_empty() && headings[headings.len()-1] >= run { headings.truncate(headings.len()-1) }
+            let body = run+1
+            while body < content.len() && content.byte(body) == ' ' { body += 1 }
+            rows.push(MdNode { text:content[body..].clone(), depth:headings.len() })
+            headings.push(run)
+            indents.clear()
+            continue
+        }
+        let quote = 0u64
+        while quote < content.len() && content.byte(quote) == '>' {
+            quote += 1
+            while quote < content.len() && md_separator(content.byte(quote)) { quote += 1 }
+        }
+        if quote == content.len() { continue }
+
+        while !indents.is_empty() && indents[indents.len()-1] > width { indents.truncate(indents.len()-1) }
+        if indents.is_empty() || indents[indents.len()-1] < width { indents.push(width) }
+        let depth = headings.len()+indents.len()-1
+        if run >= 3 && content.byte(0) != '#' {
+            fence = content.byte(0)
+            fence_len = run
+            fence_depth = depth
+            rows.push(MdNode { text:line.clone(), depth, literal:true })
+        } else { rows.push(md_strip(content[quote..],quote != 0,depth)) }
+    }
+    move rows
+}

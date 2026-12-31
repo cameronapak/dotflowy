@@ -1,0 +1,4 @@
+{
+  "extends": "../../../tsconfig.test.json",
+  "include": ["./*.ts", "../tests/check.ts", "../../../src/vite-env.d.ts"]
+}

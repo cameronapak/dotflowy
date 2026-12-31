@@ -1,0 +1,403 @@
+namespace desk
+
+test "visible group edges skip a completed mirror but refuse visible gaps, hidden picks and stale keys" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let pos = [0u32;4]; let rows = [0u32;20]
+    let before = [0u8;2048]; let after = [0u8;2048]
+    assert group_edge_mask(h,[l,b],1) == 0 && move_edge(h,[l,b],1,1) == 0 && history(h) == 0
+    // A > C, B, M→A, L. Only the source changes; M's fallback is unfinished.
+    assert edit(h,a,3,[],mut pos[..]) == a && group_edge_mask(h,[l,b],1) == 3
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert move_edge(h,[l,b],2,1) == b && group_edge_mask(h,[l,b],1) == 1
+    assert row_index(h,mut rows[..]) == 5 && rows[..] == [a,0,0,2,c,1,0,2,m,0,0,3,b,0,0,4,l,0,0,5][..]
+    assert move_edge(h,[l,b],2,1) == 0 && edit(h,0,9,[],mut pos[..]) == b && redoes_move(h)
+    for hide in [0u32,2] { assert group_edge_mask(h,[b,l],hide) == 0 && move_edge(h,[b,l],1,hide) == 0 }
+    for bad in [0u32,b,c,m,l+1] { assert group_edge_mask(h,[b,bad],1) == 0 && move_edge(h,[b,bad],2,1) == 0 }
+    assert move_edge(h,[l,b],3,1) == 0 && snapshot(h,mut after[..]).to_u64() == n && before[..n] == after[..n]
+    assert edit(h,0,10,[],mut pos[..]) == b && edit(h,0,9,[],mut pos[..]) == b
+    assert move_edge(h,[b,l],1,1) == b && row_index(h,mut rows[..]) == 5
+    assert rows[..] == [b,0,0,1,l,0,0,2,a,0,0,4,c,1,0,4,m,0,0,5][..]
+    assert mirror_source(h,m) == a && lock_owner(h,l) == l && drop_book(h)
+}
+
+test "single edge move restores the post-command UTF-16 caret on Undo and Redo" {
+    let h = from_json(today_fixture())
+    let b = physical_key(h,"b")
+    let pos = [0u32;4]
+    assert mutate(h,b,0,std.utf16.utf8_to_utf16("🌙 trail")[..]) == b
+    for edge in [1u32,2] {
+        assert move_edge(h,[b],edge,0,1) == 0
+        assert move_edge(h,[b],edge,0,3) == b
+        for op in [9u32,10] {
+            pos = [0u32;4]
+            assert edit(h,0,op,[],mut pos[..]) == b && pos[2] == 3 && pos[3] == 3
+        }
+    }
+    assert drop_book(h)
+}
+
+test "visible edge moves price the final links and refuse over-limit moves and Undo without consuming history" {
+    let fields = "\"text\":\"X\",\"isTask\":false,\"collapsed\":true,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let a = "{\"id\":\"A\",\"parentId\":null,\"prevSiblingId\":null,\"completed\":false,$fields}"
+    let gap = "{\"id\":\"H\",\"parentId\":null,\"prevSiblingId\":\"\\u0041\",\"completed\":true,$fields}"
+    let child = "{\"id\":\"J\",\"parentId\":\"H\",\"prevSiblingId\":null,\"completed\":false,$fields}"
+    let b = "{\"id\":\"B\",\"parentId\":null,\"prevSiblingId\":\"H\",\"completed\":false,$fields}"
+    let tail = "{\"id\":\"long-tail\",\"parentId\":null,\"prevSiblingId\":\"B\",\"completed\":false,$fields}"
+    let json = "[$a,$gap,$child,$b,$tail]"
+    let bytes = Vec.filled<u8>(67108856,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let first = physical_key(h,"A"); let last = physical_key(h,"B")
+    let hidden = physical_key(h,"H"); let j = physical_key(h,"J")
+    let pos = [0u32;4]; let rows = [0u32;20]
+    // Bottom needs the long tail ID. Top releases five bytes of escaping.
+    assert group_edge_mask(h,[first,last],1) == 1 && move_edge(h,[last,first],2,1) == 0
+    assert history(h) == 0 && edit(h,0,9,[],mut pos[..]) == 0 && snapshot(h,mut bytes[..0]) == 67108864
+    assert move_edge(h,[last,first],1,1) == first && snapshot(h,mut bytes[..0]) == 67108859
+    assert row_index(h,mut rows[..]) == 5 && rows[..16] == [first,0,1,1,last,0,1,2,hidden,0,1,4,j,1,1,4][..]
+    assert fold_view(h,0,false) == 2 && edit(h,0,9,[],mut pos[..]) == 0 && history(h) == 1
+    assert snapshot(h,mut bytes[..0]) == 67108860 && row_index(h,mut rows[..]) == 5 && rows[4] == last
+    assert fold_view(h,0,true) == 2 && edit(h,0,9,[],mut pos[..]) == first && history(h) == 2
+    assert snapshot(h,mut bytes[..0]) == 67108864 && edit(h,0,10,[],mut pos[..]) == first && drop_book(h)
+}
+
+test "group edges cross a completed tail, keep physical branches and undo the whole reversed run once" {
+    // A > C, B, mirror of A, L. L is locked and hidden by Hide completed.
+    let json = today_fixture().replace("\"locked\":true,\"isTask\":false,\"completed\":false","\"locked\":true,\"isTask\":false,\"completed\":true")
+    let h = from_json(json)
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let pos = [0u32;4]; let rows = [0u32;25]
+    let before = [0u8;2048]; let after = [0u8;2048]
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert group_edge_mask(h,[m,b]) == 3 && history(h) == 0
+    assert move_edge(h,[m,b],2) == b && group_edge_mask(h,[b,m]) == 1
+    assert row_index(h,mut rows[..]) == 5 && rows[..] == [a,0,0,2,c,1,0,2,l,0,0,3,b,0,0,4,m,0,0,5,0,0,1,0,0][..]
+    assert move_edge(h,[b,m],2) == 0 && edit(h,0,9,[],mut pos[..]) == b && history(h) == 2
+    assert redoes_move(h) && group_edge_mask(h,[]) == 0 && group_edge_mask(h,[a,b,m,l]) == 0
+    for bad in [0u32,b,c,l,l+1] {
+        assert group_edge_mask(h,[b,bad]) == 0 && move_edge(h,[bad,b],1) == 0
+    }
+    for action in [0u32,3] { assert move_edge(h,[m,b],action) == 0 }
+    assert move_edge(h,[a,c],1) == 0 && move_edge(h,[l],2) == 0
+    assert snapshot(h,mut after[..]).to_u64() == n && before[..n] == after[..n]
+    assert edit(h,0,10,[],mut pos[..]) == b && history(h) == 1
+    assert set_locked(h,a,true) && move_edge(h,[m,b],1) == b
+    assert group_edge_mask(h,[c,l,a]) == 1 && move_edge(h,[l,c,a],1) == a
+    assert row_index(h,mut rows[..]) == 5 && rows[..12] == [a,0,0,2,c,1,0,2,l,0,0,3][..]
+    assert lock_owner(h,c) == a && lock_owner(h,l) == l && mirror_source(h,m) == a && drop_book(h)
+}
+
+test "group edges stay under a folded parent, respect inherited locks and keep sibling mirrors distinct" {
+    let h = from_json(projection_fixture("S"))
+    let p = physical_key(h,"P"); let s = physical_key(h,"S"); let t = physical_key(h,"T")
+    let a = physical_key(h,"A"); let b = physical_key(h,"B"); let c = physical_key(h,"C")
+    let rows = [0u32;32]; let bytes = [0u8;4096]
+    assert group_edge_mask(h,[b]) == 0 && move_edge(h,[c,b],1) == 0 && history(h) == 0
+    assert set_locked(h,p,false) && group_edge_mask(h,[b]) == 3 && move_edge(h,[b],1) == b
+    assert move_edge(h,[a,b],2) == b && group_edge_mask(h,[b,a]) == 1
+    assert can_move(h,b,b,c,1) == 0 && mirror_source(h,b) == t
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n > 0 && n <= bytes.len() && drop_book(h)
+    let copy = restore(bytes[..n])
+    assert copy != 0 && row_index(copy,mut rows[..]) == 8
+    assert rows[8..24] == [s,0,1,6,c,1,0,4,b,1,1,5,a,1,0,6][..] && rows[24] == t && drop_book(copy)
+}
+
+test "group edges refuse a run containing calendar scaffolding but allow a day" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let date = account_day(h,20240229,1,[68],ids,44)
+    let daily = physical_key(h,ids[..36])
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    assert date != 0 && daily != 0 && group_edge_mask(h,[l,daily]) == 0 && move_edge(h,[daily,l],1) == 0
+    assert place_group(h,[date],0,0,[],0) == date && group_edge_mask(h,[date]) == 1
+    assert move_edge(h,[date],1) == date && account_day(h,20240229,0,[],[],0) == date && drop_book(h)
+}
+
+test "group format converts an embed through its first mirror and changes only canonical marker tokens" {
+    let fields = "\"collapsed\":true,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"completed\":true,\"extra\":[1e0, 2]"
+    let m = "{\"id\":\"M\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":\"S\",\"text\":\"fallback\",\"kind\":null,\"isTask\":false,$fields}"
+    let s = "{\"id\":\"S\",\"parentId\":null,\"prevSiblingId\":\"M\",\"mirrorOf\":null,\"text\":\"https://example.com/?a=1\\u0026b=2\",$fields"
+    let c = "{\"id\":\"C\",\"parentId\":\"S\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"child\",\"kind\":null,\"isTask\":false,$fields}"
+    let b = "{\"id\":\"B\",\"parentId\":null,\"prevSiblingId\":\"S\",\"mirrorOf\":null,\"text\":\"[x] literal\",$fields"
+    let json = "[$b,\"kind\":\"numbered\",\"isTask\":true},$c,$s,\"kind\":\"e\\u006dbed\",\"isTask\":false},$m]"
+    let numbered = "\"kind\":\"numbered\",\"isTask\":false"
+    let expected = "[$b,$numbered},$c,$s,$numbered},$m]"
+    let h = from_json(json)
+    let alias = physical_key(h,"M"); let source = physical_key(h,"S")
+    let keys = [physical_key(h,"B"),physical_key(h,"C"),source,alias]
+    let bytes = [0u8;2048]; let pos = [0u32;4]
+    assert account_kind(h,alias) == 5 && group_format(h,keys[..],4) == 0x01000204 && history(h) == 0
+    assert format_group(h,keys[..],4) == alias && group_format(h,keys[..],4) == 0x02000000
+    assert to_json(h,mut bytes[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(bytes[..expected.len()]) == expected
+    assert format_group(h,keys[..],4) == 0 && edit(h,0,9,[],mut pos[..]) == alias && history(h) == 2
+    for bad in [0u32,source,alias+1] {
+        assert group_format(h,[source,bad],3) == 0 && format_group(h,[source,bad],3) == 0
+    }
+    for action in [0u32,1,5,32,93] {
+        assert group_format(h,keys[..],action) == 0 && format_group(h,keys[..],action) == 0
+    }
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert edit(h,0,10,[],mut pos[..]) == alias && history(h) == 1 && account_kind(h,source) == 4
+    assert edit(h,0,9,[],mut pos[..]) == alias && format_group(h,[alias],2) == alias
+    assert group_format(h,keys[..],2) == 0x02000102 && format_group(h,keys[..],2) == keys[0]
+    assert account_kind(h,source) == 2 && account_kind(h,keys[1]) == 1 && drop_book(h)
+}
+
+test "group format counts locked sources once and only permits Paragraph on protected calendar titles" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let m = physical_key(h,"m")
+    let ids = today_ids()
+    let date = account_day(h,20240229,1,[68],ids,44)
+    let week = physical_key(h,ids[108..144])
+    let alias = mirror(h,week,0,ids[180..],45)
+    let pos = [0u32;4]; let bytes = [0u8;4096]
+    assert date != 0 && alias != 0 && set_locked(h,a,true)
+    for action in [2u32,4] {
+        assert group_format(h,[a,m,week,alias],action) == 0x04020000 && format_group(h,[week],action) == 0
+        assert group_format(h,[a,m,date,alias],action) == 0x05020100+action
+        assert format_group(h,[a,m,date,alias],action) == date && account_kind(h,date) == action
+    }
+    assert group_format(h,[a,m,week,alias],3) == 0x01010103 && format_group(h,[a,m,week,alias],3) == week
+    assert account_kind(h,alias) == 3 && account_kind(h,a) == 1 && account_kind(h,date) == 4
+    assert edit(h,0,9,[],mut pos[..]) == week && account_kind(h,week) == 1
+    assert edit(h,0,10,[],mut pos[..]) == week && account_kind(h,week) == 3
+    let n = snapshot(h,mut bytes[..]).to_u64()
+    assert n > 0 && n <= bytes.len() && drop_book(h)
+    let copy = restore(bytes[..n])
+    assert copy != 0 && account_kind(copy,week) == 3 && account_day(copy,20240229,0,[],[],0) == date && drop_book(copy)
+}
+
+test "group format rejects a combined overflow without losing Redo and spends shrinking tokens first" {
+    let json = today_fixture()
+    let bytes = Vec.filled<u8>(67108856-12,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let a = physical_key(h,"a"); let b = physical_key(h,"b")
+    let pos = [0u32;4]
+    assert set_marker(h,b,3,mut pos[..]) == b && edit(h,0,9,[],mut pos[..]) == b
+    assert group_format(h,[a],3) == 0x01000103 && group_format(h,[b],3) == 0x0103
+    assert group_format(h,[a,b],3) == 0x08000000 && format_group(h,[a,b],3) == 0 && history(h) == 2
+    assert account_kind(h,a) == 1 && account_kind(h,b) == 1 && snapshot(h,mut bytes[..0]).to_u64() == bytes.len()+8
+    // Only five bytes remain. A needs six, but B gives back one.
+    assert edit(h,0,10,[],mut pos[..]) == b && group_format(h,[a],4) == 0x08000000
+    assert group_format(h,[b,a],4) == 0x01000204 && format_group(h,[b,a],4) == a
+    assert snapshot(h,mut bytes[..0]) == 67108864 && edit(h,0,9,[],mut pos[..]) == a
+    assert account_kind(h,a) == 1 && account_kind(h,b) == 3 && edit(h,0,10,[],mut pos[..]) == a && drop_book(h)
+}
+
+test "group completion changes canonical sources once, keeps mirror focus and restores mixed states" {
+    // M mirrors S before S's own physical location. T starts done; its
+    // folded child L is selected too, but belongs to the selected branch.
+    let json = projection_fixture("S").replace("\"locked\":true","\"locked\":false")
+    let h = from_json(json)
+    let m = physical_key(h,"M"); let s = physical_key(h,"S")
+    let t = physical_key(h,"T"); let l = physical_key(h,"L")
+    let keys = [l,t,s,m]
+    let pos = [0u32;4]
+    let rows = [0u32;40]
+    let bytes = [0u8;4096]
+    assert group_completion(h,keys[..]) == 0x01000101 && history(h) == 0
+    assert complete_group(h,keys[..],2) == 0 && complete_group(h,keys[..],1) == m
+    assert row_index(h,mut rows[..]) == 8 && rows[32..] == [0u32,1,1,1,1,1,1,0][..]
+    assert rows[6] == 1 && rows[10] == 1 && rows[26] == 1
+    assert to_json(h,mut bytes[..]).to_u64() == json.len()-1
+    assert group_completion(h,keys[..]) == 0x0202 && complete_group(h,keys[..],1) == 0
+    assert complete_group(h,keys[..],2) == m && row_index(h,mut rows[..]) == 8 && rows[32..] == [0u32;8][..]
+    assert edit(h,0,9,[],mut pos[..]) == m && group_completion(h,keys[..]) == 0x0202
+    assert edit(h,0,9,[],mut pos[..]) == m && history(h) == 2
+    assert row_index(h,mut rows[..]) == 8 && rows[32..] == [0u32,0,0,1,1,1,1,0][..]
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert complete_group(h,keys[..],2) == 0 && edit(h,0,10,[],mut pos[..]) == m
+    assert edit(h,0,10,[],mut pos[..]) == m && row_index(h,mut rows[..]) == 8 && rows[32..] == [0u32;8][..]
+    assert drop_book(h)
+}
+
+test "group completion skips a finished first root and never completes a folded descendant" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let b = physical_key(h,"b")
+    let c = physical_key(h,"c"); let m = physical_key(h,"m")
+    let pos = [0u32;4]
+    let rows = [0u32;25]
+    assert edit(h,a,2,[],mut pos[..]) == a && edit(h,b,3,[],mut pos[..]) == b
+    assert complete_group(h,[m,b],1) == m && row_index(h,mut rows[..]) == 5
+    assert rows[2] == 1 && rows[20..] == [1u32,0,1,1,0][..]
+    assert group_completion(h,[m,b,c,a]) == 0x0202 && complete_group(h,[m,b,c,a],2) == a
+    assert complete_group(h,[m,b,c,a],1) == a && row_index(h,mut rows[..]) == 5
+    assert rows[2] == 1 && rows[20..] == [1u32,0,1,1,0][..]
+    assert edit(h,0,9,[],mut pos[..]) == a && row_index(h,mut rows[..]) == 5 && rows[20..] == [0u32;5][..]
+    assert drop_book(h)
+}
+
+test "group completion skips protected sources once and rejects stale inputs without losing Redo" {
+    let h = from_json(today_fixture())
+    let ids = today_ids()
+    let a = physical_key(h,"a"); let b = physical_key(h,"b")
+    let c = physical_key(h,"c"); let m = physical_key(h,"m")
+    let locked = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let date = account_day(h,20240229,1,[68],ids,44)
+    let week = physical_key(h,ids[108..144])
+    let alias = mirror(h,week,0,ids[180..],45)
+    let pos = [0u32;4]
+    let before = [0u8;4096]; let after = [0u8;4096]
+    assert date != 0 && alias != 0 && set_locked(h,a,true)
+    assert complete_group(h,[a,m,b,locked,alias],1) == b
+    assert group_completion(h,[a,m,b,locked,alias]) == 0x030001
+    assert complete_group(h,[a,m,b,locked,alias],1) == 0 && edit(h,0,9,[],mut pos[..]) == b
+    assert group_completion(h,[b,date]) == 0x0201 && complete_group(h,[b,date],1) == b
+    assert edit(h,0,9,[],mut pos[..]) == b && history(h) == 3
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert n > 0 && n <= before.len() && group_completion(h,[]) == 0
+    for protected in [a,c,m,locked,week,alias] {
+        assert group_completion(h,[b,protected]) == 0x010101 && complete_group(h,[protected],1) == 0
+    }
+    for bad in [0u32,b,alias+1] {
+        assert group_completion(h,[b,bad]) == 0 && complete_group(h,[b,bad],1) == 0
+    }
+    for action in [0u32,2,3] { assert complete_group(h,[date,b],action) == 0 }
+    assert snapshot(h,mut after[..]).to_u64() == n && before[..n] == after[..n]
+    assert edit(h,0,10,[],mut pos[..]) == b && group_completion(h,[b,date]) == 0x0202 && drop_book(h)
+    let local = book([])
+    assert group_completion(local,[1,2]) == 0 && complete_group(local,[1,2],1) == 0 && drop_book(local)
+}
+
+test "group picker moves physical roots to a folded destination and Home, not a projected descendant" {
+    let h = from_json(today_fixture().replace("\"collapsed\":false","\"collapsed\":true"))
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let keys = [m,c,a]
+    let mask = [99u8;7]
+    let pos = [0u32;4]
+    let index = [0u32;20]
+    assert group_destinations(h,keys[..],0,mut mask[..5]) == 0 && mask == [99u8;7]
+    assert group_destinations(h,keys[..],0,mut mask[..]) == 6 && mask == [0u8,0,1,0,0,1,99]
+    assert place_group(h,keys[..],b,0,[],0) == a
+    assert row_index(h,mut index[..]) == 5 && index[..16] == [b,0,1,4,a,1,1,3,c,2,1,3,m,1,1,4][..]
+    assert group_destinations(h,keys[..],0,mut mask[..]) == 6 && mask == [0u8,0,0,0,0,1,99]
+    assert place_group(h,keys[..],0,0,[],0) == a
+    assert row_index(h,mut index[..]) == 5 && index[8..] == [a,0,1,4,c,1,1,4,m,0,1,5][..]
+    assert group_destinations(h,keys[..],0,mut mask[..]) == 6 && mask == [1u8,0,0,0,0,0,99]
+    assert place_group(h,keys[..],0,0,[],0) == 0
+    assert edit(h,0,9,[],mut pos[..]) == a && row_index(h,mut index[..]) == 5 && index[5] == 1
+    assert place_group(h,keys[..],b,0,[],0) == 0 && history(h) == 3
+    assert edit(h,0,9,[],mut pos[..]) == a && history(h) == 2
+    assert row_index(h,mut index[..]) == 5 && index[..16] == [a,0,1,2,c,1,1,2,b,0,1,3,m,0,1,4][..]
+    assert edit(h,0,10,[],mut pos[..]) == a && edit(h,0,10,[],mut pos[..]) == a
+    assert mirror_source(h,m) == a && drop_book(h)
+}
+
+test "group picker leaves an existing tail in place and refuses invalid or stale members without clearing Redo" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let locked = "abcdef01-2345-4567-89ab-cdef12345680"
+    let l = physical_key(h,locked)
+    let mask = [99u8;6]
+    let pos = [0u32;4]
+    let ids = today_ids()
+    let before = [0u8;2048]; let after = [0u8;2048]
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert group_destinations(h,[b,c],0,mut mask[..]) == 6 && mask[0] == 1
+    assert place_group(h,[b,c],a,0,[],0) == b && edit(h,0,9,[],mut pos[..]) == c
+    for bad in [0u32,c,l+1] {
+        assert group_destinations(h,[c,bad],0,mut mask[..]) == 0
+        assert place_group(h,[c,bad],a,0,[],0) == 0
+    }
+    for target in [c,m,l,l+1] {
+        assert place_group(h,[b,m],target,0,[],0) == 0
+        assert place_group(h,[b,m],target,1,ids[..72],42) == 0
+    }
+    assert group_destinations(h,[a,c,c],1,mut mask[..]) == 0 && group_destinations(h,[b,c],2,mut mask[..]) == 0
+    assert place_group(h,[a,c],0,1,ids[..36],42) == 0 && place_group(h,[a,c],0,0,ids[..72],42) == 0
+    assert place_group(h,[a,c],0,1,"${ids[..36]}${ids[..36]}",42) == 0
+    assert place_group(h,[a,c],0,1,"${ids[..36]}$locked",42) == 0
+    assert place_group(h,[a,c],0,1,"${ids[..71]}!",42) == 0 && place_group(h,[a,c],0,1,ids[..72],0) == 0
+    assert snapshot(h,mut after[..]).to_u64() == n && before[..n] == after[..n] && history(h) == 2
+    assert edit(h,0,10,[],mut pos[..]) == b && drop_book(h)
+}
+
+test "intact moves check both physical parents, not locked content or its other occurrences" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let mask = [99u8;6]
+    let pos = [0u32;4]
+    let rows = [0u32;20]
+    assert set_locked(h,c,true) && can_move(h,a,a,b,3) == a
+    assert can_detach(h,c) == 1 && can_detach(h,0) == 0 && can_detach(h,16) == 0 && can_detach(h,l+1) == 0
+    assert move_rows(h,a,a,b,3) == a && lock_owner(h,c) == c
+    assert account_delete(h,a,0,true,mut pos[..]) == 0 && edit(h,0,9,[],mut pos[..]) == a
+    assert set_locked(h,a,true) && lock_owner(h,m) == a
+    assert can_detach(h,c) == 0 && can_detach(h,m) == 1 && can_detach(h,a) == 1
+    assert group_destinations(h,[l,m,c,a],0,mut mask[..]) == 6 && mask == [0u8,0,1,0,0,1]
+    assert place_group(h,[l,m,c,a],b,0,[],0) == a && row_index(h,mut rows[..]) == 5
+    assert rows[..] == [b,0,0,5,a,1,0,3,c,2,0,3,m,1,0,4,l,1,0,5][..]
+    assert lock_owner(h,c) == a && mirror_source(h,m) == a && account_delete(h,l,0,true,mut pos[..]) == 0
+    assert edit(h,0,9,[],mut pos[..]) == a
+    assert group_destinations(h,[b,c],0,mut mask[..]) == 0 && place_group(h,[b,c],0,0,[],0) == 0
+    assert move_rows(h,c,c,b,3) == 0 && move_rows(h,b,b,a,3) == 0 && move_rows(h,b,b,l,3) == 0
+    assert move_rows(h,l,l,b,1) == 0 && swap_neighbor(h,b,false) == 0
+    assert edit(h,0,10,[],mut pos[..]) == a
+    assert account_nest(h,c,0,5,true,mut pos[..]) == 0 && account_nest(h,a,0,5,true,mut pos[..]) == a
+    assert account_nest(h,a,0,4,true,mut pos[..]) == a && lock_owner(h,c) == a && drop_book(h)
+    let local = book([])
+    assert can_detach(local,1) == 0 && can_detach(local,a) == 0 && drop_book(local)
+}
+
+test "group picker mirrors locked occurrences to Home with live sources and a single reversible insertion" {
+    let h = from_json(projection_fixture("S"))
+    let m = physical_key(h,"M"); let s = physical_key(h,"S")
+    let a = physical_key(h,"A"); let t = physical_key(h,"T")
+    let mask = [99u8;9]
+    let pos = [0u32;4]
+    let ids = today_ids()
+    let buf = [0u8;4096]
+    // P locks S via M. The physical S is at Home, but A's parent is S.
+    assert can_detach(h,s) == 1 && can_detach(h,a) == 0 && can_detach(h,m) == 0
+    assert destinations(h,s,mut mask[..]) == 9 && mask == [0u8,0,0,0,0,0,0,0,1]
+    assert move_rows(h,s,s,0,3) == s && lock_owner(h,s) == physical_key(h,"P")
+    assert move_rows(h,a,a,0,3) == 0 && edit(h,0,9,[],mut pos[..]) == s
+    mask = [99u8;9]
+    assert group_destinations(h,[a,m],0,mut mask[..]) == 0 && mask == [99u8;9]
+    assert group_destinations(h,[a,m],1,mut mask[..]) == 9 && mask == [0u8,0,0,0,0,0,0,0,1]
+    let first = place_group(h,[a,m],0,1,ids[..72],42)
+    assert first != 0 && physical_key(h,ids[..36]) == first && physical_key(h,ids[36..72]) == first+1
+    assert mirror_source(h,first) == s && mirror_source(h,first+1) == t && lock_owner(h,first+1) != 0
+    assert edit(h,0,9,[],mut pos[..]) == m && history(h) == 2 && occurrences(h,s) == 2 && occurrences(h,t) == 4
+    assert edit(h,0,10,[],mut pos[..]) == first && occurrences(h,s) == 3 && occurrences(h,t) == 5
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && n <= buf.len() && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && mirror_source(copy,first) == s && mirror_source(copy,first+1) == t && drop_book(copy)
+}
+
+test "group picker prices the second move and rolls back a late byte limit refusal" {
+    // Each additional child needs a long parent reference. The first can
+    // fit alone, but the pair exceeds the real 64 MiB backup limit.
+    let json = today_fixture().replace("\"b\"","\"this-is-a-long-destination\"")
+    let bytes = Vec.filled<u8>(67108856-36,32)
+    for i in 0..json.len() { bytes[i] = json.byte(i) }
+    let h = from_json(bytes[..])
+    let a = physical_key(h,"a"); let m = physical_key(h,"m")
+    let b = physical_key(h,"this-is-a-long-destination")
+    let mask = [0u8;6]
+    let pos = [0u32;4]
+    let rows = [0u32;20]
+    assert h != 0 && destinations(h,a,mut mask[..]) == 6 && mask[2] == 1
+    assert group_destinations(h,[m,a],0,mut mask[..]) == 6 && mask[2] == 0
+    // Moving B,M after the UUID tail needs 35 more bytes. The bookmark
+    // consumes two of the 36 spare bytes; moving to the top still fits.
+    assert group_edge_mask(h,[m,b]) == 3 && set_bookmark(h,b,true,123456) == b
+    assert group_edge_mask(h,[m,b]) == 1 && move_edge(h,[m,b],2) == 0
+    assert edit(h,0,9,[],mut pos[..]) == b && group_edge_mask(h,[m,b]) == 3
+    assert mutate(h,b,0,[66]) == b && edit(h,0,9,[],mut pos[..]) == b
+    assert place_group(h,[m,a],b,0,[],0) == 0 && history(h) == 2
+    assert snapshot(h,mut bytes[..0]).to_u64() == bytes.len()+8 && row_index(h,mut rows[..]) == 5
+    assert rows[0] == a && rows[8] == b && rows[12] == m && edit(h,0,10,[],mut pos[..]) == b && drop_book(h)
+}

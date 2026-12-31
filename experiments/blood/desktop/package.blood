@@ -1,0 +1,8 @@
+Package {
+    name: "desk"
+    ffi: Ffi { symbols: ["blood_ios_*"] }
+    deps: [
+        Dep { name: "outline" }
+        Dep { name: "xml", source: .Blood }
+    ]
+}

@@ -1,0 +1,94 @@
+namespace desk
+
+// Choose distinct sources against the original lock graph. A selected mirror
+// is a physical leaf, so its source can also be an independent selected root.
+priv fn group_lock_plan(doc: WireOutline, roots: [u32], action: u32) -> (u32,Vec<Patch>) {
+    let seen = Set.new<u64>()
+    let patches: Vec<Patch> = []
+    let skipped = 0u32
+    for key in roots {
+        let at = key.to_u64()-ACCOUNT_FIRST
+        let dest = doc.rows[at].source
+        if !seen.insert(dest) { continue }
+        if account_lock_action(doc,at) != action { skipped += 1; continue }
+        patches.push(Patch { at, dest, count:0, saved:[], locked:.Some(action == 1) })
+    }
+    // Unlock grows each canonical JSON token by one byte. Never pick an
+    // arbitrary subset just because only some of those bytes would fit.
+    let count = patches.len().to_u32()
+    if action == 2 && doc.size+patches.len() > account_limit(doc) { return ((skipped+count) << 8,[]) }
+    (count | (skipped << 8),move patches)
+}
+
+// Low and next bytes: changed and skipped distinct sources. The high half
+// counts physical rows changing effective protection outside *all* picked
+// branches, not ownership changes or repetitions in a mirror projection.
+@export("blood_ios_group_locks")
+pub fn group_locks(h: u64, keys: [u32], action: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    if doc.size == 0 { return 0 }
+    let roots = selection_roots(book,keys)
+    let (offer,patches) = group_lock_plan(doc,roots[..],action)
+    if patches.is_empty() { return offer }
+    let targets: Vec<u64> = []
+    for patch in patches { targets.push(patch.dest) }
+    let .Some(locks) = wire_lock_state(doc,targets[..],action == 1) else { return 0 }
+    let outside = 0u32
+    let root = 0u64
+    let i = 0u64
+    while i < book.tree.rows.len() {
+        let slot = book.tree.rows[i].id-ACCOUNT_FIRST
+        if root < roots.len() && slot+ACCOUNT_FIRST == roots[root].to_u64() {
+            i = doc.stops[i]
+            root += 1
+            continue
+        }
+        let source = doc.rows[slot].source
+        if (doc.rows[source].lock_owner == 0) != (locks[source].owner == 0) {
+            outside += 1
+            // Larger imports can exceed the ABI's 16-bit count. Never wrap.
+            if outside == 65535 { break }
+        }
+        i += 1
+    }
+    offer | (outside << 16)
+}
+
+@export("blood_ios_lock_group")
+pub fn lock_group(h: u64, keys: [u32], action: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size == 0 { return 0 }
+    let roots = selection_roots(book,keys)
+    let (_,patches) = group_lock_plan(book.wire,roots[..],action)
+    if patches.is_empty() { return 0 }
+    let first = (ACCOUNT_FIRST+patches[0].at).to_u32()
+    remember_group(mut book,first,move patches)
+}
+
+// Commit, Undo and Redo each propagate once. Undoing a lock may have to
+// remove both a covering and a covered flag. Allow this only when removing
+// the exact step leaves every target free of any other protection.
+priv fn exchange_locks(mut doc: WireOutline, mut patches: [Patch], next: bool, undo: bool) -> bool {
+    if !next && doc.size+patches.len() > account_limit(doc) { return false }
+    let targets: Vec<u64> = []
+    for patch in patches {
+        if patch.locked != .Some(next) || patch.at >= doc.rows.len() || doc.rows[patch.at].trashed || doc.rows[patch.at].source != patch.dest { return false }
+        if undo && !next {
+            if !doc.rows[patch.dest].locked { return false }
+        } else if account_lock_action(doc,patch.at) != (if next { 1u32 } else { 2u32 }) { return false }
+        targets.push(patch.dest)
+    }
+    let .Some(locks) = wire_lock_state(doc,targets[..],next) else { return false }
+    if undo && !next {
+        for source in targets { if locks[source].owner != 0 { return false } }
+    }
+    install_locks(mut doc,locks[..])
+    doc.size = if next { doc.size-patches.len() } else { doc.size+patches.len() }
+    for i in 0..patches.len() { patches[i].locked = .Some(!next) }
+    true
+}

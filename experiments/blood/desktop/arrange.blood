@@ -1,0 +1,52 @@
+namespace desk
+
+// Stable host codes. Return the first failed planner guard, not a guess
+// based on the action mask. Invalid/stale requests have no specific remedy.
+@derive(Copy)
+priv struct ArrangeRefusal { code: u32 }
+priv const ARRANGE_UNAVAILABLE: u32 = 1
+priv const ARRANGE_PARENTS: u32 = 2
+priv const ARRANGE_GAP: u32 = 3
+priv const ARRANGE_HIDDEN: u32 = 4
+priv const ARRANGE_OUTSIDE: u32 = 5
+priv const ARRANGE_PARENT_LOCKED: u32 = 6
+priv const ARRANGE_CALENDAR: u32 = 7
+priv const ARRANGE_EDGE: u32 = 8
+priv const ARRANGE_ZOOM: u32 = 9
+priv const ARRANGE_TARGET_LOCKED: u32 = 10
+priv const ARRANGE_TARGET_MIRROR: u32 = 11
+priv const ARRANGE_TARGET_HIDDEN: u32 = 12
+priv const ARRANGE_PICKED_MIRROR: u32 = 13
+priv const ARRANGE_CYCLE: u32 = 14
+priv const ARRANGE_SIZE: u32 = 15
+
+// A step across parents and an indent both require a real, visible target.
+// A mirror is not a writable target even if its source is also locked.
+priv fn arrange_target(book: Notebook, target: u64, hide_completed: u32) fails { ArrangeRefusal } {
+    let doc = book.wire
+    if target == WIRE_NULL { fail ArrangeRefusal { code:ARRANGE_EDGE } }
+    if !account_writable(doc,target) {
+        if target < doc.rows.len() && !doc.rows[target].trashed {
+            if doc.rows[target].source != target { fail ArrangeRefusal { code:ARRANGE_TARGET_MIRROR } }
+            if doc.rows[target].lock_owner != 0 { fail ArrangeRefusal { code:ARRANGE_TARGET_LOCKED } }
+        }
+        fail ArrangeRefusal { code:ARRANGE_UNAVAILABLE }
+    }
+    if hide_completed == 1 && book.tree.rows[doc.rows[target].live].done { fail ArrangeRefusal { code:ARRANGE_TARGET_HIDDEN } }
+}
+
+// Actions here are 1 Up, 2 Down, 3 Outdent, 4 Indent. The existing nesting
+// mask instead uses 1 Indent and 2 Outdent. A successful preview returns 0.
+@export("blood_ios_arrange_reason")
+pub fn arrange_reason(h: u64, keys: [u32], action: u32, hide_completed: u32, view_root: u32) -> u32 {
+    if action < 1 || action > 4 { return ARRANGE_UNAVAILABLE }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return ARRANGE_UNAVAILABLE }
+    defer std.hot.box_put(h,move book)
+    let runs = nesting_runs(book,keys,hide_completed,view_root) catch { ArrangeRefusal { code } => return code }
+    if action <= 2 {
+        let _ = step_plan(book,runs[..],action == 1,hide_completed,view_root) catch { ArrangeRefusal { code } => return code }
+    } else {
+        let _ = nesting_plan(book,runs[..],action == 4,hide_completed,view_root) catch { ArrangeRefusal { code } => return code }
+    }
+    0
+}

@@ -1,0 +1,155 @@
+namespace desk
+
+test "pasting into a folded branch rolls back both gaps and preserves Redo on refusal" {
+    let common = "\"isTask\":false,\"completed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let anchor = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"A B\",\"collapsed\":true,$common}"
+    let old = "{\"id\":\"b\",\"parentId\":\"a\",\"prevSiblingId\":null,\"text\":\"Old\",\"collapsed\":false,$common}"
+    let next = "{\"id\":\"c\",\"parentId\":null,\"prevSiblingId\":\"a\",\"text\":\"Next\",\"collapsed\":false,$common}"
+    let json = "[$next,$anchor,$old]"
+    let h = from_json(json)
+    let key = physical_key(h,"a")
+    let x = "12345678-1234-4abc-a123-000000000001"
+    let y = "12345678-1234-4abc-a123-000000000002"
+    let z = "12345678-1234-4abc-a123-000000000003"
+    let src = std.utf16.utf8_to_utf16("- Q\n  - [x] Child\n- R\n- S")
+    let p = [1u32,2,0,0]
+    let out = [0u8;2048]
+    let end = paste_markdown(h,key,0,src[..],"$x$y$z",42,mut p[..])
+    assert end != 0 && end == physical_key(h,z) && p[2] == 1 && history(h) == 1
+    let expected = "- AQ\n  - [x] Child\n  - Old\n- R\n- SB\n- Next"
+    assert copy_markdown(h,0,mut out[..]).to_u64() == expected.len() && std.bytes.eq(out[..expected.len()],expected)
+    assert edit(h,0,9,[],mut p[..]) == key && p[2] == 1 && p[3] == 2
+    assert paste_markdown(h,key,0,src[..],"$x$y$x",42,mut p[..]) == 0
+    assert physical_key(h,x) == 0 && physical_key(h,y) == 0 && history(h) == 2
+    assert to_json(h,mut out[..]).to_u64() == json.len() && std.bytes.eq(out[..json.len()],json)
+    assert edit(h,0,10,[],mut p[..]) == end && physical_key(h,z) == end && drop_book(h)
+}
+
+test "Markdown includes a folded local title and its full subtree, no partial UTF-8 writes" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:2, text:"[x] Packing" },
+        outline.Row { id:7, depth:1, folded:true, text:"[] See [[n_ab_12]] 🌙\nnext" },
+        outline.Row { id:4, depth:2, done:true, text:"[ ] film [[2026-12-31 18:30]]" },
+        outline.Row { id:5, depth:2, done:true, text:"[x](url)" },
+        outline.Row { id:6, depth:2, text:"" },
+        outline.Row { id:3, depth:1, text:"sibling" }
+    ] } })
+    let expected = "- [ ] See Packing 🌙\nnext\n  - [x] film [[2026-12-31 18:30]]\n  - [x](url)\n  - "
+    let out = [0xabu8;256]
+    let n = copy_markdown(h,7,mut out[..0]).to_u64()
+    assert n == expected.len() && copy_markdown(h,7,mut out[..n-1]).to_u64() == n
+    assert copy_markdown(h,8,mut out[..]) == 0 && copy_markdown(0,0,mut out[..]) == 0
+    let group = "$expected\n- sibling"
+    assert selected_markdown(h,[],mut out[..]) == 0 && selected_markdown(h,[7,0],mut out[..]) == 0
+    assert selected_markdown(h,[7,8],mut out[..]) == 0 && selected_markdown(h,[7,4,4],mut out[..]) == 0
+    assert selected_markdown(h,[3,4,7],mut out[..group.len()-1]).to_u64() == group.len()
+    for b in out { assert b == 0xab }
+    assert copy_markdown(h,7,mut out[..n]).to_u64() == n && std.bytes.eq(out[..n],expected) && out[n] == 0xab
+    assert selected_markdown(h,[3,4,7],mut out[..group.len()]).to_u64() == group.len() && std.bytes.eq(out[..group.len()],group)
+    assert history(h) == 0 && drop_book(h) && copy_markdown(h,0,mut out[..]) == 0 && selected_markdown(h,[3,7],mut out[..]) == 0
+}
+
+test "Markdown uses the full physical numbering run, live source kind, tasks and raw prose" {
+    let fields = "\"isTask\":true,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"collapsed\":true"
+    let top = "\"parentId\":null,\"completed\":true,$fields"
+    let a = "{\"id\":\"a\",\"prevSiblingId\":null,\"mirrorOf\":null,\"kind\":\"numbered\",\"text\":\"first\",$top}"
+    let b = "{\"id\":\"b\",\"prevSiblingId\":\"a\",\"mirrorOf\":null,\"kind\":\"numbered\",\"text\":\"second\",$top}"
+    let m = "{\"id\":\"m\",\"prevSiblingId\":\"b\",\"mirrorOf\":\"a\",\"kind\":null,\"text\":\"stale\",$top}"
+    let p = "{\"id\":\"p\",\"prevSiblingId\":\"m\",\"mirrorOf\":null,\"kind\":\"paragraph\",\"text\":\"#tag\",$top}"
+    let r = "{\"id\":\"r\",\"prevSiblingId\":\"p\",\"mirrorOf\":\"b\",\"kind\":null,\"text\":\"stale\",$top}"
+    let child = "\"mirrorOf\":null,\"parentId\":\"a\",$fields"
+    let x = "{\"id\":\"x\",\"prevSiblingId\":null,\"kind\":null,\"completed\":false,\"text\":\"open\",$child}"
+    let y = "{\"id\":\"y\",\"prevSiblingId\":\"x\",\"kind\":null,\"completed\":true,\"text\":\"done\",$child}"
+    let z = "{\"id\":\"z\",\"prevSiblingId\":\"y\",\"kind\":\"embed\",\"completed\":true,\"text\":\"[ ] keep\",$child}"
+    let h = from_json("[$r,$z,$y,$x,$p,$m,$b,$a]")
+    let out = [0u8;512]
+    let children = "\n  - [ ] open\n  - [x] done\n  - [ ] keep"
+    let all = "1. first$children\n2. second\n3. first$children\n#tag\n1. second"
+    assert h != 0 && copy_markdown(h,0,mut out[..]).to_u64() == all.len() && std.bytes.eq(out[..all.len()],all)
+    let key = physical_key(h,"a")
+    let mirror = physical_key(h,"m")
+    let pos = [0u32;4]
+    assert typing(h,key,1,10,[65],mut pos[..]) == key
+    let single = "3. A$children"
+    assert copy_markdown(h,mirror,mut out[..]).to_u64() == single.len() && std.bytes.eq(out[..single.len()],single)
+    let group = "1. A$children\n3. A$children\n1. second"
+    let keys = [physical_key(h,"r"),mirror,physical_key(h,"x"),key]
+    assert selected_markdown(h,keys[..],mut out[..0]).to_u64() == group.len()
+    assert selected_markdown(h,keys[..],mut out[..]).to_u64() == group.len() && std.bytes.eq(out[..group.len()],group)
+    assert history(h) == 1 && drop_book(h)
+}
+
+test "Markdown expands repeated locked windows independently and caps an ancestor cycle at its label" {
+    let h = from_json(projection_fixture("S"))
+    let key = physical_key(h,"M")
+    let out = [0u8;256]
+    let repeated = "- S\n  - T\n    - L\n  - T\n    - L\n  - T\n    - L"
+    assert key != 0 && copy_markdown(h,key,mut out[..]).to_u64() == repeated.len() && std.bytes.eq(out[..repeated.len()],repeated)
+    // Like mirror preview tests: cycles are refused by the wire reader.
+    let stale = std.hot.box_take<Notebook>(h)
+    stale.wire.sources[3] = 2
+    std.hot.box_put(h,move stale)
+    let cyclic = "- S\n  - S\n  - T\n    - L\n  - T\n    - L"
+    assert copy_markdown(h,key,mut out[..]).to_u64() == cyclic.len() && std.bytes.eq(out[..cyclic.len()],cyclic)
+    assert history(h) == 0 && drop_book(h)
+}
+
+test "Markdown resolves link paths before guarding paragraphs and projecting unprotected Bible references" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"locked\":true,\"kind\":\"paragraph\""
+    let id = "11111111-2222-3333-4444-555555555555"
+    let text = "[[n_m_a]] + [[$id]] | [[n_x_x]] [[not an id]] [[n_m_a]](url) `see [[n_b_b]]` [see John 3](x) 3 John 3"
+    let root = "{\"id\":\"root\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"$text\",$fields}"
+    let a = "{\"id\":\"$id\",\"prevSiblingId\":\"root\",\"mirrorOf\":null,\"text\":\"# [[n_b_b]]\",$fields}"
+    let b = "{\"id\":\"n_b_b\",\"prevSiblingId\":\"$id\",\"mirrorOf\":null,\"text\":\"John 3:16 [[n_m_a]]\",$fields}"
+    let m = "{\"id\":\"n_m_a\",\"prevSiblingId\":\"n_b_b\",\"mirrorOf\":\"$id\",\"text\":\"old\",$fields}"
+    let h = from_json("[$root,$a,$b,$m]")
+    let label = "# [John 3:16](https://route.bible/jhn.3.16?src=dotflowy) …"
+    let expected = "- $label + $label | missing link [[not an id]] [[n_m_a]](url) `see John 3:16 # …` [see John 3](x) 3 John 3"
+    let out = [0u8;512]
+    let key = physical_key(h,"root")
+    assert key != 0 && copy_markdown(h,key,mut out[..]).to_u64() == expected.len() && std.bytes.eq(out[..expected.len()],expected)
+    assert drop_book(h)
+    for value in ["", "  text", "\t", "# Heading", ">quote", "~~~js", "```", "-", "* x", "+\tx", "123456789) foo", "0."] {
+        assert !md_paragraph(std.utf16.utf8_to_utf16(value)[..])
+    }
+    for value in ["#tag", "####### x", "# x\ny", "**bold**", "1.2", "1234567890. x", "[x] literal", "trailing "] {
+        assert md_paragraph(std.utf16.utf8_to_utf16(value)[..])
+    }
+}
+
+test "Markdown rejects excessive nesting without exposing a prefix or consuming the book" {
+    let rows: Vec<outline.Row> = []
+    for i in 0..4200 { rows.push(outline.Row { id:i+1, depth:i%2100, text:"a" }) }
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:move rows } })
+    let out = [0xabu8;32]
+    // Each 2100-line branch fits alone, but the combined indentation does not.
+    assert copy_markdown(h,1,mut out[..]) == 4416299
+    assert copy_markdown(h,0,mut out[..]) == 0
+    assert selected_markdown(h,[2101,1],mut out[..]) == 0
+    for b in out { assert b == 0xab }
+    assert copy_markdown(h,4200,mut out[..]) == 3 && std.bytes.eq(out[..3],"- a") && drop_book(h)
+}
+
+test "Markdown bounds acyclic link expansion even when all leaves are empty" {
+    let fields = "\"parentId\":null,\"mirrorOf\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"kind\":null"
+    let json = "["
+    let prev = "null"
+    for i in 0..40 {
+        if i > 0 { json.push(",") }
+        let text = if i == 39 { "" } else if i == 20 { "[[n_a_21]]" } else { "[[n_a_${i+1}]][[n_a_${i+1}]]" }
+        json.push("{\"id\":\"n_a_$i\",\"prevSiblingId\":$prev,\"text\":\"$text\",$fields}")
+        prev = "\"n_a_$i\""
+    }
+    json.push("]")
+    let h = from_json(json)
+    let out = [0xabu8;8]
+    let root = physical_key(h,"n_a_0")
+    assert root != 0 && copy_markdown(h,root,mut out[..]) == 0
+    // Each branch expands 2^18 empty leaves; both together exceed the work budget.
+    let a = physical_key(h,"n_a_20"); let b = physical_key(h,"n_a_21")
+    assert copy_markdown(h,a,mut out[..0]) == 2 && copy_markdown(h,b,mut out[..0]) == 2
+    assert selected_markdown(h,[a,b],mut out[..]) == 0
+    for b in out { assert b == 0xab }
+    let leaf = physical_key(h,"n_a_39")
+    assert copy_markdown(h,leaf,mut out[..]) == 2 && std.bytes.eq(out[..2],"- ") && drop_book(h)
+}

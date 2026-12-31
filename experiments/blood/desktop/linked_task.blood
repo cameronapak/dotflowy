@@ -1,0 +1,51 @@
+namespace desk
+
+priv fn linked_marker(text: [u16]) -> node.Token {
+    if text.len() == 0 { return node.Token {} }
+    let hit = node.task(text,node.Scan { base:0, at:0, escaped:false, depth:0 })
+    // A Markdown link or attachment such as [x](url) wins over a task.
+    if hit.run.end != 0 && node.link(text,0).end != 0 { return node.Token {} }
+    hit
+}
+
+// Low byte: UTF-16 units omitted from the label, including at most one
+// separator. Bit 8: checked. A zero result means an ordinary link.
+priv fn local_task_prefix(text: [u16]) -> u32 {
+    let hit = linked_marker(text)
+    let end = hit.run.end
+    if end == 0 { return 0 }
+    if end < text.len() && text[end] == 32 { end += 1 }
+    end.to_u32() | (if hit.style == node.DONE { 256u32 } else { 0u32 })
+}
+
+@export("blood_ios_task_prefix")
+pub fn task_prefix(text: [u16]) -> u32 { local_task_prefix(text) }
+
+@export("blood_ios_toggle_task")
+pub fn toggle_task(h: u64, id: u32, active: u32, a: u32, b: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.wire.size != 0 { return 0 }
+    let i = find_row(book.tree,id)
+    if i == book.tree.rows.len() || calendar_group(book.tree.rows[i].daily) { return 0 }
+    let origin = find_row(book.tree,active)
+    if origin == book.tree.rows.len() || !valid_range(std.utf16.utf8_to_utf16(book.tree.rows[origin].text)[..],a,b) { return 0 }
+    let text = std.utf16.utf8_to_utf16(book.tree.rows[i].text)
+    let hit = linked_marker(text[..])
+    if hit.run.end == 0 { return 0 }
+    if hit.run.end == 2 { text.insert(1,120) catch { std.NotFound => return 0 } }
+    else { text[1] = if hit.style == node.DONE { 32 } else { 120 } }
+    let pos = [0u32;4]
+    if apply_edit(mut book,id,0,text[..],mut pos[..],false) == 0 { return 0 }
+    // The task may be on a different page. History belongs to the caret
+    // that initiated the toggle; only the two-character [] marker grows.
+    let before = Focus { id:active, a, b }
+    let after = before
+    if active == id && hit.run.end == 2 {
+        if a >= 2 { after.a += 1 }
+        if b >= 2 { after.b += 1 }
+    }
+    book.steps[book.cursor-1].before = before
+    book.steps[book.cursor-1].after = after
+    id
+}

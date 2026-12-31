@@ -1,0 +1,4661 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+  <title>Friday night · Dotflowy Blood</title>
+  <script>
+    // Start watching before even the module graph or Wasm has loaded.
+    const launchGuard = new AbortController();
+    const cancelLaunch = () => launchGuard.abort();
+    for (const event of [
+      "pointerdown",
+      "touchstart",
+      "click",
+      "keydown",
+      "beforeinput",
+      "wheel",
+      "pagehide",
+      "visibilitychange",
+      "hashchange",
+      "popstate",
+    ])
+      addEventListener(event, cancelLaunch, {
+        capture: true,
+        signal: launchGuard.signal,
+      });
+    window.navigation?.addEventListener("currententrychange", cancelLaunch, {
+      signal: launchGuard.signal,
+    });
+  </script>
+  <script src="appearance.js"></script>
+  <style>
+    @font-face {
+      font-family: Geist;
+      src: url(Geist.ttf);
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: GeistMono;
+      src: url(GeistMono.ttf);
+      font-weight: 100 900;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      background: var(--background);
+      font:
+        17px/1.5 Geist,
+        system-ui;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      max-width: 680px;
+      margin: auto;
+      padding: calc(16px + env(safe-area-inset-top)) 24px 110px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 15px;
+      color: var(--muted-foreground);
+    }
+    a {
+      color: inherit;
+      text-underline-offset: 4px;
+    }
+    h1 {
+      font-size: 24px;
+      letter-spacing: -0.6px;
+      margin: 14px 0 8px;
+    }
+    article {
+      display: flex;
+      gap: 14px;
+      padding: 0 40px 0 3px;
+    }
+    article:before {
+      content: "";
+      flex: none;
+      background: var(--muted-foreground);
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-top: 12px;
+    }
+    #note {
+      padding: 3px 0;
+      outline: none;
+      min-height: 90px;
+      flex: 1;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      caret-color: var(--link);
+      min-width: 0;
+    }
+    #note:empty:before {
+      content: "Write a note";
+      color: var(--muted-foreground);
+    }
+    ::selection {
+      background: var(--selection);
+    }
+    .fold {
+      font-size: 0;
+      color: transparent;
+    }
+    .chip {
+      font-size: 0;
+      background: var(--chrome-selected);
+      border-radius: 6px;
+      cursor: pointer;
+      color: transparent;
+    }
+    .chip:after {
+      content: "✎";
+      font-size: 17px;
+      color: var(--link);
+      padding: 0 7px;
+    }
+    .tag {
+      display: inline-block;
+      vertical-align: middle;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+      border-radius: 26px;
+      line-height: 1;
+      padding-block: 0.2em;
+    }
+    .tag,
+    .code {
+      background: color-mix(in srgb, currentColor 5%, transparent);
+    }
+    .code {
+      font-family: GeistMono, ui-monospace, monospace;
+      padding-block: 0.1em;
+    }
+    .mark,
+    .code {
+      border-radius: 0.25em;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+    .mark {
+      background: var(--bg);
+    }
+    .atom {
+      display: inline-block;
+      max-width: 100%;
+      vertical-align: middle;
+      font-size: 0;
+      line-height: 1.35;
+      color: transparent;
+      cursor: pointer;
+    }
+    .atom:after {
+      content: attr(data-label);
+      display: block;
+      background: var(--atom-fill);
+      color: var(--link);
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 15px;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    .atom.missing:after {
+      color: var(--detail);
+      background: var(--field);
+    }
+    /* Keep the source token as the only text node: selection offsets and copy use it. */
+    #tree .atom[data-kind="2"] {
+      display: inline-flex;
+      align-items: flex-start;
+      vertical-align: baseline;
+      touch-action: manipulation;
+      -webkit-touch-callout: none;
+    }
+    #tree .atom[data-kind="2"]:before {
+      content: "";
+      flex: none;
+      width: 15px;
+      height: 15px;
+      margin: 4px 4px 0 0;
+      background: var(--link);
+      opacity: 0.8;
+      mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M9.143 10.691l.207-.207a5.067 5.067 0 0 1 7.166 7.166l-2.866 2.866a5.067 5.067 0 0 1-7.166-7.166l.464-.464M17.052 11.114l.464-.464a5.067 5.067 0 0 0-7.166-7.166L7.484 6.35a5.067 5.067 0 0 0 7.166 7.166l.207-.207'/></svg>")
+        center/contain no-repeat;
+    }
+    #tree .atom[data-kind="2"]:after,
+    #tree .taskLabel {
+      min-width: 0;
+      align-self: baseline;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      overflow: visible;
+      background: none;
+      padding: 0;
+      font-size: 17px;
+      font-weight: 500;
+      text-decoration: underline;
+      text-decoration-color: var(--link-edge);
+      text-underline-offset: 2px;
+    }
+    #tree .atom[data-target]:is(:hover, :focus-visible):after,
+    #tree .taskLabel:is(:hover, :focus-visible) {
+      text-decoration-color: currentColor;
+    }
+    #tree .atom[data-kind="2"][role="group"]:before,
+    #tree .atom[data-kind="2"][role="group"]:after {
+      content: none;
+    }
+    #tree .taskLabel {
+      color: var(--link);
+    }
+    .taskLabel:after {
+      content: attr(data-label);
+    }
+    #tree .taskCheck {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 24px;
+      height: 23px;
+      margin-inline-end: 4px;
+      border-radius: 6px;
+    }
+    #tree .taskCheck:after {
+      content: "";
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1px solid var(--muted-foreground);
+    }
+    #tree .taskCheck[aria-checked="true"]:after {
+      content: "✓";
+      font: 700 13px/14px Geist;
+      color: var(--background);
+      background: var(--link);
+      border-color: var(--link);
+    }
+    #tree :is(.taskCheck, .taskLabel):focus-visible {
+      outline: 2px solid var(--link);
+      outline-offset: 1px;
+    }
+    @media (pointer: coarse) {
+      #tree .taskCheck {
+        width: 32px;
+      }
+    }
+    #tree .atom.missing:before {
+      background: var(--detail);
+      mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M12.143 10.691l.207-.207a5.067 5.067 0 0 1 7.166 7.166l-2.866 2.866a5.067 5.067 0 0 1-7.166-7.166l.464-.464M20.052 11.114l.464-.464a5.067 5.067 0 0 0-7.166-7.166L10.484 6.35a5.067 5.067 0 0 0 7.166 7.166l.207-.207M4.5 4L6 6M2 8L5 9M3 13.5L5 12'/></svg>");
+    }
+    #tree .atom.missing:after {
+      text-decoration: line-through var(--muted-foreground);
+      font-size: 16px;
+      font-weight: 400;
+    }
+    .atom[role="checkbox"]:after {
+      font-size: 20px;
+      line-height: 1;
+      padding: 0;
+      background: none;
+    }
+    .bare {
+      color: var(--link);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+    .chip {
+      display: inline-block;
+      vertical-align: middle;
+      line-height: 22px;
+      max-width: 100%;
+    }
+    .chip:after {
+      display: block;
+    }
+    .atom[aria-checked="true"]:after {
+      content: "☑︎";
+    }
+    .tag {
+      cursor: pointer;
+    }
+    .atom[data-kind="0"]:after,
+    .atom[data-kind="1"]:after {
+      background: var(--hover);
+      color: var(--foreground);
+    }
+    #tree .atom[data-kind="1"][role="button"],
+    #note .atom[data-kind="1"] {
+      cursor: pointer;
+      touch-action: manipulation;
+      border-radius: 8px;
+      pointer-events: auto;
+      margin-block: 2px;
+    }
+    .atom[data-kind="1"][role="button"]:after {
+      padding: 5px 9px;
+      border-radius: 8px;
+    }
+    .atom[data-kind="1"][role="button"]:is(:hover, :focus-visible):after {
+      background: var(--chrome-selected);
+      color: var(--link);
+    }
+    .atom[data-kind="1"][role="button"]:focus-visible {
+      outline: 2px solid var(--link);
+    }
+    #plugin.file .filename {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--detail);
+    }
+    #plugin.file input {
+      flex: 1;
+      min-width: 0;
+      color: inherit;
+    }
+    #fileExtension {
+      white-space: nowrap;
+    }
+    #plugin.file [role="alert"]:not(:empty) {
+      display: block;
+      color: var(--warning);
+      font-size: 14px;
+      margin: 6px 0;
+    }
+    @media (pointer: coarse) {
+      .atom[data-kind="1"][role="button"]:after {
+        padding-block: 12px;
+      }
+      #plugin.file button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+    .anchored {
+      outline: 1px solid var(--control-border);
+    }
+    .atom.anchored {
+      border-radius: 6px;
+    }
+    #plugin:has(.swatches)::backdrop {
+      background: transparent;
+    }
+    #plugin {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      width: min(288px, calc(100vw - 24px));
+      padding: 9px 12px 6px;
+      border-radius: 18px;
+      background: var(--chrome-surface);
+      box-shadow: var(--chrome-shadow);
+      font-size: 15px;
+      overflow-wrap: anywhere;
+      overscroll-behavior: contain;
+    }
+    #plugin::backdrop {
+      background: #0003;
+    }
+    #plugin header {
+      font-weight: 600;
+      color: inherit;
+      gap: 4px;
+    }
+    #plugin strong {
+      flex: 1;
+      font-weight: 600;
+    }
+    #plugin .noteTitle {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow: hidden;
+    }
+    #plugin button {
+      border-radius: 10px;
+      color: var(--link);
+      height: 38px;
+      width: 100%;
+    }
+    #plugin button:hover,
+    #plugin button:focus-visible {
+      background: var(--border);
+    }
+    #plugin header button {
+      width: 34px;
+      font-size: 21px;
+    }
+    #plugin .actions .primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: 600;
+      border-radius: 24px;
+    }
+    @media (any-pointer: coarse) {
+      #plugin.noteLink button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+    #plugin small {
+      display: block;
+      color: var(--detail);
+      margin: 4px 0 8px;
+    }
+    #plugin .entry {
+      font-size: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-bottom: 6px;
+    }
+    #plugin img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      margin-top: 6px;
+    }
+    #plugin input {
+      margin-bottom: 6px;
+    }
+    #plugin .actions {
+      display: flex;
+      gap: 4px;
+    }
+    #plugin .actions [aria-pressed="true"],
+    #plugin > button[aria-pressed="true"] {
+      background: var(--link);
+      color: var(--background);
+    }
+    #plugin [aria-invalid="true"] {
+      border-color: var(--destructive);
+    }
+    #plugin .remove {
+      color: var(--destructive);
+    }
+    #plugin .markdown {
+      border-top: 1px solid var(--border);
+      border-radius: 0;
+      color: var(--detail);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .month,
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      align-items: center;
+      text-align: center;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .month span {
+      color: var(--muted-foreground);
+      font-size: 12px;
+      padding: 4px;
+    }
+    #plugin .month button {
+      color: inherit;
+      height: 34px;
+    }
+    #plugin .month [aria-pressed="true"] {
+      background: var(--link);
+      color: var(--background);
+      font-weight: 650;
+    }
+    .swatches {
+      grid-template-columns: repeat(5, 1fr);
+      margin-block: 6px;
+    }
+    #plugin .swatches button {
+      display: grid;
+      place-items: center;
+      height: 48px;
+      background: none;
+    }
+    .swatches span {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: var(--background);
+      line-height: 30px;
+      font-size: 17px;
+      font-weight: 650;
+    }
+    .swatches button:hover span {
+      outline: 1px solid var(--muted-foreground);
+      outline-offset: 3px;
+    }
+    #removed {
+      position: fixed;
+      bottom: calc(85px + env(safe-area-inset-bottom) + var(--keyboard, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--chrome-surface);
+      box-shadow: var(--chrome-shadow);
+      border: 1px solid var(--border);
+      padding: 0 16px;
+      border-radius: 18px;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+    #removed button {
+      margin-left: 15px;
+      color: var(--link);
+    }
+    #openLink {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--link);
+    }
+    #openLink[hidden] {
+      display: none;
+    }
+    details {
+      font-size: 14px;
+      color: var(--muted-foreground);
+      margin: 32px 0 0 28px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--detail);
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+    }
+    button {
+      cursor: pointer;
+      touch-action: manipulation;
+      border-radius: 24px;
+      height: 42px;
+      min-width: 0;
+      padding: 0;
+    }
+    button:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+    button[aria-pressed="true"],
+    #save {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    nav {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(14px + env(safe-area-inset-bottom) + var(--keyboard, 0px));
+      width: min(446px, 96vw);
+      display: flex;
+      padding: 4px;
+      background: var(--chrome-surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      box-shadow: var(--chrome-shadow);
+      user-select: none;
+    }
+    nav button {
+      flex: 1;
+    }
+    nav svg {
+      width: 21px;
+      vertical-align: middle;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    dialog {
+      background: var(--chrome-surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      width: min(94vw, 440px);
+      color: inherit;
+      top: 10vh;
+      margin: 0 auto;
+    }
+    dialog::backdrop {
+      background: #0007;
+    }
+    label {
+      font-size: 14px;
+      color: var(--detail);
+    }
+    input {
+      display: block;
+      width: 100%;
+      font-size: 17px;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid var(--control-border);
+      background: var(--field);
+      margin: 4px 0 16px;
+    }
+    form div {
+      display: flex;
+      justify-content: space-between;
+    }
+    form button {
+      padding: 0 20px;
+    }
+    #status {
+      font-size: 14px;
+      color: var(--warning);
+    }
+    nav[hidden],
+    #status:empty {
+      display: none;
+    }
+    nav {
+      overflow-x: auto;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding: 4px;
+      --slots: 9;
+    }
+    @media (max-width: 423px) {
+      nav {
+        --slots: 8;
+      }
+    }
+    @media (max-width: 377px) {
+      nav {
+        --slots: 7;
+      }
+    }
+    @media (max-width: 332px) {
+      nav {
+        --slots: 6;
+      }
+    }
+    nav button {
+      flex: 0 0 max(44px, calc(100% / var(--slots)));
+      height: 44px;
+      font-size: min(1rem, 24px);
+      scroll-snap-align: start;
+    }
+    form div {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    form button {
+      flex: 1 0 max-content;
+      height: auto;
+      min-height: 44px;
+      line-height: 1.25;
+      padding: 6px 16px;
+    }
+    dialog {
+      max-height: 80dvh;
+      overflow: auto;
+    }
+    #status {
+      flex: none;
+      align-self: center;
+      max-width: 94vw;
+      background: var(--warning-fill);
+      padding: 8px 14px;
+      border-radius: 12px;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      height: calc(
+        100dvh - 76px - env(safe-area-inset-bottom) - var(--keyboard, 0px)
+      );
+    }
+    main {
+      overflow-y: auto;
+      flex: 1;
+      width: 100%;
+      padding-bottom: 32px;
+      scroll-padding-block: 12px;
+    }
+    body:has(aside):not(:has(#note:focus)) {
+      padding-bottom: 38px;
+    }
+    article.quote:before {
+      width: 3px;
+      margin: 11px 3px;
+      height: auto;
+      border-radius: 2px;
+      background: var(--control-border);
+    }
+    article.quote #note {
+      min-height: 0;
+    }
+    .marker {
+      letter-spacing: 0;
+      color: var(--muted-foreground);
+    }
+    .fold[data-fence] {
+      font-size: inherit;
+      letter-spacing: var(--fold-width);
+    }
+    .selecting .fold {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #note:focus:not(.selecting) [data-fence] {
+        transition:
+          color 110ms ease,
+          letter-spacing 130ms cubic-bezier(0.2, 0.7, 0.3, 1);
+      }
+    }
+    #commands {
+      position: fixed;
+      z-index: 3;
+      width: min(230px, 94vw);
+      max-height: 192px;
+      overflow: auto;
+      background: var(--chrome-surface);
+      box-shadow: var(--chrome-shadow);
+      border-radius: 16px;
+      padding: 6px;
+      border: 1px solid var(--border);
+    }
+    #commands button {
+      width: 100%;
+      display: block;
+      text-align: left;
+      border-radius: 10px;
+      padding: 0 12px;
+      min-height: 44px;
+    }
+    #commands [aria-selected="true"] {
+      background: var(--chrome-selected);
+    }
+    #commands span {
+      display: inline-block;
+      width: 32px;
+      color: var(--detail);
+    }
+    .pen {
+      color: var(--muted-foreground);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pen:after {
+      content: "✎";
+      display: inline-block;
+      text-align: center;
+      background: var(--chrome-selected);
+      color: var(--link);
+      border-radius: 6px;
+      width: 30px;
+      margin: 0 3px;
+    }
+    #palette {
+      width: min(92vw, 255px);
+      padding: 10px;
+      top: 6dvh;
+    }
+    #palette button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+    }
+    #palette button:is(:hover, :focus-visible) {
+      background: var(--chrome-selected);
+    }
+    #palette button:before {
+      content: "";
+      display: inline-block;
+      background: var(--swatch);
+      width: 17px;
+      height: 17px;
+      vertical-align: -2px;
+      border-radius: 50%;
+      margin-right: 12px;
+    }
+    #palette button:last-child {
+      border-top: 1px solid var(--border);
+      border-radius: 0;
+      color: var(--destructive);
+    }
+    #palette button:last-child:before {
+      content: "×";
+      line-height: 16px;
+      text-align: center;
+    }
+  </style>
+  <link rel="stylesheet" href="modes.css" />
+  <link rel="stylesheet" href="navigation.css" />
+  <link rel="stylesheet" href="appearance.css" />
+  <main>
+    <header>
+      Trips<a href="outline.html">Outline demo</a>
+      <div id="modes"></div>
+    </header>
+    <h1>Friday night</h1>
+    <article dir="auto">
+      <div
+        id="note"
+        role="textbox"
+        aria-label="Friday night note"
+        spellcheck="true"
+        autocorrect="on"
+      >
+        Loading…
+      </div>
+    </article>
+    <div id="media"></div>
+    <section id="tree" hidden aria-label="Local outline"></section>
+    <details>
+      <summary>Markdown source</summary>
+      <pre id="source"></pre>
+      Blood 0.0.27 · Browser preview. Reload to reset.
+    </details>
+  </main>
+  <div role="status" id="status"></div>
+  <nav aria-label="Formatting" hidden></nav>
+  <div id="commands" role="listbox" aria-label="Text commands" hidden></div>
+  <dialog>
+    <form>
+      <label
+        >Text<input id="label" placeholder="Use URL" maxlength="2048" /></label
+      ><label
+        >Link<input
+          id="url"
+          type="url"
+          required
+          pattern="https?://.+"
+          placeholder="https://"
+          maxlength="2048"
+          autocapitalize="none"
+      /></label>
+      <div>
+        <button id="cancel" type="button">Cancel</button
+        ><button id="save">Save link</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="palette" aria-label="Highlight color"></dialog>
+  <dialog id="plugin" aria-labelledby="pluginTitle"></dialog>
+  <div id="removed" hidden role="status">
+    Removed from note<button>Undo</button>
+  </div>
+  <script type="module">
+    import { installModes, outlineModes, resizeReading } from "./modes.js";
+    import { disabledPlugins, startOnToday } from "./preferences.js";
+    import { downloadAction } from "./attachments.js";
+    import { pickHighlight } from "./highlight.js";
+    const $ = (s) => document.querySelector(s),
+      note = $("#note"),
+      bar = $("nav"),
+      sheet = $("dialog"),
+      label = $("#label"),
+      url = $("#url"),
+      status = $("#status");
+    const w = await WebAssembly.instantiateStreaming(fetch("editor.wasm"))
+      .then((x) => x.instance.exports)
+      .catch((e) => {
+        note.textContent = "Couldn’t load the editor. Reload to try again.";
+        throw e;
+      });
+    w.__wasm_call_ctors();
+    const rgb = (value) => "#" + value.toString(16).padStart(6, "0");
+    // Let CSS switch Blood's paired colors without disturbing a marked text range.
+    const pairedColor = (fn, index) =>
+      `light-dark(${rgb(fn(index, 1))},${rgb(fn(index, 0))})`;
+    function tintTag(el, index = 0) {
+      el.style.color = pairedColor(w.blood_ios_tag, index);
+      if (!el.classList.contains("mark"))
+        el.style.backgroundColor = pairedColor(w.blood_ios_fill, index);
+    }
+    const p = w.blood_alloc(196608, 16),
+      info = p + 32768,
+      out = p + 32800,
+      dest = p + 160000,
+      title = dest + 8192;
+    const words = () => new Uint32Array(w.memory.buffer, info, 5);
+    function write(at, s) {
+      const buf = new Uint16Array(w.memory.buffer, at, s.length);
+      for (let i = 0; i < s.length; i++) buf[i] = s.charCodeAt(i);
+    }
+    let text =
+        "Pack the **telescope** ==tonight== and bring the *star chart* for our walk up the hill. 🌙 #trips",
+      a = 0,
+      b = 0,
+      previous = 0,
+      flags = [],
+      composing = false,
+      reverse = false,
+      signature = "",
+      before;
+    const options = new URLSearchParams(location.search);
+    if (options.has("plugins"))
+      text =
+        '[ ] Pack **the telescope** for [[2027-01-12 19:30]]\nRead John 3:16 and ==🟢bring *both* maps== #trips\nhttps://example.org · [[n_ab_12]]\n![Moon](images/12345678-1234-1234-1234-123456789012.png "60% 720x405") [Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf "42")';
+    const tagColors = new Map(),
+      panel = $("#plugin"),
+      removed = $("#removed");
+    const sampleNode = {
+      id: "n_ab_12",
+      value: "Packing list",
+      body: "Tripod, binoculars, red flashlight.",
+    };
+    let activeId = 1,
+      book,
+      rows = [],
+      modes,
+      previewInput,
+      storage;
+    let byId = new Map(),
+      selection,
+      rangeBar,
+      countLabel;
+    let routes,
+      root = 0,
+      start = 0,
+      stop = 0,
+      baseDepth = 0,
+      parentId = 0,
+      cancelLift;
+    const tree = $("#tree"),
+      media = $("#media");
+    if (options.has("pilot")) {
+      text =
+        'Meet at dusk [[2027-01-12 19:30]]\nPack the **telescope** #trips\nBring ==🟢both maps== and a flashlight.\n[Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf "42")';
+      text +=
+        '\nRead John 3:16\nSee [[n_ab_12]]\n![Trail](images/12345678-1234-1234-1234-123456789012.png "60% 720x405")';
+      tagColors.set("#trips", 4);
+      const n = Number(options.get("scale")),
+        scale = Number.isInteger(n) && n > 0 && n <= 10000 ? n : 0;
+      const messy = options.has("messy"),
+        litany = options.has("litany");
+      function seed() {
+        write(p, text);
+        const h = w.blood_ios_book(p, text.length);
+        if (litany) w.blood_ios_seed_litany(h);
+        if (scale) {
+          if (messy) w.blood_ios_seed_messy(h, scale);
+          else w.blood_ios_seed_rows(h, scale);
+        }
+        return h;
+      }
+      if (options.has("local")) {
+        $("details").lastChild.textContent =
+          "Blood 0.0.27 · Saved on this device only. Undo history resets on reload.";
+        const strip = document.createElement("div");
+        strip.id = "localStrip";
+        status.before(strip);
+        const state = add(strip, "div", "Opening local outline…");
+        state.id = "localState";
+        state.role = "status";
+        const copy = options.get("copy");
+        if (copy !== null) {
+          const original = new URL(location.href);
+          original.searchParams.delete("copy");
+          add(strip, "a", "Back to original").href = original.href;
+          $("h1").textContent = "Restored copy";
+          document.title = "Restored copy · Dotflowy Blood";
+        }
+        try {
+          const { openLocal, recoveryCenter } = await import("./local.js");
+          const key = options.has("expedition")
+            ? "expedition"
+            : `${litany ? "litany:" : ""}${messy ? "messy" : "plain"}:${scale}`;
+          storage = await openLocal(w, key, seed, state, out, write, copy);
+          book = storage.book;
+          button(strip, "Recovery Center", () =>
+            recoveryCenter(storage, add, button),
+          ).ariaHasPopup = "dialog";
+        } catch (error) {
+          state.dataset.state = "error";
+          state.textContent = error.message;
+          note.textContent =
+            "Local outline unavailable. No changes were saved.";
+          throw error;
+        }
+      } else book = seed();
+      previewInput = w.blood_alloc(32768, 16);
+      tree.hidden = false;
+      $("main>header a").hidden = true;
+      document.body.classList.add("pilot");
+      note.parentNode.remove();
+      note.ariaLabel = "Edit node";
+      note.dir = "auto";
+    }
+    const updateModes = storage?.textOnly ? null : installModes(w);
+    const decode = new TextDecoder("utf-16le", { ignoreBOM: true });
+    function rowText(index, summary) {
+      const id = w.blood_ios_row(book, index, summary, out, 60000, info, 5);
+      return id
+        ? decode.decode(new Uint16Array(w.memory.buffer, out, words()[0]))
+        : null;
+    }
+    function readRows() {
+      const old = byId;
+      const parents = [];
+      rows = [];
+      byId = new Map();
+      for (let i = 0; ; i++) {
+        const id = w.blood_ios_row(book, i, false, out, 16384, info, 5);
+        if (!id) break;
+        const [length, depth, folded, done, end] = words();
+        const raw = decode.decode(
+          new Uint16Array(w.memory.buffer, out, length),
+        );
+        const prior = old.get(id),
+          same = prior?.raw === raw;
+        const row = {
+          id,
+          index: i,
+          raw,
+          value: same ? prior.value : rowText(i, true),
+          depth,
+          folded,
+          done,
+          end,
+          height: prior?.height ?? 41,
+        };
+        row.parent = parents[depth - 1] || 0;
+        parents[depth] = id;
+        // A structural change can remove or restore the target without editing its link.
+        if (
+          same &&
+          prior.parent === row.parent &&
+          prior.depth === depth &&
+          prior.folded === folded &&
+          prior.done === done &&
+          prior.end > prior.index + 1 === end > i + 1 &&
+          !prior.line?.querySelector('[data-kind="2"]')
+        )
+          row.line = prior.line;
+        rows.push(row);
+        byId.set(id, row);
+      }
+      updateScope(root);
+    }
+    function updateScope(id) {
+      if (!routes) {
+        stop = rows.length;
+        return;
+      }
+      if (!w.blood_ios_scope(book, id, info, 4)) {
+        routes.missing();
+        id = 0;
+        w.blood_ios_scope(book, 0, info, 4);
+      }
+      root = id;
+      [start, stop, baseDepth, parentId] = words();
+      tree.dataset.root = root;
+    }
+    function inside(row) {
+      return row && row.index >= start && row.index < stop;
+    }
+    function movable(id) {
+      return id !== root && inside(byId.get(id));
+    }
+    function level(row) {
+      return Math.max(0, row.depth - baseDepth - Number(!!root));
+    }
+    function blocked() {
+      status.textContent = "Open the parent to change the branch here.";
+    }
+    function resolveNote(key) {
+      if (!book) return key === sampleNode.id ? sampleNode : null;
+      write(out, key);
+      return byId.get(w.blood_ios_resolve(book, out, key.length));
+    }
+    const graphemes = new Intl.Segmenter();
+    function taskPrefix(raw) {
+      if (!raw?.startsWith("[")) return 0;
+      write(out, raw);
+      return w.blood_ios_task_prefix(out, raw.length);
+    }
+    function labelNote(el, target, slide = false) {
+      const task = taskPrefix(target?.raw),
+        name = target
+          ? target.value.slice(task & 255).trim() || "Untitled"
+          : "Missing link";
+      el.ariaLabel = name;
+      el.dataset.label =
+        book && name.length > 40
+          ? name
+              .slice(0, graphemes.segment(name).containing(40).index)
+              .trimEnd() + "…"
+          : name;
+      if (!book) return;
+      // The first (and only) text node must stay the original [[id]] for caret and copy.
+      // The two empty controls are peers, not a checkbox nested inside a link.
+      let link = el;
+      if (task && !slide) {
+        el.role = "group";
+        el.removeAttribute("tabindex");
+        el.removeAttribute("aria-keyshortcuts");
+        el.removeAttribute("aria-description");
+        const check = el.firstElementChild || add(el, "button");
+        check.className = "taskCheck";
+        check.type = "button";
+        check.contentEditable = "false";
+        check.role = "checkbox";
+        check.ariaLabel = name;
+        check.ariaChecked = String(!!(task & 256));
+        check.title = task & 256 ? "Reopen task" : "Complete task";
+        link = check.nextElementSibling || add(el, "span");
+        link.className = "taskLabel";
+        link.ariaLabel = name;
+        link.dataset.label = el.dataset.label;
+      } else if (el.firstElementChild) el.replaceChildren(el.firstChild);
+      link.tabIndex = 0;
+      link.role = target ? "link" : "button";
+      el.title = target
+        ? `${routes ? routes.path(target.id) + " › " : ""}${name}`
+        : "This note isn’t in this outline.";
+      if (target) {
+        link.ariaKeyShortcuts = "Shift+F10";
+        link.ariaDescription =
+          "Right-click, hold or press Shift+F10 to preview.";
+        el.title += " · " + link.ariaDescription;
+      }
+    }
+    function bookEdit(
+      id,
+      action,
+      value = "",
+      pos = id === activeId ? [a, b, a, b] : [0, 0, 0, 0],
+      kind = 0,
+    ) {
+      if (composing) return;
+      write(out, value);
+      words().set(pos);
+      const focus = kind
+        ? w.blood_ios_typing(
+            book,
+            id,
+            kind,
+            Date.now() >>> 0,
+            out,
+            value.length,
+            info,
+            4,
+          )
+        : w.blood_ios_edit(book, id, action, out, value.length, info, 4);
+      if (focus) {
+        const result = [focus, words()[2], words()[3]];
+        storage?.save(action === 0 ? [id, value] : null, action);
+        return result;
+      }
+      if (routes?.protected(id))
+        status.textContent =
+          action === 3
+            ? "This Daily heading can't be completed."
+            : action === 0
+              ? "A Daily heading needs a name and cannot be a task."
+              : "This Daily heading is protected.";
+    }
+    function structure(action, id = activeId) {
+      const row = byId.get(id);
+      if (action === 3 && taskPrefix(row?.raw)) return toggleTask(row);
+      if (root) {
+        if (
+          !inside(row) ||
+          (id === root && [1, 2, 4, 5, 8].includes(action)) ||
+          (action === 5 && !level(row)) ||
+          (action === 8 && row.index === start + 1)
+        )
+          return blocked();
+        if (id === root && action === 7) action = 12;
+      }
+      const result = bookEdit(id, action);
+      if (!result) return;
+      status.textContent = "";
+      readRows();
+      // A reader can edit a folded response. Revealing it via a fold mutation
+      // during Undo would create a new history entry and destroy Redo.
+      const target = byId.get(result[0]);
+      if ((action === 9 || action === 10) && inside(target) && target.depth) {
+        const folded = rows.find(
+          (row) =>
+            row.index >= start &&
+            row.id !== root &&
+            row.index < target.index &&
+            row.folded &&
+            row.end > target.index,
+        );
+        if (folded) return visit(folded.id);
+      }
+      visit(...result);
+    }
+    function reflect(id, value) {
+      const result = bookEdit(id, 11, value);
+      if (!result) return false;
+      readRows();
+      visit(...result);
+      return true;
+    }
+    function preview(text, slide = false) {
+      write(previewInput, text);
+      words().set([0xffffffff, 0xffffffff]);
+      w.blood_ios_style(
+        previewInput,
+        text.length,
+        0,
+        0,
+        info,
+        2,
+        out,
+        text.length,
+        disabledPlugins(),
+      );
+      const frag = rich(
+        text,
+        new Uint16Array(w.memory.buffer, out, text.length).slice(),
+        slide,
+      );
+      if (slide) {
+        for (const part of frag.children) {
+          if (
+            part.style.color &&
+            part.style.color === part.style.backgroundColor
+          )
+            part.textContent = "•••";
+          part.removeAttribute("title");
+          part.removeAttribute("tabindex");
+          part.removeAttribute("role");
+        }
+      }
+      return frag;
+    }
+    let readLitany;
+    function litanySize() {
+      return (
+        options.get("components") !== "off" &&
+        w.blood_ios_litany?.(book, activeId, out, 0)
+      );
+    }
+    function openLitany() {
+      const count = litanySize();
+      if (!count || composing) return;
+      // Keep the binding from open, not one recomputed when the user saves.
+      // The shared scratch area is reused by the rich text renderer.
+      const ptr = w.blood_alloc(count * 4, 16);
+      if (!ptr || w.blood_ios_litany(book, activeId, ptr, count) !== count) {
+        if (ptr) w.blood_free(ptr, count * 4);
+        status.textContent = "Could not open the litany.";
+        return;
+      }
+      const [, , response, ...requests] = new Uint32Array(
+        w.memory.buffer,
+        ptr,
+        count,
+      );
+      let original = byId.get(response).raw;
+      const dialog = add(document.body, "dialog");
+      dialog.id = "litany";
+      dialog.className = "mode";
+      dialog.ariaLabel = "Litany";
+      const head = add(dialog, "header");
+      add(head, "h2", "Litany");
+      button(head, "Close", () => dialog.close());
+      add(
+        dialog,
+        "small",
+        "Choose any response to edit it everywhere in this litany.",
+      );
+      const reading = add(dialog, "section");
+      const notice = add(dialog, "output");
+      notice.role = "status";
+      function renderReading(index) {
+        reading.replaceChildren();
+        for (const [i, id] of requests.entries()) {
+          const pair = add(reading, "article"),
+            request = add(pair, "p");
+          request.dir = "auto";
+          request.append(preview(byId.get(id).raw, true));
+          const reply = button(
+            pair,
+            "",
+            () => edit(reply, i),
+            `Edit shared response ${i + 1}: ${original}`,
+          );
+          reply.dir = "auto";
+          reply.append(preview(original, true));
+          if (i === index) reply.focus();
+        }
+      }
+      function edit(reply, index) {
+        const existing = reading.querySelector("form");
+        if (existing) {
+          existing.querySelector("textarea").focus();
+          return;
+        }
+        notice.textContent = "";
+        const form = document.createElement("form");
+        reply.replaceWith(form);
+        const label = add(form, "label", "Shared response"),
+          input = add(label, "textarea");
+        input.value = original;
+        input.dir = "auto";
+        input.maxLength = 16384;
+        input.required = true;
+        function cancel() {
+          form.replaceWith(reply);
+          notice.textContent = "";
+          reply.focus();
+        }
+        const actions = add(form, "footer");
+        button(actions, "Cancel", cancel).type = "button";
+        const save = add(actions, "button", "Save response");
+        save.className = "primary";
+        save.disabled = true;
+        input.oninput = () => {
+          save.disabled =
+            !input.value.trim() ||
+            input.value === original ||
+            input.value.length > 16384;
+        };
+        form.onkeydown = (e) => {
+          if (e.key === "Escape" && !e.isComposing) {
+            e.preventDefault();
+            cancel();
+          }
+        };
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          if (save.disabled) return;
+          write(out, original);
+          write(previewInput, input.value);
+          if (
+            !w.blood_ios_respond(
+              book,
+              ptr,
+              count,
+              out,
+              original.length,
+              previewInput,
+              input.value.length,
+            )
+          ) {
+            notice.textContent =
+              "Response not changed. Check the source and reopen the litany.";
+            return;
+          }
+          storage?.save();
+          readRows();
+          original = byId.get(response).raw;
+          // Keep the reader open without jumping into a folded response slot.
+          drawTree();
+          text = byId.get(activeId).raw;
+          a = Math.min(a, text.length);
+          b = Math.min(b, text.length);
+          paint(true);
+          renderReading(index);
+          notice.textContent = "Shared response updated.";
+        };
+        input.focus();
+        input.select();
+      }
+      dialog.onclose = () => {
+        w.blood_free(ptr, count * 4);
+        dialog.remove();
+        visit(activeId, a, b);
+      };
+      renderReading();
+      dialog.showModal();
+    }
+    function drawTools(target = activeId) {
+      const head = tree.firstElementChild;
+      head.replaceChildren();
+      if (!routes) add(head, "span", "Local outline");
+      const active = byId.get(target),
+        index = active.index;
+      const tools = routes?.tools || add(head, "div");
+      tools.replaceChildren();
+      readLitany = button(routes ? head : tools, "Read litany", openLitany);
+      readLitany.hidden = !litanySize();
+      readLitany.ariaHasPopup = "dialog";
+      if (routes) {
+        const task = taskPrefix(active.raw),
+          name = active.value || "Untitled",
+          action = (task ? task & 256 : active.done) ? "Reopen" : "Complete";
+        add(tools, "small", name).className = "words";
+        button(
+          tools,
+          action,
+          () => structure(3, target),
+          `${action}: ${name}`,
+        ).disabled = routes.protected(target);
+        button(tools, "Copy note link", () =>
+          routes.copyLink(target),
+        ).disabled = storage.stale;
+      }
+      button(tools, "Select", () => selectRows(target, target)).disabled =
+        target === root;
+      button(tools, "Move", () => chooseMove(target)).disabled =
+        target === root || routes?.protected(target);
+      button(
+        tools,
+        "Present",
+        () => modes.present(target),
+        "Present this node",
+      );
+      for (const [label, name, action, disabled] of [
+        ["←", "Outdent", 5, !level(active)],
+        [
+          "→",
+          "Indent",
+          4,
+          index === start || rows[index - 1].depth < active.depth,
+        ],
+        ["＋", "Add node", 1, false],
+      ]) {
+        if (routes && action === 1) continue;
+        const btn = button(
+          tools,
+          routes ? name : label,
+          () => structure(action, target),
+          name,
+        );
+        btn.disabled = disabled || routes?.protected(target);
+        btn.title = name;
+      }
+    }
+    function makeLine(r) {
+      const line = document.createElement("div"),
+        branch = r.id !== root && r.end > r.index + 1,
+        depth = level(r);
+      line.className = r.id === root ? "line pageTitle" : "line";
+      line.dataset.id = r.id;
+      line.dataset.depth = depth;
+      line.style.paddingLeft = Math.min(6, depth) * 16 + "px";
+      line.setAttribute("aria-current", r.id === activeId);
+      if (routes) {
+        line.style.setProperty(
+          "--indent",
+          `calc(${Math.min(6, depth)} * var(--step))`,
+        );
+        line.style.paddingLeft = "var(--indent)";
+        if (r.parent) line.dataset.parentId = r.parent;
+        if (r.done) {
+          line.role = "group";
+          line.ariaLabel = "Completed";
+        }
+      }
+      if (depth > 6) {
+        const badge = add(line, "span", `↳ ${depth}`);
+        badge.className = "level";
+        badge.ariaLabel = `Depth ${depth}`;
+      }
+      if (branch) {
+        const fold = button(
+          line,
+          r.folded ? "▸" : "▾",
+          () => structure(2, r.id),
+          r.folded ? "Expand" : "Collapse",
+        );
+        fold.className = "branch";
+        fold.setAttribute("aria-expanded", !r.folded);
+      }
+      if (routes && r.id !== root) {
+        const zoom = button(
+          line,
+          "",
+          () => routes.zoom(r.id),
+          `Zoom in: ${r.value || "Untitled"}`,
+        );
+        zoom.className = "zoom bullet";
+        zoom.title = "Zoom in · Drag or hold to move";
+        if (branch && r.folded) zoom.dataset.folded = "";
+      }
+      if (!routes) {
+        const check = button(
+          line,
+          r.done ? "✓" : "•",
+          () => structure(3, r.id),
+          r.done ? "Reopen" : "Complete",
+        );
+        check.setAttribute("aria-pressed", !!r.done);
+        check.className = "bullet";
+        check.title = "Tap to toggle completion. Drag or hold to move.";
+      }
+      const endpoint = button(
+        line,
+        "",
+        () => selectRows(r.id),
+        `Select through ${r.value.slice(0, 80)}`,
+      );
+      endpoint.className = "endpoint";
+      if (!routes) modes.origin(line, r.id);
+      const body = add(line, r.id === root ? "h2" : "div");
+      body.className = "rowText" + (r.done ? " finished" : "");
+      body.dataset.id = r.id;
+      body.dir = "auto";
+      if (r.id === activeId) {
+        note.ariaLabel = r.done ? "Edit completed node" : "Edit node";
+        body.append(note, media);
+      } else {
+        body.tabIndex = 0;
+        body.role = "button";
+        body.ariaLabel = r.value;
+        body.append(preview(r.raw));
+        if (r.done) body.ariaDescription = "Completed";
+        body.classList.toggle("quote", r.raw.startsWith("> "));
+        body.onkeydown = (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (selection) selectRows(r.id);
+            else if (e.target.matches('.atom[data-kind="1"]')) e.target.click();
+            else visit(r.id);
+          }
+        };
+        body.onclick = (e) => {
+          if (composing) return;
+          const token = e.target.closest(".atom,.tag,.bare,.chip");
+          if (
+            token?.matches('.atom[role=checkbox][data-start="0"]') &&
+            taskPrefix(r.raw)
+          )
+            return toggleTask(r);
+          const caret = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+          const range = caret
+            ? document.createRange()
+            : document.caretRangeFromPoint?.(e.clientX, e.clientY);
+          if (caret) range.setEnd(caret.offsetNode, caret.offset);
+          let offset = r.raw.length;
+          if (range && body.contains(range.endContainer)) {
+            range.setStart(body, 0);
+            offset = range.toString().length;
+          }
+          visit(r.id, token ? 0 : offset);
+          if (token)
+            note
+              .querySelector(`[data-start="${token.dataset.start}"]`)
+              ?.click();
+        };
+      }
+      if (routes) {
+        modes.origin(line, r.id);
+        routes.rowActions(line, r.id);
+      }
+      return (r.line = line);
+    }
+    // Keep the logical walk separate from mounted lines. Each measured height
+    // includes the one-pixel gap; estimates are replaced as rows enter the window.
+    const main = $("main");
+    let list,
+      snapshotLine,
+      visibleRows = [];
+    addEventListener("beforereadingresize", () =>
+      resizeReading({
+        main,
+        list,
+        byId,
+        visibleRows,
+        rowAt,
+        offsets,
+        drawWindow,
+      }),
+    );
+    function offsets(start) {
+      let y = start
+        ? visibleRows[start - 1].top + visibleRows[start - 1].height
+        : 0;
+      for (let i = start; i < visibleRows.length; i++) {
+        const row = visibleRows[i];
+        row.top = y;
+        y += row.height;
+      }
+      list.style.height = y + "px";
+    }
+    function rowAt(y) {
+      let lo = 0,
+        hi = visibleRows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1,
+          row = visibleRows[mid];
+        if (row.top + row.height <= y) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+    const sizes = new ResizeObserver((entries) => {
+      // A date with no note hides the book. Its zero-sized lines are not measurements.
+      if (!list || tree.hidden) return;
+      const top = -list.getBoundingClientRect().top;
+      // On a long jump the estimated rows between the viewport top and caret
+      // can grow by several screens. Anchor the destination, not those rows.
+      const active = byId.get(activeId);
+      const anchor =
+        document.activeElement === note &&
+        active.top >= top &&
+        active.top < top + main.clientHeight
+          ? active.top
+          : top;
+      let first = visibleRows.length,
+        delta = 0;
+      for (const entry of entries) {
+        if (entry.target === main) continue;
+        const row = byId.get(Number(entry.target.dataset.id));
+        if (row?.line !== entry.target) continue;
+        const height = entry.contentRect.height + 1;
+        if (height === row.height) continue;
+        if (row.top + row.height <= anchor) delta += height - row.height;
+        row.height = height;
+        first = Math.min(first, row.slot);
+      }
+      if (first < visibleRows.length) {
+        offsets(first);
+        if (delta) main.scrollTop += delta;
+        // Align mounted rows before paint, but don't observe new siblings inside
+        // their own resize delivery. WebKit reports a loop on viewport changes.
+        for (const line of list.children)
+          line.style.top = byId.get(+line.dataset.id).top + "px";
+      }
+      if (first < visibleRows.length || entries.some((e) => e.target === main))
+        requestAnimationFrame(drawWindow);
+    });
+    function highlightRow(row) {
+      const line = row.line;
+      if (
+        selection &&
+        row.slot >= selection.first &&
+        row.slot < selection.end
+      ) {
+        const { first, end } = selection;
+        line.dataset.selected =
+          end - first === 1
+            ? "single"
+            : row.slot === first
+              ? "top"
+              : row.slot === end - 1
+                ? "bottom"
+                : "middle";
+      } else delete line.dataset.selected;
+      if (row.id === selection?.id) line.dataset.endpoint = "true";
+      else delete line.dataset.endpoint;
+    }
+    function drawWindow() {
+      const top = -list.getBoundingClientRect().top;
+      const start = Math.max(0, rowAt(top) - 12),
+        stop = Math.min(
+          visibleRows.length,
+          rowAt(top + main.clientHeight) + 13,
+        );
+      const wanted = new Set(visibleRows.slice(start, stop));
+      // Scrolling never detaches or reparents the live editor, including during IME.
+      if (!snapshotLine || byId.get(activeId)?.slot !== undefined)
+        wanted.add(byId.get(activeId));
+      if (selection) wanted.add(byId.get(selection.id));
+      if (lift) wanted.add(byId.get(lift.source));
+      for (const line of [...list.children]) {
+        const row = byId.get(Number(line.dataset.id));
+        if (
+          wanted.has(row) &&
+          row.line === line &&
+          line.ariaCurrent === String(row.id === activeId)
+        )
+          continue;
+        sizes.unobserve(line);
+        line.remove();
+        if (row?.line === line) row.line = null;
+      }
+      let cursor = list.firstElementChild;
+      for (const row of [...wanted].sort((a, b) => a.slot - b.slot)) {
+        const line =
+          row.line ||
+          (snapshotLine
+            ? snapshotLine(row, row.id === activeId)
+            : makeLine(row));
+        if (line !== cursor) {
+          list.insertBefore(line, cursor);
+          sizes.observe(line);
+        } else cursor = cursor.nextElementSibling;
+        const y = row.top + "px";
+        if (line.style.top !== y) line.style.top = y;
+        if (line.dataset.index !== String(row.index))
+          line.dataset.index = row.index;
+        if (selection || line.hasAttribute("data-selected")) highlightRow(row);
+      }
+    }
+    function mountWindow() {
+      list = add(tree, "div");
+      list.className = "rowWindow";
+      main.addEventListener("scroll", drawWindow);
+      sizes.observe(main);
+    }
+    function drawTree() {
+      if (!list) {
+        add(tree, "header");
+        mountWindow();
+      }
+      routes?.refresh(root, parentId);
+      drawTools();
+      visibleRows = [];
+      for (let i = start; i < stop; i++) {
+        const row = rows[i];
+        row.slot = visibleRows.length;
+        visibleRows.push(row);
+        if (row.folded && row.id !== root) i = row.end - 1;
+      }
+      tree.dataset.total = rows.length;
+      tree.dataset.visible = visibleRows.length;
+      offsets(0);
+      drawWindow();
+      modes.refresh();
+    }
+    function visit(id, l = 0, r = l) {
+      if (composing) return;
+      let target = byId.get(id);
+      if (!target) return;
+      // Deleting a final child or undoing a global capture can return a focus
+      // outside this view. Never mount it beside the zoomed rows.
+      if (!inside(target)) {
+        id = root;
+        l = r = 0;
+        target = byId.get(root);
+      }
+      note.blur();
+      activeId = id;
+      previous = l;
+      before = null;
+      flags = [];
+      stopHold();
+      if (target.slot !== undefined) {
+        drawTools();
+        drawWindow();
+        modes.refresh();
+      } else {
+        if (target.depth)
+          for (let i = start + Number(!!root); i < target.index; i++) {
+            const parent = rows[i];
+            if (parent.folded && parent.end > target.index) {
+              bookEdit(parent.id, 2);
+              parent.folded = 0;
+              parent.line = null;
+            }
+          }
+        drawTree();
+      }
+      restore([target.raw, l, r]);
+      note.scrollIntoView({ block: "nearest" });
+      revealCaret();
+    }
+    function positionInView() {
+      const offset = -list.getBoundingClientRect().top,
+        first = visibleRows[rowAt(offset)];
+      return {
+        id: activeId,
+        a,
+        b,
+        reverse,
+        focused: document.activeElement === note,
+        top: main.scrollTop,
+        first: first?.id,
+        delta: offset - first?.top,
+      };
+    }
+    function addAtEnd() {
+      if (composing || selection) return;
+      const id = w.blood_ios_append(book, root);
+      if (!id) {
+        status.textContent = "Could not add a bullet.";
+        return;
+      }
+      storage.save();
+      readRows();
+      visit(id);
+    }
+    function displayBranch(id, place) {
+      cancelLift();
+      exitRange(false);
+      note.blur();
+      stopHold();
+      removed.hidden = commands.hidden = true;
+      w.blood_ios_break_run(book);
+      for (const row of visibleRows) {
+        row.slot = undefined;
+        row.line = null;
+      }
+      updateScope(id);
+      let row = byId.get(place?.id);
+      if (
+        !inside(row) ||
+        rows.some(
+          (r) =>
+            r.index >= start &&
+            r.id !== root &&
+            r.index < row.index &&
+            r.folded &&
+            r.end > row.index,
+        )
+      )
+        row = rows[start];
+      activeId = row.id;
+      text = row.raw;
+      before = null;
+      flags = [];
+      reverse = activeId === place?.id && !!place.reverse;
+      a = previous =
+        activeId === place?.id ? Math.min(place.a, text.length) : 0;
+      b = activeId === place?.id ? Math.min(place.b, text.length) : 0;
+      drawTree();
+      if (place?.focused) note.focus({ preventScroll: true });
+      paint(true);
+      const first = byId.get(place?.first);
+      main.scrollTop =
+        first?.slot !== undefined
+          ? first.top +
+            place.delta +
+            list.getBoundingClientRect().top +
+            main.scrollTop
+          : place?.top || 0;
+      drawWindow();
+    }
+    // Selection walks visible lines, but the copied/deleted interval is in the
+    // complete preorder. A collapsed last row still owns its whole subtree.
+    function selectRows(id, anchor = selection?.anchor ?? activeId) {
+      if (composing) return;
+      if (!movable(id)) return blocked();
+      if (anchor === root) anchor = id;
+      if (!movable(anchor)) return;
+      const from = byId.get(anchor),
+        to = byId.get(id);
+      if (!selection) {
+        note.blur();
+        getSelection().removeAllRanges();
+        commands.hidden = true;
+        removed.hidden = true;
+        bar.hidden = true;
+        rangeBar.hidden = false;
+        document.body.classList.add("ranging");
+        for (const el of [
+          note,
+          media,
+          tree.firstElementChild,
+          $("#modes"),
+          $("#focusBand"),
+        ])
+          el.inert = true;
+      }
+      status.textContent = "";
+      const start = Math.min(from.index, to.index),
+        tail = Math.max(from.index, to.index);
+      let stop = start;
+      while (stop <= tail) stop = rows[stop].end;
+      const first = rows[start].slot,
+        end = rows[stop]?.slot ?? visibleRows.length;
+      selection = { anchor, id, first, end };
+      drawWindow();
+      const hidden = stop - start - (end - first);
+      countLabel.textContent =
+        `${stop - start} selected` + (hidden ? ` · ${hidden} folded` : "");
+      rangeBar.focus({ preventScroll: true });
+      to.line.scrollIntoView({ block: "nearest" });
+    }
+    function exitRange(restoreCaret = true) {
+      if (!selection) return;
+      const { id } = selection;
+      selection = null;
+      rangeBar.hidden = true;
+      bar.hidden = false;
+      status.textContent = "";
+      document.body.classList.remove("ranging");
+      for (const el of [
+        note,
+        media,
+        tree.firstElementChild,
+        $("#modes"),
+        $("#focusBand"),
+      ])
+        el.inert = false;
+      if (restoreCaret)
+        visit(id, id === activeId ? a : 0, id === activeId ? b : 0);
+    }
+    const clipLimit = 1048576;
+    let clipPtr = 0,
+      clipCapacity = 0;
+    function clipboardBuffer(n) {
+      if (n > clipLimit) {
+        status.textContent = "Clipboard limit: 1,048,576 UTF-16 units.";
+        return 0;
+      }
+      if (n > clipCapacity) {
+        if (clipPtr) w.blood_free(clipPtr, clipCapacity * 2);
+        clipCapacity = n;
+        clipPtr = w.blood_alloc(n * 2, 16);
+      }
+      return clipPtr;
+    }
+    function block(action, value = "") {
+      if (composing) return;
+      const { anchor, id } = selection || { anchor: activeId, id: activeId };
+      if (!movable(anchor) || !movable(id)) return blocked();
+      if ((action === 2 || action === 3) && !value.trim()) {
+        status.textContent = "No text to paste.";
+        return;
+      }
+      const ptr = value ? clipboardBuffer(value.length) : out;
+      if (!ptr) return;
+      write(ptr, value);
+      words().set(anchor === activeId ? [a, b, 0, 0] : [0, 0, 0, 0]);
+      const focus = w.blood_ios_block(
+        book,
+        anchor,
+        id,
+        action,
+        ptr,
+        value.length,
+        info,
+        4,
+      );
+      if (!focus) {
+        status.textContent =
+          routes?.protected(id) || routes?.protected(anchor)
+            ? "Daily headings can't be deleted."
+            : "Cannot apply that change. Nothing changed.";
+        return;
+      }
+      const [, , l, r] = words();
+      storage?.save();
+      exitRange(false);
+      status.textContent = "";
+      readRows();
+      visit(focus, l, r);
+    }
+    async function clipboard(action) {
+      const current = selection;
+      if (!current || current.busy) return;
+      current.busy = true;
+      try {
+        if (action === "Paste") {
+          const value = await navigator.clipboard.readText();
+          if (selection === current) block(2, value);
+          return;
+        }
+        const { anchor, id } = current;
+        const n = w.blood_ios_copy_block(book, anchor, id, out, 0);
+        if (!n) throw Error("Empty block");
+        const ptr = clipboardBuffer(n);
+        if (!ptr) return;
+        if (w.blood_ios_copy_block(book, anchor, id, ptr, n) !== n)
+          throw Error("Incomplete block");
+        const value = decode.decode(new Uint16Array(w.memory.buffer, ptr, n));
+        // Neither clipboardData.setData nor dispatching a cut event confirms a
+        // system write. Only delete after success, and only for this same selection.
+        await navigator.clipboard.writeText(value);
+        if (action === "Copy") w.blood_ios_forget_cut(book);
+        if (selection !== current) return;
+        if (action === "Cut") block(4);
+        else status.textContent = "Copied as Markdown";
+      } catch {
+        if (selection === current)
+          status.textContent = `${action} failed. Nothing changed.`;
+      } finally {
+        current.busy = false;
+      }
+    }
+    const placements = ["", "Before", "After", "First child"];
+    let moveDialog, lift;
+    function canMove(first, last, target, placement) {
+      return (
+        movable(first) &&
+        movable(last) &&
+        inside(byId.get(target)) &&
+        (target !== root || placement === 3) &&
+        w.blood_ios_can_move(book, first, last, target, placement)
+      );
+    }
+    function moveRows(first, last, target, placement) {
+      if (!canMove(first, last, target, placement)) return blocked();
+      const id = w.blood_ios_move(book, first, last, target, placement);
+      if (!id) return;
+      storage?.save();
+      exitRange(false);
+      status.textContent = "";
+      readRows();
+      visit(id);
+    }
+    function chooseMove(target = activeId) {
+      if (composing || selection?.busy) return;
+      const first = selection?.anchor ?? target,
+        last = selection?.id ?? target;
+      if (!movable(first) || !movable(last)) return blocked();
+      moveDialog.replaceChildren();
+      const head = add(moveDialog, "header");
+      add(
+        head,
+        "strong",
+        selection ? `Move · ${countLabel.textContent}` : "Move node",
+      );
+      button(head, "Cancel", () => moveDialog.close());
+      const choices = add(moveDialog, "div");
+      const input = add(moveDialog, "input");
+      input.ariaLabel = "Destination";
+      input.placeholder = "Find a destination or enter #row";
+      const results = add(moveDialog, "section");
+      let placement = 1;
+      function show() {
+        for (const [i, b] of [...choices.children].entries())
+          b.ariaPressed = String(i + 1 === placement);
+        const query = input.value.trim().toLowerCase();
+        results.replaceChildren();
+        for (const row of visibleRows) {
+          if (
+            query &&
+            !row.value.toLowerCase().includes(query) &&
+            `#${row.index + 1}` !== query
+          )
+            continue;
+          const pick = button(results, `${row.index + 1}. ${row.value}`, () => {
+            moveDialog.close();
+            moveRows(first, last, row.id, placement);
+          });
+          pick.disabled = !canMove(first, last, row.id, placement);
+          if (results.childElementCount === 24) {
+            add(results, "small", "Refine your search for more destinations.");
+            break;
+          }
+        }
+        if (!results.childElementCount)
+          add(results, "small", "No matching nodes");
+        results.scrollTop = 0;
+      }
+      for (let i = 1; i <= 3; i++)
+        button(choices, placements[i], () => {
+          placement = i;
+          show();
+        });
+      input.oninput = show;
+      input.onkeydown = (e) => {
+        if (e.isComposing || e.key !== "Enter") return;
+        e.preventDefault();
+        results.querySelector("button:enabled")?.click();
+      };
+      show();
+      moveDialog.showModal();
+      input.focus();
+    }
+    function installMoves() {
+      moveDialog = add(document.body, "dialog");
+      moveDialog.id = "moveDialog";
+      moveDialog.className = "mode";
+      moveDialog.ariaLabel = "Move nodes";
+      const guide = add(document.body, "div"),
+        hint = add(document.body, "div");
+      guide.id = "dropGuide";
+      hint.id = "moveHint";
+      guide.hidden = hint.hidden = true;
+      let suppressClick = false;
+      function arm(e, point, touch) {
+        const handle = e.target.closest(".bullet,.endpoint");
+        if (!handle || composing || e.shiftKey || selection?.busy) return;
+        const line = handle.closest(".line"),
+          source = Number(line.dataset.id);
+        if (
+          !movable(source) ||
+          (selection && !line.hasAttribute("data-selected"))
+        )
+          return;
+        lift = {
+          source,
+          first: selection?.anchor ?? source,
+          last: selection?.id ?? source,
+          x: point.clientX,
+          y: point.clientY,
+          touch,
+          pointer: e.pointerId,
+        };
+        if (touch) lift.timer = setTimeout(begin, 400);
+      }
+      function begin() {
+        lift.active = true;
+        suppressClick = true;
+        document.body.classList.add("moving");
+        byId.get(lift.source).line.classList.add("lifted");
+        if (!lift.touch && tree.hasPointerCapture(lift.pointer) === false)
+          tree.setPointerCapture(lift.pointer);
+        frame();
+      }
+      function project(scroll = false) {
+        const { x, y, first, last } = lift,
+          bounds = main.getBoundingClientRect();
+        const top = Math.max(
+          bounds.top,
+          $("#focusBand").getBoundingClientRect().bottom,
+          routes ? $("main>header").getBoundingClientRect().bottom : 0,
+        );
+        let box = list.getBoundingClientRect();
+        const inside =
+          x >= box.left - 8 &&
+          x <= box.right + 8 &&
+          y >= top &&
+          y < bounds.bottom;
+        if (scroll && inside) {
+          const speed =
+            Math.ceil(Math.max(0, y - bounds.bottom + 48) / 3) -
+            Math.ceil(Math.max(0, top + 48 - y) / 3);
+          if (speed) {
+            main.scrollBy(0, speed);
+            box = list.getBoundingClientRect();
+          }
+        }
+        const offset = y - box.top;
+        const row =
+          inside &&
+          offset >= -6 &&
+          offset <= box.height + 16 &&
+          visibleRows[Math.min(rowAt(offset), visibleRows.length - 1)];
+        guide.hidden = true;
+        lift.drop = null;
+        let message = "Release to cancel";
+        if (row) {
+          const fraction = (offset - row.top) / row.height;
+          const placement = fraction < 0.3 ? 1 : fraction > 0.7 ? 2 : 3;
+          if (lift.target !== row.id || lift.placement !== placement) {
+            lift.target = row.id;
+            lift.placement = placement;
+            lift.allowed = canMove(first, last, row.id, placement);
+          }
+          if (lift.allowed) {
+            lift.drop = [first, last, row.id, placement];
+            // After means below the last visible descendant, not below the title.
+            const edge =
+              placement === 1
+                ? row.top
+                : placement === 2
+                  ? row.end < stop
+                    ? rows[row.end].top
+                    : box.height
+                  : row.top + row.height;
+            const indent =
+              Math.min(
+                6,
+                level(row) + (placement === 3 && row.id !== root ? 1 : 0),
+              ) * (routes && innerWidth >= 768 ? 24 : 16);
+            const left = box.left + 30 + indent;
+            guide.hidden =
+              box.top + edge < top || box.top + edge > bounds.bottom;
+            guide.style.cssText = `left:${left}px;top:${box.top + edge - 1}px;width:${box.right - left}px`;
+            guide.dataset.placement = placement;
+            guide.dataset.target = row.id;
+            message = `${placements[placement]}${placement === 3 ? " of" : ""} · ${row.value.slice(0, 65)}`;
+          } else message = "Cannot move here";
+        }
+        hint.hidden = false;
+        if (hint.textContent !== message) hint.textContent = message;
+        hint.style.left =
+          Math.max(8, Math.min(x + 12, innerWidth - 258)) + "px";
+        hint.style.top = (y < 64 ? y + 22 : y - 49) + "px";
+      }
+      function frame() {
+        project(true);
+        lift.frame = requestAnimationFrame(frame);
+      }
+      function finish(commit = false) {
+        if (!lift) return;
+        const state = lift;
+        lift = null;
+        clearTimeout(state.timer);
+        cancelAnimationFrame(state.frame);
+        if (!state.active) return;
+        if (!state.touch && tree.hasPointerCapture(state.pointer))
+          tree.releasePointerCapture(state.pointer);
+        guide.hidden = hint.hidden = true;
+        document.body.classList.remove("moving");
+        byId.get(state.source).line.classList.remove("lifted");
+        if (commit && state.drop) moveRows(...state.drop);
+        else drawWindow();
+      }
+      function follow(point) {
+        const { clientX: x, clientY: y } = point;
+        if (!lift.active) {
+          if (Math.hypot(x - lift.x, y - lift.y) < 7) return;
+          if (lift.touch) return finish();
+          begin();
+        }
+        lift.x = x;
+        lift.y = y;
+      }
+      function release(point) {
+        if (lift.active) {
+          lift.x = point.clientX;
+          lift.y = point.clientY;
+          project();
+        }
+        finish(true);
+      }
+      document.addEventListener(
+        "pointerdown",
+        (e) => {
+          suppressClick = false;
+          if (lift) {
+            finish();
+            return;
+          }
+          if (
+            e.pointerType !== "touch" &&
+            e.button === 0 &&
+            tree.contains(e.target)
+          )
+            arm(e, e, false);
+        },
+        true,
+      );
+      document.addEventListener("pointermove", (e) => {
+        if (lift && !lift.touch && e.pointerId === lift.pointer) follow(e);
+      });
+      document.addEventListener("pointerup", (e) => {
+        if (lift && !lift.touch && e.pointerId === lift.pointer) release(e);
+      });
+      for (const type of ["lostpointercapture", "pointercancel"])
+        tree.addEventListener(type, (e) => {
+          if (lift && !lift.touch && lift.pointer === e.pointerId) finish();
+        });
+      // Let a finger scroll normally until a stationary hold wins. Only then
+      // prevent the browser's pan on touchmove, not on the initial touchstart.
+      tree.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches.length === 1) arm(e, e.touches[0], true);
+          else finish();
+        },
+        { passive: true },
+      );
+      tree.addEventListener(
+        "touchmove",
+        (e) => {
+          if (!lift?.touch) return;
+          if (e.touches.length !== 1) return finish();
+          if (lift.active) e.preventDefault();
+          follow(e.touches[0]);
+        },
+        { passive: false },
+      );
+      tree.addEventListener("touchend", (e) => {
+        if (lift?.touch) {
+          if (lift.active) e.preventDefault();
+          release(e.changedTouches[0]);
+        }
+      });
+      tree.addEventListener("touchcancel", () => finish());
+      tree.addEventListener("contextmenu", (e) => {
+        if (lift?.touch) e.preventDefault();
+      });
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (suppressClick && e.detail) {
+            suppressClick = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+      cancelLift = () => finish();
+      window.addEventListener("blur", cancelLift);
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          if (lift) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            finish();
+            return;
+          }
+          if (
+            (e.ctrlKey || e.metaKey) &&
+            e.shiftKey &&
+            e.key.toLowerCase() === "m" &&
+            !e.isComposing &&
+            !$("dialog[open]") &&
+            (selection || e.target === note)
+          ) {
+            e.preventDefault();
+            chooseMove();
+          }
+        },
+        true,
+      );
+    }
+    function installRange() {
+      rangeBar = add(document.body, "section");
+      rangeBar.id = "rangeBar";
+      rangeBar.hidden = true;
+      rangeBar.tabIndex = -1;
+      rangeBar.ariaLabel = "Selected nodes";
+      countLabel = add(rangeBar, "span");
+      countLabel.role = "status";
+      for (const name of ["Copy", "Cut", "Paste"])
+        button(rangeBar, name, () => clipboard(name));
+      button(rangeBar, "Move", () => chooseMove());
+      button(rangeBar, "Delete", () => block(1));
+      button(rangeBar, "Cancel", () => exitRange());
+      // Keep native within-note text selection and touch scrolling. Promote a
+      // primary mouse drag only when it crosses into a different bullet.
+      let drag;
+      tree.addEventListener("pointerdown", (e) => {
+        const line = e.target.closest(".line");
+        if (
+          line &&
+          !composing &&
+          !e.target.closest("button") &&
+          e.pointerType === "mouse" &&
+          e.button === 0 &&
+          !e.shiftKey
+        ) {
+          drag = {
+            start: Number(line.dataset.id),
+            anchor: selection?.anchor ?? Number(line.dataset.id),
+          };
+        }
+      });
+      document.addEventListener("pointermove", (e) => {
+        if (!drag || !(e.buttons & 1)) return;
+        const line = document
+          .elementFromPoint(e.clientX, e.clientY)
+          ?.closest(".line");
+        if (!line) return;
+        const id = Number(line.dataset.id);
+        if (id === (drag.end ?? drag.start)) return;
+        drag.end = id;
+        selectRows(id, drag.anchor);
+      });
+      for (const type of ["pointerup", "pointercancel", "blur"])
+        window.addEventListener(type, () => (drag = null));
+      tree.addEventListener(
+        "mousedown",
+        (e) => {
+          if ((selection || e.shiftKey) && e.target.closest(".line"))
+            e.preventDefault();
+        },
+        true,
+      );
+      tree.addEventListener(
+        "click",
+        (e) => {
+          const line = e.target.closest(".line");
+          if (!line || (!selection && !e.shiftKey)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          selectRows(Number(line.dataset.id));
+        },
+        true,
+      );
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          if (
+            !selection ||
+            moveDialog.open ||
+            e.isComposing ||
+            e.keyCode === 229
+          )
+            return;
+          const key = e.key.toLowerCase(),
+            mod = e.ctrlKey || e.metaKey;
+          if (key === "escape") exitRange();
+          else if (key === "backspace" || key === "delete") block(1);
+          else if (mod && (key === "c" || key === "x"))
+            clipboard(key === "c" ? "Copy" : "Cut");
+          else if (mod && key === "a")
+            selectRows(visibleRows.at(-1).id, visibleRows[Number(!!root)].id);
+          else if (e.shiftKey && (key === "arrowup" || key === "arrowdown")) {
+            const next =
+              visibleRows[
+                byId.get(selection.id).slot + (key === "arrowup" ? -1 : 1)
+              ];
+            if (next) selectRows(next.id);
+          } else return;
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        true,
+      );
+      for (const type of ["copy", "cut", "paste"])
+        document.addEventListener(
+          type,
+          (e) => {
+            if (!selection || moveDialog.open) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (type === "paste")
+              block(2, e.clipboardData.getData("text/plain"));
+            else clipboard(type === "copy" ? "Copy" : "Cut");
+          },
+          true,
+        );
+    }
+    function pluginLabel(kind, value) {
+      if (kind < 2)
+        return (
+          (kind ? "File · " : "Image · ") +
+          (value.slice(kind ? 1 : 2, value.indexOf("]")) || "Untitled")
+        );
+      if (kind === 3) {
+        const key = value.slice(2, 12),
+          date = new Date(key + "T12:00:00"),
+          today = new Date();
+        today.setHours(12, 0, 0, 0);
+        const days = Math.round((date - today) / 86400000),
+          count = ["", "one", "two", "three", "four", "five", "six"][
+            Math.abs(days)
+          ];
+        const day =
+          days === 0
+            ? "Today"
+            : days === 1
+              ? "Tomorrow"
+              : days === -1
+                ? "one day ago"
+                : count
+                  ? days > 0
+                    ? `in ${count} days`
+                    : `${count} days ago`
+                  : date.toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      year:
+                        today.getFullYear() === date.getFullYear()
+                          ? undefined
+                          : "numeric",
+                    });
+        return day + value.slice(12, -2);
+      }
+      if (kind === 4) return value;
+      return kind === 6 ? "☐" : "☑";
+    }
+    function safeLink(value) {
+      try {
+        const u = new URL(value);
+        return /^https?:$/.test(u.protocol) && !u.username && !u.password
+          ? u.href
+          : null;
+      } catch {
+        return null;
+      }
+    }
+    const past = [],
+      future = [],
+      snapshot = () => [text, a, b];
+    function position(i) {
+      let index = 0;
+      for (const el of note.children) {
+        if (i <= el.textContent.length)
+          return el.contentEditable === "false"
+            ? [note, index + Number(i > 0)]
+            : [el.firstChild, i];
+        i -= el.textContent.length;
+        index++;
+      }
+      return [note, note.childNodes.length];
+    }
+    function select() {
+      const left = position(reverse ? b : a),
+        right = position(reverse ? a : b);
+      getSelection().setBaseAndExtent(...left, ...right);
+    }
+    function read() {
+      const s = getSelection();
+      if (
+        !s.rangeCount ||
+        !note.contains(s.anchorNode) ||
+        !note.contains(s.focusNode)
+      )
+        return false;
+      const r = s.getRangeAt(0),
+        pre = document.createRange();
+      pre.selectNodeContents(note);
+      pre.setEnd(r.startContainer, r.startOffset);
+      a = pre.toString().length;
+      b = a + r.toString().length;
+      reverse =
+        !r.collapsed &&
+        s.anchorNode === r.endContainer &&
+        s.anchorOffset === r.endOffset;
+      return true;
+    }
+    let arrowPause;
+    await document.fonts.load("17px Geist");
+    const metrics = document.createElement("canvas").getContext("2d"),
+      widths = new Map();
+    metrics.font = "17px Geist,system-ui";
+    function stopHold() {
+      clearTimeout(arrowPause);
+      arrowPause = undefined;
+    }
+    function paint(force = false) {
+      updateModes(text, activeId);
+      note.parentElement.classList.toggle("quote", text.startsWith("> "));
+      const old = flags;
+      const focused = document.activeElement === note,
+        n = text.length;
+      write(p, text);
+      words().set(focused ? [a, b] : [0xffffffff, 0xffffffff]);
+      w.blood_ios_style(p, n, previous, 0, info, 2, out, n, disabledPlugins());
+      flags = new Uint16Array(w.memory.buffer, out, n).slice();
+      if (focused) {
+        const [l, r] = words();
+        if (l !== a || r !== b) force = true;
+        a = l;
+        b = r;
+        previous = a;
+      }
+      const active = a !== b ? w.blood_ios_active(p, n, a, b) : 0;
+      const history = book
+        ? w.blood_ios_history(book)
+        : (past.length ? 1 : 0) | (future.length ? 2 : 0);
+      for (const [i, btn] of [...bar.children].entries()) {
+        if (i < 6) btn.setAttribute("aria-pressed", !!(active & (1 << i)));
+        btn.disabled =
+          i === 7 ? !(history & 1) : i === 8 ? !(history & 2) : false;
+      }
+      if (!focused || a !== b || menu?.at !== a || force) closeChoices();
+      note.classList.toggle("selecting", a !== b);
+      if (force || !focused || a !== b) stopHold();
+      if (a !== b)
+        for (let i = 0; i < n; i++)
+          if (flags[i] === 256 || flags[i] === 2048) flags[i] = 128;
+      if (arrowPause)
+        for (let i = 0; i < n; i++)
+          if (flags[i] === 128 && (old[i] === 256 || old[i] === 2048))
+            flags[i] = old[i];
+      const key = flags.join(",");
+      if (!force && signature === key) return;
+      signature = key;
+      $("#source").textContent = text;
+      render(rich(text, flags), focused, force);
+    }
+    function rich(text, flags, slide = false) {
+      const n = text.length,
+        frag = document.createDocumentFragment();
+      for (let i = 0, j; i < n; i = j) {
+        const f = flags[i],
+          fence = (f === 128 || f === 256) && /[*_~=`|\[\]()]/.test(text[i]);
+        j = i + 1;
+        while (j < n && flags[j] === f && (!fence || text[j] === text[i])) j++;
+        const el = document.createElement("span"),
+          s = el.style;
+        el.textContent = text.slice(i, j);
+        const policy = w.blood_ios_interaction(f);
+        if (policy) {
+          const kind = f & 7;
+          el.dataset.kind = kind;
+          el.dataset.start = i;
+          el.title = el.textContent;
+          if (policy === 4) {
+            if (safeLink(el.textContent)) el.className = "bare";
+          } else {
+            el.className = "atom";
+            if (kind === 2) {
+              const target = resolveNote(el.textContent.slice(2, -2));
+              if (target) el.dataset.target = target.id;
+              else el.classList.add("missing");
+              labelNote(el, target, slide);
+            } else
+              el.ariaLabel = el.dataset.label = pluginLabel(
+                kind,
+                el.textContent,
+              );
+            if (kind === 1 && !slide && !storage?.textOnly) fileTrigger(el);
+            if (kind >= 6) {
+              el.role = "checkbox";
+              el.ariaChecked = String(kind === 7);
+              el.ariaLabel = "Task completed";
+              el.tabIndex = 0;
+            }
+          }
+          frag.append(el);
+          continue;
+        }
+        if (fence) {
+          const glyph = text[i];
+          if (!widths.has(glyph))
+            widths.set(glyph, -metrics.measureText(glyph).width / 17 + "em");
+          s.setProperty("--fold-width", widths.get(glyph));
+          el.dataset.fence = i;
+          el.className = f === 256 ? "marker" : "fold";
+          frag.append(el);
+          continue;
+        }
+        if (f === 2048) {
+          el.className = "pen";
+          el.dataset.start = i - 1;
+          el.title = el.ariaLabel = "Highlight color";
+          el.role = "button";
+          el.ariaHasPopup = "dialog";
+        }
+        if (f & 16) el.dataset.offset = i;
+        if (f & (1 | 8192)) s.fontWeight = w.blood_ios_weight(f);
+        if (f & 2) s.fontStyle = "italic";
+        s.textDecoration = [
+          f & 4 ? "underline" : "",
+          f & 8 ? "line-through" : "",
+        ].join(" ");
+        if (f & 64) s.color = "var(--link)";
+        if (f & 33024) s.color = "var(--muted-foreground)";
+        if (f & 640) el.className = "fold";
+        if (f & (8192 | 32 | 16)) {
+          s.fontSize = w.blood_ios_scale(f) + "%";
+          s.paddingInline = w.blood_ios_inset(f, 17) + "px";
+          if (f & 16) {
+            el.classList.add("mark");
+            s.setProperty("--bg", pairedColor(w.blood_ios_highlight, f));
+          }
+          if (f & 8192) {
+            el.classList.add("tag");
+            el.dataset.start = i;
+            el.title = "Change tag color";
+            tintTag(el, tagColors.get(el.textContent.toLowerCase()));
+          }
+          if (f & 32) el.classList.add("code");
+        }
+        if (f & 16384) s.color = s.backgroundColor = "var(--muted-foreground)";
+        if (f === 1024) {
+          el.className = "chip";
+          el.dataset.start = i;
+          el.title = "Edit link";
+        }
+        frag.append(el);
+      }
+      // Nested formatting changes the font, not the enclosing highlight's inset.
+      for (const el of frag.querySelectorAll(".mark")) {
+        let next = el.nextElementSibling;
+        while (
+          next?.hasAttribute("data-fence") &&
+          !next.textContent.includes("=")
+        )
+          next = next.nextElementSibling;
+        if (
+          !next?.classList.contains("mark") ||
+          next.style.getPropertyValue("--bg") !==
+            el.style.getPropertyValue("--bg")
+        )
+          continue;
+        el.style.paddingInlineEnd = next.style.paddingInlineStart = "0";
+        el.style.borderStartEndRadius =
+          el.style.borderEndEndRadius =
+          next.style.borderStartStartRadius =
+          next.style.borderEndStartRadius =
+            "0";
+        for (
+          let gap = el.nextElementSibling;
+          gap !== next;
+          gap = gap.nextElementSibling
+        )
+          gap.style.backgroundColor = el.style.getPropertyValue("--bg");
+      }
+      // A trailing newline has no following line box for a browser caret on its own.
+      if (text.endsWith("\n")) frag.append(document.createElement("br"));
+      return frag;
+    }
+    function render(frag, focused, force) {
+      // Retain live fence nodes so CSS can reverse a transition at its current width.
+      let current = note.firstChild,
+        changed = false;
+      for (const next of [...frag.childNodes]) {
+        if (
+          current &&
+          current.nodeName === next.nodeName &&
+          current.textContent === next.textContent &&
+          current.dataset.fence !== undefined &&
+          current.dataset.fence === next.dataset.fence
+        ) {
+          current.className = next.className;
+          current.style.backgroundColor = next.style.backgroundColor;
+          current = current.nextSibling;
+          continue;
+        }
+        if (current?.isEqualNode(next)) {
+          current = current.nextSibling;
+          continue;
+        }
+        changed = true;
+        if (current) {
+          const after = current.nextSibling;
+          current.replaceWith(next);
+          current = after;
+        } else note.append(next);
+      }
+      while (current) {
+        changed = true;
+        const after = current.nextSibling;
+        current.remove();
+        current = after;
+      }
+      if (focused && (changed || force)) select();
+    }
+    function link() {
+      return w.blood_ios_link(p, text.length, a, b, info, 4, disabledPlugins())
+        ? Array.from(words().slice(0, 4))
+        : null;
+    }
+    function restore(state) {
+      removed.hidden = true;
+      [text, a, b] = state;
+      reverse = false;
+      note.focus({ preventScroll: true });
+      paint(true);
+    }
+    function refreshText(row, raw) {
+      row.raw = raw;
+      row.value = rowText(row.index, true);
+      if (row.line) {
+        row.line.querySelector(".endpoint").ariaLabel =
+          `Select through ${row.value.slice(0, 80)}`;
+        if (routes) {
+          if (row.id === root && row.line.querySelector("time"))
+            routes.calendarLabels();
+          const zoom = row.line.querySelector(".zoom");
+          if (zoom) zoom.ariaLabel = `Zoom in: ${row.value || "Untitled"}`;
+          row.line.querySelector(".rowMenu").ariaLabel =
+            `Node actions: ${row.value || "Untitled"}`;
+        }
+        if (row.id !== activeId) {
+          const body = row.line.querySelector(".rowText");
+          body.ariaLabel = row.value;
+          body.replaceChildren(preview(raw));
+        }
+      }
+      for (const link of tree.querySelectorAll(
+        `.atom[data-target="${row.id}"]`,
+      ))
+        labelNote(link, row);
+    }
+    function commit(next, old = snapshot(), kind = 0, fileAction = false) {
+      if (!fileAction && old[0] !== next[0]) {
+        next[0] = protectFiles(old[0], next[0], old[1], old[2]);
+        if (next[0] === null) {
+          status.textContent = "Use File actions to rename or remove a file.";
+          return restore(old);
+        }
+      }
+      if (next[0].length > 16384) {
+        status.textContent = "This preview supports up to 16,384 UTF-16 units.";
+        restore(old);
+        return;
+      }
+      status.textContent = "";
+      if (old[0] !== next[0]) {
+        if (book) {
+          const result = bookEdit(
+            activeId,
+            0,
+            next[0],
+            [old[1], old[2], next[1], next[2]],
+            kind,
+          );
+          if (!result) return restore(old);
+          refreshText(byId.get(activeId), next[0]);
+          readLitany.hidden = !litanySize();
+          routes?.linksEdited(old[0], next[0]);
+          next = [next[0], result[1], result[2]];
+        } else {
+          past.push(old);
+          if (past.length > 100) past.shift();
+          future.length = 0;
+        }
+      }
+      restore(next);
+      if (book) revealCaret();
+      return true;
+    }
+    function replace(value, l = a, r = b) {
+      commit([
+        text.slice(0, l) + value + text.slice(r),
+        l + value.length,
+        l + value.length,
+      ]);
+    }
+    function run(i) {
+      if (composing) return;
+      if (i >= 7) {
+        if (book) return structure(i + 2);
+        const [from, to] = i === 7 ? [past, future] : [future, past];
+        if (from.length) {
+          to.push(snapshot());
+          restore(from.pop());
+        }
+        return;
+      }
+      if (i === 6) {
+        const bounds = link();
+        if (bounds) {
+          const [l, x, y, r] = bounds;
+          label.value = text.slice(x, y);
+          url.value = text.slice(y + 2, r - 1);
+          a = l;
+          b = r;
+        } else {
+          if (
+            flags.subarray(a, b).some((f) => w.blood_ios_interaction(f) === 2)
+          )
+            return;
+          label.value = text.slice(a, b);
+          url.value = "";
+        }
+        sheet.showModal();
+        url.focus();
+        return;
+      }
+      format(i, "", "");
+    }
+    function format(i, u, t, atTarget) {
+      if (u.length > 2048 || t.length > 2048) {
+        alert("Keep each link field under 2,049 characters.");
+        return;
+      }
+      write(dest, u);
+      write(title, t);
+      if (
+        !w.blood_ios_format(
+          p,
+          text.length,
+          atTarget ?? a,
+          atTarget ?? b,
+          i,
+          dest,
+          u.length,
+          title,
+          t.length,
+          out,
+          60000,
+          info,
+          5,
+          disabledPlugins(),
+        )
+      )
+        return;
+      const [at, len, count, start, size] = words(),
+        v = new TextDecoder("utf-16le").decode(
+          new Uint16Array(w.memory.buffer, out, count),
+        );
+      if (sheet.open) sheet.close();
+      commit([
+        text.slice(0, at) + v + text.slice(at + len),
+        i === 6 || i === 9 ? at + count : start,
+        i === 6 || i === 9 ? at + count : start + size,
+      ]);
+    }
+    const icons = [
+      "<b>B</b>",
+      "<i>I</i>",
+      "<u>U</u>",
+      "<s>S</s>",
+      ...[
+        "M4 17l4 4 13-13-4-4zM3 21h6M8 13l4 4",
+        "M3 3l18 18M9 5q7-2 13 7l-3 4M5 7l-3 5q6 9 14 6",
+        "M10 14q3 3 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 10q-3-3-6 0l-4 4a4 4 0 0 0 6 6l3-3",
+        "M9 5L3 11l6 6M3 11h11q7 0 7 8",
+        "M15 5l6 6-6 6M21 11H10q-7 0-7 8",
+      ].map((d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`),
+    ];
+    [
+      "Bold",
+      "Italic",
+      "Strikethrough",
+      "Underline",
+      "Highlight",
+      "Spoiler",
+      "Link",
+      "Undo",
+      "Redo",
+    ].forEach((name, i) => {
+      const btn = document.createElement("button");
+      btn.title = btn.ariaLabel = name;
+      btn.innerHTML = icons[i === 2 ? 3 : i === 3 ? 2 : i];
+      btn.onmousedown = (e) => e.preventDefault();
+      let start;
+      btn.ontouchstart = (e) => {
+        start = e.touches[0];
+      };
+      btn.ontouchend = (e) => {
+        e.preventDefault();
+        const end = e.changedTouches[0];
+        if (
+          start &&
+          !btn.disabled &&
+          Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) <
+            10
+        )
+          btn.click();
+      };
+      btn.onclick = () => run(i);
+      bar.append(btn);
+    });
+    let saved;
+    function cancel() {
+      sheet.close();
+      restore(saved);
+    }
+    sheet.oncancel = (e) => {
+      e.preventDefault();
+      cancel();
+    };
+    $("#cancel").onclick = cancel;
+    $("form").onsubmit = (e) => {
+      e.preventDefault();
+      format(
+        6,
+        url.value,
+        label.value.trim().replace(/\s+/g, " ") || url.value,
+      );
+    };
+    const commands = $("#commands");
+    let choice = 0;
+    let menu;
+    function closeChoices() {
+      if (!menu) return;
+      // A keystroke closes and rebuilds suggestions in one turn. Dropping the
+      // dock's padding in between clamps the editor's scroll position on WebKit.
+      if (menu.links && compact.matches && !menu.calendar)
+        queueMicrotask(() => {
+          if (!menu) commands.hidden = true;
+        });
+      else commands.hidden = true;
+      menu.calendar?.remove();
+      menu = null;
+      note.removeAttribute("aria-controls");
+      note.removeAttribute("aria-activedescendant");
+    }
+    function current(request) {
+      if (!request || menu !== request) return false;
+      if (
+        !composing &&
+        !selection &&
+        !(request.links && storage.stale) &&
+        activeId === request.id &&
+        text === request.source &&
+        note.textContent === text &&
+        document.activeElement === note &&
+        read() &&
+        a === b &&
+        a === request.at
+      )
+        return true;
+      closeChoices();
+      return false;
+    }
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (menu && !(menu.calendar || commands).contains(e.target))
+          closeChoices();
+      },
+      true,
+    );
+    window.addEventListener("blur", closeChoices);
+    // Prevent mouse focus, not touch pointerdown: WebKit needs that sequence for click.
+    commands.onmousedown = (e) => e.preventDefault();
+    commands.onpointermove = (e) => {
+      const row = e.target.closest("button");
+      if (
+        row &&
+        row !== commands.children[choice] &&
+        e.pointerType === "mouse" &&
+        matchMedia("(hover:hover)").matches
+      )
+        highlightChoice([...commands.children].indexOf(row) - choice, false);
+    };
+    function scrollHint(list) {
+      list.toggleAttribute("data-above", list.scrollTop > 1);
+      list.toggleAttribute(
+        "data-below",
+        list.scrollHeight - list.scrollTop > list.clientHeight + 1,
+      );
+    }
+    commands.onscroll = () => scrollHint(commands);
+    function showChoice(selected, reveal = true) {
+      note.setAttribute("aria-activedescendant", selected.id);
+      // Scroll only the list, not the editor or Safari's visual viewport.
+      const list = selected.parentElement;
+      if (reveal) {
+        const inset =
+          list === commands ? 10 : list.firstElementChild.offsetHeight;
+        const top = selected.offsetTop,
+          bottom = top + selected.offsetHeight;
+        if (top < list.scrollTop + inset) list.scrollTop = top - inset;
+        else if (bottom > list.scrollTop + list.clientHeight - 10)
+          list.scrollTop = bottom - list.clientHeight + 10;
+      }
+      scrollHint(list);
+    }
+    function highlightChoice(step, reveal = true) {
+      const rows = commands.children;
+      choice = (choice + step + rows.length) % rows.length;
+      const selected = rows[choice];
+      for (const row of rows) row.ariaSelected = String(selected === row);
+      showChoice(selected, reveal);
+    }
+    const compact = matchMedia(
+      "(max-width:767px), (pointer:coarse) and (max-height:500px)",
+    );
+    function placeChoices() {
+      if (!current(menu)) return;
+      const popup = menu.calendar || commands,
+        v = visualViewport,
+        top = (v?.offsetTop || 0) + 8;
+      const end = top + (v?.height || innerHeight) - 16;
+      const caret = getSelection().getRangeAt(0),
+        rect = caret.getBoundingClientRect();
+      if (menu.links && compact.matches) {
+        // Keep one line clear above the picker, even with the keyboard open.
+        const floor = Math.max(
+          top,
+          $("main>header").getBoundingClientRect().bottom,
+          $("#focusBand")?.getBoundingClientRect().bottom || 0,
+        );
+        const limit = Math.min(end, main.getBoundingClientRect().bottom - 8);
+        if (menu.calendar)
+          popup.toggleAttribute("data-short", limit - floor - 52 < 302);
+        // Anchor the first result, not the last, as filtering shortens the list.
+        const height = Math.max(
+          menu.calendar ? 148 : 60,
+          Math.min(menu.calendar ? 390 : 214, limit - floor - 52),
+        );
+        popup.style.maxHeight = height + "px";
+        popup.style.left = (innerWidth - popup.offsetWidth) / 2 + "px";
+        popup.style.top =
+          Math.max(top, Math.min(rect.bottom + 12, limit - height)) + "px";
+        return;
+      }
+      popup.removeAttribute("data-short");
+      const toolbar = bar.getBoundingClientRect().top - 6;
+      const bottom =
+        toolbar > top && !menu.calendar ? Math.min(end, toolbar) : end;
+      const above = rect.top - top - 6,
+        below = bottom - rect.bottom - 6;
+      popup.style.maxHeight =
+        Math.max(
+          menu.calendar ? 148 : 52,
+          Math.min(
+            menu.calendar ? 390 : menu.links ? 300 : 192,
+            Math.max(above, below),
+          ),
+        ) + "px";
+      const y =
+        below >= popup.offsetHeight
+          ? rect.bottom + 6
+          : rect.top - popup.offsetHeight - 6;
+      popup.style.top =
+        Math.max(top, Math.min(y, bottom - popup.offsetHeight)) + "px";
+      // Anchor at the trigger across keystrokes until the query wraps.
+      const trigger = caret.cloneRange();
+      trigger.setStart(...position(menu.start));
+      trigger.collapse(true);
+      const box = trigger.getBoundingClientRect(),
+        x = box.top === rect.top ? box.left : rect.left;
+      popup.style.left =
+        Math.max(8, Math.min(innerWidth - popup.offsetWidth - 8, x - 16)) +
+        "px";
+    }
+    main.addEventListener("scroll", placeChoices);
+    function pickLink(request, item) {
+      commands.hidden = true;
+      note.removeAttribute("aria-activedescendant");
+      const insert = (day) => {
+        if (current(request) && routes.openDay)
+          replace(`[[${routes.iso(day)}]] `, request.start, a);
+      };
+      if (item.day) return insert(item.day);
+      if (item.pick) {
+        const calendar = (request.calendar = add(document.body, "section"));
+        calendar.id = "linkDate";
+        calendar.role = "dialog";
+        calendar.ariaLabel = "Pick a date";
+        calendar.onmousedown = (e) => e.preventDefault();
+        note.setAttribute("aria-controls", calendar.id);
+        request.key = routes.pickDate(
+          calendar,
+          item.pick,
+          insert,
+          closeChoices,
+          (active) => {
+            active.parentElement.onscroll = (e) => scrollHint(e.target);
+            placeChoices();
+            revealCaret();
+            showChoice(active);
+          },
+        );
+        return;
+      }
+      // Accept in this input event. A later IDB completion must never replace
+      // subsequent typing, steal the caret, or race a second Return.
+      let token;
+      try {
+        token = routes.reference(item.id);
+      } catch {
+        closeChoices();
+        status.textContent =
+          "Link not inserted. Check the target and try again.";
+        revealCaret();
+        return;
+      }
+      replace(token + " ", request.start, a);
+    }
+    function choiceKey(key) {
+      if (!current(menu)) return false;
+      if (key === "Escape") {
+        closeChoices();
+        return true;
+      }
+      if (menu.calendar) return menu.key(key);
+      if (key === "ArrowUp" || key === "ArrowDown")
+        highlightChoice(key === "ArrowUp" ? -1 : 1);
+      else if (key === "Enter" || key === "Tab")
+        commands.children[choice].click();
+      else return false;
+      return true;
+    }
+    function suggest() {
+      closeChoices();
+      if (a !== b || composing || document.activeElement !== note) return;
+      // Blood sets start for a valid slash trigger even when no text command matches.
+      words()[0] = 0xffffffff;
+      const bits = w.blood_ios_slash(p, text.length, a, info, 1),
+        start = words()[0];
+      const links = routes && w.blood_ios_suggest && routes.suggest(p, text, a);
+      if (!links && !bits && (!book || start >= a)) return;
+      const request = { at: a, id: activeId, source: text, start };
+      commands.replaceChildren();
+      function option(run) {
+        const row = add(commands, "button");
+        row.role = "option";
+        row.tabIndex = -1;
+        row.id = "choice-" + commands.childElementCount;
+        row.onclick = () => {
+          if (!commands.hidden && current(request)) run();
+        };
+        return row;
+      }
+      for (const id of [6, 0, 2, 1, 3, 4, 5, 7])
+        if (bits & (1 << id)) {
+          const row = option(() => {
+            closeChoices();
+            format(20 + id, "", "");
+            if (id === 6) {
+              saved = snapshot();
+              run(6);
+            }
+          });
+          row.innerHTML = `<span aria-hidden="true">${["<b>B</b>", "<i>I</i>", "<s>S</s>", "<u>U</u>", "✎", "||", "↗", "“"][id]}</span>${["Bold", "Italic", "Strikethrough", "Underline", "Highlight", "Spoiler", "Link", "Quote"][id]}`;
+        }
+      if (book && start < a) {
+        const query = text.slice(start + 1, a).toLowerCase();
+        for (const [label, open] of modes.commands())
+          if (label.toLowerCase().startsWith(query))
+            option(() => {
+              replace("", start, a);
+              open();
+            }).textContent = label;
+        if (routes && w.blood_ios_suggest)
+          for (const [label, trigger] of [
+            ["Link to node", "[["],
+            ["Date", "@"],
+          ]) {
+            if (
+              (trigger === "@" && !routes.openDay) ||
+              !label.toLowerCase().startsWith(query)
+            )
+              continue;
+            option(() => {
+              replace(trigger, start, a);
+              suggest();
+            }).textContent = label;
+          }
+      }
+      request.links = !!links && !commands.childElementCount;
+      if (request.links) {
+        request.start = links.start;
+        for (const item of links.items)
+          routes.describeOption(
+            option(() => pickLink(request, item)),
+            item,
+          );
+      }
+      if (!commands.childElementCount) return;
+      menu = request;
+      commands.toggleAttribute("data-links", request.links);
+      commands.ariaLabel = request.links ? "Suggestions" : "Text commands";
+      note.setAttribute("aria-controls", commands.id);
+      commands.hidden = false;
+      commands.scrollTop = 0;
+      placeChoices();
+      revealCaret();
+      choice = 0;
+      highlightChoice(0);
+    }
+    function colors(start) {
+      const prior = snapshot(),
+        row = activeId;
+      pickHighlight((id) => {
+        if (
+          composing ||
+          storage?.stale ||
+          row !== activeId ||
+          prior[0] !== text
+        )
+          return;
+        if (id) format(id, "", "", start);
+        else restore(prior);
+      });
+    }
+    const openLink = document.createElement("a");
+    openLink.id = "openLink";
+    openLink.target = "_blank";
+    openLink.rel = "noopener noreferrer";
+    openLink.textContent = "Open link ↗";
+    $("form div").before(openLink);
+    function checkLink() {
+      const href = safeLink(url.value);
+      openLink.hidden = !href;
+      openLink.href = href || "";
+    }
+    url.oninput = checkLink;
+    sheet.addEventListener("beforetoggle", checkLink);
+    url.addEventListener("focus", checkLink);
+    function intent(start, end, request = 0, arg = "", source = text) {
+      if (arg.length > 4096 || source.length > 16384) return null;
+      write(p, source);
+      write(dest, arg);
+      const action = w.blood_ios_intent(
+        p,
+        source.length,
+        start,
+        end,
+        request,
+        dest,
+        arg.length,
+        out,
+        60000,
+        info,
+        3,
+        disabledPlugins(),
+      );
+      if (!action) return null;
+      const [at, len, count] = words();
+      return {
+        action,
+        at,
+        len,
+        value: new TextDecoder("utf-16le").decode(
+          new Uint16Array(w.memory.buffer, out, count),
+        ),
+      };
+    }
+    let anchor, undoTimer;
+    function place() {
+      if (!panel.open) return;
+      const rect = anchor.getBoundingClientRect(),
+        v = visualViewport,
+        top = (v?.offsetTop || 0) + 10,
+        bottom = top + (v?.height || innerHeight) - 20;
+      panel.style.maxHeight = bottom - top + "px";
+      const h = panel.offsetHeight,
+        x = rect.left + (rect.width - panel.offsetWidth) / 2;
+      panel.style.left =
+        Math.max(12, Math.min(x, innerWidth - panel.offsetWidth - 12)) + "px";
+      const y =
+        rect.bottom + h + 8 <= bottom ? rect.bottom + 8 : rect.top - h - 8;
+      panel.style.top = Math.max(top, Math.min(y, bottom - h)) + "px";
+    }
+    window.addEventListener("resize", place);
+    visualViewport?.addEventListener("resize", place);
+    visualViewport?.addEventListener("scroll", place);
+    $("main").addEventListener("scroll", place);
+    function dismiss() {
+      anchor.classList.remove("anchored");
+      panel.close();
+      panel.replaceChildren();
+      panel.classList.remove("file");
+      // Chromium restores focus without a caret, so Select All would select the page.
+      if (document.activeElement === note) {
+        paint();
+        select();
+      }
+    }
+    panel.oncancel = (e) => {
+      e.preventDefault();
+      dismiss();
+    };
+    panel.onclick = (e) => {
+      if (e.target !== panel) return;
+      const r = panel.getBoundingClientRect();
+      const draft = panel.querySelector(".filename input");
+      if (draft && draft.value !== draft.defaultValue) return;
+      if (
+        e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom
+      )
+        dismiss();
+    };
+    $("#removed button").onclick = () => run(7);
+    function add(parent, type, label = "") {
+      const el = document.createElement(type);
+      el.textContent = label;
+      parent.append(el);
+      return el;
+    }
+    function button(parent, label, click, name = label) {
+      const el = add(parent, "button", label);
+      el.setAttribute("aria-label", name);
+      el.onclick = click;
+      return el;
+    }
+    function fileTrigger(el) {
+      el.contentEditable = "false";
+      el.role = "button";
+      el.tabIndex = 0;
+      el.ariaHasPopup = "dialog";
+      el.title = el.ariaLabel =
+        "File actions for " +
+        el.textContent.slice(1, el.textContent.indexOf("]"));
+    }
+    // Inline clipboard and link commands operate on prose, not storage keys.
+    function selectedText(field, source, left, right) {
+      let result = "";
+      for (const file of field.querySelectorAll(
+        '.atom[data-kind="1"],.atom[data-kind="0"][aria-haspopup="dialog"]',
+      )) {
+        const at = Number(file.dataset.start),
+          end = at + file.textContent.length;
+        if (at >= right) break;
+        if (end <= left) continue;
+        result += source.slice(left, at);
+        left = end;
+      }
+      return result + source.slice(left, right);
+    }
+    // Native Backspace, IME, Cut and drag can delete even a noneditable span.
+    function protectFiles(original, next, left, right) {
+      if (
+        next.length > 16384 ||
+        (!original.includes("](files/") && !original.includes("](images/"))
+      )
+        return next;
+      if (original.length > 16384) return null;
+      const repaired = out + 32768;
+      write(p, original);
+      write(out, next);
+      const result = w.blood_ios_protect(
+        p,
+        original.length,
+        out,
+        next.length,
+        left,
+        right,
+        repaired,
+        16384,
+      );
+      return result === 1
+        ? next
+        : result
+          ? String.fromCharCode(
+              ...new Uint16Array(w.memory.buffer, repaired, result - 2),
+            )
+          : null;
+    }
+    function openFile(el, original, apply, shared = false) {
+      if ($("dialog[open]") || !el.isConnected) return;
+      const start = Number(el.dataset.start),
+        end = start + el.textContent.length;
+      const plan = (request, arg) => intent(start, end, request, arg, original);
+      const view = plan(0);
+      if (
+        view?.action !== 3 ||
+        view.value !== el.textContent ||
+        view.value[0] !== "["
+      )
+        return;
+      const base = plan(11)?.value,
+        extension = plan(12)?.value,
+        revision = storage?.edits;
+      const filename = extension
+        ? base + extension
+        : view.value.slice(1, view.value.indexOf("]"));
+      const bytes = Number(view.value.match(/"(\d+)"\)$/)?.[1]);
+      const size =
+        bytes < 1000
+          ? `${bytes} B`
+          : bytes < 1e6
+            ? `${Math.round(bytes / 1000)} KB`
+            : `${Math.round(bytes / 1e5) / 10} MB`;
+      el.focus({ preventScroll: true });
+      anchor = el;
+      anchor.classList.add("anchored");
+      panel.className = "file";
+      panel.replaceChildren();
+      const head = add(panel, "header"),
+        heading = add(head, "strong", filename);
+      heading.id = "pluginTitle";
+      heading.dir = "auto";
+      button(head, "×", dismiss, "Close");
+      const content = add(panel, "div");
+      const problem = add(panel, "div");
+      problem.role = "alert";
+      problem.id = "fileProblem";
+      const sample =
+        !storage?.textOnly &&
+        view.value.endsWith(
+          '](files/12345678-1234-1234-1234-123456789012.pdf "42")',
+        );
+      if (sample) {
+        const img = add(content, "img");
+        img.alt = "Sample trail map";
+        img.onload = place;
+        img.src = "map.png";
+      }
+      if (storage?.textOnly && storage.readFile)
+        downloadAction(
+          { add, button, storage },
+          content,
+          view.value,
+          size,
+          place,
+        );
+      else
+        add(
+          content,
+          "small",
+          `${size} · ` +
+            (sample
+              ? "Sample illustration, not the PDF"
+              : "Download unavailable. Only the file reference is saved."),
+        );
+      if (!apply || storage?.readonly) add(content, "small", "Read-only");
+      else {
+        if (extension && base !== undefined) button(content, "Rename", rename);
+        else add(content, "small", "Rename unavailable for this file.");
+        const remove = button(content, "Remove from note", () =>
+          submit(remove),
+        );
+        remove.className = "remove";
+      }
+      panel.showModal();
+      place();
+      function rename() {
+        if (!panel.open || !content.isConnected) return;
+        heading.textContent = "Rename file";
+        content.replaceChildren();
+        problem.textContent = "";
+        add(
+          content,
+          "small",
+          shared
+            ? "Changes the name in this note and its mirrors. Other copies keep their names."
+            : "Changes the name in this note only. Other copies keep their names.",
+        ).id = "fileScope";
+        const row = add(content, "div");
+        row.className = "filename";
+        const input = add(row, "input");
+        input.defaultValue = base;
+        input.ariaLabel = "File name";
+        input.enterKeyHint = "done";
+        input.dir = "auto";
+        input.setAttribute(
+          "aria-describedby",
+          "fileExtension fileProblem fileScope",
+        );
+        add(row, "span", extension).id = "fileExtension";
+        const actions = add(content, "div");
+        actions.className = "actions";
+        button(actions, "Cancel", dismiss, "Cancel rename");
+        const save = button(actions, "Save name", () => submit(save, input));
+        save.className = "primary";
+        input.oninput = () => {
+          input.removeAttribute("aria-invalid");
+          problem.textContent = "";
+          place();
+        };
+        input.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!e.repeat) save.click();
+          }
+        };
+        place();
+        input.focus();
+        input.select();
+      }
+      async function submit(button, input) {
+        const pending = () => panel.open && button.isConnected;
+        if (!pending() || button.disabled) return;
+        const name = input?.value.trim(),
+          request = input ? 10 : 5;
+        function fail(message, expired = false) {
+          if (!pending()) return;
+          problem.textContent =
+            message +
+            (expired && input ? " Copy your draft before closing." : "") +
+            (expired
+              ? " Back up any unsaved edits, then reload to try again."
+              : "");
+          if (input) {
+            input.focus();
+            if (expired) input.select();
+            else input.ariaInvalid = "true";
+          }
+          place();
+          problem.scrollIntoView({ block: "nearest" });
+        }
+        if (name && name === base) return dismiss();
+        const change = plan(request, name);
+        if (
+          change?.action !== request ||
+          change.at !== start ||
+          change.len !== end - start
+        )
+          return fail(
+            !input
+              ? "Couldn’t remove file."
+              : !name
+                ? "Enter a file name."
+                : Array.from(name + extension).length > 150
+                  ? `Name too long. Use up to ${150 - extension.length} characters before ${extension}.`
+                  : "Remove unsupported characters like slashes or brackets.",
+          );
+        const next =
+          original.slice(0, start) + change.value + original.slice(end);
+        if (next.length > 16384)
+          return fail("This note is full. Choose a shorter name.");
+        if (next === original) return dismiss();
+        // Once the target expires, never retry against the file now at this offset.
+        button.disabled = true;
+        if (input) input.readOnly = true;
+        else
+          for (const action of content.querySelectorAll("button"))
+            action.disabled = true;
+        const outcome = input ? "File not renamed." : "File not removed.";
+        try {
+          if (storage)
+            await storage.checkRevision(
+              revision,
+              "The saved outline changed. " + outcome,
+            );
+        } catch (error) {
+          return fail(error.message, true);
+        }
+        if (!pending()) return;
+        const field = el.parentElement;
+        if (
+          !el.isConnected ||
+          el.textContent !== view.value ||
+          storage?.edits !== revision ||
+          storage?.stale ||
+          !apply(next, start + change.value.length, !input)
+        )
+          return fail(
+            "This note changed or is now read-only. " + outcome,
+            true,
+          );
+        dismiss();
+        const target = input
+          ? field.querySelector(`.atom[data-kind="1"][data-start="${start}"]`)
+          : $(storage?.textOnly ? "#snapshotMoved button" : "#removed button");
+        target?.focus({ preventScroll: true });
+      }
+    }
+    function openPlugin(el, picker = false) {
+      if (el.matches('.atom[data-kind="1"]')) {
+        const original = text,
+          row = byId.get(activeId);
+        return openFile(el, original, (next, at, remove) => {
+          if (
+            composing ||
+            selection ||
+            !note.contains(el) ||
+            note.textContent !== original ||
+            text !== original ||
+            byId.get(activeId) !== row
+          )
+            return false;
+          if (!commit([next, at, at], snapshot(), 0, true)) return false;
+          if (remove) showUndo();
+          return true;
+        });
+      }
+      const start = +el.dataset.start,
+        end = start + el.textContent.length,
+        view = intent(start, end);
+      if (!view) return;
+      const { action, value } = view,
+        original = text;
+      function showUndo() {
+        removed.hidden = false;
+        clearTimeout(undoTimer);
+        undoTimer = setTimeout(() => (removed.hidden = true), 6000);
+      }
+      function edit(request, arg) {
+        if (original !== text) return dismiss();
+        const change = intent(start, end, request, arg);
+        if (change?.action !== request) return;
+        const at = change.at + change.value.length;
+        dismiss();
+        if (
+          commit(
+            [
+              text.slice(0, change.at) +
+                change.value +
+                text.slice(change.at + change.len),
+              at,
+              at,
+            ],
+            snapshot(),
+            0,
+            action === 3,
+          ) &&
+          request === 5
+        )
+          showUndo();
+      }
+      function header(name) {
+        panel.replaceChildren();
+        const head = add(panel, "header");
+        add(head, "strong", name).id = "pluginTitle";
+        return head;
+      }
+      function finish(head, renaming = false) {
+        panel.classList.toggle("noteLink", action === 7);
+        button(head, "×", dismiss, "Close");
+        if (!renaming)
+          button(panel, "Select Markdown", () => {
+            dismiss();
+            restore([text, start, end]);
+          }).className = "markdown";
+        if (!panel.open) {
+          panel.showModal();
+          anchor = note.querySelector(`[data-start="${start}"]`) || el;
+          anchor.classList.add("anchored");
+        }
+        place();
+      }
+      const formatDay = (day, opts) =>
+        day.toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+      function calendar(month) {
+        const head = header(
+          formatDay(month, { month: "long", year: "numeric" }),
+        );
+        for (const step of [-1, 1]) {
+          const next = new Date(month);
+          next.setUTCMonth(next.getUTCMonth() + step);
+          button(
+            head,
+            step < 0 ? "‹" : "›",
+            () => calendar(next),
+            step < 0 ? "Previous month" : "Next month",
+          ).disabled =
+            next.getUTCFullYear() < 100 || next.getUTCFullYear() > 9999;
+        }
+        const grid = add(panel, "div");
+        grid.className = "month";
+        for (const day of "SMTWTFS") add(grid, "span", day);
+        for (let i = 0; i < month.getUTCDay(); i++) add(grid, "span");
+        for (
+          const day = new Date(month);
+          day.getUTCMonth() === month.getUTCMonth();
+          day.setUTCDate(day.getUTCDate() + 1)
+        ) {
+          const key = day.toISOString().slice(0, 10);
+          button(
+            grid,
+            day.getUTCDate(),
+            () => edit(4, key),
+            formatDay(day, { dateStyle: "medium" }),
+          ).setAttribute("aria-pressed", key === value);
+        }
+        finish(head);
+      }
+      if (action === 1) {
+        const day = new Date(value + "T00:00:00Z"),
+          reschedule = () =>
+            calendar(new Date(value.slice(0, 7) + "-01T00:00:00Z"));
+        if (picker) return reschedule();
+        const head = header(formatDay(day, { dateStyle: "full" }));
+        add(
+          panel,
+          "small",
+          routes ? routes.path(activeId) : "Trips / Friday night",
+        );
+        // Project just the referenced line, using the editor's existing folds and labels.
+        const parts = [...note.children],
+          index = parts.indexOf(el);
+        function visible(part) {
+          if (part.matches(".fold,.marker,.pen,.chip")) return "";
+          if (
+            part.style.backgroundColor &&
+            part.style.backgroundColor === part.style.color
+          )
+            return "•••";
+          return part.dataset.label ?? part.textContent;
+        }
+        const left = parts
+            .slice(0, index)
+            .map(visible)
+            .join("")
+            .split("\n")
+            .at(-1),
+          right = parts
+            .slice(index + 1)
+            .map(visible)
+            .join("")
+            .split("\n")[0];
+        add(panel, "div", left + el.dataset.label + right).className = "entry";
+        if (routes?.openDay)
+          button(panel, "Open daily note", () => {
+            dismiss();
+            routes.openDay(Number(value.replaceAll("-", "")));
+          });
+        button(panel, "Reschedule", reschedule);
+        finish(head);
+      } else if (action === 2) {
+        const head = header(value),
+          key = value.toLowerCase(),
+          grid = add(panel, "div");
+        grid.className = "swatches";
+        for (const [index, name] of [
+          "Default",
+          "Red",
+          "Orange",
+          "Yellow",
+          "Green",
+          "Teal",
+          "Blue",
+          "Indigo",
+          "Purple",
+          "Pink",
+        ].entries()) {
+          const selected = (tagColors.get(key) ?? 0) === index;
+          const btn = button(
+            grid,
+            "",
+            () => {
+              tagColors.set(key, index);
+              dismiss();
+              if (book)
+                for (const tag of tree.querySelectorAll(".tag"))
+                  if (tag.textContent.toLowerCase() === key)
+                    tintTag(tag, index);
+              paint(true);
+            },
+            name,
+          );
+          btn.title = name;
+          btn.setAttribute("aria-pressed", selected);
+          add(btn, "span", selected ? "✓" : "").style.setProperty(
+            "--ink",
+            pairedColor(w.blood_ios_tag, index),
+          );
+        }
+        finish(head);
+      } else if (action === 6 || action === 7) {
+        const passage = action === 6,
+          target = !passage && resolveNote(value);
+        if (!passage && !target) {
+          const head = header("Missing link");
+          add(
+            panel,
+            "small",
+            book
+              ? "This note isn’t in this outline."
+              : value + " isn’t in this preview.",
+          );
+          if (book && !storage?.stale)
+            button(panel, "Remove link", () => {
+              dismiss();
+              if (original !== text || resolveNote(value) || storage?.stale)
+                return;
+              replace("", start, end);
+              if (text !== original) showUndo();
+            }).className = "remove";
+          return finish(head);
+        }
+        const prefix =
+          book && !passage
+            ? target.raw.slice(0, taskPrefix(target.raw) & 255)
+            : "";
+        const first = passage
+          ? value
+          : book
+            ? target.raw.split("\n", 1)[0]
+            : target.value;
+        const head = header(
+          passage
+            ? "Bible passage"
+            : target.value.slice(prefix.length).trim() || "Untitled",
+        );
+        if (!passage) {
+          head.firstElementChild.className = "noteTitle";
+          if (book) {
+            const { id, index, end } = target;
+            // Replacing a rendered title must not strip Markdown, overwrite this editor or rename a protected heading.
+            const unavailable = storage?.stale
+              ? "Another tab changed this outline. Copy your edits before reloading."
+              : routes?.protected(id)
+                ? "This Daily heading is protected. Open the note to edit its contents."
+                : id === activeId
+                  ? "This note links to itself. Edit its title directly."
+                  : target.value.length - prefix.length > 2048
+                    ? "This title is too long to rename here. Open the note to edit it."
+                    : first && first !== target.value
+                      ? "Open the note to edit its title without losing formatting."
+                      : "";
+            if (!picker || unavailable) {
+              const preview = rows
+                .slice(index + 1, Math.min(index + 4, end))
+                .map((r) => r.value)
+                .join(" · ");
+              if (preview)
+                add(
+                  panel,
+                  "small",
+                  preview.length > 160 ? preview.slice(0, 160) + "…" : preview,
+                );
+              if (unavailable) add(panel, "small", unavailable);
+              button(panel, "Open note", () => {
+                dismiss();
+                if (routes) routes.zoom(id);
+                else visit(id);
+              }).autofocus = true;
+              if (!unavailable)
+                button(panel, "Rename…", () => openPlugin(el, true));
+              return finish(head);
+            }
+          } else add(panel, "small", target.body);
+        }
+        const input = add(panel, "input");
+        input.maxLength = 2048;
+        input.spellcheck = false;
+        input.ariaLabel = passage ? "Passage" : "Node title";
+        input.value = first.slice(prefix.length);
+        const hint = add(panel, "small");
+        hint.role = "status";
+        const open =
+          passage &&
+          button(panel, "Open on route.bible ↗", () => {
+            const draft = input.value.trim();
+            write(dest, draft);
+            const count = w.blood_ios_passage(dest, draft.length, title, 128);
+            const href = new TextDecoder().decode(
+              new Uint8Array(w.memory.buffer, title, count),
+            );
+            if (href.startsWith("https://route.bible/"))
+              window.open(href, "_blank", "noopener,noreferrer");
+          });
+        const row = add(panel, "div");
+        row.className = "actions";
+        button(row, "Cancel", dismiss);
+        const save = button(row, passage ? "Done" : "Rename", () => {
+          if (passage) return edit(8, input.value.trim());
+          const name = input.value.trim();
+          if (book) {
+            if (prefix + name === first) return dismiss();
+            if (
+              storage?.stale ||
+              resolveNote(value) !== target ||
+              !bookEdit(target.id, 6, prefix + name)
+            ) {
+              hint.textContent = "This title cannot replace the current note.";
+              return;
+            }
+            dismiss();
+            readRows();
+            visit(activeId, a, b);
+            return;
+          } else target.value = name;
+          dismiss();
+          paint(true);
+        });
+        if (!passage) {
+          save.className = "primary";
+          hint.id = "renameHint";
+          input.setAttribute("aria-describedby", hint.id);
+        }
+        input.oninput = (event) => {
+          const valid = passage
+            ? intent(start, end, 8, input.value.trim())?.action === 8
+            : !!input.value.trim();
+          hint.textContent = passage
+            ? valid
+              ? ""
+              : "No matching passage"
+            : valid
+              ? book
+                ? "Renames the original note and updates every link to it."
+                : "Renames this node until reload."
+              : "Enter a title";
+          save.disabled = !valid;
+          if (open) open.disabled = !valid;
+          input.setAttribute("aria-invalid", !valid && !!event);
+          place();
+        };
+        input.onkeydown = (e) => {
+          if (e.key === "Enter" && !e.isComposing) save.click();
+        };
+        input.oninput();
+        finish(head, !passage);
+        input.select();
+      } else if (action === 3) {
+        const image = value.startsWith("!"),
+          head = header(
+            value.slice(image ? 2 : 1, value.indexOf("]")) || "Untitled",
+          );
+        const metadata = value.match(/"([^"]*)"\)$/)?.[1];
+        if (image) {
+          const local = value.includes(
+            "](images/12345678-1234-1234-1234-123456789012.png",
+          );
+          const img = local && add(panel, "img");
+          if (img) {
+            img.alt = "Trail map";
+            img.onload = place;
+            img.src = "map.png";
+          }
+          const caption = add(panel, "small");
+          const row = add(panel, "div");
+          row.className = "actions";
+          let size = metadata?.split(" ")[0] || "60%";
+          const sizes = ["25%", "50%", "60%", "75%", "100%", "Thumbnail"];
+          const choices = sizes.map((label) =>
+            button(label === "Thumbnail" ? panel : row, label, () =>
+              preview(label.toLowerCase()),
+            ),
+          );
+          function preview(width) {
+            size = width;
+            if (img)
+              img.style.transform = `scale(${size === "thumbnail" ? 0.24 : parseFloat(size) / 100})`;
+            caption.textContent =
+              (local ? "" : "No local preview · ") +
+              size +
+              (metadata?.includes(" ")
+                ? metadata.slice(metadata.indexOf(" "))
+                : "");
+            choices.forEach((btn, i) =>
+              btn.setAttribute(
+                "aria-pressed",
+                sizes[i].toLowerCase() === width,
+              ),
+            );
+          }
+          preview(size);
+          button(panel, "Save size", () => edit(9, size));
+        }
+        button(panel, "Remove from note", () => edit(5, "")).className =
+          "remove";
+        finish(head);
+      }
+    }
+    function toggleTask(row) {
+      if (
+        composing ||
+        storage?.stale ||
+        storage?.readonly ||
+        routes?.protected(row.id)
+      )
+        return;
+      if (!w.blood_ios_toggle_task(book, row.id, activeId, a, b)) {
+        status.textContent =
+          "Could not change this task. Open the note to edit it.";
+        return;
+      }
+      storage?.save();
+      // Refresh in place: the target can be out of scope, folded, or the active editor.
+      refreshText(row, rowText(row.index, false));
+      if (row.id === activeId) {
+        const delta = row.raw.length - text.length;
+        if (a >= 2) a += delta;
+        if (b >= 2) b += delta;
+        text = row.raw;
+      }
+      paint(row.id === activeId);
+    }
+    function installNoteLinks() {
+      const selector = '.atom[data-kind="2"]';
+      function toggle(el) {
+        const row = resolveNote(el.textContent.slice(2, -2));
+        if (row && row.id === Number(el.dataset.target)) toggleTask(row);
+      }
+      function activate(part, preview) {
+        const el = part.closest(selector);
+        if (composing || selection || panel.open || !el.isConnected) return;
+        if (!preview && part.matches(".taskCheck")) return toggle(el);
+        // Don't move the editor to a preview row before zoom records the caret and scroll position.
+        const target = Number(el.dataset.target);
+        if (target && !preview)
+          return routes ? routes.zoom(target) : visit(target);
+        const offset = el.dataset.start;
+        if (!note.contains(el))
+          visit(Number(el.closest(".line").dataset.id), Number(offset));
+        const token = note.querySelector(`${selector}[data-start="${offset}"]`);
+        if (token && token.textContent === el.textContent) openPlugin(token);
+      }
+      for (const type of ["click", "contextmenu"])
+        tree.addEventListener(
+          type,
+          (e) => {
+            if (
+              !e.target.closest(selector) ||
+              selection ||
+              (type === "click" && e.shiftKey)
+            )
+              return;
+            e.preventDefault();
+            e.stopPropagation();
+            activate(e.target, type === "contextmenu");
+          },
+          true,
+        );
+      tree.addEventListener(
+        "keydown",
+        (e) => {
+          if (composing || e.isComposing || selection) return;
+          const preview =
+            e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+          if (!preview && e.key !== "Enter" && e.key !== " ") return;
+          let el = e.target.closest(".taskCheck") || e.target.closest(selector);
+          if (!el && preview && e.target === note && read())
+            el = [...note.querySelectorAll(selector)].find((part) => {
+              const start = Number(part.dataset.start),
+                end = start + part.textContent.length;
+              return (
+                (a >= start && b <= end) ||
+                (a === b &&
+                  a === end + 1 &&
+                  text[end] === " " &&
+                  text[a] !== "[")
+              );
+            });
+          if (el) {
+            e.preventDefault();
+            e.stopPropagation();
+            activate(el, preview);
+          }
+        },
+        true,
+      );
+      let hold;
+      function cancel() {
+        clearTimeout(hold?.timer);
+        hold = null;
+      }
+      function release(e) {
+        // WebKit suppresses the click after preventDefault on pointerdown. Only turn a
+        // stationary tap into a click, never a scroll or a hold over the new dialog.
+        if (selection) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (hold && !panel.open) e.target.click();
+        cancel();
+      }
+      tree.addEventListener("pointerdown", (e) => {
+        cancel();
+        if (!e.target.closest(selector) || selection) return;
+        e.preventDefault();
+        if (e.pointerType !== "touch" || !e.isPrimary) return;
+        // A hold can replace the preview row with the editor. touchend still goes to
+        // the detached chip, where it must cancel the click through to the backdrop.
+        e.target.addEventListener("touchend", release, { once: true });
+        hold = {
+          x: e.clientX,
+          y: e.clientY,
+          timer: setTimeout(() => activate(e.target, true), 450),
+        };
+      });
+      tree.addEventListener("pointermove", (e) => {
+        if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10)
+          cancel();
+      });
+      tree.addEventListener("pointercancel", cancel);
+      tree.addEventListener("pointerup", () => clearTimeout(hold?.timer));
+    }
+    const clickable = ".pen,.chip,.atom,.tag";
+    note.onpointerdown = (e) => {
+      stopHold();
+      if (book && !composing) w.blood_ios_break_run(book);
+      if (e.target.matches(clickable)) e.preventDefault();
+    };
+    note.ontouchend = (e) => {
+      if (e.target.matches(clickable)) {
+        e.preventDefault();
+        e.target.click();
+      }
+    };
+    note.onclick = (e) => {
+      if (composing) return;
+      const el = e.target,
+        start = +el.dataset.start;
+      if (el.matches(".pen")) colors(start);
+      else if (el.matches(".chip")) {
+        saved = snapshot();
+        a = b = start;
+        run(6);
+      } else if (el.matches(".bare")) {
+        saved = snapshot();
+        a = start;
+        b = start + el.textContent.length;
+        label.value = url.value = el.textContent;
+        sheet.showModal();
+        url.focus();
+      } else if (el.matches(".atom")) {
+        const policy = w.blood_ios_interaction(flags[start]);
+        if (book && start === 0 && (policy === 5 || policy === 6))
+          return toggleTask(byId.get(activeId));
+        if (policy === 5 || policy === 6)
+          replace(
+            policy === 5 ? "[x]" : "[ ]",
+            start,
+            start + el.textContent.length,
+          );
+        else openPlugin(el);
+      } else if (el.matches(".tag")) openPlugin(el);
+    };
+    note.oncontextmenu = (e) => {
+      if (composing) return;
+      if (e.target.matches('[data-kind="3"]')) {
+        e.preventDefault();
+        openPlugin(e.target, true);
+      } else if (e.target.matches(".mark,.pen")) {
+        e.preventDefault();
+        colors(
+          e.target.matches(".pen")
+            ? +e.target.dataset.start
+            : +e.target.dataset.offset,
+        );
+      }
+    };
+    bar.addEventListener("click", () => (saved = snapshot()), true);
+    function revealCaret() {
+      if (
+        composing ||
+        document.activeElement !== note ||
+        !getSelection().isCollapsed ||
+        !getSelection().rangeCount
+      )
+        return;
+      const r = getSelection().getRangeAt(0);
+      if (!note.contains(r.startContainer)) return;
+      const rect = r.getBoundingClientRect(),
+        top =
+          Math.max(
+            visualViewport?.offsetTop || 0,
+            $("#focusBand")?.getBoundingClientRect().bottom || 0,
+            routes ? $("main>header").getBoundingClientRect().bottom : 0,
+          ) + 12;
+      const dock =
+        menu?.links && compact.matches && (menu.calendar || commands);
+      const bottom =
+        Math.min(
+          main.getBoundingClientRect().bottom,
+          dock ? dock.getBoundingClientRect().top : Infinity,
+        ) - 12;
+      if (rect.height && bottom > top)
+        main.scrollBy(
+          0,
+          rect.bottom > bottom
+            ? rect.bottom - bottom
+            : Math.min(0, rect.top - top),
+        );
+    }
+    document.onselectionchange = () => {
+      const left = a,
+        right = b;
+      if (
+        !composing &&
+        !sheet.open &&
+        document.activeElement === note &&
+        read()
+      ) {
+        paint();
+        // A queued event from visit() must not undo a later manual scroll.
+        if (!book || a !== left || b !== right) revealCaret();
+      }
+    };
+    let literal = false,
+      escapeTab = false;
+    function walk(key) {
+      if (a !== b) return false;
+      const back = key === "ArrowLeft" || key === "ArrowUp";
+      if (back ? a > 0 : b < text.length) {
+        if (key === "ArrowLeft" || key === "ArrowRight") return false;
+        const caret = getSelection().getRangeAt(0).getBoundingClientRect(),
+          box = note.getBoundingClientRect();
+        if (
+          !caret.height ||
+          (back ? caret.top - box.top : box.bottom - caret.bottom) > 18
+        )
+          return false;
+      }
+      const target = visibleRows[byId.get(activeId).slot + (back ? -1 : 1)];
+      if (!target) return false;
+      visit(target.id, back ? target.raw.length : 0);
+      return true;
+    }
+    note.addEventListener("keydown", (e) => {
+      if (composing || e.isComposing || e.keyCode === 229) return;
+      if (
+        book &&
+        (/^(Arrow|Home|End|Page)/.test(e.key) ||
+          ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a"))
+      )
+        w.blood_ios_break_run(book);
+      if (e.target.matches('[role=checkbox],.atom[data-kind="1"]')) {
+        if (["Enter", " "].includes(e.key)) {
+          e.preventDefault();
+          if (!e.repeat) e.target.click();
+        }
+        return;
+      }
+      if (choiceKey(e.key)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (e.key === "Tab" && escapeTab) {
+        escapeTab = false;
+        return;
+      }
+      if (e.key !== "Shift")
+        escapeTab =
+          e.key === "Escape" && !!note.querySelector('.atom[data-kind="1"]');
+      if (!e.shiftKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+        stopHold();
+        arrowPause = setTimeout(() => {
+          arrowPause = undefined;
+          if (!composing && document.activeElement === note && read()) paint();
+        }, 150);
+      }
+      literal =
+        (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "v";
+      // WebKit sends no beforeinput when Backspace has no preceding character.
+      if (e.metaKey || e.ctrlKey || e.altKey || !read()) return;
+      if (
+        (e.key === "Backspace" || e.key === "Delete") &&
+        a !== b &&
+        note.querySelector('.atom[data-kind="1"]')
+      ) {
+        e.preventDefault();
+        replace("");
+        return;
+      }
+      if (
+        e.key === "Backspace" &&
+        w.blood_ios_unquote(p, text.length, a, b, false)
+      ) {
+        e.preventDefault();
+        replace("", 0, 2);
+        return;
+      }
+      if (!book) return;
+      if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        selectRows(activeId);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        structure(e.shiftKey ? 5 : 4);
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (w.blood_ios_unquote(p, text.length, a, b, true)) replace("", 0, 2);
+        else if (e.shiftKey) replace("\n");
+        else structure(7);
+      } else if (e.key === "Backspace" && !b) {
+        e.preventDefault();
+        structure(8);
+      } else if (!e.shiftKey && e.key.startsWith("Arrow") && walk(e.key))
+        e.preventDefault();
+    });
+    note.onkeyup = () => (literal = false);
+    note.onblur = () => {
+      literal = escapeTab = false;
+      if (book) w.blood_ios_break_run(book);
+      if (!composing) paint();
+    };
+    note.onkeydown = (e) => {
+      if (
+        composing ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        !(e.metaKey || e.ctrlKey) ||
+        e.altKey
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (e.shiftKey && key === "enter" && $(".pen")) {
+        e.preventDefault();
+        colors(a);
+        return;
+      }
+      const i = (
+        e.shiftKey
+          ? { x: 2, h: 4, s: 5, z: 8 }
+          : { b: 0, i: 1, u: 3, k: 6, z: 7, y: 8 }
+      )[key];
+      if (i !== undefined) {
+        e.preventDefault();
+        saved = snapshot();
+        run(i);
+      }
+    };
+    // The input method owns the editable DOM until conversion finishes.
+    note.addEventListener("compositionstart", () => {
+      closeChoices();
+      read();
+      composing = true;
+      before = snapshot();
+    });
+    note.addEventListener("compositionend", () => {
+      composing = false;
+      sync();
+    });
+    function sync(e) {
+      if (composing || e?.isComposing) return;
+      read();
+      const kind =
+        { insertText: 1, deleteContentBackward: 2, deleteContentForward: 3 }[
+          e?.inputType
+        ] || 0;
+      commit([note.textContent, a, b], before || snapshot(), kind);
+      before = null;
+      suggest();
+    }
+    note.oninput = sync;
+    note.onbeforeinput = (e) => {
+      if (composing || e.isComposing) return;
+      read();
+      before = snapshot();
+      const k = e.inputType;
+      // WebKit splits one multiline insertion into several input events and
+      // represents the line boundary with markup that textContent drops.
+      if (k === "insertText" && e.cancelable && /[\r\n]/.test(e.data)) {
+        e.preventDefault();
+        replace(e.data.replace(/\r\n?/g, "\n"));
+        before = null;
+        return;
+      }
+      if (k === "historyUndo" || k === "historyRedo") {
+        e.preventDefault();
+        run(k === "historyUndo" ? 7 : 8);
+        return;
+      }
+      if (
+        (k === "insertParagraph" || k === "insertLineBreak") &&
+        e.cancelable &&
+        choiceKey("Enter")
+      ) {
+        e.preventDefault();
+        before = null;
+        return;
+      }
+      const enter = k === "insertParagraph" || k === "insertLineBreak";
+      if (
+        (enter || k === "deleteContentBackward") &&
+        w.blood_ios_unquote(p, text.length, a, b, enter)
+      ) {
+        e.preventDefault();
+        replace("", 0, 2);
+        return;
+      }
+      if (book && (enter || (k === "deleteContentBackward" && !b))) {
+        e.preventDefault();
+        structure(enter ? 7 : 8);
+        return;
+      }
+      if (enter) {
+        e.preventDefault();
+        replace("\n");
+        return;
+      }
+      if (
+        a === b &&
+        (k === "deleteContentBackward" || k === "deleteContentForward")
+      ) {
+        const back = k.endsWith("Backward");
+        let l = a,
+          r = b;
+        const f = flags[back ? a - 1 : b],
+          policy = w.blood_ios_interaction(f);
+        if (f === 1024 || (policy && policy !== 4)) {
+          e.preventDefault();
+          if (back) while (flags[l - 1] === f) l--;
+          else while (flags[r] === f) r++;
+          replace("", l, r);
+        }
+      }
+    };
+    note.oncopy = note.oncut = (e) => {
+      if (
+        composing ||
+        !e.cancelable ||
+        !e.clipboardData ||
+        !read() ||
+        a === b ||
+        !note.querySelector('.atom[data-kind="1"]')
+      )
+        return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", selectedText(note, text, a, b));
+      if (e.type === "cut") replace("");
+    };
+    note.onpaste = (e) => {
+      if (composing) return;
+      e.preventDefault();
+      read();
+      const plain = literal;
+      literal = false;
+      const raw = e.clipboardData.getData("text/plain");
+      if (book && raw.length > clipLimit) {
+        status.textContent = "Clipboard limit: 1,048,576 UTF-16 units.";
+        return;
+      }
+      const value = raw.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+      if (
+        book &&
+        activeId !== root &&
+        !plain &&
+        !note.querySelector('.atom[data-kind="1"]') &&
+        (value.includes("\n") ||
+          (b === text.length && /^(?:- |\* \[x\] )/.test(value)))
+      ) {
+        const row = byId.get(activeId);
+        // Never silently discard descendants just because the title is selected.
+        if (a === 0 && b === text.length && row.end === row.index + 1)
+          return block(2, value);
+        if (a === b || (a === 0 && b === text.length)) return block(3, value);
+      }
+      // Copy note link writes a local token, not a URL. Separate a following word
+      // (or the next one typed) without rewriting adjacent chips or pasted Markdown.
+      if (
+        book &&
+        !plain &&
+        /^\[\[n_local[0-9a-f]{16}_[0-9a-f]{8}\]\]$/.test(value) &&
+        !text.endsWith("]]", a) &&
+        (b === text.length || /^[\p{L}\p{N}]/u.test(text.slice(b))) &&
+        text.length - (b - a) + value.length < 16384 &&
+        resolveNote(value.slice(2, -2))
+      )
+        return replace(value + " ");
+      const candidate = value.trim();
+      if (
+        !plain &&
+        a === b &&
+        !value.includes("\n") &&
+        !/^https?:\/\/\S+$/i.test(candidate) &&
+        e.clipboardData.types.includes("text/html")
+      ) {
+        const template = document.createElement("template");
+        template.innerHTML = e.clipboardData.getData("text/html");
+        const links = template.content.querySelectorAll("a[href]"),
+          href = links[0]?.getAttribute("href"),
+          title = links[0]?.textContent.trim();
+        if (
+          links.length === 1 &&
+          title &&
+          title === template.content.textContent.trim() &&
+          !title.includes("\n") &&
+          /^https?:\/\/\S+$/.test(href) &&
+          URL.canParse(href) &&
+          title.length <= 2048 &&
+          href.length <= 2048
+        ) {
+          format(9, href, title);
+          return;
+        }
+      }
+      if (!value) return;
+      if (
+        !plain &&
+        a !== b &&
+        !value.includes("\n") &&
+        /^https?:\/\/\S+$/.test(candidate) &&
+        URL.canParse(candidate)
+      )
+        format(6, candidate, "");
+      else replace(value);
+    };
+    function keyboard() {
+      const v = visualViewport;
+      document.documentElement.style.setProperty(
+        "--keyboard",
+        Math.max(0, innerHeight - v.height - v.offsetTop) + "px",
+      );
+      requestAnimationFrame(() => {
+        placeChoices();
+        revealCaret();
+        const active =
+          menu &&
+          document.getElementById(note.getAttribute("aria-activedescendant"));
+        if (active) showChoice(active);
+      });
+    }
+    visualViewport?.addEventListener("resize", keyboard);
+    visualViewport?.addEventListener("scroll", keyboard);
+    let labBusy = () => composing || !!selection || !!lift;
+    if (storage?.textOnly) {
+      const { snapshotEditor } = await import("./snapshot.js");
+      const view = snapshotEditor(w, book, {
+        add,
+        button,
+        storage,
+        tree,
+        status,
+        rowText,
+        bookEdit,
+        byId,
+        rich,
+        pairedColor,
+        tintTag,
+        tagColors,
+        pluginLabel,
+        fileTrigger,
+        openFile,
+        protectFiles,
+        selectedText,
+        intent,
+        activate(id) {
+          byId.get(activeId).line?.setAttribute("aria-current", "false");
+          activeId = id;
+          byId.get(id).line?.setAttribute("aria-current", "true");
+          drawWindow();
+        },
+      });
+      labBusy = view.busy;
+      snapshotLine = view.line;
+      visibleRows = view.rows;
+      activeId = visibleRows[0]?.id ?? byId.keys().next().value;
+      tree.dataset.total = byId.size;
+      tree.dataset.visible = visibleRows.length;
+      tree.dataset.root = 0;
+      mountWindow();
+      offsets(0);
+      drawWindow();
+      if (startOnToday(storage, launchGuard.signal)) view.startToday();
+    } else if (book) {
+      const host = {
+        add,
+        button,
+        storage,
+        rows: () => rows,
+        row: (id) => byId.get(id),
+        active: () => activeId,
+        root: () => root,
+        visit: (id) => (routes ? routes.zoom(id) : visit(id)),
+        preview,
+        reflect,
+      };
+      modes = outlineModes(w, book, host);
+      installMoves();
+      installRange();
+      installNoteLinks();
+      readRows();
+      if (
+        storage &&
+        !storage.readonly &&
+        w.blood_ios_scope &&
+        w.blood_ios_capture &&
+        w.blood_ios_find
+      ) {
+        const { navigation } = await import("./navigation.js");
+        routes = navigation(w, book, {
+          ...host,
+          storage,
+          write,
+          out,
+          readRows,
+          positionInView,
+          displayBranch,
+          addAtEnd,
+          structure,
+          drawTools,
+          focusEntry: visit,
+          remove: () => block(1),
+          focusNotice: modes.focusNotice,
+          updatePlugins(id) {
+            if (id === "focus") return modes.applyFocus();
+            if (id === "embeds") return updateModes(text, activeId);
+            // Redecorate mounted previews without remounting the editor or editing the book.
+            for (const body of list.querySelectorAll(".rowText[role=button]"))
+              body.replaceChildren(preview(byId.get(+body.dataset.id).raw));
+            paint(true);
+          },
+          busy: () => composing || !!selection || !!lift,
+          hasTextSelection: () =>
+            document.activeElement === note && read() && a !== b,
+          restoreCaret: () => {
+            if (document.activeElement === note) {
+              paint(true);
+              select();
+            }
+          },
+          captured: () => {
+            readRows();
+            drawTree();
+            paint(true);
+          },
+        });
+      }
+      // The original seed ID may now be inside a folded subtree.
+      activeId = rows[0].id;
+      text = byId.get(activeId).raw;
+      if (routes) routes.start(startOnToday(storage, launchGuard.signal));
+      else drawTree();
+    }
+    cancelLaunch();
+    if (!storage?.textOnly) {
+      if (storage?.readonly) {
+        $("main").inert = true;
+        note.removeAttribute("role");
+      } else {
+        note.contentEditable = "plaintext-only";
+        bar.hidden = false;
+      }
+      paint(true);
+    }
+    if (
+      location.origin === "http://127.0.0.1:4767" &&
+      options.has("lab") &&
+      storage &&
+      !storage.readonly &&
+      $("#more")
+    ) {
+      const { installLab } = await import("./lab.js");
+      installLab({
+        w,
+        book,
+        storage,
+        add,
+        button,
+        more: $("#more"),
+        busy: labBusy,
+      });
+    }
+  </script>
+</html>

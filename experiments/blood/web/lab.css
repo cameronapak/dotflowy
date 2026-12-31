@@ -1,0 +1,624 @@
+/* The notice stays beside More even if the edited bullet is far down the page. */
+#labPeer:not(:empty) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--detail);
+  text-wrap: balance;
+}
+#labPeer button {
+  min-height: 44px;
+  padding: 2px 12px;
+  border-radius: 18px;
+  background: var(--link-tint);
+  color: var(--link);
+  font: inherit;
+  white-space: normal;
+  text-wrap: balance;
+}
+#labPeer button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.snapshot main > header > strong:has(#labPeer:not(:empty)) {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.snapshot main > header:has(#labPeer button) #labNotice:not([hidden]) {
+  min-height: 52px;
+}
+.snapshot
+  main
+  > header:has(#labPeer button)
+  #labNotice
+  button[aria-haspopup]:first-of-type {
+  background: transparent;
+  color: var(--link);
+}
+@media (max-width: 399px) {
+  #labPeer button {
+    padding-inline: 6px;
+  }
+}
+.snapshot main:has(#labNotice:not([hidden])) {
+  scroll-padding-top: calc(var(--top) + 68px);
+}
+.snapshot main > header:has(#labNotice:not([hidden])) {
+  flex-wrap: wrap;
+}
+#labNotice:not([hidden]) {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  grid-column: 1/-1;
+  width: 100%;
+  gap: 8px;
+  padding: 4px 6px 4px 16px;
+  background: var(--soft);
+  border-radius: 18px;
+  font-size: 14px;
+}
+#labNotice span {
+  margin-right: auto;
+}
+#labNotice small {
+  display: block;
+  color: var(--detail);
+  font-size: 13px;
+  margin-top: 2px;
+}
+#labNotice button {
+  min-height: 44px;
+  padding-inline: 14px;
+  color: var(--link);
+  flex: none;
+  font-weight: 550;
+}
+#labNotice button[aria-haspopup]:first-of-type,
+#labNotice button[hidden] + button[aria-haspopup] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+#labNotice button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+/* Reuse the pilot’s Soft surface, backdrop, keyboard insets and phone sheet. */
+#lab {
+  padding: 20px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+#lab[open] {
+  display: flex;
+  flex-direction: column;
+}
+#lab > section {
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  min-height: 0;
+  min-width: 0;
+  scroll-padding-block: 12px;
+}
+#lab > section > section {
+  padding-bottom: 12px;
+}
+#lab > section:focus {
+  outline: none;
+}
+#lab h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+#lab p {
+  margin: 10px 0 0;
+  color: var(--detail);
+  font-family: inherit;
+}
+#lab p.kept {
+  color: var(--foreground);
+}
+#lab p.warning {
+  color: var(--warning);
+}
+#lab #labDisclosure,
+#lab p.mirrorGuide {
+  color: var(--foreground);
+  background: var(--quiet);
+  padding: 10px 12px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.snapshot #snapshotMove #destinationChoices button.labRepeat bdi {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#lab .labDrafts {
+  margin-top: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.navigator #lab .labDrafts button:not([hidden]) {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  color: var(--link);
+  border-radius: 8px;
+}
+#lab .labDrafts button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+#lab .localChanges {
+  margin-top: 12px;
+}
+#lab .localChanges .editBadge {
+  text-wrap: balance;
+}
+#lab .localChanges button.copyLocal {
+  flex: none;
+  max-width: 48%;
+}
+#lab .retryPlan {
+  margin-top: 10px;
+  padding: 12px 14px 4px;
+  background: var(--quiet);
+  border-radius: 14px;
+}
+#lab .retryPlan > h3 {
+  font-size: 16px;
+  color: var(--foreground);
+  font-weight: 600;
+}
+#lab :is(.localChanges, .retryPlan) > p {
+  margin-top: 4px;
+  font-size: 14px;
+}
+#lab .retryPlan .moveSummary h3 {
+  margin: 8px 0 0;
+  color: var(--foreground);
+}
+#lab .retryPlan :is(dl, section div) {
+  background: var(--soft);
+}
+#lab .retryPlan ol {
+  padding-bottom: 8px;
+}
+#lab .orderDetails {
+  margin-top: 4px;
+}
+#lab .jump {
+  margin-top: 6px;
+  padding: 0 4px;
+  color: var(--link);
+}
+#lab button.spoilers {
+  color: var(--link);
+  padding-inline: 4px;
+  font-size: 14px;
+  min-height: 44px;
+}
+#lab header button.spoilers {
+  margin-left: auto;
+  margin-right: 8px;
+}
+#lab header:has(.spoilers) {
+  flex-wrap: wrap;
+}
+#lab header:has(.spoilers) button {
+  flex: none;
+}
+@media (max-width: 480px) {
+  #lab header:has(.spoilers) h3 {
+    flex-basis: 100%;
+    margin-top: 6px;
+  }
+  #lab header button.spoilers {
+    margin-left: 0;
+    margin-right: auto;
+  }
+}
+#lab header {
+  min-height: 44px;
+  margin-top: 4px;
+}
+#lab h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--detail);
+  font-weight: 550;
+}
+#lab .moveSummary h3 {
+  margin: 12px 0 4px;
+}
+#lab details {
+  margin: 0;
+  color: inherit;
+}
+#lab summary {
+  color: var(--link);
+  min-height: 44px;
+  padding-block: 12px;
+}
+#lab h3 .editBadge {
+  color: var(--warning);
+  font-weight: 550;
+  font-size: 13px;
+  margin: 2px 0 0;
+}
+#lab h3 span {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--link);
+  background: var(--link-tint);
+  border-radius: 10px;
+  padding: 1px 7px;
+  margin-left: 6px;
+}
+#lab .other {
+  margin-top: 12px;
+  border-block: 1px solid var(--border);
+}
+#lab .other[open] {
+  padding-bottom: 12px;
+}
+#lab .moveSummary ol,
+#lab .pair ol {
+  margin: 0;
+  padding-inline-start: 24px;
+}
+#lab .pair ol {
+  white-space: normal;
+  font-size: 15px;
+}
+#lab .pair li + li {
+  margin-top: 4px;
+}
+#lab .moveSummary li + li {
+  margin-top: 8px;
+}
+#lab .moveSummary li::marker,
+#lab .pair li::marker {
+  color: var(--detail);
+}
+#lab .moveSummary li bdi {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#lab .moveSummary dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--quiet);
+  padding: 10px 12px;
+}
+#lab .moveSummary dt {
+  color: var(--detail);
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 550;
+}
+#lab .moveSummary dd {
+  margin: 0;
+  font-size: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#lab.copies [role="group"] {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+#lab.copies [role="group"] p {
+  margin-top: 4px;
+  color: inherit;
+}
+#lab.copies header button {
+  min-height: 44px;
+}
+#lab header small {
+  margin: 0 auto 0 0;
+}
+#lab header button {
+  color: var(--link);
+  font-size: 14px;
+  min-height: 44px;
+}
+#lab .pair + .pair {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+}
+#lab .mirrorHeading {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 12px;
+  color: var(--foreground);
+  font-size: 16px;
+}
+#lab .pair > section {
+  min-width: 0;
+}
+#lab .pair header {
+  justify-content: flex-start;
+}
+#lab .pair header button {
+  margin-left: auto;
+  min-width: 5.5em;
+  white-space: normal;
+  padding-inline: 6px;
+  height: auto;
+}
+#lab .pair header button.copyLocal {
+  background: var(--link);
+  color: var(--background);
+  padding: 8px 14px;
+  font-weight: 550;
+  min-height: 44px;
+  border-radius: 999px;
+}
+#lab .pair header button.copyLocal:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+#lab .pair section:has(.addDraft) button.copyLocal {
+  background: none;
+  color: var(--link);
+  padding-inline: 6px;
+}
+#lab .pair > section > button {
+  justify-self: start;
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 550;
+}
+#lab .pair button.choice {
+  color: var(--link);
+}
+#lab .pair > section > button:focus-visible {
+  outline-offset: 2px;
+}
+#lab .pair > section > small.place {
+  margin: 8px 0 0;
+}
+#lab .actionHint {
+  display: block;
+  color: var(--detail);
+  font-size: 14px;
+  margin-top: 4px;
+}
+.scribble #capture.recoverChild {
+  display: none;
+}
+.navigator #capture.recoverChild > small {
+  white-space: normal;
+  overflow: visible;
+}
+#capture #labDraftNotice:empty {
+  display: none;
+}
+.navigator #capture #labDraftNotice {
+  white-space: normal;
+  overflow: visible;
+  color: var(--foreground);
+  font-size: 14px;
+}
+#capture #labDraftNotice:not(:empty) + small {
+  display: none;
+}
+#lab .place {
+  display: block;
+  color: var(--detail);
+  overflow-wrap: anywhere;
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+#lab .pair output:not(:empty) {
+  margin: 0 0 8px;
+  color: var(--link);
+  font-size: 14px;
+}
+#lab:not(.copies) .pair > section:first-child h3,
+#lab .pair [aria-current="true"] h3 {
+  color: var(--link);
+}
+#lab:not(.copies) .pair > section:first-child div,
+#lab .pair [aria-current="true"] div {
+  background: var(--link-tint);
+}
+.scribble #lab > section > section {
+  display: none;
+}
+#lab section div {
+  background: var(--quiet);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#lab .completion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--foreground);
+  font-weight: 550;
+  user-select: none;
+  pointer-events: none;
+}
+#lab .completion > span {
+  font: 20px/1 system-ui;
+}
+#lab .completion + [role="region"] {
+  display: block;
+}
+#lab section[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+#lab em {
+  color: var(--detail);
+}
+#lab output:not(:empty) {
+  display: block;
+  margin-top: 10px;
+  color: var(--detail);
+}
+#lab output[role="alert"] {
+  color: var(--warning);
+}
+#lab footer {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  gap: 8px;
+  justify-content: flex-end;
+  flex: none;
+}
+#lab footer:empty {
+  display: none;
+}
+#lab footer p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+}
+#lab footer button:first-of-type:not(:only-of-type) {
+  margin-right: auto;
+}
+#lab footer button {
+  min-height: 44px;
+  height: auto;
+  padding-block: 8px;
+  line-height: 1.25;
+}
+#lab button.primary {
+  padding-inline: 16px;
+  font-weight: 550;
+}
+#lab button.primary:enabled:hover {
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
+}
+#lab .choice {
+  border: 1px solid var(--control-border);
+}
+@media (min-width: 768px) {
+  #lab {
+    max-width: 500px;
+    top: 0;
+    margin: auto;
+  }
+  #lab:has(.pair, .moveSummary) {
+    width: min(94vw, 736px);
+    max-width: none;
+    max-height: calc(100dvh - 48px - var(--keyboard, 0px));
+  }
+  #lab .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+  }
+  #lab .pair header button {
+    flex: none;
+    max-width: 60%;
+  }
+  #lab .pair > section {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+  }
+  #lab .pair:has(> section > small, > section > button) > section {
+    grid-row: span 4;
+  }
+  #lab .pair:has(> section > button + .actionHint) > section {
+    grid-row: span 5;
+  }
+  #lab .pair > section > div {
+    grid-row: 3;
+  }
+}
+@media (max-width: 767px) {
+  #lab {
+    padding: 12px 16px 16px;
+  }
+  #lab .pair {
+    line-height: 1.32;
+  }
+  #lab .pair header {
+    margin: 2px 0;
+    min-height: 0;
+  }
+  #lab .pair > section + section {
+    margin-top: 8px;
+  }
+  #lab .pair .place {
+    margin-bottom: 4px;
+  }
+  #lab .pair > section > div {
+    padding: 8px 10px;
+  }
+  #lab .pair > section > button {
+    margin-top: 4px;
+  }
+  #lab .pair .completion {
+    font-size: 14px;
+    margin-bottom: 2px;
+  }
+  #lab .retryPlan {
+    padding: 10px 12px 4px;
+  }
+  #lab .retryPlan > h3 {
+    font-size: 15px;
+  }
+  #lab .pair header button.copyLocal {
+    min-width: 7.5em;
+    font-size: 15px;
+  }
+  #labNotice.recovery:not([hidden]) {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 10px 12px 4px;
+  }
+  #labNotice.recovery span {
+    flex-basis: 100%;
+    padding-inline: 6px;
+  }
+  #labNotice button {
+    padding-inline: 8px;
+    max-width: 65%;
+    white-space: normal;
+  }
+  #lab footer button {
+    white-space: normal;
+  }
+}
+@media (max-width: 399px) {
+  #lab footer {
+    gap: 4px;
+  }
+  #lab footer button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 359px) {
+  #lab footer button {
+    font-size: 14px;
+    padding-inline: 6px;
+  }
+}

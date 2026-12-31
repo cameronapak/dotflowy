@@ -1,0 +1,21 @@
+namespace desk
+
+// Keep setup outside the timed loop. Vary the caret and consume the result.
+fn measure_style(mut b: std.perf.Bencher, n: u64) -> u64 {
+    let sample = std.utf16.utf8_to_utf16("Pack **星空** ==🟢tonight== 🌙 #trips `map` ")
+    let text = Vec.filled<u16>(n,0)
+    for i in 0..n { text[i] = sample[i%sample.len()] }
+    let flags = Vec.filled<u16>(n,0)
+    let spans = Vec.filled<u32>(n*2,0)
+    let sum = 0u64
+    let pos = 0u64
+    while b.step() {
+        let count = node.layout(text[..],pos.to_u32(),pos.to_u32(),mut flags[..],mut spans[..])
+        sum = sum.wrapping_add(flags[pos].to_u64()+count.to_u64())
+        pos = (pos+1)%n
+    }
+    sum
+}
+
+pub fn bench_style_note(mut b: std.perf.Bencher) -> u64 { measure_style(mut b,96) }
+pub fn bench_style_limit(mut b: std.perf.Bencher) -> u64 { measure_style(mut b,16384) }

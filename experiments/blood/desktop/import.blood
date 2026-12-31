@@ -1,0 +1,630 @@
+namespace desk
+
+// Requires Blood's pure `xml` package. No host XML, URL loading or DTDs.
+// The scanner validates individual tokens, not references or document shape.
+priv const OPML_BYTES: u64 = 20971520
+priv const OPML_ROWS: u64 = 50000
+@derive(Copy)
+priv struct ImportFault { code: u32, at: u64 }
+
+@derive(Copy)
+priv struct ImportChanges {
+    splits: u32 = 0
+    blanks: u32 = 0
+    formatting: u32 = 0
+    metadata: u32 = 0
+    detached: u32 = 0
+}
+
+// xml.decode_into deliberately passes bad references through. Each *single*
+// reference has to shrink: reject unknown names, invalid scalars and stray &.
+// Normalize literal XML attribute whitespace before decoding, never &#10;.
+priv fn opml_value(raw: [u8], offset: u64) -> str fails { ImportFault } {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i = 0u64
+    while i < raw.len() {
+        let start = i
+        let c = raw[i]
+        i += 1
+        if c == '&' {
+            while i < raw.len() && raw[i] != ';' && raw[i] != '&' { i += 1 }
+            if i == raw.len() || raw[i] != ';' { fail ImportFault { code:2, at:offset+start } }
+            i += 1
+            let before = out.len()
+            xml.decode_into(raw[start..i],mut out)
+            if out.len()-before >= i-start { fail ImportFault { code:2, at:offset+start } }
+        } else if c == 9 || c == 10 || c == 13 {
+            if c == 13 && i < raw.len() && raw[i] == 10 { i += 1 }
+            out.push_byte(32)
+        } else { out.push_byte(c) }
+    }
+    std.bytes.Bytes.into_str(move out) catch { std.Malformed { at } => fail ImportFault { code:2, at:offset+at } }
+}
+
+// Only replace a time label if the exporter can reconstruct it verbatim.
+// This also protects custom labels, unknown attributes and invalid dates.
+priv fn opml_date(open: xml.Token, end: u64, raw: [u8]) -> Option<str> {
+    let key = ""
+    for (name,sep) in [("startYear",""),("startMonth","-"),("startDay","-"),("startHour"," "),("startMinute",":")] {
+        let value = "0"
+        if open.attr_qualified(raw,name) is .Some(a) { value = a.value(raw) }
+        else if name == "startHour" { break }
+        else if name != "startMinute" { return .None }
+        key.push(sep)
+        if value.len() == 1 { key.push("0") }
+        key.push(value)
+    }
+    let t = std.utf16.utf8_to_utf16(key)
+    if node.reference(t[..]) != node.DATE || !std.bytes.eq(raw[open.start..end],opml_time(t[..])) { return .None }
+    .Some("[[$key]]")
+}
+
+priv fn opml_url_chars(value: str) -> bool {
+    for c: u32 in value.chars() {
+        if std.text.is_term_hazard(c) || (c <= 65535 && node.space(c.to_u16())) || c == '<' || c == '>' || c == '\\' || c == '"' { return false }
+    }
+    true
+}
+
+priv fn opml_web_url(value: str, feed: bool = false) -> bool {
+    let url = std.url.parse_view(value) catch { std.Malformed { .. } => return false }
+    // A bare address row must not smuggle in another Markdown destination.
+    if url.host.is_empty() || !url.userinfo.is_empty() || !opml_url_chars(value) || value.contains("](") { return false }
+    if std.text.eq_ignore_ascii_case(url.scheme,"https") || std.text.eq_ignore_ascii_case(url.scheme,"http") { return true }
+    // Only xmlUrl may preserve feed://, as inert text. Don't unwrap it into
+    // an HTTP address, or let embedded Markdown or bare links become active.
+    if !feed || !std.text.eq_ignore_ascii_case(url.scheme,"feed") { return false }
+    let lower = std.text.ascii_lower_str(value)
+    !lower.contains("http://") && !lower.contains("https://") && !value.contains("[")
+}
+
+// Validate the same schemes as the exporter, but don't resolve the stored
+// spelling or loosen the stricter authority checks on absolute web URLs.
+priv fn opml_link_url(value: str) -> Option<str> {
+    let href = value.trim().replace(" ","%20").replace("(","%28").replace(")","%29")
+    if href.is_empty() || !opml_url_chars(href) { return .None }
+    let url = std.url.resolve("https://dotflowy.invalid/",href) catch { std.Malformed { .. } => return .None }
+    if !url.userinfo.is_empty() { return .None }
+    if url.scheme == "mailto" {
+        if !url.host.is_empty() || href[7..].starts_with("//") { return .None }
+    } else {
+        if url.scheme != "http" && url.scheme != "https" { return .None }
+        if href.starts_with("//") {
+            if !opml_web_url("https:$href") { return .None }
+        } else {
+            for c: u32 in href.chars() {
+                if c == '/' || c == '?' || c == '#' { break }
+                if c == ':' {
+                    if !opml_web_url(href) { return .None }
+                    break
+                }
+            }
+        }
+    }
+    .Some(move href)
+}
+
+priv fn opml_emphasis(name: str) -> str {
+    match name {
+        "b" => "**", "i" => "*", "s" => "~~", "u" => "~", "code" => "`"
+        _ => ""
+    }
+}
+
+priv struct InlineFrame { name: str, close: str, start: u64, body: u64, first_range: u64, at: u64 }
+
+// The inner Workflowy HTML layer is tolerant, unlike the outer document.
+// Flatten paired wrappers, and repair cross-bullet emphasis locally. Never
+// infer a missing end tag for an unknown name: Vec<T> may be someone's text.
+priv fn opml_inline(raw: [u8]) -> Option<(str,bool)> fails { xml.Error } {
+    let scan = xml.Scanner.with_options(xml.Options { max_attributes:8 })
+    scan.push(raw)
+    scan.finish()
+    let stack: Vec<InlineFrame> = []
+    let ranges: Vec<u32> = []
+    let changed = false
+    let out: Vec<u16> = []
+    loop {
+        let step = scan.next()?
+        if step is .Eof && stack.is_empty() { break }
+        if step is .Eof || (step is .Token(tag) && tag.kind is .EndTag) {
+            let name = ""
+            if step is .Token(end) { name = std.text.ascii_lower_str(std.text.from_utf8_lossy(end.qualified(raw))) }
+            let depth = stack.len()
+            while depth > 0 && stack[depth-1].name != name { depth -= 1 }
+            if depth == 0 && !(step is .Eof) {
+                if opml_emphasis(name).is_empty() && name != "br" { return .None }
+                changed = true
+                continue
+            }
+            // Pop intervening emphasis on a crossed close, like the web scanner.
+            while !stack.is_empty() && stack.len() >= depth {
+                let open = stack.pop() catch { std.NotFound => return .None }
+                if open.name != name {
+                    if opml_emphasis(open.name).is_empty() ||
+                       (step is .Eof && open.at > 0 && std.text.is_ascii_alnum(raw[open.at-1])) { return .None }
+                    changed = true
+                }
+                if open.close.is_empty() { continue }
+                let multiline = false
+                for c in out[open.body..] { if c == 10 { multiline = true; break } }
+                if open.name == "a" && multiline { return .None }
+                if open.name != "a" && (open.body == out.len() || multiline) {
+                    // Drop only this opener; keep all text and any representable
+                    // nested styles, shifting their UTF-16 offsets with the text.
+                    let width = open.body-open.start
+                    for j in open.body..out.len() { out[j-width] = out[j] }
+                    out.truncate(out.len()-width)
+                    for j in open.first_range..ranges.len() { ranges[j] -= width.to_u32() }
+                    changed = true
+                    continue
+                }
+                let body = open.body.to_u32()
+                let end = out.len().to_u32()
+                // Coextensive bold + italic (or strike + underline) share a
+                // triple fence. The editor always places the single run outside.
+                if (open.name == "b" || open.name == "s") && ranges.len() > open.first_range {
+                    let k = ranges.len()-4
+                    if ranges[k] == body && ranges[k+1] == body+1 && ranges[k+3] == end && out[open.body] == out[open.start] {
+                        body -= 1; end += 1
+                        ranges[k] = body; ranges[k+3] = end
+                    }
+                }
+                ranges.push(open.start.to_u32()); ranges.push(body); ranges.push(end)
+                out.append_move(std.utf16.utf8_to_utf16(open.close))
+                ranges.push(out.len().to_u32())
+            }
+            continue
+        }
+        let .Token(t) = step else { return .None }
+        if t.kind is .Text {
+            out.append_move(std.utf16.utf8_to_utf16(xml.decode(t.content(raw))))
+            continue
+        }
+        if !(t.kind is .StartTag || t.kind is .EmptyTag) || !std.text.is_ascii_alpha(raw[t.name_start]) { return .None }
+        for c in t.qualified(raw) { if !std.text.is_ascii_alnum(c) && c != '-' { return .None } }
+        let name = std.text.ascii_lower_str(std.text.from_utf8_lossy(t.qualified(raw)))
+        // Web OPML strips br; only actual newlines produce continuation rows.
+        if name == "br" || (t.kind is .EmptyTag && !opml_emphasis(name).is_empty()) { changed = true; continue }
+        if t.kind is .EmptyTag || stack.len() >= 16 { return .None }
+        if name == "time" || name == "mention" {
+            let .Token(label) = scan.next()? else { return .None }
+            let .Token(end) = scan.next()? else { return .None }
+            if !(label.kind is .Text && end.kind is .EndTag) || !std.bytes.eq(t.qualified(raw),end.qualified(raw)) { return .None }
+            let display = xml.decode(label.content(raw))
+            if name == "time" {
+                if opml_date(t,end.end,raw) is .Some(date) { display = move date }
+                else { changed = true }
+            } else {
+                changed = true
+                if display.trim().is_empty() {
+                    let .Some(a) = t.attr_qualified(raw,"id") else { return .None }
+                    let id = a.value(raw)
+                    if id.is_empty() { return .None }
+                    for c in a.raw_value(raw) { if !std.text.is_ascii_digit(c) { return .None } }
+                    display = "@mention($id)"
+                }
+            }
+            out.append_move(std.utf16.utf8_to_utf16(display))
+            continue
+        }
+        let marker = ""
+        let close = ""
+        if name == "mark" {
+            let class_name = ""
+            if t.attr_qualified(raw,"class") is .Some(a) { class_name = a.value(raw) }
+            if t.attr_count > 1 { changed = true }
+            marker = match class_name {
+                "colored c-red" | "colored bc-red" => "==🔴"
+                "colored c-orange" | "colored bc-orange" => "==🟠"
+                "colored c-yellow" | "colored bc-yellow" => "==🟡"
+                "colored c-green" | "colored bc-green" => "==🟢"
+                "colored c-blue" | "colored bc-blue" | "colored c-sky" | "colored bc-sky" => "=="
+                "colored c-purple" | "colored bc-purple" => "==🟣"
+                _ => { changed = true; "==" }
+            }
+            close = "=="
+        } else if name == "a" {
+            let href = ""
+            if t.attr_qualified(raw,"href") is .Some(a) { href = a.value(raw) }
+            if t.attr_count > 1 { changed = true }
+            if opml_link_url(href) is .Some(url) {
+                marker = "["
+                close = "]($url)"
+            } else { changed = true }
+        } else {
+            marker = opml_emphasis(name)
+            if marker.is_empty() || t.attr_count != 0 { changed = true }
+            for i in 0..stack.len() {
+                if stack[i].name == name { marker = ""; break }
+            }
+            close = marker.clone()
+        }
+        let start = out.len()
+        out.append_move(std.utf16.utf8_to_utf16(marker))
+        stack.push(InlineFrame { name:move name, close:move close, start, body:out.len(), first_range:ranges.len(), at:t.start })
+    }
+    // A balanced tag can still turn into broken Markdown, e.g. a link label
+    // with a stray `](`. Verify the editor sees exactly the planned spans.
+    if out.len() > 16384 || spans(out[..]) != ranges { return .None }
+    .Some((std.utf16.utf16_to_utf8_lossy(out[..]),changed))
+}
+
+priv fn opml_row(mut rows: Vec<outline.Row>, depth: u64, move text: str, done: bool, at: u64) fails { ImportFault } {
+    if rows.len() > OPML_ROWS || text.len() > 49152 ||
+       (text.len() > 16384 && std.utf16.utf8_to_utf16(text).len() > 16384) {
+        fail ImportFault { code:5, at }
+    }
+    let id = rows[0].id+rows.len()
+    rows.push(outline.Row { id, depth, text:move text, done })
+}
+
+priv fn opml_lines(mut rows: Vec<outline.Row>, mut changes: ImportChanges, value: str, depth: u64, note: bool, task: bool, done: bool, at: u64, needs_fallback: bool = false) fails { ImportFault } {
+    let source = ""
+    let html = value.replace("&nbsp;"," ")
+    if html.contains("<") {
+        let converted = try opml_inline(html)
+        if converted is .Ok(.Some((text,changed))) {
+            source = text.clone()
+            if changed { changes.formatting += 1 }
+        } else { source = value.clone(); changes.formatting += 1 }
+    } else { source = xml.decode(html) }
+    if needs_fallback && source.trim().is_empty() { fail ImportFault { code:3, at } }
+    if note || source.contains("\n") { changes.splits += 1 }
+    let start = 0u64
+    loop {
+        let end = std.text.find_byte_in(source,start,source.len(),10)
+        let child = note || start != 0
+        let line = source[start..end].clone()
+        if child && line.trim().is_empty() { changes.blanks += 1 }
+        else {
+            if !child && task { line = if done { "[x] $line" } else { "[ ] $line" } }
+            let level = if child { depth+1 } else { depth }
+            opml_row(mut rows,level,move line,!child && done,at)?
+        }
+        if end == source.len() { break }
+        start = end+1
+    }
+}
+
+// Compare complete addresses, not substrings: a feed and its homepage can
+// share a prefix. Only look in this outline's own text, notes and URL rows.
+priv fn opml_has_url(rows: [outline.Row], url: str) -> bool {
+    for row in rows {
+        let start = 0u64
+        while std.text.find_sub_in(row.text,start,row.text.len(),url) is .Some(i) {
+            let end = i+url.len()
+            if (i == 0 || std.text.is_ascii_space(row.text.byte(i-1)) || row.text.byte(i-1) == '(') &&
+               (end == row.text.len() || std.text.is_ascii_space(row.text.byte(end)) || row.text.byte(end) == ')') { return true }
+            start = end
+        }
+    }
+    false
+}
+
+// The scanner validates XML characters and declaration placement, but a PI
+// payload is otherwise opaque. Require XMLDecl order, quotes and separators;
+// in particular never decode entity references in pseudo-attributes.
+priv fn opml_declaration(raw: [u8]) -> bool {
+    let i = 0u64
+    let stage = 0u64
+    while i < raw.len() {
+        if !std.text.is_ascii_space(raw[i]) { return false }
+        while i < raw.len() && std.text.is_ascii_space(raw[i]) { i += 1 }
+        if i == raw.len() { break }
+        let start = i
+        while i < raw.len() && std.text.is_ascii_alpha(raw[i]) { i += 1 }
+        let key = raw[start..i]
+        while i < raw.len() && std.text.is_ascii_space(raw[i]) { i += 1 }
+        if i == raw.len() || raw[i] != '=' { return false }
+        i += 1
+        while i < raw.len() && std.text.is_ascii_space(raw[i]) { i += 1 }
+        if i == raw.len() || (raw[i] != '"' && raw[i] != 39) { return false }
+        let quote = raw[i]
+        i += 1
+        let first = i
+        while i < raw.len() && raw[i] != quote { i += 1 }
+        if i == raw.len() { return false }
+        let value = raw[first..i]
+        i += 1
+        if stage == 0 && std.bytes.eq(key,"version") && std.bytes.eq(value,"1.0") { stage = 1 }
+        else if stage == 1 && std.bytes.eq(key,"encoding") && std.text.eq_ignore_ascii_case(std.text.from_utf8_lossy(value),"UTF-8") { stage = 2 }
+        else if (stage == 1 || stage == 2) && std.bytes.eq(key,"standalone") && (std.bytes.eq(value,"yes") || std.bytes.eq(value,"no")) { stage = 3 }
+        else { return false }
+    }
+    stage != 0
+}
+
+// A prefix declaration alone cannot rename an unprefixed OPML field. Reject
+// default namespaces, reserved bindings and actual prefixed attributes rather
+// than matching structure by local name (e.g. treating x:text as text).
+priv fn opml_metadata_name(a: xml.Attribute, bytes: [u8], value: str) -> bool {
+    if a.local_start == a.name_start { return !std.bytes.eq(a.qualified(bytes),"xmlns") }
+    if !std.bytes.eq(a.prefix(bytes),"xmlns") || value.is_empty() { return false }
+    let prefix = a.local(bytes)
+    if prefix.is_empty() || !(std.text.is_ascii_alpha(prefix[0]) || prefix[0] == '_') || std.bytes.eq(prefix,"xmlns") { return false }
+    if value == "http://www.w3.org/2000/xmlns/" || !opml_url_chars(value) { return false }
+    std.bytes.eq(prefix,"xml") == (value == "http://www.w3.org/XML/1998/namespace")
+}
+
+priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outline.Row>, mut changes: ImportChanges) fails { ImportFault } {
+    let text = ""
+    let urls: Vec<str> = []
+    let needs_fallback = false
+    let note: Option<str> = .None
+    let task = false
+    let done = false
+    let kind = false
+    let attrs = t.attrs(bytes)
+    let seen = 0u64
+    while attrs.next(bytes) is .Some(a) {
+        seen += 1
+        let value = opml_value(a.raw_value(bytes),a.value_start)?
+        let name = a.qualified(bytes)
+        if std.bytes.eq(name,"text") { text = move value }
+        else if std.bytes.eq(name,"_note") { note = .Some(move value) }
+        else if std.bytes.eq(name,"_task") || std.bytes.eq(name,"_complete") {
+            if value != "true" && value != "false" { fail ImportFault { code:3, at:a.value_start } }
+            if std.bytes.eq(name,"_task") { task = value == "true" } else { done = value == "true" }
+        } else if std.bytes.eq(name,"_kind") && (value == "paragraph" || value == "numbered" || value == "embed") {
+            kind = true
+            changes.metadata += 1
+        } else if std.bytes.eq(name,"_mirror") {
+            // A local book has no mirror identity. Import the serialized copy
+            // including all children, never dereference even a matching ID.
+            if value.trim().is_empty() { fail ImportFault { code:3, at:a.value_start } }
+            needs_fallback = true
+            changes.detached += 1
+        } else if std.bytes.eq(name,"url") || std.bytes.eq(name,"xmlUrl") || std.bytes.eq(name,"htmlUrl") {
+            if value.trim().is_empty() { changes.metadata += 1; continue }
+            if !opml_web_url(value,std.bytes.eq(name,"xmlUrl")) { fail ImportFault { code:3, at:a.value_start } }
+            needs_fallback = true
+            urls.push(move value)
+        } else {
+            if !opml_metadata_name(a,bytes,value) { fail ImportFault { code:3, at:a.name_start } }
+            if std.bytes.eq(name,"type") { needs_fallback = true }
+            changes.metadata += 1
+        }
+    }
+    if seen != t.attr_count { fail ImportFault { code:2, at:t.start } }
+    if kind && task { changes.metadata += 1 } // conflicting task flag is omitted
+    let first = rows.len()
+    opml_lines(mut rows,mut changes,text,depth,false,task && !kind,done,t.start,needs_fallback)?
+    if note is .Some(value) { opml_lines(mut rows,mut changes,value,depth,true,false,false,t.start)? }
+    // These XML attribute values aren't Workflowy HTML: a second decode could
+    // change a query parameter. Store them verbatim without opening anything.
+    for url in urls {
+        if opml_has_url(rows[first..],url) { continue }
+        opml_row(mut rows,depth+1,url.clone(),false,t.start)?
+        changes.splits += 1
+    }
+}
+
+priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>) -> ImportChanges fails { xml.Error, ImportFault } {
+    let scan = xml.Scanner.with_options(xml.Options { max_token_bytes:1048576, max_attributes:32 })
+    scan.push(bytes)
+    scan.finish()
+    let stack: Vec<xml.Token> = []
+    let root = false
+    let head = false
+    let body = false
+    let changes = ImportChanges {}
+    loop {
+        let step = scan.next()?
+        if step is .Eof { break }
+        let .Token(t) = step else { fail ImportFault { code:2, at:scan.offset() } }
+        let at = t.start
+        let level = stack.len()
+        let name = t.qualified(bytes)
+        if t.kind is .Comment { changes.metadata += 1; continue }
+        if t.kind is .Pi && std.bytes.eq(name,"xml") {
+            if opml_declaration(t.content(bytes)) { continue }
+            fail ImportFault { code:3, at }
+        }
+        if t.kind is .Text {
+            if level == 3 && !body { let _ = opml_value(t.content(bytes),at)?; continue }
+            let start = if at == 0 && bytes.len() >= 3 && bytes[..3] == [239u8,187,191][..] { 3u64 } else { at }
+            for i in start..t.end {
+                let c = bytes[i]
+                if c != 9 && c != 10 && c != 13 && c != 32 { fail ImportFault { code:3, at:i } }
+            }
+            continue
+        }
+        if t.kind is .EndTag {
+            let open = stack.pop() catch { std.NotFound => fail ImportFault { code:2, at } }
+            if !std.bytes.eq(open.qualified(bytes),name) { fail ImportFault { code:2, at } }
+            continue
+        }
+        if !(t.kind is .StartTag || t.kind is .EmptyTag) { fail ImportFault { code:3, at } }
+        // Non-outline elements can carry vendor metadata, not misplaced content.
+        if (level < 2 || !body) && t.attr_count != 0 {
+            let attrs = t.attrs(bytes)
+            let seen = 0u64
+            while attrs.next(bytes) is .Some(a) {
+                seen += 1
+                let value = opml_value(a.raw_value(bytes),a.value_start)?
+                let key = a.qualified(bytes)
+                if !opml_metadata_name(a,bytes,value) { fail ImportFault { code:3, at:a.name_start } }
+                if level == 0 && std.bytes.eq(key,"version") {
+                    if value != "2.0" && value != "1.0" && value != "1.1" { fail ImportFault { code:3, at } }
+                    continue
+                }
+                match std.text.from_utf8_lossy(key) {
+                    "text" | "_note" | "_mirror" | "_task" | "_complete" | "url" | "htmlUrl" | "xmlUrl" => fail ImportFault { code:3, at:a.name_start }
+                    _ => { changes.metadata += 1 }
+                }
+            }
+            if seen != t.attr_count { fail ImportFault { code:2, at } }
+        }
+        if level == 0 && !root && std.bytes.eq(name,"opml") {
+            root = true
+        } else if level == 1 && !head && !body && std.bytes.eq(name,"head") { head = true }
+        else if level == 1 && !body && std.bytes.eq(name,"body") { body = true }
+        else if level == 2 && !body {
+            // Only flat head fields. Their text still goes through reference
+            // validation, and nested elements never get swallowed as metadata.
+            if t.local_start != t.name_start { fail ImportFault { code:3, at } }
+            match std.text.from_utf8_lossy(name) {
+                "title" => ()
+                "opml" | "head" | "body" | "outline" => fail ImportFault { code:3, at }
+                _ => { changes.metadata += 1 }
+            }
+        } else if level >= 2 && body && std.bytes.eq(name,"outline") {
+            if level > 257 { fail ImportFault { code:5, at } }
+            opml_outline(t,bytes,rows[0].depth+level-1,mut rows,mut changes)?
+        } else { fail ImportFault { code:3, at } }
+        if t.kind is .StartTag { stack.push(t) }
+    }
+    if stack.len() != 0 { fail ImportFault { code:2, at:bytes.len() } }
+    if !body { fail ImportFault { code:3, at:bytes.len() } }
+    if rows.len() == 1 { fail ImportFault { code:4, at:bytes.len() } }
+    changes
+}
+
+@export("blood_ios_import")
+pub fn import_opml(h: u64, parent: u32, bytes: [u8], commit: bool, mut report: [u32]) -> u32 {
+    apply_opml(h,parent,bytes,"Imported from OPML",commit,mut report)
+}
+
+@export("blood_ios_import_named")
+pub fn import_opml_named(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: bool, mut report: [u32]) -> u32 {
+    apply_opml(h,parent,bytes,title_bytes,commit,mut report)
+}
+
+// [post-split rows excluding container, changes, error, zero-based byte offset]
+// optionally followed by [splits incl. URLs, blanks, fields with formatting
+// simplified/repaired or kept as source, omitted metadata, detached mirrors].
+// Errors: 1 bad handle/parent, 2 malformed XML, 3 unsupported dialect, 4 empty,
+// 5 import limits, 6 notebook storage or ID limits, 7 invalid container label.
+priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: bool, mut report: [u32]) -> u32 {
+    if report.len() != 4 && report.len() != 9 { return 0 }
+    for j in 0..report.len() { report[j] = 0 }
+    report[2] = 7
+    if title_bytes.is_empty() || title_bytes.len() > 600 { return 0 }
+    let title = std.text.from_utf8_slice(title_bytes) catch { std.Malformed { .. } => return 0 }
+    let units = std.utf16.utf8_to_utf16(title)
+    if units.len() > 200 || title.trim().is_empty() { return 0 }
+    for c in units { if c < 32 || c == 127 || c == 0x2028 || c == 0x2029 || c >= 0xfffe { return 0 } }
+    if bytes.len() > OPML_BYTES { report[2] = 5; report[3] = OPML_BYTES.to_u32(); return 0 }
+    report[2] = 1
+    let .Some(notebook) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move notebook)
+    if notebook.wire.size != 0 { return 0 }
+    let i = find_row(notebook.tree,parent)
+    if parent != 0 && i == notebook.tree.rows.len() { return 0 }
+    let at = if parent == 0 { i } else { notebook.tree.end(i) }
+    let depth = if parent == 0 { 0u64 } else { notebook.tree.rows[i].depth+1 }
+    let id = notebook.tree.next
+    let patch = capture(notebook.tree,at,at,0)
+    patch.saved.push(outline.Row { id, depth, folded:true, text:move title })
+    let changes = opml_scan(bytes,mut patch.saved) catch {
+        ImportFault { code, at:offset } => { report[2] = code; report[3] = offset.to_u32(); return 0 }
+        xml.Error.TooLarge { at:offset, .. } | xml.Error.TooManyAttributes { at:offset, .. } => {
+            report[2] = 5; report[3] = offset.to_u32(); return 0
+        }
+        xml.Error.Malformed { at:offset, .. } | xml.Error.Truncated(offset) | xml.Error.WrongState(offset) => {
+            report[2] = 2; report[3] = offset.to_u32(); return 0
+        }
+    }
+    let n = patch.saved.len()
+    let (size,_) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,notebook.wire.sunday)
+    let (added,_) = snapshot_layout(patch.saved)
+    if id+n > 4294967296 || notebook.tree.rows.len()+n > DFO_ROWS || size+added-20 > DFO_BYTES {
+        report[2] = 6; return 0
+    }
+    report[0] = (n-1).to_u32(); report[2] = 0
+    let counts = [changes.splits,changes.blanks,changes.formatting,changes.metadata,changes.detached]
+    for j in 0..counts.len() {
+        report[1] += counts[j]
+        if report.len() == 9 { report[4+j] = counts[j] }
+    }
+    if !commit { return report[0] }
+    let prior = if parent == 0 { notebook.tree.rows[0].id.to_u32() } else { parent }
+    exchange(mut notebook.tree.rows,mut patch)
+    notebook.tree.next += n
+    remember(mut notebook,[move patch],Focus { id:prior,a:0,b:0 },Focus { id:id.to_u32(),a:0,b:0 },0,0)
+    id.to_u32()
+}
+
+test "OPML repairs inline fields before splitting, retaining nested formatting and literal angles" {
+    let doc = "<opml><body>"
+    for s in ["&lt;b&gt;&lt;/b&gt;", "a&lt;br&gt;b&lt;br/&gt;c", "&lt;b&gt;one &lt;i&gt;two&lt;/b&gt; three&lt;/i&gt;",
+        "&lt;b&gt;🌙&#10;&lt;i&gt;two&lt;/i&gt;&lt;/b&gt;", "Vec&lt;T&gt;", "Vec&lt;B&gt;value",
+        "&lt;b&gt;&lt;i&gt;xy&lt;/b&gt;z&lt;/i&gt;", "&lt;b&gt;x&lt;i&gt;y&lt;/b&gt;z&lt;/i&gt;"] {
+        doc.push("<outline text='$s'/>")
+    }
+    doc.push("</body></opml>")
+    let h = book([])
+    let r = [0u32;9]
+    assert import_opml(h,0,doc,true,mut r[..]) != 0 && r[..] == [9u32,9,0,0,1,0,8,0,0][..]
+    let b = std.hot.box_take<Notebook>(h)
+    let i = 6u64
+    for s in ["","abc","**one *two*** three","🌙","*two*","Vec<T>","Vec<B>value","***xy***z","**x*y***z"] {
+        assert b.tree.rows[i].text == s
+        i += 1
+    }
+    assert b.tree.rows[10].depth == 2
+    std.hot.box_put(h,move b)
+    assert drop_book(h)
+}
+
+test "OPML safe destinations survive export and reimport without resolving relatives or double encoding" {
+    let h = book([])
+    let doc = "<opml><body><outline text='&lt;a href=&quot;https://example.org/a(b) c&quot;&gt;A (B)&lt;/a&gt; &lt;a href=&quot;mailto:user@example.org&quot;&gt;Write&lt;/a&gt; &lt;a href=&quot;../a(b)?q=1&amp;amp;x=2&quot;&gt;Read&lt;/a&gt; &lt;a href=&quot;#here&quot;&gt;Jump&lt;/a&gt;'/></body></opml>"
+    let r = [0u32;9]
+    let root = import_opml(h,0,doc,true,mut r[..])
+    assert root != 0 && r[0] == 1 && r[1] == 0
+    let out = [0u8;2048]
+    let n = opml(h,root,mut out[..])
+    assert n > 0 && n <= 2048
+    assert import_opml(h,0,out[..n.to_u64()],true,mut r[..]) != 0 && r[0] == 2 && r[1] == 0
+    let b = std.hot.box_take<Notebook>(h)
+    let expected = "[A (B)](https://example.org/a%28b%29%20c) [Write](mailto:user@example.org) [Read](../a%28b%29?q=1&x=2) [Jump](#here)"
+    assert b.tree.rows[6].text == expected && b.tree.rows[9].text == expected
+    std.hot.box_put(h,move b)
+    assert drop_book(h)
+}
+
+test "OPML unsafe or unsupported anchors keep labels only and count each affected field" {
+    let h = book([])
+    let r = [0u32;9]
+    let doc = "<opml><body>"
+    for url in ["JaVaScRiPt:alert(1)","java&amp;#9;script:bad", "data:text/html,bad", "file:///private", "feed://news.example/rss", "https://me:pw@host/", "//me:pw@host/", "https://host/&#10;x"] {
+        doc.push("<outline text='&lt;a href=&quot;$url&quot;&gt;label&lt;/a&gt;'/>")
+    }
+    doc.push("</body></opml>")
+    assert import_opml(h,0,doc,true,mut r[..]) != 0 && r[..] == [8u32,8,0,0,0,0,8,0,0][..]
+    let b = std.hot.box_take<Notebook>(h)
+    for row in b.tree.rows[6..] { assert row.text == "label" }
+    std.hot.box_put(h,move b)
+    assert drop_book(h)
+}
+
+test "OPML accepts UTF-8 declarations, flat vendor fields and inert feed metadata" {
+    let h = book([])
+    let r = [0u32;9]
+    let doc = "<opml xmlns:dc='urn:dc'><head><generator>A &amp; B</generator></head><body><outline text='News' xmlUrl='feed://news.example/rss' htmlUrl=''/></body></opml>"
+    for decl in ["<?xml version='1.0' encoding='utf-8'?>", "<?xml\tversion = '1.0'\nencoding = \"UtF-8\" standalone = 'yes' ?>", "<?xml version='1.0' standalone='no'?>"] {
+        assert import_opml(h,0,"$decl$doc",false,mut r[..]) == 2 && r[..] == [2u32,4,0,0,1,0,0,3,0][..]
+    }
+    assert import_opml(h,0,doc,true,mut r[..]) != 0
+    let b = std.hot.box_take<Notebook>(h)
+    assert b.tree.rows[6].text == "News" && b.tree.rows[7].text == "feed://news.example/rss" && b.tree.rows[7].depth == 2
+    std.hot.box_put(h,move b)
+    assert drop_book(h)
+}
+
+test "OPML metadata tolerance cannot swallow content, invalid declarations or unsafe addresses" {
+    let h = book([])
+    let r = [0u32;9]
+    for bad in ["version='1.0'encoding='UTF-8'", "version='1.0' encoding='UTF-16'", "version='1.1'", "version='1.0' version='1.0'", "version='1.0' standalone='true'", "standalone='yes'", "version='1.0' standalone='yes' encoding='UTF-8'", "version=\"1.0'", "version='1.0' extra='x'"] {
+        assert import_opml(h,0,"<?xml $bad?><opml><body><outline/></body></opml>",true,mut r[..]) == 0 && r[2] != 0
+    }
+    for bad in ["<head><outline/></head>", "<head><generator>&bad;</generator></head>", "<head><generator><outline/></generator></head>", "<head><body/></head>"] {
+        assert import_opml(h,0,"<opml>$bad<body><outline/></body></opml>",true,mut r[..]) == 0 && r[2] != 0
+    }
+    for bad in ["xmlns='urn:other'", "xmlns:q='&bad;'", "xmlns:xmlns='urn:other'", "xmlns:x='urn:other' x:text='lost'", "xmlUrl='feed://me:pw@host/'", "xmlUrl='feed://host/[x](javascript:bad)'", "url='javascript:alert(1)'", "htmlUrl='file:///private'", "url='https://host/[x](javascript:bad)'"] {
+        assert import_opml(h,0,"<opml><body><outline/><outline text='News' $bad/></body></opml>",true,mut r[..]) == 0 && r[2] != 0
+    }
+    assert history(h) == 0 && drop_book(h)
+}

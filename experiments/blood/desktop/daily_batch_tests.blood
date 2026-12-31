@@ -1,0 +1,161 @@
+namespace desk
+
+priv fn batch_ids() -> str {
+    "${today_ids()}abcdef01-2345-4567-89ab-cdef12345681abcdef01-2345-4567-89ab-cdef12345682abcdef01-2345-4567-89ab-cdef12345683"
+}
+
+test "Today batch sends physical roots in outline order, preserves folds and refuses a trailing run without losing Redo" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let keys = [m,c,a]
+    let ids = batch_ids()[..288]
+    let out = [99u32;2]
+    let p = [0u32;4]
+    let rows = [0u32;40]
+    let buf = [0u8;4096]
+    assert edit(h,a,2,[],mut p[..]) == a
+    assert selected_roots(h,keys[..],mut out[..1]) == 2 && out[0] == 99
+    assert selected_roots(h,keys[..],mut out[..]) == 2 && out[..] == [a,m][..]
+    assert today_batch_actions(h,keys[..],20240229) == (3u32 << 27)
+    assert today_batch(h,keys[..],20240229,0,[68],ids,44) == a
+    let today = day(h,20240229,0)
+    assert today != 0 && row_index(h,mut rows[..]) == 10 && rows[0] == b
+    assert rows[24..] == [today,4,0,10,a,5,1,9,c,6,0,9,m,5,0,10][..]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && n <= buf.len()
+    let copy = restore(buf[..n])
+    assert copy != 0 && row_index(copy,mut rows[..]) == 10 && rows[28] == a && rows[36] == m && mirror_source(copy,m) == a
+    assert drop_book(copy)
+    assert mutate(h,b,0,[88]) == b && edit(h,0,9,[],mut p[..]) == b
+    assert today_batch_actions(h,keys[..],20240229) == (1u32 << 28)
+    assert at_today_end(h,keys[..],20240229) && at_today_end(h,[m],20240229)
+    assert !at_today_end(h,[a],20240229) && !at_today_end(h,keys[..],20240301)
+    assert today_batch(h,keys[..],20240229,0,[68],ids,44) == 0 && edit(h,0,10,[],mut p[..]) == b
+    assert edit(h,0,9,[],mut p[..]) == b && edit(h,0,9,[],mut p[..]) == a
+    assert day(h,20240229,0) == today && row_index(h,mut rows[..]) == 10
+    assert rows[..16] == [a,0,1,2,c,1,0,2,b,0,0,3,m,0,0,4][..] && rows[36] == today
+    assert edit(h,0,9,[],mut p[..]) == a && history(h) == 2
+    assert edit(h,0,10,[],mut p[..]) == a && day(h,20240229,0) == today && redoes_move(h)
+    assert edit(h,0,10,[],mut p[..]) == a && row_index(h,mut rows[..]) == 10 && rows[28] == a && rows[36] == m
+    assert drop_book(h)
+}
+
+test "Today batch mirrors each physical root once using canonical sources, one Undo and one Redo" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let ids = batch_ids()
+    let rows = [0u32;52]
+    let p = [0u32;4]
+    let first = today_batch(h,[m,c,b,a],20240229,1,[68],ids,44)
+    let today = day(h,20240229,0)
+    let second = physical_key(h,ids[216..252]); let third = physical_key(h,ids[252..288])
+    assert first != 0 && first == physical_key(h,ids[180..216]) && physical_key(h,ids[288..]) == 0
+    assert row_index(h,mut rows[..]) == 13 && rows[36..] == [today,4,0,13,first,5,0,11,second,5,0,12,third,5,0,13][..]
+    assert mirror_source(h,first) == a && mirror_source(h,second) == b && mirror_source(h,third) == a
+    assert occurrences(h,a) == 4 && occurrences(h,b) == 2 && occurrences(h,c) == 1
+    assert edit(h,0,9,[],mut p[..]) == a && history(h) == 2 && day(h,20240229,0) == today
+    assert row_index(h,mut rows[..]) == 10 && occurrences(h,a) == 2 && occurrences(h,b) == 1
+    assert edit(h,0,10,[],mut p[..]) == first && occurrences(h,a) == 4 && mirror_source(h,third) == a
+    assert drop_book(h)
+}
+
+test "Today sends a locked branch intact but only mirrors a child of a locked parent" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c"); let b = physical_key(h,"b")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let ids = batch_ids()
+    let p = [0u32;4]
+    let buf = [0u8;8192]
+    assert set_locked(h,a,true) && today_actions(h,l,20240229) == (3u32 << 27)
+    assert today_batch_actions(h,[b,c],20240229) == (1u32 << 28)
+    assert today_batch(h,[b,c],20240229,0,[68],ids[..252],44) == 0 && day(h,20240229,0) == 0
+    assert today_batch(h,[l,c,a],20240229,0,[68],ids[..288],44) == a
+    let today = day(h,20240229,0)
+    assert today != 0 && lock_owner(h,c) == a && at_today_end(h,[l,a],20240229)
+    assert edit(h,0,9,[],mut p[..]) == a && day(h,20240229,0) == today
+    assert to_today(h,c,20240229,0,[68],ids[..216],44) == 0 && edit(h,0,10,[],mut p[..]) == a
+    let first = today_batch(h,[b,c],20240229,1,[68],ids[..252],44)
+    assert first != 0 && mirror_source(h,first) == b && mirror_source(h,first+1) == c
+    assert lock_owner(h,first+1) == a && edit(h,0,9,[],mut p[..]) == b && edit(h,0,10,[],mut p[..]) == first
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && n <= buf.len() && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && day(copy,20240229,0) == today && lock_owner(copy,first+1) == a && drop_book(copy)
+}
+
+test "Today batch refuses a bad member or candidate, unwinds a late mirror collision and keeps bytes and Redo" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c"); let b = physical_key(h,"b")
+    let locked = "abcdef01-2345-4567-89ab-cdef12345680"
+    let lock = physical_key(h,locked)
+    let ids = batch_ids()
+    let p = [0u32;4]
+    let before = [0u8;4096]; let after = [0u8;4096]
+    assert mutate(h,a,0,[88]) == a && edit(h,0,9,[],mut p[..]) == a
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert today_batch_actions(h,[],20240229) == 0 && today_batch_actions(h,[a,c,c],20240229) == 0
+    for key in [0u32,a,lock+1] {
+        assert today_batch_actions(h,[a,key],20240229) == 0
+        for op in [0u32,1] { assert today_batch(h,[a,key],20240229,op,[68],ids[..252],44) == 0 }
+    }
+    for op in [0u32,1] {
+        assert today_batch(h,[a,c,b],20240229,op,[68],ids[..252],44) == 0
+        assert today_batch(h,[a,c,b],20240229,op,[68],ids,44) == 0
+        assert today_batch(h,[a,c,b],20240229,op,[68],"${ids[..287]}!",44) == 0
+        assert today_batch(h,[a,c,b],20240229,op,[68],"${ids[..252]}${ids[..36]}",44) == 0
+    }
+    assert today_batch(h,[b,a],20240229,1,[68],"${ids[..216]}$locked",44) == 0
+    assert occurrences(h,a) == 2 && physical_key(h,ids[180..216]) == 0 && account_day(h,1,0,[],[],0) == 0
+    assert history(h) == 2 && snapshot(h,mut after[..]).to_u64() == n && before[..n] == after[..n]
+    assert edit(h,0,10,[],mut p[..]) == a && drop_book(h)
+}
+
+test "Today batch appends across parents after an unchanged tail and rejects an ancestor or the day in a mixed selection" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let ids = batch_ids()
+    let rows = [0u32;40]
+    let p = [0u32;4]
+    let today = account_day(h,20240229,1,[68],ids[..216],44)
+    assert can_detach(h,today) == 1 && can_detach(h,physical_key(h,ids[..36])) == 0
+    assert today != 0 && move_rows(h,today,today,b,3) == today && move_rows(h,a,a,today,3) == a
+    for key in [today,b,physical_key(h,ids[..36])] {
+        assert today_batch_actions(h,[m,key],20240229) == 0
+        for op in [0u32,1] { assert today_batch(h,[m,key],20240229,op,[68],ids[..252],44) == 0 }
+    }
+    assert today_batch(h,[m,a],20240229,0,[68],ids[..252],44) == m
+    assert row_index(h,mut rows[..]) == 10 && rows[4..20] == [today,1,0,5,a,2,0,4,c,3,0,4,m,2,0,5][..]
+    assert edit(h,0,9,[],mut p[..]) == a && today_batch(h,[m,c],20240229,0,[68],ids[..252],44) == c
+    assert row_index(h,mut rows[..]) == 10 && rows[8..20] == [a,2,0,3,c,2,0,4,m,2,0,5][..]
+    assert drop_book(h)
+}
+
+test "Today batch limits raw input to 200 keys and keeps a full run in one history step" {
+    let json = "["
+    let ids = ""
+    let keys = [0u32;201]
+    let out = [0u32;201]
+    let p = [0u32;4]
+    for i in 0..206 { ids.push("abcdef01-2345-4567-89ab-cdef12345${100+i}") }
+    for i in 0..201 {
+        let prev = if i == 0 { "null" } else { "\"${i-1}\"" }
+        if i != 0 { json.push(",") }
+        json.push("{\"id\":\"$i\",\"parentId\":null,\"prevSiblingId\":$prev,\"text\":\"A\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}")
+    }
+    json.push("]")
+    let h = from_json(json)
+    for i in 0..201 { keys[200-i] = physical_key(h,"$i") }
+    assert selected_roots(h,keys[..],mut out[..]) == 0 && today_batch_actions(h,keys[..],20240229) == 0
+    assert today_batch(h,keys[..],20240229,0,[68],ids,44) == 0 && history(h) == 0
+    assert selected_roots(h,keys[..200],mut out[..]) == 200 && out[0] == keys[199] && out[199] == keys[0]
+    assert today_batch(h,keys[..200],20240229,0,[68],ids[..7380],44) == keys[199]
+    assert today_batch_actions(h,keys[..200],20240229) == (1u32 << 28)
+    assert edit(h,0,9,[],mut p[..]) == keys[199] && history(h) == 2
+    let first = today_batch(h,keys[..200],20240229,1,[68],ids[..7380],44)
+    assert first != 0 && mirror_source(h,first) == keys[199] && mirror_source(h,first+199) == keys[0]
+    assert edit(h,0,9,[],mut p[..]) == keys[199] && history(h) == 2 && occurrences(h,keys[0]) == 1
+    assert drop_book(h)
+}

@@ -1,0 +1,117 @@
+namespace desk
+
+test "direct lock through a mirror keeps edited source bytes, fallback and one-step history" {
+    let fields = "\"parentId\":null,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":2.00e1,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let mirror = "{\"id\":\"m\",\"prevSiblingId\":\"s\",\"text\":\"old\",\"mirrorOf\":\"s\",\"locked\":false,\"isTask\":false,\"completed\":false,$fields}"
+    let source = "{\"id\":\"s\",\"prevSiblingId\":null,\"mirrorOf\":null,$fields,\"future\":{\"locked\":false,\"n\":9007199254740993},\"loc\\u006bed\": "
+    let start = " [ $mirror, $source"
+    let original = "${start}false ,\"text\":\"\\u0041\",\"isTask\":false,\"completed\":false} ]\n"
+    let edited = " ,\"text\":\"BC\",\"isTask\":true,\"completed\":true} ]\n"
+    let expected = "${start}true$edited"
+    let h = from_json(original)
+    let s = physical_key(h,"s"); let m = physical_key(h,"m")
+    let pos = [0u32;4]
+    let buf = [0u8;2048]
+    assert s != 0 && m != 0 && lock_action(h,m) == 1 && lock_action(h,s) == 1
+    assert lock_action(h,0) == 0 && !set_locked(h,0,true) && !set_locked(h,s,false) && history(h) == 0
+    assert mutate(h,s,0,[66,67]) == s && set_marker(h,m,2,mut pos[..]) == m && edit(h,m,3,[],mut pos[..]) == m
+    assert set_locked(h,m,true) && lock_action(h,m) == 2 && lock_action(h,s) == 2 && lock_owner(h,m) == s
+    assert !set_locked(h,s,true) && mutate(h,s,0,[68]) == 0 && edit(h,m,3,[],mut pos[..]) == 0
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == expected.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == expected
+    let copy = restore(buf[..n])
+    assert copy != 0 && lock_action(copy,m) == 2 && set_locked(copy,m,false)
+    assert edit(copy,0,9,[],mut pos[..]) == m && history(copy) == 2 && !set_locked(copy,s,true)
+    assert edit(copy,0,10,[],mut pos[..]) == m && lock_action(copy,s) == 1 && drop_book(copy)
+    assert edit(h,0,9,[],mut pos[..]) == m && lock_action(h,s) == 1 && !set_locked(h,m,false) && history(h) == 3
+    assert edit(h,0,10,[],mut pos[..]) == m && lock_action(h,m) == 2
+    for target in [m,m,m,s] { assert edit(h,0,9,[],mut pos[..]) == target }
+    assert history(h) == 2 && to_json(h,mut buf[..]).to_u64() == original.len() && std.text.from_utf8_lossy(buf[..original.len()]) == original
+    assert drop_book(h) && lock_action(h,m) == 0 && !set_locked(h,m,true)
+    let plain = book([])
+    assert lock_action(plain,2) == 0 && !set_locked(plain,2,true) && history(plain) == 0 && drop_book(plain)
+}
+
+test "direct lock remains inherited through each covering mirror until the last outer lock goes" {
+    let fields = "\"text\":\"X\",\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null,\"isTask\":false,\"completed\":false"
+    let a = "{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":true,$fields}"
+    let b = "{\"id\":\"b\",\"parentId\":null,\"prevSiblingId\":\"a\",\"mirrorOf\":null,\"locked\":false,$fields}"
+    let l = "{\"id\":\"l\",\"parentId\":\"a\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",\"locked\":false,$fields}"
+    let r = "{\"id\":\"r\",\"parentId\":\"b\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",\"locked\":false,$fields}"
+    let s = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"b\",\"mirrorOf\":null,\"locked\":true,$fields}"
+    let c = "{\"id\":\"c\",\"parentId\":\"s\",\"prevSiblingId\":null,\"mirrorOf\":null,\"locked\":false,$fields}"
+    let json = "[$c,$l,$s,$b,$r,$a]"
+    let h = from_json(json)
+    let left = physical_key(h,"a"); let right = physical_key(h,"b")
+    let source = physical_key(h,"s"); let child = physical_key(h,"c")
+    let ml = physical_key(h,"l"); let mr = physical_key(h,"r")
+    let pos = [0u32;4]
+    assert h != 0 && lock_action(h,left) == 2 && lock_action(h,right) == 1
+    assert lock_owner(h,child) == left && lock_bridge(h,child) == ml
+    assert lock_action(h,source) == 0 && !set_locked(h,mr,false) && !set_locked(h,child,true) && history(h) == 0
+    assert set_locked(h,right,true) && set_locked(h,left,false)
+    assert lock_owner(h,source) == right && lock_bridge(h,child) == mr && !set_locked(h,ml,false)
+    assert set_locked(h,right,false) && lock_action(h,ml) == 2 && lock_owner(h,child) == source && lock_bridge(h,child) == 0
+    assert edit(h,0,9,[],mut pos[..]) == right && !set_locked(h,source,false) && history(h) == 3
+    assert edit(h,0,10,[],mut pos[..]) == right && set_locked(h,mr,false) && lock_action(h,child) == 1
+    assert move_rows(h,child,child,left,3) == child && set_locked(h,left,true) && lock_owner(h,child) == left && lock_bridge(h,child) == 0
+    assert !set_locked(h,child,true) && drop_book(h)
+    let legacy = "{\"id\":\"old\",\"parentId\":null,\"prevSiblingId\":\"s\",\"mirrorOf\":\"s\",\"locked\":true,$fields}"
+    let other = from_json("[$s,$b,$a,$legacy]")
+    let key = physical_key(other,"s")
+    assert key != 0 && lock_action(other,key) == 0 && lock_owner(other,key) == physical_key(other,"old")
+    assert !set_locked(other,key,false) && history(other) == 0 && drop_book(other)
+}
+
+test "direct lock reach counts newly protected physical rows beyond the selected occurrence" {
+    // P > M→S. S > A→T, B→T, C→T. T > L. Folds hide the nested paths.
+    let h = from_json(projection_fixture("S"))
+    let p = physical_key(h,"P"); let m = physical_key(h,"M")
+    let s = physical_key(h,"S"); let t = physical_key(h,"T"); let l = physical_key(h,"L")
+    let pos = [0u32;4]
+    assert lock_reach(h,p) == 0 && set_locked(h,p,false)
+    assert set_locked(h,t,true) && lock_reach(h,p) == 1 // Only S; A/B/C/T/L already protected.
+    assert edit(h,0,9,[],mut pos[..]) == t
+    assert lock_reach(h,p) == 6 && lock_reach(h,s) == 3 // S reaches M, T and L elsewhere.
+    assert lock_reach(h,m) == 6 && lock_owner(h,l) == 0 && history(h) == 3
+    assert set_locked(h,m,true) && lock_owner(h,l) == s && lock_reach(h,p) == 0
+    assert edit(h,0,9,[],mut pos[..]) == m && lock_reach(h,m) == 6
+    assert move_rows(h,l,l,p,3) == l && lock_reach(h,p) == 5
+    assert account_delete(h,m,0,true,mut pos[..]) == p && lock_reach(h,p) == 0
+    assert lock_reach(h,m) == 0 && lock_reach(h,s) == 0 && lock_reach(h,t) == 3
+    assert drop_book(h)
+}
+
+test "direct lock protects DFO reservations through mirrors, but allows ordinary Daily entries" {
+    let fields = "\"parentId\":null,\"text\":\"X\",\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null,\"isTask\":false,\"completed\":false,\"locked\":false"
+    let m = "{\"id\":\"m\",\"prevSiblingId\":null,\"mirrorOf\":\"s\",$fields}"
+    let s = "{\"id\":\"s\",\"prevSiblingId\":\"m\",\"mirrorOf\":null,$fields}"
+    let p = "{\"id\":\"p\",\"prevSiblingId\":\"s\",\"mirrorOf\":null,$fields}"
+    let h = from_json("[$m,$s,$p]")
+    let source = physical_key(h,"s"); let mirror = physical_key(h,"m")
+    let parent = physical_key(h,"p")
+    let pos = [0u32;4]
+    let buf = [0u8;4096]
+    assert lock_action(h,source) == 1
+    assert account_delete(h,mirror,0,true,mut pos[..]) == source && lock_action(h,mirror) == 0
+    assert !set_locked(h,mirror,true) && !set_locked(h,source,true) && !set_locked(h,mirror,false)
+    assert lock_action(h,source) == 0 && set_locked(h,parent,true)
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 0 && buf[3] == 7 && drop_book(h)
+    let copy = restore(buf[..n])
+    assert copy != 0 && lock_action(copy,source) == 0 && lock_action(copy,mirror) == 0 && lock_action(copy,parent) == 2
+    assert set_locked(copy,parent,false) && restore_branch(copy,mirror,false,true) == mirror && lock_action(copy,source) == 1
+    let groups = "7506ab46-fb81-43ab-8378-d7287492eb8a86e96725-f130-4b8b-944b-b109e4c9aa30abcdef01-2345-4567-89ab-cdef12345678"
+    let ids = "${groups}7506ab46-fb81-43ab-8378-d7287492eb8b86e96725-f130-4b8b-944b-b109e4c9aa31abcdef01-2345-4567-89ab-cdef12345679"
+    let entry = account_capture_day(copy,20240229,[65],[66],ids,123)
+    let date = account_day(copy,20240229,0,[],[],0)
+    assert entry != 0 && !set_locked(copy,date,true) && lock_action(copy,entry) == 1
+    assert move_rows(copy,mirror,mirror,parent,3) == mirror && lock_action(copy,parent) == 1
+    assert move_rows(copy,date,date,source,3) == date && lock_action(copy,source) == 0 && !set_locked(copy,parent,true)
+    assert set_locked(copy,entry,true)
+    let size = snapshot(copy,mut buf[..]).to_u64()
+    assert size > 0 && buf[3] == 8 && drop_book(copy)
+    let daily = restore(buf[..size])
+    assert daily != 0 && account_day(daily,20240229,0,[],[],0) == date && lock_owner(daily,entry) == entry
+    assert mutate(daily,entry,0,[67]) == 0 && set_locked(daily,entry,false) && mutate(daily,entry,0,[67]) == entry && drop_book(daily)
+}

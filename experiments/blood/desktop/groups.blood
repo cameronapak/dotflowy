@@ -1,0 +1,398 @@
+namespace desk
+
+// Validate every physical key before ignoring covered descendants. Sorting
+// live positions, not transport slots, includes folded rows and keeps two
+// occurrences of the same source distinct.
+priv fn selection_roots(book: Notebook, keys: [u32]) -> Vec<u32> {
+    if keys.is_empty() || keys.len() > 200 { return [] }
+    let doc = book.wire
+    let positions: Vec<u64> = []
+    for key in keys {
+        if doc.size == 0 {
+            let at = find_row(book.tree,key)
+            if at == book.tree.rows.len() { return [] }
+            positions.push(at)
+        } else {
+            let slot = account_index(doc,key)
+            if slot == doc.rows.len() { return [] }
+            positions.push(doc.rows[slot].live)
+        }
+    }
+    positions.sort()
+    let roots: Vec<u32> = []
+    let stop = 0u64
+    for j in 0..positions.len() {
+        let at = positions[j]
+        if j != 0 && at == positions[j-1] { return [] }
+        if at < stop { continue }
+        roots.push(book.tree.rows[at].id.to_u32())
+        stop = if doc.size == 0 { book.tree.end(at) } else { doc.stops[at] }
+    }
+    move roots
+}
+
+@export("blood_ios_selected_roots")
+pub fn selected_roots(h: u64, keys: [u32], mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let roots = selection_roots(book,keys)
+    if out.len() >= roots.len() {
+        for i in 0..roots.len() { out[i] = roots[i] }
+    }
+    roots.len().to_u32()
+}
+
+// Contiguous in the view, not necessarily in storage. Preserve each picked
+// physical run as a pair of transport slots. A hidden sibling's entire branch
+// disappears, even if its children are unfinished or its source lives elsewhere.
+priv fn edge_runs(book: Notebook, keys: [u32], hide_completed: u32) -> Vec<[u64;2]> fails { ArrangeRefusal } {
+    let doc = book.wire
+    if doc.size == 0 || hide_completed > 1 { fail ArrangeRefusal { code:ARRANGE_UNAVAILABLE } }
+    let roots = selection_roots(book,keys)
+    if roots.is_empty() { fail ArrangeRefusal { code:ARRANGE_UNAVAILABLE } }
+    let parent = doc.rows[roots[0].to_u64()-ACCOUNT_FIRST].parent.current
+    let runs: Vec<[u64;2]> = []
+    let stop = 0u64
+    for key in roots {
+        let slot = key.to_u64()-ACCOUNT_FIRST
+        let row = doc.rows[slot]
+        if row.parent.current != parent { fail ArrangeRefusal { code:ARRANGE_PARENTS } }
+        if !account_can_detach(doc,book.tree.rows,slot) {
+            if calendar_group(book.tree.rows[row.live].daily) { fail ArrangeRefusal { code:ARRANGE_CALENDAR } }
+            if parent < doc.rows.len() && doc.rows[parent].lock_owner != 0 { fail ArrangeRefusal { code:ARRANGE_PARENT_LOCKED } }
+            fail ArrangeRefusal { code:ARRANGE_UNAVAILABLE }
+        }
+        if hide_completed == 1 && book.tree.rows[doc.sources[row.live]].done { fail ArrangeRefusal { code:ARRANGE_HIDDEN } }
+        if runs.is_empty() { runs.push([slot,slot]) }
+        else if stop == row.live { runs[runs.len()-1][1] = slot }
+        else {
+            if hide_completed == 0 { fail ArrangeRefusal { code:ARRANGE_GAP } }
+            while stop < row.live {
+                if !book.tree.rows[doc.sources[stop]].done { fail ArrangeRefusal { code:ARRANGE_GAP } }
+                stop = doc.stops[stop]
+            }
+            runs.push([slot,slot])
+        }
+        stop = doc.stops[row.live]
+    }
+    move runs
+}
+
+// The normal case is still one rotation. With gaps, stably partition the
+// stored siblings: keep the prefix, hidden gaps and suffix in that order.
+priv fn group_edge_plan(book: Notebook, runs: [[u64;2]], action: u32) -> Option<Patch> {
+    if runs.len() == 1 { return plan_edge(book,runs[0][0],runs[0][1],action) }
+    let doc = book.wire
+    let rows = book.tree.rows
+    let first = doc.rows[runs[0][0]]
+    let parent = first.parent.current
+    let start = if parent == WIRE_NULL { 0u64 } else { doc.rows[parent].live+1 }
+    let end = if parent == WIRE_NULL { rows.len() } else { doc.stops[doc.rows[parent].live] }
+    let rest: Vec<[u64;2]> = []
+    let gap = start
+    for run in runs {
+        let row = doc.rows[run[0]]
+        if gap < row.live { rest.push([rows[gap].id-ACCOUNT_FIRST,row.prev.current]) }
+        gap = doc.stops[doc.rows[run[1]].live]
+    }
+    if gap < end { rest.push([rows[gap].id-ACCOUNT_FIRST,account_previous(rows,end,rows[first.live].depth)]) }
+    let patch = Patch { at:start, dest:start, count:0, saved:[] }
+    let dest = start
+    let prev = WIRE_NULL
+    for selected in [action == 1,action == 2] {
+        let spans = if selected { runs } else { rest[..] }
+        for span in spans {
+            let at = doc.rows[span[0]].live
+            let count = doc.stops[doc.rows[span[1]].live]-at
+            patch.edge.push(EdgeSpan { at, dest, count, prev })
+            if at != dest { patch.count += count }
+            dest += count
+            prev = span[1]
+        }
+    }
+    if edge_size(doc,rows,patch.edge[..]) > account_limit(doc) { return .None }
+    .Some(move patch)
+}
+
+@export("blood_ios_group_edges")
+pub fn group_edge_mask(h: u64, keys: [u32], hide_completed: u32 = 0) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = edge_runs(book,keys,hide_completed) catch { ArrangeRefusal { .. } => return 0 }
+    let mask = 0u32
+    for action in [1u32,2] {
+        if group_edge_plan(book,runs[..],action) is .Some(_) { mask |= action }
+    }
+    mask
+}
+
+@export("blood_ios_move_edge")
+pub fn move_edge(h: u64, keys: [u32], action: u32, hide_completed: u32 = 0, caret: u32 = 0) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let runs = edge_runs(book,keys,hide_completed) catch { ArrangeRefusal { .. } => return 0 }
+    let .Some(patch) = group_edge_plan(book,runs[..],action) else { return 0 }
+    if caret != 0 {
+        if keys.len() != 1 { return 0 }
+        let source = book.wire.sources[book.wire.rows[runs[0][0]].live]
+        if !valid_range(std.utf16.utf8_to_utf16(book.tree.rows[source].text)[..],caret,caret) { return 0 }
+    }
+    remember_group(mut book,(ACCOUNT_FIRST+runs[0][0]).to_u32(),[move patch],caret)
+}
+
+// The selection owns physical focus, but only canonical rows own completion.
+// Decide the direction before checking changes: a mixed run completes only
+// its unfinished sources; an all-done run clears each source exactly once.
+priv fn completion_plan(book: Notebook, keys: [u32]) -> (u32,u32,Vec<u64>) {
+    let doc = book.wire
+    if doc.size == 0 { return (0,0,[]) }
+    let roots = selection_roots(book,keys)
+    if roots.is_empty() { return (0,0,[]) }
+    let done = for key in roots {
+        let source = doc.rows[key.to_u64()-ACCOUNT_FIRST].source
+        if !book.tree.rows[doc.rows[source].live].done { break true }
+    } else { false }
+    let seen = Set.new<u64>()
+    let targets: Vec<u64> = []
+    let first = 0u32
+    let skipped = 0u32
+    let hides_children = 0u32
+    for key in roots {
+        let source = doc.rows[key.to_u64()-ACCOUNT_FIRST].source
+        let at = doc.rows[source].live
+        if book.tree.rows[at].done == done || !seen.insert(source) { continue }
+        // Unlike a move, completion acts on independent sources. Keep the
+        // locked ones unchanged and say exactly how many were skipped.
+        if !account_writable(doc,source) || (done && calendar_group(book.tree.rows[at].daily)) {
+            skipped += 1
+            continue
+        }
+        if targets.is_empty() { first = key }
+        if done && doc.stops[at] > at+1 { hides_children = 1 << 24 }
+        targets.push(at)
+    }
+    // Each JSON true → false grows the backup by one byte, not one per mirror.
+    if !done && doc.size+targets.len() > account_limit(doc) { return (0,0,[]) }
+    // Selection is capped at 200. Each count fits in one byte on both hosts.
+    let action = if done { 1u32 } else { 2u32 }
+    (action | (targets.len().to_u32() << 8) | (skipped << 16) | hides_children,first,move targets)
+}
+
+@export("blood_ios_group_completion")
+pub fn group_completion(h: u64, keys: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let (offer,_,_) = completion_plan(book,keys)
+    offer
+}
+
+@export("blood_ios_complete_group")
+pub fn complete_group(h: u64, keys: [u32], action: u32) -> u32 {
+    if action != 1 && action != 2 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let (offer,first,targets) = completion_plan(book,keys)
+    if (offer & 255) != action || targets.is_empty() { return 0 }
+    let patches: Vec<Patch> = []
+    for at in targets {
+        let patch = capture(book.tree,at,at+1,1)
+        patch.saved[0].done = action == 1
+        patches.push(move patch)
+    }
+    remember_group(mut book,first,move patches)
+}
+
+priv fn remember_group(mut book: Notebook, first: u32, move patches: Vec<Patch>, caret: u32 = 0) -> u32 {
+    if !account_step(mut book.wire,mut book.tree.rows,mut patches,false) { return 0 }
+    let focus = Focus { id:first, a:caret, b:caret }
+    remember(mut book,move patches,focus,focus,0,0)
+    first
+}
+
+// Like onSetTask/onSetKind, an explicit conversion OUT of Embed changes
+// only the marker pair. It never parses, normalizes or strips the URL.
+priv fn format_plan(book: Notebook, keys: [u32], action: u32) -> (u32,u32,Vec<u64>) {
+    let doc = book.wire
+    if doc.size == 0 || action == 1 { return (0,0,[]) }
+    let .Some(marker) = account_marker(action) else { return (0,0,[]) }
+    let roots = selection_roots(book,keys)
+    let seen = Set.new<u64>()
+    let targets: Vec<u64> = []
+    let growing: Vec<u64> = []
+    let first = 0u32
+    let skipped = 0u32
+    // High byte: changed mirrors, already styled, protected dates, size limit.
+    // Neither host can infer these from the number of selected occurrences.
+    let details = 0u32
+    let size = doc.size
+    for key in roots {
+        let source = doc.rows[key.to_u64()-ACCOUNT_FIRST].source
+        let row = doc.rows[source]
+        if !seen.insert(source) { continue }
+        if row.marker == marker { details |= 2; continue }
+        if !account_writable(doc,source) {
+            skipped += 1
+            continue
+        }
+        if calendar_group(book.tree.rows[row.live].daily) && !(marker.kind is .Paragraph) {
+            details |= 4
+            skipped += 1
+            continue
+        }
+        if row.shared_path { details |= 1 }
+        if first == 0 { first = key }
+        let old = wire_marker_size(row,row.marker)
+        let next = wire_marker_size(row,marker)
+        size = size-old+next
+        // Apply shrinking tokens first so both forward and inverse prefixes
+        // fit whenever the two snapshots fit. Focus stays in selection order.
+        if next > old { growing.push(row.live) } else { targets.push(row.live) }
+    }
+    if size > account_limit(doc) { return (8u32 << 24,0,[]) }
+    for at in growing { targets.push(at) }
+    let offer = if first == 0 { 0u32 } else { action }
+    (offer | (targets.len().to_u32() << 8) | (skipped << 16) | (details << 24),first,move targets)
+}
+
+@export("blood_ios_group_format")
+pub fn group_format(h: u64, keys: [u32], action: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let (offer,_,_) = format_plan(book,keys,action)
+    offer
+}
+
+@export("blood_ios_format_group")
+pub fn format_group(h: u64, keys: [u32], action: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let (_,first,targets) = format_plan(book,keys,action)
+    if first == 0 { return 0 }
+    let patches: Vec<Patch> = []
+    for at in targets {
+        let patch = capture(book.tree,at,at+1,1)
+        patch.marker = account_marker(action)
+        patches.push(move patch)
+    }
+    remember_group(mut book,first,move patches)
+}
+
+// The picker needs the union of the selected source graphs. A single shared
+// visited set also bounds the walk when many occurrences share a deep tree.
+priv fn group_edges(book: Notebook, roots: [u32], parent: u64, mirroring: bool, mut seen: Set<u64>) -> bool {
+    let doc = book.wire
+    if doc.size == 0 || roots.is_empty() || (mirroring && doc.rows.len()+roots.len() > WIRE_ROWS) { return false }
+    if parent != WIRE_NULL && !account_writable(doc,parent) { return false }
+    for key in roots {
+        let root = key.to_u64()-ACCOUNT_FIRST
+        if !mirroring && !account_can_detach(doc,book.tree.rows,root) { return false }
+        if !account_edge_safe(doc,book.tree.rows,doc.rows[root].live,parent,mut seen) { return false }
+    }
+    true
+}
+
+// Appending an entire trailing run one by one would rotate it back to its
+// original order and consume Undo. Leave that prefix in place, even if the
+// selection continues with more roots beyond the destination's subtree.
+priv fn placed_prefix(doc: WireOutline, roots: [u32], parent: u64) -> u64 {
+    let end = if parent == WIRE_NULL { doc.stops.len() } else { doc.stops[doc.rows[parent].live] }
+    let next = 0u64
+    for i in 0..roots.len() {
+        let row = doc.rows[roots[i].to_u64()-ACCOUNT_FIRST]
+        if row.parent.current != parent || (i != 0 && row.live != next) { return 0 }
+        next = doc.stops[row.live]
+        if next == end { return i+1 }
+    }
+    0
+}
+
+// The host reserves a UUID per raw selection, not per normalized root.
+// Validate the surplus as well. Today also supplies five calendar candidates;
+// an existing level can legitimately reuse its own candidate on a later call.
+priv fn group_ids(doc: WireOutline, ids: [u8], stamp: u64, count: u64, calendar: u64 = 0) -> Option<Vec<str>> {
+    let seen = Set.new<str>()
+    let candidates: Vec<str> = []
+    for i in 0..ids.len()/36 {
+        let .Some(id) = account_new_id(ids[i*36..i*36+36],stamp) else { return .None }
+        if calendar == 0 && doc.by_id.contains(id) { return .None }
+        if i >= calendar && candidates.len() < count { candidates.push(id.clone()) }
+        if !seen.insert(move id) { return .None }
+    }
+    // An empty candidate list denotes Move; never let a short Mirror
+    // request turn into a destructive operation.
+    if candidates.len() != count { return .None }
+    .Some(move candidates)
+}
+
+// Like multiline paste, these new leaves occupy one gap. The physical
+// records are distinct, but each mirror points straight to its source.
+priv fn group_mirrors(book: Notebook, parent: u64, roots: [u32], ids: [str], stamp: u64) -> Patch {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let at = rows.len()
+    let depth = 0u64
+    if parent != WIRE_NULL {
+        let p = doc.rows[parent].live
+        at = doc.stops[p]
+        depth = rows[p].depth+1
+    }
+    let prev = account_previous(rows,at,depth)
+    let patch = Patch { at, dest:at, count:0, saved:[] }
+    for i in 0..roots.len() {
+        let source = doc.rows[roots[i].to_u64()-ACCOUNT_FIRST].source
+        let done = rows[doc.rows[source].live].done
+        let fresh = doc.rows.len()+i
+        patch.pasted.push(AccountInsert { id:ids[i].clone(), stamp, marker:WireMarker {}, parent, prev,
+            follower:WIRE_NULL, unfold:false, before:0, mirror:source })
+        patch.saved.push(outline.Row { id:ACCOUNT_FIRST+fresh, depth, text:"", done })
+        prev = fresh
+    }
+    move patch
+}
+
+// The picker and Today both validate all roots before committing. Moves
+// must price the links after each splice, not against the original siblings.
+priv fn append_group(mut book: Notebook, roots: [u32], parent: u64, skip: u64, candidates: [str], stamp: u64) -> u32 {
+    let patches: Vec<Patch> = []
+    let result = 0u32
+    if !candidates.is_empty() {
+        let patch = group_mirrors(book,parent,roots,candidates,stamp)
+        result = patch.saved[0].id.to_u32()
+        if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+        patches.push(move patch)
+    } else {
+        if skip == roots.len() { return 0 }
+        for key in roots[skip..] {
+            let .Some(patch) = plan_reparent(book,key.to_u64()-ACCOUNT_FIRST,parent,0) else { break }
+            if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { break }
+            patches.push(move patch)
+        }
+        if patches.len() != roots.len()-skip {
+            let _ = account_step(mut book.wire,mut book.tree.rows,mut patches,true)
+            return 0
+        }
+        result = roots[skip]
+    }
+    remember(mut book,move patches,Focus { id:roots[0], a:0, b:0 },Focus { id:result, a:0, b:0 },0,0)
+    result
+}
+
+@export("blood_ios_place_group")
+pub fn place_group(h: u64, keys: [u32], target: u32, mirror: u32, ids: [u8], stamp: u64) -> u32 {
+    if mirror > 1 || keys.is_empty() || keys.len() > 200 || ids.len() != mirror.to_u64()*36*keys.len() { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    if doc.size == 0 { return 0 }
+    let parent = if target == 0 { WIRE_NULL } else { account_index(doc,target) }
+    // At full capacity the missing-key sentinel and Home have the same value.
+    if target != 0 && parent == doc.rows.len() { return 0 }
+    let roots = selection_roots(book,keys)
+    let seen = Set.new<u64>()
+    if !group_edges(book,roots[..],parent,mirror == 1,mut seen) { return 0 }
+    let count = if mirror == 1 { roots.len() } else { 0u64 }
+    let .Some(candidates) = group_ids(doc,ids,stamp,count) else { return 0 }
+    let skip = if mirror == 0 { placed_prefix(doc,roots[..],parent) } else { 0u64 }
+    append_group(mut book,roots[..],parent,skip,candidates[..],stamp)
+}

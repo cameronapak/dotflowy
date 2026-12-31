@@ -1,0 +1,233 @@
+namespace desk
+
+// A selected parent owns its entire subtree, even while folded. Endpoints
+// are stable keys; never treat a missing key as index zero.
+pub fn bounds(s: outline.State, first: u32, last: u32) -> Vec<u64> {
+    let a = s.rows.len()
+    let b = a
+    for i in 0..s.rows.len() {
+        if s.rows[i].id == first.to_u64() { a = i }
+        if s.rows[i].id == last.to_u64() { b = i }
+    }
+    if a == s.rows.len() || b == s.rows.len() { return [] }
+    let start = if a < b { a } else { b }
+    let tail = if a < b { b } else { a }
+    let end = start
+    while end <= tail { end = s.end(end) }
+    [start,end,tail]
+}
+
+@export("blood_ios_selection")
+pub fn selection(h: u64, first: u32, last: u32, mut out: [u32]) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    let span = bounds(book.tree,first,last)
+    std.hot.box_put(h,move book)
+    if span.len() == 0 || out.len() != 2 { return 0 }
+    out[0] = span[0].to_u32(); out[1] = span[1].to_u32()
+    out[1]-out[0]
+}
+
+pub fn markdown(s: outline.State, first: u32, last: u32, sources: [u64] = []) -> str {
+    let span = bounds(s,first,last)
+    if span.len() == 0 { return "" }
+    let source = ""
+    let base = s.rows[span[0]].depth
+    for i in span[0]..span[1] {
+        let depth = s.rows[i].depth
+        if depth < base { base = depth }
+        if i != span[0] { source.push("\n") }
+        let indent = ""
+        for j in base..depth { indent.push("\t") }
+        source.push(indent)
+        source.push(if s.rows[i].done { "* [x] " } else { "- " })
+        let k = 0u64
+        let content = if sources.is_empty() { i } else { sources[i] }
+        for line in s.rows[content].text.split("\n") {
+            if k != 0 { source.push("\n"); source.push(indent); source.push("  ") }
+            source.push(line)
+            k += 1
+        }
+        if source.len() > 3145728 { return "" }
+    }
+    move source
+}
+
+@export("blood_ios_copy_block")
+pub fn copy_block(h: u64, first: u32, last: u32, mut out: [u16]) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    let units = std.utf16.utf8_to_utf16(markdown(book.tree,first,last,book.wire.sources))
+    std.hot.box_put(h,move book)
+    if units.len() > 1048576 { return 0 }
+    if units.len() <= out.len() { for i in 0..units.len() { out[i] = units[i] } }
+    units.len().to_u32()
+}
+
+priv fn parse_rows(text: [u16], base: u64, next: u64) -> Vec<outline.Row> {
+    if text.len() == 0 || text.len() > 1048576 { return [] }
+    let source = std.utf16.utf16_to_utf8_lossy(text)
+    if std.utf16.utf8_to_utf16(source)[..] != text { return [] }
+    let rows: Vec<outline.Row> = []
+    let list = source.starts_with("- ") || source.starts_with("* [x] ")
+    for line in source.split("\n") {
+        let n = rows.len()
+        let stop = if line.ends_with("\r") { line.len()-1 } else { line.len() }
+        let tabs = 0u64
+        while tabs < stop && line.byte(tabs) == 9 { tabs += 1 }
+        let rest = line[tabs..stop]
+        if list && n > 0 && rest.starts_with("  ") && rows[n-1].depth == base+tabs {
+            rows[n-1].text.push("\n")
+            rows[n-1].text.push(rest[2..])
+            if rows[n-1].text.len() > 49152 { return [] }
+            continue
+        }
+        if n > 0 && base+tabs > rows[n-1].depth+1 { return [] }
+        let done = list && rest.starts_with("* [x] ")
+        let start = if done { 6u64 } else if list && rest.starts_with("- ") { 2u64 } else { 0u64 }
+        if next+n > 4294967295 { return [] }
+        rows.push(outline.Row { id:next+n, text:rest[start..].clone(), depth:if n == 0 { base } else { base+tabs }, done })
+    }
+    for r in rows { if std.utf16.utf8_to_utf16(r.text).len() > 16384 { return [] } }
+    move rows
+}
+
+// Validate the entire paste before mutating. Empty deletion leaves one
+// editable row when the selection covers the entire document.
+pub fn change_block(mut s: outline.State, first: u32, last: u32, action: u32, text: [u16], mut pos: [u32]) -> u32 {
+    if action < 1 || action > 3 || pos.len() != 4 { return 0 }
+    let span = bounds(s,first,last)
+    if span.len() == 0 { return 0 }
+    let stop = span[1]
+    let start = if action == 3 { stop } else { span[0] }
+    let depth = s.rows[span[0]].depth
+    // Insert beside the final selected subtree, which may be shallower
+    // than the first. Its last descendant is not the insertion parent.
+    if action == 3 {
+        let root = span[0]
+        while root < stop { depth = s.rows[root].depth; root = s.end(root) }
+    }
+    let fresh: Vec<outline.Row> = []
+    if action != 1 {
+        fresh = parse_rows(text,depth,s.next)
+        if fresh.len() == 0 { return 0 }
+    } else if start == 0 && stop == s.rows.len() {
+        fresh.push(outline.Row { id:s.next, text:"" })
+    }
+    let count = fresh.len()
+    if stop == s.rows.len() { s.rows.truncate(start) }
+    else { for i in start..stop { let _ = s.rows.remove(start) catch { std.NotFound => return 0 } } }
+    let at = start
+    for item in move fresh {
+        s.rows.insert(at,move item) catch { std.NotFound => return 0 }
+        at += 1
+    }
+    s.next += count
+    let selected = if count > 0 { at-1 } else if start < s.rows.len() { start } else { start-1 }
+    // A deletion at the end may land after a collapsed sibling.
+    let i = 0u64
+    while i < selected {
+        if s.rows[i].folded {
+            let end = s.end(i)
+            if end > selected { selected = i; break }
+            i = end
+        } else { i += 1 }
+    }
+    pos[2] = if count > 0 { std.utf16.utf8_to_utf16(s.rows[selected].text).len().to_u32() } else { 0 }
+    pos[3] = pos[2]
+    s.rows[selected].id.to_u32()
+}
+
+// A compact preorder index lets UIKit skip offscreen text and layout. Keep
+// the four-word stride; optional trailing arrays hold completion and ordinals.
+@export("blood_ios_index")
+pub fn row_index(h: u64, mut out: [u32]) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    let s = book.tree
+    let count = s.rows.len()
+    if out.len() >= count*4 {
+        for i in 0..count {
+            out[i*4] = s.rows[i].id.to_u32()
+            out[i*4+1] = s.rows[i].depth.to_u32()
+            out[i*4+2] = if s.rows[i].folded { 1 } else { 0 }
+            out[i*4+3] = if book.wire.size == 0 { s.end(i).to_u32() } else { book.wire.stops[i].to_u32() }
+            if out.len() >= count*5 { out[count*4+i] = if s.rows[i].done { 1 } else { 0 } }
+            if out.len() >= count*6 {
+                // The previous physical sibling is already indexed, even if
+                // its descendants are folded or it displays a mirror source.
+                let ordinal = 0u32
+                if book.wire.size != 0 {
+                    let row = book.wire.rows[s.rows[i].id-ACCOUNT_FIRST]
+                    if book.wire.rows[row.source].marker.kind is .Numbered {
+                        let prev = row.prev.current
+                        ordinal = if prev == WIRE_NULL { 1 } else { out[count*5+book.wire.rows[prev].live]+1 }
+                    }
+                }
+                out[count*5+i] = ordinal
+            }
+        }
+    }
+    std.hot.box_put(h,move book)
+    count.to_u32()
+}
+
+@export("blood_ios_seed_messy")
+pub fn seed_messy(h: u64, count: u32) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    if book.wire.size != 0 { std.hot.box_put(h,move book); return 0 }
+    if count <= 10000 && book.tree.rows.len() == 5 && book.tree.next == 9 {
+        while book.tree.rows.len() < count.to_u64() {
+            let i = book.tree.rows.len()+1
+            let depth = (i-6)%129
+            let label = "Log $i · **camera** #trips"
+            if depth == 0 { label = "Expedition $i" }
+            else if i%13 == 0 {
+                for j in 0..8 { label.push("\n🌙 **Night *sky*** · 東京 · مرحبا · ==maps== `a_b` #field") }
+            } else if i%7 == 0 { label.push("\nRead John 3:16 · [[2027-01-12]]\n[Plan](https://example.org/path) 👩🏽‍🚀") }
+            else if i%5 == 0 { label.push(" · https://example.org/averylongpaththatwrapsacrossmultiplelines/extra/details") }
+            book.tree.rows.push(outline.Row { id:book.tree.next, text:move label, depth, done:i%19 == 0 })
+            book.tree.next += 1
+        }
+    }
+    let result = book.tree.rows.len().to_u32()
+    std.hot.box_put(h,move book)
+    result
+}
+
+@export("blood_ios_seed_rows")
+pub fn seed_rows(h: u64, count: u32) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    if book.wire.size != 0 { std.hot.box_put(h,move book); return 0 }
+    if count <= 10000 && book.tree.rows.len() == 5 && book.tree.next == 9 {
+        while book.tree.rows.len() < count.to_u64() {
+            let i = book.tree.rows.len()+1
+            let depth = if i % 10 == 6 { 0u64 } else { 1u64 }
+            let label = if depth == 0 { "Field notes $i" } else { "Check **camera** $i #trips" }
+            book.tree.rows.push(outline.Row { id:book.tree.next, text:move label, depth })
+            book.tree.next += 1
+        }
+    }
+    let result = book.tree.rows.len().to_u32()
+    std.hot.box_put(h,move book)
+    result
+}
+
+test "paste after a mixed-depth range follows the final subtree root" {
+    let s = outline.seed()
+    let p = [0u32;4]
+    assert change_block(mut s,6,8,3,std.utf16.utf8_to_utf16("- Tail")[..],mut p[..]) == 9
+    assert s.rows[8].depth == 0
+}
+
+test "a folded range copies exactly once, including multiline Unicode and completed children" {
+    let s = outline.seed()
+    s.rows[0].folded = true
+    s.rows[1].text = "α\n- 🌙\n"
+    let value = markdown(s,2,1)
+    assert value == "- Friday night\n\t* [x] α\n\t  - 🌙\n\t  \n\t- Pack the **telescope**"
+    let p = [0u32;4]
+    assert change_block(mut s,1,1,2,std.utf16.utf8_to_utf16(value)[..],mut p[..]) == 11
+    assert s.rows[1].text == "α\n- 🌙\n" && s.rows[1].done && s.rows[1].depth == 1
+    assert s.rows[3].id == 4 && s.rows.len() == 8
+    assert change_block(mut s,9,8,2,std.utf16.utf8_to_utf16("a\n\t\tb")[..],mut p[..]) == 0
+    assert s.rows.len() == 8
+    assert change_block(mut s,8,9,1,[],mut p[..]) == 12 && s.rows.len() == 1
+}

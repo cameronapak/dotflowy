@@ -1,0 +1,505 @@
+namespace desk
+// A collapsed Backspace within the quote prefix unquotes the bullet. Return
+// does so only for an empty quote. A real selection is always a literal edit.
+@export("blood_ios_unquote")
+pub fn unquote(text: [u16], a: u32, b: u32, enter: bool) -> bool {
+    a == b && a <= 2 && text.len() >= 2 && text[0] == 62 && text[1] == 32 && (!enter || text.len() == 2)
+}
+
+// Default sRGB values sampled from the app's light and dark CSS variables.
+@export("blood_ios_ink")
+pub fn ink(flags: u16, light: bool) -> u32 {
+    if light { return if flags & 64 != 0 { 0x1a5599 } else { 0x262626 } }
+    if flags & 64 != 0 { 0x72aef9 } else { 0xe4e4e4 }
+}
+
+@export("blood_ios_highlight")
+pub fn highlight(flags: u16, light: bool) -> u32 {
+    let index = (flags >> 10) & 7
+    fill_color(if index == 6 { 8 } else if index >= 1 && index <= 4 { index.to_u32() } else { 6 }, light)
+}
+
+@export("blood_ios_fill")
+pub fn fill_color(index: u32, light: bool) -> u32 {
+    let colors = if light {
+        [0xecececu32,0xfcd2ce,0xf9dcc9,0xf6ebcf,0xcee9d3,0xcce7e6,0xc9def9,0xd2d6f7,0xe6d4f4,0xf8d3e6]
+    } else {
+        [0x242424u32,0x4e2826,0x4c3220,0x4b4125,0x253e2a,0x213d3d,0x21344c,0x2b2d4b,0x3c2b48,0x4a2a3d]
+    }
+    if index < 10 { colors[index.to_u64()] } else { colors[0] }
+}
+
+@export("blood_ios_scale")
+pub fn scale(flags: u16) -> u32 {
+    if flags & 8192 != 0 { 85 } else if flags & 32 != 0 { 90 } else { 100 }
+}
+
+@export("blood_ios_weight")
+pub fn weight(flags: u16) -> u32 {
+    if flags & 1 != 0 { 700 } else if flags & 8192 != 0 { 500 } else { 400 }
+}
+
+// Horizontal inset in points at the current reading size.
+@export("blood_ios_inset")
+pub fn inset(flags: u16, size: f64) -> f64 {
+    if flags & 8192 != 0 { 8.0 } else if flags & 32 != 0 { size*0.27 } else if flags & 16 != 0 { size*0.2 } else { 0.0 }
+}
+
+// Both renderers leave the original text in storage. Snap selections and
+// deletions to whole references, including one of two adjacent equal chips.
+@export("blood_ios_interaction")
+pub fn interaction(flags: u16) -> u32 { node.interaction(flags) }
+
+@export("blood_ios_expand")
+pub fn expand(flags: [u16], previous: u32, mut selection: [u32]) -> bool {
+    if selection.len() != 2 { return false }
+    let a = selection[0]
+    let b = selection[1]
+    for k in 0..2 {
+        let at = selection[k].to_u64()
+        if at == 0 || at >= flags.len() { continue }
+        let f = flags[at]
+        let policy = interaction(f)
+        if policy == 0 || policy == 4 || flags[at-1] != f { continue }
+        let lo = at
+        let hi = at
+        while lo > 0 && flags[lo-1] == f { lo -= 1 }
+        while hi < flags.len() && flags[hi] == f { hi += 1 }
+        if a == b {
+            let edge = if previous >= hi.to_u32() { lo } else if previous <= lo.to_u32() { hi } else if at-lo < hi-at { lo } else { hi }
+            selection[0] = edge.to_u32()
+            selection[1] = edge.to_u32()
+            return true
+        }
+        selection[k] = if k == 0 { lo.to_u32() } else { hi.to_u32() }
+    }
+    a != selection[0] || b != selection[1]
+}
+
+// A destination is a single caret stop. Its parentheses remain ordinary text.
+// Moving a selection handle into the chip includes the whole destination.
+@export("blood_ios_style")
+pub fn style(text: [u16], previous: u32, raw: u32, mut selection: [u32], mut out: [u16], disabled: u32 = 0) -> bool {
+    if out.len() != text.len() || selection.len() != 2 { return false }
+    let a = selection[0]
+    let b = selection[1]
+    let spans = Vec.filled<u32>(text.len()*2, 0)
+    let count = node.layout(text, a, b, mut out, mut spans[..], disabled)
+    for i in 0..count.to_u64() {
+        let j = i*4
+        let start = spans[j].to_u64()
+        let end = spans[j+3].to_u64()
+        if text[start] == 124 && out[start] == 128 {
+            for k in start..end { out[k] = 16384 }
+        }
+        // The pen occupies the color slot. Keep both source '=' characters
+        // available to the caret even for a default-blue run with no emoji.
+        if text[start] == 61 && out[start] == 256 {
+            out[start+1] = 2048
+            for k in start+2..spans[j+1].to_u64() { out[k] = 128 }
+        }
+        if text[start] == 91 && out[start] == 256 {
+            let lo = spans[j+2]+2
+            let hi = spans[j+3]-1
+            if raw == lo || lo >= hi { continue }
+            if a == b && a > lo && a < hi {
+                let edge = if previous >= hi { lo } else if previous <= lo { hi } else if a-lo < hi-a { lo } else { hi }
+                selection[0] = edge
+                selection[1] = edge
+            } else {
+                if a > lo && a < hi { selection[0] = lo }
+                if b > lo && b < hi { selection[1] = hi }
+            }
+            for k in lo.to_u64()..hi.to_u64() { out[k] = 1024 }
+        }
+    }
+    let _ = expand(out,previous,mut selection)
+    true
+}
+
+@export("blood_ios_intent")
+pub fn intent(text: [u16], start: u32, end: u32, request: u32, arg: [u16], mut out: [u16], mut info: [u32], disabled: u32) -> u32 {
+    node.plan_token(text,start,end,request,arg,mut out,mut info,disabled)
+}
+
+@export("blood_ios_file")
+pub fn file_token(label: [u16], key: [u16], size: u32, mut out: [u16]) -> u32 {
+    node.file_markdown(label,key,size,mut out)
+}
+
+@export("blood_ios_image")
+pub fn image_token(key: [u16], width: u32, height: u32, mut out: [u16]) -> u32 {
+    node.image_markdown(key,width,height,mut out)
+}
+
+// ImageIO can produce a partial thumbnail and still report Complete. Check
+// the container boundary before handing bytes to that decoder. The browser
+// already runs the stricter Worker raster validator before decoding.
+priv fn network_word(data: [u8], i: u64) -> u32 {
+    (data[i].to_u32()<<24) | (data[i+1].to_u32()<<16) | (data[i+2].to_u32()<<8) | data[i+3].to_u32()
+}
+
+@export("blood_ios_image_framed")
+pub fn image_framed(data: [u8]) -> bool {
+    let n = data.len()
+    if n < 14 || n > 10000000 { return false }
+    let magic = network_word(data,0)
+    if magic >> 8 == 0xffd8ff { return data[n-2] == 255 && data[n-1] == 217 }
+    if magic == 0x47494638 { return data[n-2] == 0 && data[n-1] == 59 }
+    if magic == 0x52494646 { return std.bytes.load_u32_le(data,4).to_u64()+8 == n && network_word(data,8) == 0x57454250 }
+    if magic != 0x89504e47 || network_word(data,4) != 0x0d0a1a0a { return false }
+    let i = 8u64
+    let pixels = false
+    while i+12 <= n {
+        let end = i+8+network_word(data,i).to_u64()
+        if end+4 > n || std.hash.crc32(data[i+4..end]) != network_word(data,end) { return false }
+        let tag = network_word(data,i+4)
+        if i == 8 && (tag != 0x49484452 || end != 29) { return false }
+        if tag == 0x49444154 && end > i+8 { pixels = true }
+        if tag == 0x49454e44 { return pixels && end == i+8 && end+4 == n }
+        i = end+4
+    }
+    false
+}
+
+@export("blood_ios_passage")
+pub fn passage(text: [u16], mut out: [u8]) -> u32 {
+    let url = node.bible_url(text)
+    if url.len() > out.len() { return 0 }
+    for i in 0..url.len() { out[i] = url.byte(i) }
+    url.len().to_u32()
+}
+
+@export("blood_ios_tag")
+pub fn tag_color(index: u32, light: bool) -> u32 {
+    let colors = if light {
+        [0x262626u32,0x7e302d,0x733d10,0x604a00,0x1f5b30,0x115858,0x234e82,0x434484,0x5f3979,0x75305b]
+    } else {
+        [0xe4e4e4u32,0xffa8a0,0xf4b489,0xe9d18f,0x98d6a4,0x91d2d1,0x98c7ff,0xb6bdff,0xdab0fa,0xf8a7d4]
+    }
+    if index < 10 { colors[index.to_u64()] } else { colors[0] }
+}
+
+@export("blood_ios_link")
+pub fn selected_link(text: [u16], a: u32, b: u32, mut info: [u32], disabled: u32 = 0) -> bool {
+    if info.len() != 4 { return false }
+    let spans = Vec.filled<u32>(text.len()*2, 0)
+    let styles = Vec.filled<u16>(text.len(), 0)
+    let count = node.layout(text, a, b, mut styles[..], mut spans[..], disabled)
+    for i in 0..count.to_u64() {
+        let j = i*4
+        if text[spans[j].to_u64()] == 91 && spans[j] <= a && b <= spans[j+3] {
+            for k in 0..4 { info[k] = spans[j+k] }
+            return true
+        }
+    }
+    false
+}
+
+priv fn marker_for(action: u32) -> str {
+    match action { 0 => "**", 1 => "*", 2 => "~~", 3 => "~", 4 => "==", 5 => "||", _ => "" }
+}
+
+// Only the text commands available in this standalone field. Bit positions
+// reuse the toolbar actions, with 7 reserved for the quote command here.
+@export("blood_ios_slash")
+pub fn slash(text: [u16], caret: u32, mut start: [u32]) -> u32 {
+    slash_matches(text,caret,mut start,0)
+}
+
+// IDs 8..28: folded label first, then keywords from todos, core-commands
+// and daily. Queries cannot contain spaces, so only a label can win prefix rank.
+priv const ROW_COMMANDS: [str;21] = [
+    "bullet plain text list into", "to-do todo task checkbox check done into",
+    "paragraph prose text note into", "numbered list ordered number",
+    "link to node page reference wiki mention", "date day calendar due when", "tag hashtag label",
+    "move reparent under into relocate home", "mirror to synced instance alias reference clone",
+    "move up reorder", "move down reorder", "move to top first reorder", "move to bottom last reorder",
+    "collapse fold hide children", "expand unfold show children", "zoom in focus root open",
+    "select multiple bulk many choose", "lock protect readonly freeze", "delete remove trash destroy",
+    "send to today daily journal", "mirror to today daily synced"
+]
+
+priv fn slash_matches(text: [u16], caret: u32, mut start: [u32], kinds: u32) -> u32 {
+    let i = caret.to_u64()
+    if i > text.len() || start.len() != 1 { return 0 }
+    while i > 0 && text[i-1] != 47 {
+        let c = text[i-1]
+        // Only the row label To-do adds a non-letter to the vocabulary.
+        if !((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (kinds != 0 && c == 45)) { return 0 }
+        i -= 1
+    }
+    if i == 0 || (i > 1 && !node.space(text[i-2])) { return 0 }
+    start[0] = (i-1).to_u32()
+    let lower = Vec.filled<u16>(caret.to_u64()-i,0)
+    for j in 0..lower.len() { lower[j] = text[i+j] | 32 }
+    let q = std.utf16.utf16_to_utf8_lossy(lower[..])
+    let bits = node.command_matches(q)
+    if kinds == 0 { return bits }
+    for j in 0..ROW_COMMANDS.len() {
+        let bit = 1u32 << (8+j.to_u32())
+        if j < 4 && kinds & bit == 0 { continue }
+        // Destructive commands require a word prefix: /move is not /remove.
+        if j == 18 && !ROW_COMMANDS[j].starts_with(q) && !ROW_COMMANDS[j].contains(" $q") { continue }
+        if q.is_empty() || ROW_COMMANDS[j].contains(q) { bits |= bit }
+    }
+    bits
+}
+
+@export("blood_ios_active")
+pub fn active(text: [u16], a: u32, b: u32) -> u32 {
+    let bits: u32 = 0
+    for i in 0..6 {
+        if node.wrapped(text,a.to_u64(),b.to_u64(),marker_for(i.to_u32())).end != 0 { bits |= 1u32 << i.to_u32() }
+    }
+    bits
+}
+
+// Preview and apply must target the very same run, including after a link
+// or inside emphasis. Return the opening, interior, end and palette index.
+@export("blood_ios_highlight_at")
+pub fn highlight_at(text: [u16], at: u32, mut result: [u32], disabled: u32 = 0) -> bool {
+    if result.len() != 4 || at.to_u64() >= text.len() || std.utf16.is_low_surrogate(text[at.to_u64()]) { return false }
+    let spans = Vec.filled<u32>(text.len()*2,0)
+    let styles = Vec.filled<u16>(text.len(),0)
+    let count = node.layout(text,at,at,mut styles[..],mut spans[..],disabled)
+    for i in 0..count.to_u64() {
+        let j = i*4
+        if spans[j] > at || at >= spans[j+3] || text[spans[j].to_u64()] != 61 { continue }
+        result[0] = spans[j]
+        result[1] = spans[j+1]
+        result[2] = spans[j+3]
+        result[3] = if result[1] == result[0]+2 { 5u32 } else { node.highlight_color(text,result[0].to_u64()+2).to_u32() }
+        return true
+    }
+    false
+}
+
+// Recoloring changes only the fences. Keep both selection endpoints relative
+// to the untouched body so the next keystroke cannot replace the entire run.
+@export("blood_ios_highlight_position")
+pub fn highlight_position(pos: u32, edit: [u32]) -> u32 {
+    if edit.len() != 5 || pos <= edit[0] { return pos }
+    let end = edit[0]+edit[1]
+    if pos >= end { return pos-end+edit[0]+edit[2] }
+    let body = end-2-edit[4]
+    if pos <= body { return edit[3] }
+    if pos >= end-2 { return edit[3]+edit[4] }
+    edit[3]+(pos-body)
+}
+
+// UTF-16 input and output. Return only the changed range so UIKit can undo it.
+@export("blood_ios_format")
+pub fn format(text: [u16], a: u32, b: u32, action: u32, url: [u16], title: [u16], mut out: [u16], mut info: [u32], disabled: u32 = 0) -> bool {
+    if a > b || b.to_u64() > text.len() || info.len() != 5 { return false }
+    if (a.to_u64() < text.len() && std.utf16.is_low_surrogate(text[a.to_u64()])) || (b.to_u64() < text.len() && std.utf16.is_low_surrogate(text[b.to_u64()])) { return false }
+    let source = std.utf16.utf16_to_utf8_lossy(text)
+    let lo = std.utf16.utf16_to_utf8_lossy(text[..a.to_u64()]).len()
+    let hi = std.utf16.utf16_to_utf8_lossy(text[..b.to_u64()]).len()
+    if !source.is_char_boundary(lo) || !source.is_char_boundary(hi) { return false }
+    let edit = if action >= 20 && action <= 27 {
+        let start = [0u32]
+        let id = action-20
+        if a != b || slash(text,a,mut start[..]) & (1u32 << id) == 0 { return false }
+        lo = std.utf16.utf16_to_utf8_lossy(text[..start[0].to_u64()]).len()
+        if id == 7 {
+            let prefix = source[..lo]
+            let result = if prefix.starts_with("> ") { prefix[2..].clone() } else { "> $prefix" }
+            let at = result.len()
+            node.Edit { lo:0, hi, replacement:move result, left:at, right:at }
+        } else {
+            let fence = marker_for(id)
+            let at = lo+fence.len()
+            node.Edit { lo, hi, replacement:"$fence$fence", left:at, right:at }
+        }
+    } else if action >= 10 && action <= 16 {
+        let run = [0u32;4]
+        if !highlight_at(text,a,mut run[..],disabled) { return false }
+        lo = std.utf16.utf16_to_utf8_lossy(text[..run[0].to_u64()]).len()
+        let body = std.utf16.utf16_to_utf8_lossy(text[..run[1].to_u64()]).len()
+        let end = std.utf16.utf16_to_utf8_lossy(text[..run[2].to_u64()]).len()
+        let inner = source[body..end-2]
+        let color = match action { 11 => "🔴", 12 => "🟠", 13 => "🟡", 14 => "🟢", 16 => "🟣", _ => "" }
+        let prefix = if action == 10 { 0u64 } else { 2+color.len() }
+        let replacement = if action == 10 { inner.clone() } else { "==$color$inner==" }
+        node.Edit { lo, hi:end, replacement:move replacement, left:lo+prefix, right:lo+prefix+inner.len() }
+    } else if action == 6 || action == 9 {
+        // A URL pasted onto a selected attachment must never turn its
+        // storage reference into an escaped label or replace its destination.
+        let styles = Vec.filled<u16>(text.len(),0)
+        let spans = Vec.filled<u32>(text.len()*2,0)
+        let _ = node.layout(text,a,b,mut styles[..],mut spans[..],disabled)
+        for i in a.to_u64()..b.to_u64() {
+            if interaction(styles[i]) == 2 { return false }
+        }
+        let endpoints = [a,b]
+        if expand(styles[..],a,mut endpoints[..]) { return false }
+        let dest = std.utf16.utf16_to_utf8_lossy(url).replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        if !dest.starts_with("https://") && !dest.starts_with("http://") { return false }
+        let bounds = [0u32, 0u32, 0u32, 0u32]
+        let start = lo
+        let end = hi
+        let label = source[lo..hi].clone()
+        if action == 6 && selected_link(text, a, b, mut bounds[..],disabled) {
+            start = std.utf16.utf16_to_utf8_lossy(text[..bounds[0].to_u64()]).len()
+            end = std.utf16.utf16_to_utf8_lossy(text[..bounds[3].to_u64()]).len()
+            label = std.utf16.utf16_to_utf8_lossy(text[bounds[1].to_u64()..bounds[2].to_u64()])
+        }
+        if title.len() > 0 { label = std.utf16.utf16_to_utf8_lossy(title) }
+        if label.is_empty() { label = std.utf16.utf16_to_utf8_lossy(url) }
+        let candidate = std.utf16.utf8_to_utf16("[$label]($dest)")
+        if !selected_link(candidate[..], 0, candidate.len().to_u32(), mut bounds[..],disabled) {
+            label = label.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+        }
+        let suffix = if action == 9 { " " } else { "" }
+        node.Edit { lo: start, hi: end, replacement: "[$label]($dest)$suffix", left: start+1, right:start+1+label.len() }
+    } else {
+        let fence = marker_for(action)
+        if fence.len() == 0 { return false }
+        node.toggle(source, lo, hi, fence)
+    }
+    let units = std.utf16.utf8_to_utf16(edit.replacement)
+    if out.len() < units.len() { return false }
+    for i in 0..units.len() { out[i] = units[i] }
+    info[0] = std.utf16.utf8_to_utf16(source[..edit.lo]).len().to_u32()
+    info[1] = std.utf16.utf8_to_utf16(source[edit.lo..edit.hi]).len().to_u32()
+    info[2] = units.len().to_u32()
+    info[3] = info[0]+std.utf16.utf8_to_utf16(edit.replacement[..edit.left-edit.lo]).len().to_u32()
+    info[4] = std.utf16.utf8_to_utf16(edit.replacement[edit.left-edit.lo..edit.right-edit.lo]).len().to_u32()
+    true
+}
+
+test "attachments never become link targets even when a URL is pasted over a selection" {
+    let url = std.utf16.utf8_to_utf16("https://example.org")
+    let info = Vec.filled<u32>(5,0)
+    let out = Vec.filled<u16>(256,0)
+    for source in ["![cat](images/12345678-1234-1234-1234-123456789012.png)","[book](files/12345678-1234-1234-1234-123456789012.pdf \"42\")"] {
+        let t = std.utf16.utf8_to_utf16(source)
+        assert !selected_link(t[..],3,3,mut info[..4])
+        assert !format(t[..],0,t.len().to_u32(),6,url[..],[],mut out[..],mut info[..])
+        assert !format(t[..],5,5,6,url[..],[],mut out[..],mut info[..])
+    }
+}
+
+test "slash commands consume only the active query and respect UTF-16 offsets" {
+    let t = std.utf16.utf8_to_utf16("🌙 /Bo tail")
+    let out = Vec.filled<u16>(64,0)
+    let info = Vec.filled<u32>(5,0)
+    assert format(t[..],6,6,20,[],[],mut out[..],mut info[..])
+    assert info[0] == 3 && info[1] == 3 && info[3] == 5 && info[4] == 0
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "****"
+    assert !format(t[..],6,6,21,[],[],mut out[..],mut info[..])
+    let q = std.utf16.utf8_to_utf16("> 🌙 /cite")
+    assert format(q[..],10,10,27,[],[],mut out[..],mut info[..])
+    assert info[0] == 0 && info[1] == 10 && info[3] == 3
+    let path = std.utf16.utf8_to_utf16("a/bold")
+    assert slash(path[..],6,mut info[..1]) == 0
+}
+
+test "quote boundaries distinguish the prefix from a selection and ordinary greater-than text" {
+    let t = std.utf16.utf8_to_utf16("> **Pack**")
+    assert unquote(t[..],0,0,false) && unquote(t[..],1,1,false) && unquote(t[..],2,2,false)
+    assert !unquote(t[..],3,3,false) && !unquote(t[..],0,1,false) && !unquote(t[..],2,2,true)
+    assert unquote(t[..2],2,2,true) && !unquote([62u16,53u16],1,1,false)
+}
+
+test "URL arrows skip the destination but never its parentheses" {
+    let t = std.utf16.utf8_to_utf16("🌙 [a](xyz) end")
+    let flags = Vec.filled<u16>(t.len(), 0)
+    let sel = [9u32, 9u32]
+    assert style(t[..], 10, 0, mut sel[..], mut flags[..])
+    assert sel[0] == 7 && sel[1] == 7 && flags[6] == 256 && flags[7] == 1024 && flags[10] == 256
+    sel = [8u32, 8u32]
+    assert style(t[..], 7, 0, mut sel[..], mut flags[..])
+    assert sel[0] == 10 && sel[1] == 10
+    sel = [8u32, 13u32]
+    assert style(t[..], 10, 0, mut sel[..], mut flags[..])
+    assert sel[0] == 7 && sel[1] == 13
+    sel = [8u32, 8u32]
+    assert style(t[..], 7, 7, mut sel[..], mut flags[..])
+    assert sel[0] == 8 && flags[8] == 256
+}
+
+test "the host edits the second link without touching the first or splitting emoji" {
+    let text = std.utf16.utf8_to_utf16("[a](b) 🌙 [星](old)")
+    let url = std.utf16.utf8_to_utf16("https://example.org")
+    let out = Vec.filled<u16>(64, 0)
+    let info = Vec.filled<u32>(5, 0)
+    assert format(text[..], 11, 12, 6, url[..], [], mut out[..], mut info[..])
+    assert info[0] == 10 && info[1] == 8 && info[3] == 11
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "[星](https://example.org)"
+    let title = std.utf16.utf8_to_utf16("[DEMO-123] Fix login")
+    let path = std.utf16.utf8_to_utf16("https://example.org/a (b)")
+    assert format(text[..], 11, 12, 6, path[..], title[..], mut out[..], mut info[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "[[DEMO-123] Fix login](https://example.org/a%20%28b%29)"
+    assert !format(text[..], 8, 9, 0, [], [], mut out[..], mut info[..])
+    assert format(text[..], 10, 10, 9, url[..], title[..], mut out[..], mut info[..])
+    assert info[0] == 10 && info[1] == 0
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "[[DEMO-123] Fix login](https://example.org) "
+}
+
+test "alias and colored markers unwrap without leaving color metadata" {
+    let edit = node.toggle("__word__", 2, 6, "**")
+    assert edit.replacement == "word" && edit.left == 0
+    let color = node.toggle("==🔵word==", 6, 10, "==")
+    assert color.replacement == "word" && color.left == 0
+}
+
+test "selecting a whole styled run removes one layer and selects only the result" {
+    let edit = node.toggle("🌙 ***星*** tail", 5, 14, "**")
+    assert edit.replacement == "*星*" && edit.left == 5
+    let shade = node.toggle("==🔴*星*== tail", 0, 13, "==")
+    assert shade.replacement == "*星*" && shade.left == 0
+    let t = std.utf16.utf8_to_utf16("🌙 ***星*** tail")
+    let out = Vec.filled<u16>(32, 0)
+    let info = Vec.filled<u32>(5, 0)
+    assert format(t[..], 3, 10, 0, [], [], mut out[..], mut info[..])
+    assert info[0] == 3 && info[1] == 7 && info[3] == 3 && info[4] == 3
+}
+
+test "toolbar lights exactly the removable markers, independent of color bits" {
+    let line = std.utf16.utf8_to_utf16("***sky*** ==🟢go== \\_x_")
+    assert active(line[..],3,6) == 3 && active(line[..],0,9) == 3
+    assert active(line[..],3,5) == 0 && active(line[..],3,16) == 0
+    assert active(line[..],14,16) == 16 && active(line[..],21,22) == 0
+    let nested = std.utf16.utf8_to_utf16("||==🔴go==||")
+    let flags = Vec.filled<u16>(nested.len(),0)
+    let sel = [6u32,8u32]
+    assert style(nested[..],0,0,mut sel[..],mut flags[..])
+    assert flags[6] == 1040 && flags[2] == 256
+}
+
+test "format shortcut at a caret inserts a pair without swallowing the next glyph" {
+    let t = std.utf16.utf8_to_utf16("🌙星")
+    let out = Vec.filled<u16>(8, 0)
+    let info = Vec.filled<u32>(5, 0)
+    assert format(t[..], 2, 2, 0, [], [], mut out[..], mut info[..])
+    assert info[0] == 2 && info[1] == 0 && info[3] == 4 && info[4] == 0
+    assert !format(t[..], 1, 2, 0, [], [], mut out[..], mut info[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "****"
+}
+
+test "highlight colors target only the tapped run and preserve its nested source" {
+    let t = std.utf16.utf8_to_utf16("🌙 ==one== ==🟢**星**== `==no==`")
+    let out = Vec.filled<u16>(64, 0)
+    let info = Vec.filled<u32>(5, 0)
+    let run = [0u32;4]
+    assert highlight_at(t[..],5,mut run[..]) && run == [3u32,5,10,5]
+    assert highlight_at(t[..],17,mut run[..]) && run == [11u32,15,22,4]
+    assert !highlight_at(t[..],24,mut run[..]) && !highlight_at(t[..],14,mut run[..])
+    assert highlight_at(std.utf16.utf8_to_utf16("==🔵==")[..],0,mut run[..]) && run == [0u32,2,6,5]
+    assert format(t[..],11,11,16,[],[],mut out[..],mut info[..])
+    assert info[0] == 11 && info[1] == 11 && info[3] == 15 && info[4] == 5
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "==🟣**星**=="
+    assert format(t[..],17,17,15,[],[],mut out[..],mut info[..])
+    assert info[0] == 11 && info[3] == 13
+    assert highlight_position(17,info[..]) == 15 && highlight_position(12,info[..]) == 13
+    assert highlight_position(22,info[..]) == 20 && highlight_position(21,info[..]) == 18
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "==**星**=="
+    assert format(t[..],11,11,10,[],[],mut out[..],mut info[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[2].to_u64()]) == "**星**"
+    assert highlight_position(18,info[..]) == 14 && highlight_position(24,info[..]) == 18
+    assert format(t[..],5,5,11,[],[],mut out[..],mut info[..])
+    assert highlight_position(6,info[..]) == 8 && highlight_position(1,info[..]) == 1
+    assert !format(t[..],24,24,11,[],[],mut out[..],mut info[..])
+}

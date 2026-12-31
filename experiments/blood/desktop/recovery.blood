@@ -1,0 +1,245 @@
+namespace desk
+
+@export("blood_ios_trash_roots")
+pub fn trash_roots(h: u64, mut out: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let count = 0u64
+    for row in book.wire.trash { if row.depth == 0 { count += 1 } }
+    if count <= out.len() {
+        let at = 0u64
+        for row in book.wire.trash {
+            if row.depth == 0 { out[at] = row.id.to_u32(); at += 1 }
+        }
+    }
+    count.to_u32()
+}
+
+priv fn trash_branch(doc: WireOutline, key: u32) -> Option<(u64,u64)> {
+    if key.to_u64() < ACCOUNT_FIRST || key.to_u64() >= ACCOUNT_FIRST+doc.rows.len() { return .None }
+    let root = key.to_u64()-ACCOUNT_FIRST
+    let row = doc.rows[root]
+    if !row.trashed || row.parent.current != WIRE_NULL { return .None }
+    let stop = row.live+1
+    while stop < doc.trash.len() && doc.trash[stop].depth > 0 { stop += 1 }
+    .Some((root,stop))
+}
+
+@derive(Copy, Eq)
+priv enum RecoveryTarget { Exact, Home, Parent }
+
+// The original destination is an exact gap, not a preferred side of one anchor.
+// Both boundaries must still agree, even at the head, tail or an empty list.
+// Appending under the parent or at Home always requires an explicit request.
+priv fn recovery_plan(doc: WireOutline, rows: [outline.Row], root: u64, stop: u64, target: RecoveryTarget) -> Option<Patch> {
+    let row = doc.rows[root]
+    let start = row.live
+    let count = stop-start
+    let mirror = row.source != root
+    if mirror {
+        if count != 1 || !account_writable(doc,row.source) { return .None }
+    } else {
+        for i in start..stop {
+            let slot = doc.trash[i].id-ACCOUNT_FIRST
+            if doc.rows[slot].lock_owner != 0 || doc.rows[slot].occurrences != 1 { return .None }
+        }
+    }
+    let at = rows.len()
+    let depth = 0u64
+    let parent = WIRE_NULL
+    let prev = doc.home_tail
+    let next = WIRE_NULL
+    if target != .Home {
+        let .Some(gap) = row.gap else { return .None }
+        parent = gap.parent; prev = gap.prev; next = gap.next
+        let end = rows.len()
+        at = 0
+        if parent != WIRE_NULL {
+            if !trash_plain(doc,parent) || doc.rows[parent].shared_path { return .None }
+            let i = doc.rows[parent].live
+            // The parent may have moved below the source since deletion.
+            // Every projected path to it would end through a shared ancestor
+            // (already refused), so only physical containment remains.
+            if mirror {
+                let source = doc.rows[row.source].live
+                if source <= i && i < doc.stops[source] { return .None }
+            }
+            at = i+1; end = doc.stops[i]; depth = rows[i].depth+1
+        }
+        if target == .Parent {
+            if parent == WIRE_NULL { return .None }
+            // Use the current last direct child, even beneath a fold.
+            prev = account_previous(rows,end,depth); next = WIRE_NULL
+        }
+        if prev != WIRE_NULL {
+            if prev >= doc.rows.len() || doc.rows[prev].trashed || doc.rows[prev].parent.current != parent { return .None }
+            // A mirror's original predecessor is only a positional anchor.
+            if !(mirror && target == .Exact) && !trash_neighbor(doc,prev) { return .None }
+            at = doc.stops[doc.rows[prev].live]
+        }
+        if next == WIRE_NULL {
+            if at != end { return .None }
+        } else {
+            if next >= doc.rows.len() || doc.rows[next].trashed || (!mirror && !trash_neighbor(doc,next)) ||
+               doc.rows[next].parent.current != parent || doc.rows[next].live != at ||
+               doc.rows[next].prev.current != prev { return .None }
+        }
+    }
+
+    // Repair the next recovery root and the next live sibling independently.
+    let following = if stop == doc.trash.len() { WIRE_NULL } else { doc.trash[stop].id-ACCOUNT_FIRST }
+    let followers = [following,next]
+    let predecessors = [row.prev.current,root]
+    let size = doc.size-wire_ref_size(doc,row.parent,WIRE_NULL)+wire_ref_size(doc,row.parent,parent)
+    size = size-wire_ref_size(doc,row.prev,row.prev.current)+wire_ref_size(doc,row.prev,prev)
+    for j in 0..2 {
+        let slot = followers[j]
+        if slot == WIRE_NULL { continue }
+        if doc.rows[slot].lock_owner != 0 && !(mirror && j == 1 && target == .Exact) { return .None }
+        let token = doc.rows[slot].prev
+        size = size-wire_ref_size(doc,token,token.current)+wire_ref_size(doc,token,predecessors[j])
+    }
+    let gaps = doc.gap_bytes-gap_size(doc,row.gap)
+    if size+account_header(doc.trash.len()-count,gaps,doc.daily.len(),doc.sunday) > DFO_BYTES { return .None }
+    let splice = AccountSplice { parent, prev, followers, predecessors, unfold:WIRE_NULL, depth, size, trash_root:root, trash_at:start }
+    .Some(Patch { at, dest:at, count, saved:[], splice:.Some(splice) })
+}
+
+@export("blood_ios_trash_info")
+pub fn trash_info(h: u64, key: u32, mut title: [u16], mut info: [u32]) -> u32 {
+    if info.len() != 5 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let .Some((root,stop)) = trash_branch(doc,key) else { return 0 }
+    let start = doc.rows[root].live
+    let source = doc.rows[root].source
+    let text = if source == root { doc.trash[start].text } else { book.tree.rows[doc.rows[source].live].text }
+    let units = std.utf16.utf8_to_utf16(summary(text))
+    if units.len() <= title.len() { for i in 0..units.len() { title[i] = units[i] } }
+    info[0] = units.len().to_u32()
+    for i in 1..5 { info[i] = 0 }
+    if doc.rows[root].gap is .Some(gap) {
+        info[1] = 1
+        let slots = [gap.parent,gap.prev,gap.next]
+        for i in 0..3 { if slots[i] != WIRE_NULL { info[2+i] = (ACCOUNT_FIRST+slots[i]).to_u32() } }
+        if recovery_plan(doc,book.tree.rows,root,stop,.Exact) is .Some(_) { info[1] |= 2 }
+        else {
+            if recovery_plan(doc,book.tree.rows,root,stop,.Parent) is .Some(_) { info[1] |= 8 }
+            // A later removal may have taken one boundary of our gap.
+            // Mark a missing neighbor even if it needs another one first.
+            // Bit 128 means that restoring the pair alone may not suffice.
+            for i in 1..3 {
+                let .Some((other,end)) = trash_branch(doc,info[2+i]) else { continue }
+                let .Some(saved) = doc.rows[other].gap else { continue }
+                if saved.parent != gap.parent { continue }
+                if i == 1 && saved.next != gap.next || i == 2 && saved.prev != gap.prev { continue }
+                info[1] |= if i == 1 { 32 } else { 64 }
+                if recovery_plan(doc,book.tree.rows,other,end,.Exact) is .None { info[1] |= 128 }
+                break
+            }
+        }
+    }
+    if recovery_plan(doc,book.tree.rows,root,stop,.Home) is .Some(_) { info[1] |= 4 }
+    if source != root { info[1] |= 16 }
+    (stop-start).to_u32()
+}
+
+@export("blood_ios_restore_branch")
+pub fn restore_branch(h: u64, key: u32, home: bool, commit: bool) -> u32 {
+    recover_branch(h,key,if home { .Home } else { .Exact },commit)
+}
+
+@export("blood_ios_restore_under_parent")
+pub fn restore_under_parent(h: u64, key: u32, commit: bool) -> u32 {
+    recover_branch(h,key,.Parent,commit)
+}
+
+priv fn recover_branch(h: u64, key: u32, target: RecoveryTarget, commit: bool) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let .Some((root,stop)) = trash_branch(book.wire,key) else { return 0 }
+    // Undo or another restoration may have reopened the exact gap since preview.
+    if target == .Parent && recovery_plan(book.wire,book.tree.rows,root,stop,.Exact) is .Some(_) { return 0 }
+    let .Some(patch) = recovery_plan(book.wire,book.tree.rows,root,stop,target) else { return 0 }
+    if !commit { return key }
+    let before = Focus { id:book.tree.rows[0].id.to_u32(), a:0, b:0 }
+    if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { return 0 }
+    remember(mut book,[move patch],before,Focus { id:key, a:0, b:0 },0,0)
+    key
+}
+
+// Follow only saved gap references. An anchor can be inside a branch
+// removed later, in which case its whole root must come back first.
+@export("blood_ios_restore_needed")
+pub fn restore_needed(h: u64, keys: [u32], mut out: [u32]) -> u32 {
+    if keys.is_empty() || keys.len() >= 29 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let seen = Set.new<u32>()
+    for key in keys { if !seen.insert(key) { return 0 } }
+    let combined = keys.to_vec()
+    let count = 0u64
+    let i = 0u64
+    while i < combined.len() {
+        let .Some((root,stop)) = trash_branch(book.wire,combined[i]) else { return 0 }
+        let .Some(gap) = book.wire.rows[root].gap else { return 0 }
+        i += 1
+        count += stop-book.wire.rows[root].live
+        // Reject stale selections before reporting a row-limit refusal.
+        if count >= 30 && i >= keys.len() { return 0xffffffff }
+        for slot in [gap.parent,gap.prev,gap.next] {
+            if slot == WIRE_NULL || !book.wire.rows[slot].trashed { continue }
+            let owner = slot
+            while book.wire.rows[owner].parent.current != WIRE_NULL { owner = book.wire.rows[owner].parent.current }
+            if book.wire.rows[owner].live < stop { return 0 }
+            let key = (ACCOUNT_FIRST+owner).to_u32()
+            if seen.insert(key) { combined.push(key) }
+        }
+    }
+    // A live boundary may have moved or become locked. Publish nothing
+    // until the normal exact preview has staged and unwound every splice.
+    let extra = combined.len()-keys.len()
+    if extra == 0 || extra > out.len() || recover_group(mut book,combined[..],false) == 0 { return 0 }
+    for j in 0..extra { out[j] = combined[keys.len()+j] }
+    extra.to_u32()
+}
+
+@export("blood_ios_restore_group")
+pub fn restore_group(h: u64, keys: [u32], commit: bool) -> u32 {
+    if keys.len() < 2 || keys.len() >= 30 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    recover_group(mut book,keys,commit)
+}
+
+// Newer removals can be the missing anchors of older ones. Taking the
+// newest selected branch first also keeps every remaining stop valid.
+priv fn recover_group(mut book: Notebook, keys: [u32], commit: bool) -> u32 {
+    let branches: Vec<[u64;2]> = []
+    let count = 0u64
+    for key in keys {
+        let .Some((root,stop)) = trash_branch(book.wire,key) else { return 0 }
+        count += stop-book.wire.rows[root].live
+        if count >= 30 { return 0 }
+        branches.push([root,stop])
+    }
+    branches.sort_by { a, b => b[1].cmp(a[1]) }
+    for i in 1..branches.len() { if branches[i][0] == branches[i-1][0] { return 0 } }
+
+    let before = Focus { id:book.tree.rows[0].id.to_u32(), a:0, b:0 }
+    let patches: Vec<Patch> = []
+    for branch in branches {
+        let .Some(patch) = recovery_plan(book.wire,book.tree.rows,branch[0],branch[1],.Exact) else { break }
+        if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) { break }
+        patches.push(move patch)
+    }
+    let focus = if patches.len() == branches.len() { (ACCOUNT_FIRST+branches[branches.len()-1][0]).to_u32() } else { 0u32 }
+    if commit && focus != 0 {
+        remember(mut book,move patches,before,Focus { id:focus,a:0,b:0 },0,0)
+    } else {
+        // Undo only our staged splices, without touching either history stack.
+        let _ = account_step(mut book.wire,mut book.tree.rows,mut patches,true)
+    }
+    focus
+}

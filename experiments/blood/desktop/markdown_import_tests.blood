@@ -1,0 +1,73 @@
+namespace desk
+
+test "Markdown heading floors reset the indent ladder without counting skipped levels" {
+    let rows = parse_markdown_forest("###   A\r\n- one\r        - two\n \t- three\n    four\n\t\t#urgent\n> >\n      - five\n###### B\n      body\n# C\n####### seven\n#\ttab")
+    let expected: Vec<MdNode> = [
+        MdNode { text:"A" },
+        MdNode { text:"one", depth:1 },
+        MdNode { text:"two", depth:2 },
+        MdNode { text:"three", depth:2 },
+        MdNode { text:"four", depth:2, kind:.Paragraph },
+        MdNode { text:"#urgent", depth:3, kind:.Paragraph },
+        MdNode { text:"five", depth:3 },
+        MdNode { text:"B", depth:1 },
+        MdNode { text:"body", depth:2, kind:.Paragraph },
+        MdNode { text:"C" },
+        MdNode { text:"####### seven", depth:1, kind:.Paragraph },
+        MdNode { text:"#\ttab", depth:1, kind:.Paragraph }
+    ]
+    assert rows == expected
+}
+
+test "Markdown strips one quote run and one marker; tasks win over ordinals" {
+    let rows = parse_markdown_forest("> >tight\n> # A\n>\t> 123456789)\t語\n> 2. [X]   🌙\n3) [ ]\n4.\n-\n*\t[x]\t\ttext\n+  [x] body\n- [x](url)\n- - foo\n- # foo\n[ ] x\n*bold*\n1234567890. keep")
+    let expected: Vec<MdNode> = [
+        MdNode { text:"> tight" },
+        MdNode { text:"> # A" },
+        MdNode { text:"> 語", kind:.Numbered },
+        MdNode { text:">   🌙", task:true, completed:true },
+        MdNode { text:"", task:true },
+        MdNode { text:"", kind:.Numbered },
+        MdNode { text:"" },
+        MdNode { text:"\ttext", task:true, completed:true },
+        MdNode { text:" [x] body" },
+        MdNode { text:"[x](url)" },
+        MdNode { text:"- foo" },
+        MdNode { text:"# foo" },
+        MdNode { text:"[ ] x", kind:.Paragraph },
+        MdNode { text:"*bold*", kind:.Paragraph },
+        MdNode { text:"1234567890. keep", kind:.Paragraph }
+    ]
+    assert rows == expected
+}
+
+test "Markdown fences preserve blanks, indentation and delimiters at the opening depth" {
+    let rows = parse_markdown_forest("- ```ts\n  ~~~~code\n\n# raw\n  - [x] raw\n```\n~~~\n~~~~js\n ~~~~~\u{a0}\n  after\n```\n> raw\n")
+    assert rows.len() == 12 && rows[0] == MdNode { text:"```ts" }
+    let lines = ["  ~~~~code","","# raw","  - [x] raw","```","~~~","~~~~js"," ~~~~~\u{a0}"]
+    for i in 0..lines.len() { assert rows[i+1] == MdNode { text:lines[i].clone(), depth:1, literal:true } }
+    assert rows[9] == MdNode { text:"after", depth:1, kind:.Paragraph }
+    assert rows[10] == MdNode { text:"```", literal:true }
+    assert rows[11] == MdNode { text:"> raw", literal:true }
+}
+
+test "Markdown trims JS whitespace but never splits at Unicode line separators" {
+    assert parse_markdown_forest("\n  \r> \t>\r\n\u{feff}\u{3000}").is_empty()
+    let rows = parse_markdown_forest("\u{feff}  - 👩🏽‍🚀é  \n\u{85}keep\n# not\u{2028}a heading\n```\u{2029}\n\u{2028}+ end")
+    assert rows.len() == 5 && rows[0] == MdNode { text:"👩🏽‍🚀é  " }
+    assert rows[1] == MdNode { text:"\u{85}keep", kind:.Paragraph }
+    assert rows[2] == MdNode { text:"# not\u{2028}a heading", kind:.Paragraph }
+    assert rows[3] == MdNode { text:"```\u{2029}", kind:.Paragraph }
+    assert rows[4] == MdNode { text:"end" }
+}
+
+test "Markdown literal mode keeps empty lines as ordinary root bullets except one terminator" {
+    let rows = parse_markdown_forest("- a\r\n\t2) [x] 🌙\r# C\n```\n\n",true)
+    let lines = ["- a","\t2) [x] 🌙","# C","```",""]
+    assert rows.len() == lines.len()
+    for i in 0..lines.len() { assert rows[i] == MdNode { text:lines[i].clone() } }
+    for source in ["","\n","\r\n"] {
+        let empty = parse_markdown_forest(source,true)
+        assert empty.len() == 1 && empty[0] == MdNode { text:"" }
+    }
+}

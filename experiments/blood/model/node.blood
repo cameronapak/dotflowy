@@ -1,0 +1,480 @@
+namespace node
+
+// Per UTF-16 unit. Content flags combine; markers and destinations are
+// exclusive so their metrics never inherit a nested font or decoration.
+const BOLD: u16 = 1
+const ITALIC: u16 = 2
+const UNDERLINE: u16 = 4
+const STRIKE: u16 = 8
+const HIGHLIGHT: u16 = 16
+const CODE: u16 = 32
+const LINK: u16 = 64
+const FOLD: u16 = 128
+const MARK: u16 = 256
+const URL: u16 = 512
+// Exclusive plugin runs. Color bits without HIGHLIGHT are otherwise unused.
+// Bit 3 alternates so adjacent identical chips remain separate caret stops.
+const IMAGE: u16 = 4096
+const FILE: u16 = 4097
+const NODE: u16 = 4098
+const DATE: u16 = 4099
+const BIBLE: u16 = 4100
+const BARE: u16 = 4101
+const TODO: u16 = 4102
+const DONE: u16 = 4103
+const TAG: u16 = 8192
+const MASK: u16 = 16384
+const QUOTE: u16 = 32768
+
+fn scalar(t: [u16], i: u64) -> std.text.Char {
+    let c = t[i].to_u32()
+    if c >= 0xd800 && c <= 0xdbff && i + 1 < t.len() {
+        let low = t[i+1].to_u32()
+        if low >= 0xdc00 && low <= 0xdfff { return std.text.Char(65536 + (c - 0xd800) * 1024 + (low - 0xdc00)) }
+    }
+    std.text.Char.check(c) ?? std.text.Char(0xfffd)
+}
+
+fn space(c: u16) -> bool {
+    c == 0xfeff || (c != 0x85 && std.text.is_whitespace(std.text.Char.check(c.to_u32()) ?? std.text.Char(0xfffd)))
+}
+
+// The editor tests the adjacent UTF-16 unit, not a whole grapheme.
+fn punctuation(c: u16) -> bool {
+    if c < 128 { return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126) }
+    category(c.to_u32()) == 3
+}
+
+fn tag_end(t: [u16], start: u64) -> u64 {
+    let letter = false
+    let digit = false
+    let hex = true
+    let i = start+1
+    while i < t.len() {
+        let c = scalar(t, i)
+        let kind = category(c)
+        if c != 95 && c != 45 && kind != 1 && kind != 2 { break }
+        if kind == 1 { letter = true }
+        if c >= 48 && c <= 57 { digit = true }
+        else if !(c >= 65 && c <= 70) && !(c >= 97 && c <= 102) { hex = false }
+        i += if c > 65535 { 2 } else { 1 }
+    }
+    if letter && !(hex && digit && (i-start == 7 || i-start == 9)) { i } else { start }
+}
+
+fn decimal_at(t: [u16], i: u64, count: u64) -> u64 {
+    let value: u64 = 0
+    for j in i..i+count {
+        if t[j] < 48 || t[j] > 57 { return 10000 }
+        value = value*10+(t[j]-48).to_u64()
+    }
+    value
+}
+
+fn reference(t: [u16]) -> u16 {
+    if (t.len() == 10 || t.len() == 16) && t[4] == 45 && t[7] == 45 {
+        let y = decimal_at(t,0,4)
+        let m = decimal_at(t,5,2)
+        let d = decimal_at(t,8,2)
+        if y < 100 || y > 9999 || m < 1 || m > 12 || d < 1 { return 0 }
+        let leap = y%4 == 0 && (y%100 != 0 || y%400 == 0)
+        let days = [31u64, if leap { 29u64 } else { 28u64 },31u64,30u64,31u64,30u64,31u64,31u64,30u64,31u64,30u64,31u64]
+        if d > days[m-1] { return 0 }
+        if t.len() == 16 && (t[10] != 32 || t[13] != 58 || decimal_at(t,11,2) > 23 || decimal_at(t,14,2) > 59) { return 0 }
+        return DATE
+    }
+    if t.len() >= 5 && t[0] == 110 && t[1] == 95 {
+        let split = false
+        for j in 2..t.len() {
+            let c = t[j]
+            if c == 95 && !split && j > 2 && j+1 < t.len() { split = true; continue }
+            if !(c >= 48 && c <= 57) && !(c >= 97 && c <= 122) { return 0 }
+        }
+        if split { return NODE }
+    }
+    if t.len() != 36 { return 0 }
+    for j in 0..36 {
+        let c = t[j]
+        if j == 8 || j == 13 || j == 18 || j == 23 {
+            if c != 45 { return 0 }
+        } else if !(c >= 48 && c <= 57) && !((c | 32) >= 97 && (c | 32) <= 102) { return 0 }
+    }
+    NODE
+}
+
+fn marker(a: u64, b: u64, start: u64, end: u64) -> u16 {
+    if (a >= start && a <= end) || (b >= start && b <= end) { MARK } else { FOLD }
+}
+
+// end is exclusive. For links, close is the label's ']', not the final ')'.
+@derive(Copy)
+struct Run { close: u64 = 0, end: u64 = 0, width: u64 = 0 }
+
+fn destination(t: [u16], close: u64) -> Run {
+    let j = close+2
+    while j < t.len() {
+        if t[j] == 41 { return Run { close, end:j+1, width:1 } }
+        if t[j] == 93 && j+1 < t.len() && t[j+1] == 40 { break }
+        j += 1
+    }
+    Run {}
+}
+
+// Older Windows paths used literal backslashes before bracketed names.
+fn path_link(t: [u16], start: u64) -> Run {
+    let paired = false
+    for i in start+1..t.len() {
+        if t[i] == 91 {
+            if paired { break }
+            paired = true
+        }
+        if t[i] == 93 {
+            if i+1 < t.len() && t[i+1] == 40 {
+                if !paired { return destination(t,i) }
+                break
+            }
+            if !paired || t[i-1] == 92 { break }
+            paired = false
+        }
+    }
+    Run {}
+}
+
+// LINK_PATTERN allows paired brackets in a label, escaped brackets and
+// one stray bracket at the end. Never absorb a neighboring link's opener.
+fn link(t: [u16], start: u64) -> Run {
+    let i = start+1
+    let inner = start
+    let legacy = Run {}
+    let pairedClose = start
+    let path = false
+    let slash = false
+    while i < t.len() {
+        let c = t[i]
+        if c == 92 { slash = true }
+        if c == 92 && i+1 < t.len() && (t[i+1] == 92 || t[i+1] == 91 || t[i+1] == 93) {
+            if inner == start && t[i+1] == 91 { path = true }
+            if inner == start && t[i+1] == 93 && i+2 < t.len() && t[i+2] == 40 {
+                legacy = destination(t,i+1)
+            }
+            i += 2
+            continue
+        }
+        if c == 91 {
+            if inner != start { break }
+            inner = i
+        }
+        if c == 93 {
+            if i+1 < t.len() && t[i+1] == 40 {
+                if inner != start && inner+1 != i && (inner != start+1 || slash) { break }
+                // Only a neighboring bracket pair can steal a legacy link.
+                // A literal escaped ']' at the end belongs to this label.
+                if legacy.end != 0 && (inner != start || pairedClose+1 == i) { break }
+                return destination(t,i)
+            }
+            if inner == start && !(i+2 < t.len() && t[i+1] == 93 && t[i+2] == 40) { break }
+            if inner != start { pairedClose = i }
+            inner = start
+        }
+        i += 1
+    }
+    if path && legacy.end == 0 { path_link(t,start) } else { legacy }
+}
+
+// Complete code, highlight, spoiler and link runs shield their delimiters
+// during emphasis matching. Single pipes or equals invalidate a pair.
+fn container(t: [u16], start: u64) -> Run {
+    let c = t[start]
+    if c == 91 { return link(t,start) }
+    let width: u64 = if c == 96 { 1 } else { 2 }
+    if width == 2 && (start+1 >= t.len() || t[start+1] != c) { return Run {} }
+    let close = start+width
+    while close < t.len() && t[close] != c && t[close] != 10 { close += 1 }
+    if close == start+width || close+width > t.len() || t[close] != c || t[close+width-1] != c { return Run {} }
+    Run { close, end:close+width, width }
+}
+
+@derive(Copy)
+struct Delimiter { length: u64, opens: bool, closes: bool }
+
+fn delimiter(t: [u16], base: u64, start: u64) -> Delimiter {
+    let c = t[start]
+    let end = start+1
+    while end < t.len() && t[end] == c { end += 1 }
+    let before_space = start == base || space(t[start-1])
+    let after_space = end == t.len() || space(t[end])
+    let before_punct = !before_space && punctuation(t[start-1])
+    let after_punct = !after_space && punctuation(t[end])
+    let left = !after_space && (!after_punct || before_space || before_punct)
+    let right = !before_space && (!before_punct || after_space || after_punct)
+    Delimiter { length:end-start, opens:left && (c != 95 || !right || before_punct), closes:right && (c != 95 || !left || after_punct) }
+}
+
+// As in data/emphasis.ts, only the opening character participates in this
+// balance. Unmatched inner syntax of other kinds cannot block a valid span.
+fn emphasis(t: [u16], base: u64, start: u64, opening: Delimiter) -> Run {
+    let stack = [opening; 64]
+    let depth: u64 = 1
+    let width: u64 = if opening.length % 2 == 1 { 1 } else { 2 }
+    let i = start+opening.length
+    while i < t.len() && t[i] != 10 {
+        let c = t[i]
+        if c == 92 && i+1 < t.len() && t[i+1] != 10 { i += 2; continue }
+        if c == 96 || c == 91 || c == 61 || c == 124 {
+            let shield = container(t,i)
+            if shield.end != 0 { i = shield.end; continue }
+        }
+        if c != t[start] { i += 1; continue }
+        let next = delimiter(t,base,i)
+        i += next.length
+        let remaining = next.length
+        while next.closes && remaining > 0 {
+            // Dual-purpose delimiters obey the rule of three.
+            let top = depth
+            while top > 0 {
+                let candidate = stack[top-1]
+                if !(next.opens || candidate.closes) || (candidate.length+next.length) % 3 != 0 || candidate.length % 3 == 0 { break }
+                top -= 1
+            }
+            if top == 0 { break }
+            let used: u64 = if stack[top-1].length >= 2 && remaining >= 2 { 2 } else { 1 }
+            remaining -= used
+            stack[top-1].length -= used
+            let left = stack[top-1].length
+            depth = if left == 0 { top-1 } else { top }
+            if depth == 0 { return Run { close:i-remaining-width, end:i-remaining, width } }
+            if top == 1 { width = if left >= 2 { 2 } else { 1 } }
+        }
+        if remaining > 0 && next.opens {
+            if depth == stack.len() { return Run {} }
+            stack[depth] = Delimiter { length:remaining, ..next }
+            depth += 1
+        }
+    }
+    Run {}
+}
+
+fn highlight_color(t: [u16], body: u64) -> u16 {
+    match scalar(t,body) {
+        0x1f534 => 1
+        0x1f7e0 => 2
+        0x1f7e1 => 3
+        0x1f7e2 => 4
+        0x1f535 => 5
+        0x1f7e3 => 6
+        _ => 0
+    }
+}
+
+// Resolve the outer token first, then scan only its interior. Absolute
+// positions preserve caret offsets even inside shared closing fences.
+fn render(registry: [Rule], disabled: u32, t: [u16], mut s: [u16], mut ranges: [u32], base: u64, a: u64, b: u64, inherited: u16, depth: u64) -> u64 {
+    let used: u64 = 0
+    let i = base
+    let escaped = false
+    while i < t.len() {
+        let c = t[i]
+        let start = i
+        let token = dispatch(registry,disabled,(inherited & LINK) != 0,t,Scan { base, at:start, escaped, depth })
+        let run = token.run
+        escaped = c == 92 && !escaped
+        if run.end == 0 {
+            i += token.literal
+            for j in start..i { s[j] = inherited }
+            continue
+        }
+        let style = token.style
+        if run.width == 0 {
+            if interaction(style) == 0 { style |= inherited }
+            else if start > base && s[start-1] == style { style |= 8 }
+            for j in start..run.end { s[j] = style }
+            i = run.end
+            continue
+        }
+        let fence = marker(a,b,start,run.end)
+        let body = start+run.width
+        if style == MASK && fence != FOLD { style = 0 }
+        if style == HIGHLIGHT && body+2 < run.close {
+            let color = highlight_color(t,body)
+            if color != 0 { style |= color << 10; body += 2 }
+        }
+        for j in start..body { s[j] = fence }
+        for j in run.close..run.close+run.width { s[j] = fence }
+        if style == LINK { for j in run.close+1..run.end { s[j] = URL } }
+        // Folding a spoiler hides its contents, not their editing boundaries.
+        if style != CODE {
+            used += render(registry, disabled, t[..run.close], mut s, mut ranges[used..], body, a, b, inherited | style, depth+1)
+        }
+        if style == LINK && fence == FOLD {
+            let k = body
+            while k+1 < run.close {
+                if t[k] == 92 && (t[k+1] == 91 || t[k+1] == 93 || t[k+1] == 92) { s[k] = FOLD; k += 1 }
+                k += 1
+            }
+        }
+        if style == CODE || style == MASK {
+            for j in body..run.close { s[j] = inherited | style }
+        }
+        // Innermost first. Hosts can toggle exactly one style without
+        // reparsing adjacent delimiters or touching a link destination.
+        ranges[used] = start.to_u32()
+        ranges[used+1] = body.to_u32()
+        ranges[used+2] = run.close.to_u32()
+        ranges[used+3] = run.end.to_u32()
+        used += 4
+        i = run.end
+    }
+    used
+}
+
+pub fn layout(text: [u16], anchor: u32, focus: u32, mut styles: [u16], mut ranges: [u32], disabled: u32 = 0) -> u32 {
+    let n = text.len()
+    // Each four-offset span owns at least two distinct delimiter units.
+    if styles.len() != n || n > 4294967295 || ranges.len() < 2*n { return 0 }
+    let a = anchor.to_u64()
+    let b = focus.to_u64()
+    let quote = n > 2 && text[0] == 62 && text[1] == 32
+    if quote { styles[0] = marker(a,b,0,2); styles[1] = styles[0] }
+    let registry = rules()
+    let used = render(registry[..], disabled, text, mut styles, mut ranges, if quote { 2 } else { 0 }, a, b, if quote { QUOTE } else { 0 }, 0)
+    for j in 1..n {
+        if styles[j] == URL && styles[j-1] == MARK { styles[j] = MARK }
+    }
+    (used / 4).to_u32()
+}
+
+pub struct Piece { pub text: str, pub classes: str, pub bold: bool, pub mono: bool, pub accent: bool, pub highlight: bool, pub start: u64, pub end: u64, pub marker: bool }
+
+pub fn pieces(source: str, anchor: u64 = std.u64.MAX, caret: u64 = std.u64.MAX) -> Vec<Piece> {
+    let t = std.utf16.utf8_to_utf16(source)
+    let styles = Vec.filled<u16>(t.len(), 0)
+    let ranges = Vec.filled<u32>(2*t.len(), 0)
+    let a = if anchor <= source.len() { std.utf16.utf8_to_utf16(source[..anchor]).len() } else { 4294967295u64 }
+    let b = if caret <= source.len() { std.utf16.utf8_to_utf16(source[..caret]).len() } else { 4294967295u64 }
+    let _ = layout(t[..], a.to_u32(), b.to_u32(), mut styles[..], mut ranges[..])
+    let out: Vec<Piece> = []
+    let i: u64 = 0
+    let byte: u64 = 0
+    while i < t.len() {
+        let f = styles[i]
+        let start = i
+        i += 1
+        while i < t.len() && styles[i] == f && i != a && i != b { i += 1 }
+        // The earlier desktop demo has no widget host. Keep the source
+        // readable there instead of interpreting plugin IDs as emphasis.
+        if f >= 4096 && f < 4112 { f = if (f & 7) == 5 { LINK } else { 0 } }
+        let from = byte
+        let text = std.utf16.utf16_to_utf8_lossy(t[start..i])
+        byte += text.len()
+        if f == FOLD || f == URL { continue }
+        let classes = "run"
+        if f & BOLD != 0 { classes.push(" bold") }
+        if f & ITALIC != 0 { classes.push(" italic") }
+        if f & UNDERLINE != 0 { classes.push(" under") }
+        if f & STRIKE != 0 { classes.push(" strike") }
+        if f & CODE != 0 { classes.push(" code") }
+        if f & LINK != 0 { classes.push(" link") }
+        if f & TAG != 0 { classes.push(" tag") }
+        if f & QUOTE != 0 { classes.push(" quote") }
+        if f & MASK != 0 { classes.push(" masked") }
+        if f & HIGHLIGHT != 0 { classes.push(" mark h${(f >> 10) & 7}") }
+        if f & MASK != 0 { text = "••••" }
+        out.push(Piece { text: move text, classes: move classes, bold: f & BOLD != 0, mono: f & CODE != 0, accent: f & (TAG | LINK | ITALIC) != 0, highlight: f & HIGHLIGHT != 0, start: from, end: byte, marker: f == MARK })
+    }
+    move out
+}
+
+test "focus reveals only the nearby token and keeps Unicode source offsets" {
+    let line = "🌙 **星光** and [map](url)"
+    let p = pieces(line, 10, 10)
+    assert p[1].marker && p[2].text == "星" && p[3].start == 10 && p[3].bold
+    assert p[6].text == "map" && p.len() == 7
+    let q = pieces(line, line.len(), line.len())
+    assert q[1].text == "星光" && q[1].start == 7 && q[5].text == "](url)"
+    assert pieces("").len() == 0
+}
+
+// Blood UI selections are byte offsets; the layout engine indexes UTF-16.
+pub struct Edit { pub lo: u64, pub hi: u64, pub replacement: str, pub left: u64, pub right: u64 }
+
+// Like Dotflowy's inline-wrap.ts, test the selected source, not the font
+// at the first glyph. A single marker only matches an odd run at both ends.
+@derive(Copy)
+pub struct Wrap { pub start: u64 = 0, pub end: u64 = 0, pub body: u64 = 0 }
+
+pub fn wrapped(t: [u16], a: u64, b: u64, fence: str) -> Wrap {
+    if a >= b || b > t.len() { return Wrap {} }
+    let n = fence.len()
+    let mark = fence.byte(0).to_u16()
+    for alias in 0..2 {
+        if alias == 1 && mark != 42 { break }
+        let c: u16 = if alias == 0 { mark } else { 95 }
+        for outside in 0..2 {
+            let pad = outside*n
+            if a < pad || b+pad > t.len() { continue }
+            let lo = a-pad
+            let hi = b+pad
+            if hi-lo <= 2*n { continue }
+            let l = lo
+            let r = hi
+            if outside == 0 {
+                while l < hi && t[l] == c { l += 1 }
+                while r > lo && t[r-1] == c { r -= 1 }
+            } else {
+                l = a
+                r = b
+                while l > 0 && t[l-1] == c { l -= 1 }
+                while r < t.len() && t[r] == c { r += 1 }
+            }
+            let left = if outside == 0 { l-lo } else { a-l }
+            let right = if outside == 0 { hi-r } else { r-b }
+            if left < n || right < n || (n == 1 && (left%2 == 0 || right%2 == 0)) { continue }
+            if c == 95 {
+                let first = lo
+                while first > 0 && t[first-1] == 92 { first -= 1 }
+                if (lo-first)%2 != 0 { continue }
+                let open = delimiter(t,0,lo)
+                if !open.opens || emphasis(t,0,lo,open).end != hi { continue }
+            }
+            let body = lo+n
+            if c == 61 && body+2 < hi-n && highlight_color(t,body) != 0 { body += 2 }
+            return Wrap { start:lo, end:hi, body }
+        }
+    }
+    // A native word selection excludes the color emoji as well as the fence.
+    if mark == 61 && a >= 4 && b+2 <= t.len() && t[a-4] == 61 && t[a-3] == 61 && highlight_color(t,a-2) != 0 && t[b] == 61 && t[b+1] == 61 {
+        return Wrap { start:a-4, end:b+2, body:a }
+    }
+    Wrap {}
+}
+
+pub fn toggle(text: str, start: u64, end: u64, fence: str) -> Edit {
+    let t = std.utf16.utf8_to_utf16(text)
+    let a = std.utf16.utf8_to_utf16(text[..start]).len()
+    let b = std.utf16.utf8_to_utf16(text[..end]).len()
+    let n = fence.len()
+    let run = wrapped(t[..],a,b,fence)
+    if run.end != 0 {
+        let lo = std.utf16.utf16_to_utf8_lossy(t[..run.start]).len()
+        let hi = std.utf16.utf16_to_utf8_lossy(t[..run.end]).len()
+        let inner = std.utf16.utf16_to_utf8_lossy(t[run.body..run.end-n])
+        return Edit { lo, hi, left:lo, right:lo+inner.len(), replacement:move inner }
+    }
+    Edit { lo: start, hi: end, replacement: "$fence${text[start..end]}$fence", left: start+n, right:end+n }
+}
+
+test "toggle only the requested style around a Unicode selection" {
+    let both = toggle("🌙 **星**", 7, 10, "*")
+    assert both.replacement == "*星*" && both.left == 8 && both.lo == 7 && both.hi == 10
+    let bold = toggle("🌙 ***星***", 8, 11, "*")
+    assert bold.replacement == "星" && bold.left == 7 && bold.right == 10 && bold.lo == 7 && bold.hi == 12
+    let italic = toggle("🌙 ***星***", 8, 11, "**")
+    assert italic.replacement == "星" && italic.lo == 6 && italic.hi == 13
+}
+
+test "markup hides destinations and spoilers without losing nested Unicode text" {
+    let p = pieces("**星🌙 *now*** [map](url) ||secret||")
+    assert p[0].text == "星🌙 " && p[0].bold
+    assert p[1].text == "now" && p[1].bold && p[1].accent
+    assert p[3].text == "map" && p[5].text == "••••" && p.len() == 6
+}

@@ -1,0 +1,99 @@
+namespace desk
+
+// JSON true is one byte shorter than false, including on locked rows.
+priv fn fold_size(size: u64, count: u64, collapsed: bool) -> u64 {
+    if collapsed { size-count } else { size+count }
+}
+
+// Walk away from the cursor in replay order. History exchanges whole rows,
+// not just text, and structural patches cache absolute wire lengths. Carry
+// the same change across each snapshot until the old and new folds agree or
+// the transport slot disappears (a later addition may reuse that number).
+priv fn fold_patch(mut patch: Patch, mut changed: Set<u64>, collapsed: bool, mut slots: u64) {
+    for j in 0..patch.saved.len() {
+        let id = patch.saved[j].id
+        if !changed.contains(id) { continue }
+        if patch.saved[j].folded == collapsed { let _ = changed.remove(id) }
+        else { patch.saved[j].folded = collapsed }
+    }
+    if slots == 0 { return }
+    if patch.splice is .Some(splice) {
+        let next = splice
+        if next.unfold != WIRE_NULL && changed.remove(ACCOUNT_FIRST+next.unfold) { next.unfold = WIRE_NULL }
+        next.size = fold_size(next.size,changed.len(),collapsed)
+        patch.splice = .Some(next)
+        return
+    }
+    if patch.addition is .None && patch.pasted.is_empty() && patch.calendar is .None { return }
+    // Addition, batched paste and calendar rewrites all allocate at the tail.
+    let before = changed.len()
+    let next = slots+patch.saved.len()-patch.count
+    while slots > next {
+        slots -= 1
+        let _ = changed.remove(ACCOUNT_FIRST+slots)
+    }
+    slots = next
+    if !patch.pasted.is_empty() && patch.count != 0 {
+        // Unpaste restores the first price. Re-insertion prices every line.
+        patch.pasted[0].before = fold_size(patch.pasted[0].before,changed.len(),collapsed)
+    }
+    let .Some(add) = std.mem.replace(mut patch.addition,.None) else { return }
+    if add.unfold && changed.remove(ACCOUNT_FIRST+add.parent) { add.unfold = false }
+    // 'before' always means without the insertion, even for Backspace.
+    let count = if patch.count == 0 { before } else { changed.len() }
+    add.before = fold_size(add.before,count,collapsed)
+    patch.addition = .Some(move add)
+}
+
+priv fn fold_history(mut steps: [Step], undo: bool, move changed: Set<u64>, collapsed: bool, slots: u64) {
+    let n = slots
+    for k in 0..steps.len() {
+        let i = if undo { steps.len()-1-k } else { k }
+        let count = steps[i].patches.len()
+        for p in 0..count {
+            if changed.is_empty() { return }
+            let j = if undo { count-1-p } else { p }
+            fold_patch(mut steps[i].patches[j],mut changed,collapsed,mut n)
+        }
+    }
+}
+
+// setViewCollapsed walks physical children, not a filtered projection or
+// mirror previews. A deeper next row identifies a parent in one linear pass.
+// The zoom title itself is never a target. 0 refused; 1 + changed otherwise.
+@export("blood_ios_fold_view")
+pub fn fold_view(h: u64, root: u32, collapsed: bool) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let start = 0u64
+    let stop = book.tree.rows.len()
+    if root != 0 {
+        let i = find_row(book.tree,root)
+        if i == stop { return 0 }
+        start = i+1
+        stop = book.tree.end(i)
+    }
+    let changed = Set.new<u64>()
+    let rows = book.tree.rows
+    for i in start..stop {
+        if i+1 < stop && rows[i+1].depth > rows[i].depth && rows[i].folded != collapsed {
+            let _ = changed.insert(rows[i].id)
+        }
+    }
+    let count = changed.len()
+    if count == 0 { return 1 }
+    if book.wire.size != 0 {
+        let size = fold_size(book.wire.size,count,collapsed)
+        if size > account_limit(book.wire) { return 0 }
+        book.wire.size = size
+    }
+    // Bulk folds bypass remember but change the confirmed hidden count.
+    book.trash_offer = .None
+    for i in start..stop {
+        if changed.contains(book.tree.rows[i].id) { book.tree.rows[i].folded = collapsed }
+    }
+    let slots = book.wire.rows.len()
+    if book.cursor < book.steps.len() { fold_history(mut book.steps[book.cursor..],false,changed.clone(),collapsed,slots) }
+    fold_history(mut book.steps[..book.cursor],true,move changed,collapsed,slots)
+    1+count.to_u32()
+}

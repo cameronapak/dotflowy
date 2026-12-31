@@ -1,0 +1,831 @@
+namespace desk
+
+test "bookmarks keep locked source and mirror destinations independent and restore exact timestamp tokens" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"locked\":true,\"createdAt\":0,\"updatedAt\":2.00e1,\"origin\":null,\"kind\":null"
+    let s = "{\"id\":\"s\",\"prevSiblingId\":null,\"text\":\"original\",\"mirrorOf\":null,\"bookmarkedAt\":0,$fields}"
+    let m = "{\"id\":\"m\",\"prevSiblingId\":\"s\",\"text\":\"other\",\"mirrorOf\":\"s\",\"future\":{\"bookmarkedAt\":9007199254740993},\"bookm\\u0061rkedAt\": "
+    let original = " [ ${m}1.7e12 ,$fields}, $s ]\n"
+    let clear = " [ ${m}null ,$fields}, $s ]\n"
+    let pinned = " [ ${m}1700000000001 ,$fields}, $s ]\n"
+    let h = from_json(original)
+    let keys = [0u32;2]
+    assert h != 0 && account_bookmarks(h,mut keys[..1]) == 2 && keys[0] == 0
+    assert account_bookmarks(h,mut keys[..]) == 2 && keys[1] != 0 && mirror_source(h,keys[0]) == keys[1]
+    let mirror = keys[0]
+    let source = keys[1]
+    let buf = [0u8;2048]
+    let p = [0u32;4]
+    assert row_policy(h,mirror) == 7 && is_bookmarked(h,source) && is_bookmarked(h,mirror)
+    assert set_bookmark(h,mirror,true,123) == 0 && history(h) == 0
+    assert set_bookmark(h,mirror,false,0) == mirror && !is_bookmarked(h,mirror) && is_bookmarked(h,source)
+    assert to_json(h,mut buf[..]).to_u64() == clear.len() && std.text.from_utf8_lossy(buf[..clear.len()]) == clear
+    assert edit(h,0,9,[],mut p[..]) == mirror && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == original.len() && std.text.from_utf8_lossy(buf[..original.len()]) == original
+    assert set_bookmark(h,mirror,true,567) == 0 && history(h) == 2
+    assert edit(h,0,10,[],mut p[..]) == mirror && set_bookmark(h,mirror,true,1700000000001) == mirror
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == pinned.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == pinned
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && account_bookmarks(copy,mut keys[..]) == 2
+    assert keys[0] == mirror && keys[1] == source && drop_book(copy)
+    assert drop_book(h)
+}
+
+test "bookmarks guard inserted rows against backspace but survive reversible trash" {
+    let h = from_json("[{\"id\":\"parent\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"row\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]")
+    let idx = [0u32;4]
+    let p = [0u32;4]
+    assert h != 0 && row_index(h,mut idx[..]) == 1
+    let child = insert_blank(h,idx[0],3,"7506ab46-fb81-43ab-8378-d7287492eb8a",123)
+    assert child != 0 && set_bookmark(h,child,true,0) == 0 && set_bookmark(h,child,true,9007199254740992) == 0
+    assert set_bookmark(h,child,true,9007199254740991) == child
+    assert account_backspace(h,child,mut p[..]) == 0
+    assert account_delete(h,child,0,true,mut p[..]) == idx[0]
+    assert !is_bookmarked(h,child) && set_bookmark(h,child,false,0) == 0
+    assert edit(h,0,9,[],mut p[..]) == child && is_bookmarked(h,child)
+    assert set_bookmark(h,child,false,0) == child && account_delete(h,child,0,true,mut p[..]) == idx[0]
+    assert set_bookmark(h,child,true,4) == 0 && !is_bookmarked(h,child)
+    assert edit(h,0,9,[],mut p[..]) == child && edit(h,0,9,[],mut p[..]) == child
+    let buf = [0u8;1024]
+    let n = to_json(h,mut buf[..]).to_u64()
+    assert std.text.from_utf8_lossy(buf[..n]).contains("\"bookmarkedAt\":9007199254740991,")
+    assert drop_book(h)
+}
+
+test "account typing is undoable, never touches mirror fallback, and restores with policy" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let mirror = "{\"id\":\"m\",\"prevSiblingId\":\"s\",\"text\":\"old\",\"mirrorOf\":\"s\",\"locked\":false,$fields}"
+    let source = "{\"id\":\"s\",\"prevSiblingId\":null,\"text\": \"\\u0041\",\"mirrorOf\":null,\"locked\":false,$fields}"
+    let lock = "{\"id\":\"l\",\"prevSiblingId\":\"m\",\"text\":\"fixed\",\"mirrorOf\":null,\"locked\":true,$fields}"
+    let json = "[$mirror,$lock,$source]"
+    let h = from_json(json)
+    assert h != 0 && row_policy(h,0) == 1
+    let index = [0u32;12]
+    assert row_index(h,mut index[..]) == 3
+    let s = index[0]
+    let m = index[4]
+    let l = index[8]
+    assert row_policy(h,s) == 1 && row_policy(h,m) == 5 && row_policy(h,l) == 3
+    assert mirror_source(h,m) == s && mirror_source(h,s) == 0 && mirror_source(h,0) == 0
+    assert lock_owner(h,l) == l && lock_owner(h,s) == 0 && lock_owner(h,m) == 0
+    assert occurrences(h,m) == 2 && occurrences(h,s) == 2 && occurrences(h,l) == 1
+    let places = [9u32;2]
+    assert mirror_places(h,s,mut places[..1]) == 0 && places[0] == 9
+    assert mirror_places(h,m,mut places[..]) == 2 && places[..] == [0u32,1][..]
+    assert lock_bridge(h,m) == 0 && lock_bridge(h,l) == 0
+    let p = [1u32,1,2,2]
+    assert typing(h,s,1,10,[65,66],mut p[..]) == s
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n > 8 && n <= buf.len() && buf[3] == 4
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && row_policy(copy,m) == 5 && row_policy(copy,l) == 3
+    let info = [0u32;5]
+    let out = [0u16;3]
+    assert row(copy,1,false,mut out[..],mut info[..]) == m && info[0] == 2 && out[1] == 66
+    assert mutate(copy,m,0,[88]) == 0 && mutate(copy,l,6,[88]) == 0
+    assert append_blank(copy,0) == 0 && block(copy,s,s,4,[],mut p[..]) == 0 && history(copy) == 0
+    assert edit(h,l,9,[],mut p[..]) == s
+    let len = to_json(h,mut buf[..]).to_u64()
+    assert std.text.from_utf8_lossy(buf[..len]) == json
+    assert edit(h,s,10,[],mut p[..]) == s
+    assert to_json(h,mut buf[..]).to_u64() == n-8
+    let edited = std.text.from_utf8_lossy(buf[..n-8])
+    assert edited.contains(mirror) && edited.contains(lock) && edited.contains("\"text\": \"AB\"")
+    assert drop_book(h) && drop_book(copy)
+}
+
+test "account completion follows source, fold stays physical, mixed history restores exact tokens and focus" {
+    let fields = "\"bookmarkedAt\":null,\"createdAt\":2.00e1,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"kind\":null"
+    let mirror = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":\"s\",\"text\":\"fallback\",\"completed\":true,\"isTask\":false,\"collapsed\":false,$fields}"
+    let child = "{\"id\":\"c\",\"parentId\":\"s\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"[ ] not a task\",\"completed\":true,\"collapsed\":false,\"isTask\":false,$fields}"
+    let head = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"m\",\"mirrorOf\":null,\"isTask\":true,\"collaps\\u0065d\":\t"
+    let middle = ",\"future\":{\"completed\":false,\"v\":9007199254740993},\"text\": "
+    let tail = ",\"completed\" :\n "
+    let json = "[ $child, ${head}true$middle\"\\u0041\"${tail}false,$fields}, $mirror ]"
+    let h = from_json(json)
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 3 && index[6] == 1
+    let m = index[0]
+    let s = index[4]
+    let c = index[8]
+    assert row_policy(h,m) == 13 && row_policy(h,s) == 9 && row_policy(h,c) == 1
+    let p = [0u32,1,99,99]
+    assert edit(h,m,2,[],mut p[..]) == 0 && edit(h,c,2,[],mut p[..]) == 0
+    for action in [1u32,4,5,7,8,11,12] { assert edit(h,s,action,[],mut p[..]) == 0 }
+    assert edit(h,s,3,[88],mut p[..]) == 0 && mutate(h,m,3,[]) == 0 && history(h) == 0
+    assert edit(h,m,3,[],mut p[..]) == m && p[2] == 0 && p[3] == 1
+    let info = [0u32;5]
+    let text = [0u16;20]
+    assert row(h,0,false,mut text[..],mut info[..]) == m && info[3] == 1 && info[2] == 0
+    assert row(h,1,false,mut text[..],mut info[..]) == s && info[3] == 1 && info[2] == 1
+    let buf = [0u8;2048]
+    assert to_json(h,mut buf[..]) == (json.len()-1).to_u32()
+    assert edit(h,s,2,[],mut p[..]) == s && row_index(h,mut index[..]) == 3 && index[6] == 0
+    p = [1u32,1,2,2]
+    assert typing(h,s,1,10,[65,66],mut p[..]) == s
+    let changed = "[ $child, ${head}false$middle\"AB\"${tail}true,$fields}, $mirror ]"
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == changed.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == changed
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && row_policy(copy,m) == 13
+    assert edit(copy,s,3,[],mut p[..]) == s && row(copy,0,false,mut text[..],mut info[..]) == m && info[3] == 0
+    // A checkbox is a display choice. Completing a bullet never rewrites
+    // its text, even if it happens to start with a local Markdown marker.
+    assert edit(copy,c,3,[],mut p[..]) == c && row_policy(copy,c) == 1
+    assert row(copy,2,false,mut text[..],mut info[..]) == c && info[3] == 0
+    assert std.utf16.utf16_to_utf8_lossy(text[..info[0].to_u64()]) == "[ ] not a task"
+    assert drop_book(copy)
+    assert edit(h,c,9,[],mut p[..]) == s && p[2] == 1
+    assert edit(h,c,9,[],mut p[..]) == s && row_index(h,mut index[..]) == 3 && index[6] == 1
+    assert edit(h,c,9,[],mut p[..]) == m && p[2] == 0 && p[3] == 1
+    assert row(h,0,false,mut text[..],mut info[..]) == m && info[3] == 0
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,m,0,[88],mut p[..]) == 0 && history(h) == 2
+    assert edit(h,c,10,[],mut p[..]) == m && p[3] == 1
+    assert edit(h,c,10,[],mut p[..]) == s && edit(h,c,10,[],mut p[..]) == s && p[3] == 2
+    assert to_json(h,mut buf[..]).to_u64() == changed.len() && std.text.from_utf8_lossy(buf[..changed.len()]) == changed
+    assert drop_book(h)
+}
+
+test "account content lock crosses mirrors but does not block view state" {
+    let fields = "\"prevSiblingId\":null,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"text\":\"Z\",\"completed\":true,\"isTask\":true"
+    let lock = "{\"id\":\"l\",\"parentId\":null,\"mirrorOf\":null,\"locked\":true,\"kind\":\"paragraph\",$fields,\"collapsed\": "
+    let mirror = "{\"id\":\"m\",\"parentId\":\"l\",\"mirrorOf\":\"s\",\"locked\":false,\"kind\":null,$fields,\"collapsed\":false}"
+    let source = "{\"id\":\"s\",\"parentId\":null,\"prevSiblingId\":\"l\",\"mirrorOf\":null,\"locked\":false,\"kind\":null,\"isTask\":true,\"completed\":false,\"collapsed\":true,\"text\":\"S\",\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null}"
+    let json = "[$mirror,$source,${lock}false}]"
+    let h = from_json(json)
+    let p = [0u32;4]
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 3
+    let l = index[0]
+    let m = index[4]
+    let s = index[8]
+    assert row_policy(h,l) == 3 && row_policy(h,m) == 15 && row_policy(h,s) == 11
+    assert edit(h,l,3,[],mut p[..]) == 0 && edit(h,m,3,[],mut p[..]) == 0 && edit(h,s,3,[],mut p[..]) == 0
+    let eligible = [99u8;4]
+    assert destinations(h,m,mut eligible[..]) == 0 && eligible[0] == 99 && can_move(h,m,m,0,3) == 0
+    assert move_rows(h,s,s,0,3) == 0 && move_rows(h,l,l,s,3) == 0 && move_rows(h,m,m,0,3) == 0
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    for key in [l,m,s] {
+        assert can_insert(h,key,3) == 0 && insert_blank(h,key,3,id,42) == 0
+        assert account_return(h,key,7,id,42,mut p[..]) == 0 && account_return(h,key,12,id,42,mut p[..]) == 0
+    }
+    // M's parent owns a locked list. L and S are locked content but their
+    // positions belong to Home, so Add below doesn't write inside either.
+    assert can_insert(h,m,2) == 0 && insert_blank(h,m,2,id,42) == 0
+    assert can_insert(h,l,2) == l && can_insert(h,s,2) == s
+    assert history(h) == 0 && edit(h,l,2,[],mut p[..]) == l
+    let buf = [0u8;1024]
+    let changed = "[$mirror,$source,${lock}true}]"
+    assert to_json(h,mut buf[..]).to_u64() == changed.len() && std.text.from_utf8_lossy(buf[..changed.len()]) == changed
+    assert edit(h,0,9,[],mut p[..]) == l && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    let fresh = insert_blank(h,l,2,id,42)
+    assert fresh != 0 && account_backspace(h,fresh,mut p[..]) == l && p[2] == 1
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,9,[],mut p[..]) == fresh && edit(h,0,9,[],mut p[..]) == l
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert drop_book(h)
+}
+
+test "one account branch appends intact, edits and history follow identities, only changed JSON tokens move" {
+    let fields = "\"isTask\":false,\"bookmarkedAt\":null,\"createdAt\":2.00e1,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"kind\":null"
+    let plain = "\"collapsed\":false,\"completed\":false,\"mirrorOf\":null,$fields"
+    let start = "{\"id\":\"n_ab_12\",\"prevSiblin\\u0067Id\" :\t"
+    let body = ",\"text\":\"\\u0041\",\"future\":{\"parentId\":9007199254740993},\"parentId\": "
+    let child = "{\"id\":\"c\",\"parentId\":\"n_ab_12\",\"prevSiblingId\":null,\"text\":\"C [[n_ab_12]]\\nBody\",$plain}"
+    let follower = "{\"id\":\"p\\\"🌙\",\"parentId\":null,\"text\":\"P\",$plain,\"prevSiblingId\": "
+    let other = "{\"id\":\"01\",\"parentId\":\"p\\\"🌙\",\"prevSiblingId\":null,\"text\":\"O\",$plain}"
+    let mirror = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":\"p\\\"🌙\",\"text\":\"old\",\"collapsed\":false,\"completed\":false,\"mirrorOf\":\"n_ab_12\",$fields}"
+    let json = "[ $mirror, ${follower}\"n_ab_1\\u0032\"}, $other, $child, ${start}null${body}null,$plain} ]"
+    let moved = "[ $mirror, ${follower}null}, $other, $child, ${start}\"01\"$body\"p\\\"🌙\",$plain} ]"
+    let h = from_json(json)
+    let index = [0u32;25]
+    assert h != 0 && row_index(h,mut index[..]) == 5
+    let s = index[0]
+    let c = index[4]
+    let parent = index[8]
+    let o = index[12]
+    let m = index[16]
+    assert upgrade_key(h,16) == s && upgrade_key(h,19) == o && upgrade_key(h,s) == s
+    let legacy = from_json(json)
+    assert mutate(legacy,20,0,[88]) == 0 && mutate(legacy,16,0,[90]) == 16
+    let prior = [0u32;5]
+    let old = [0u16;1]
+    assert row(legacy,0,false,mut old[..],mut prior[..]) == s && old[0] == 90 && drop_book(legacy)
+    assert can_move(h,s,s,parent,3) == s && history(h) == 0
+    assert move_rows(h,s,s,parent,3) == s && history(h) == 1
+    let buf = [0u8;2048]
+    assert physical_id(h,parent,mut buf[..1]) == 6 && buf[0] == 0
+    assert physical_id(h,parent,mut buf[..]) == 6 && std.text.from_utf8_lossy(buf[..6]) == "p\"🌙"
+    assert physical_key(h,buf[..6]) == parent && physical_key(h,buf[..5]) == 0
+    assert physical_key(h,"m") == m && physical_key(h,"M") == 0
+    assert physical_id(h,m,mut buf[..]) == 1 && buf[0] == 109 && physical_id(h,0,mut buf[..]) == 0
+    assert to_json(h,mut buf[..]).to_u64() == moved.len() && std.text.from_utf8_lossy(buf[..moved.len()]) == moved
+    assert row_index(h,mut index[..]) == 5
+    assert index[..20] == [parent,0,0,4,o,1,0,2,s,1,0,4,c,2,0,4,m,0,0,5][..]
+    let p = [0u32;4]
+    assert resolve(h,std.utf16.utf8_to_utf16("n_ab_12")[..]) == s
+    assert mirror_source(h,m) == s && edit(h,m,3,[],mut p[..]) == m
+    assert row_index(h,mut index[..]) == 5 && index[20..] == [0u32,0,1,0,1][..]
+    assert edit(h,s,0,[88],mut p[..]) == s && edit(h,s,2,[],mut p[..]) == s
+    let info = [0u32;5]
+    let text = [0u16;4]
+    assert row(h,4,false,mut text[..],mut info[..]) == m && text[0] == 88 && info[3] == 1
+    assert caption(h,std.utf16.utf8_to_utf16("[[n_ab_12]]")[..],mut text[..]) == 1 && text[0] == 88
+    assert row(h,3,true,mut text[..],mut info[..]) == c && info[0] == 3 && text[..3] == [67u16,32,88][..]
+    assert move_rows(h,s,s,0,3) == s && row_index(h,mut index[..]) == 5
+    assert index[..20] == [parent,0,0,2,o,1,0,2,m,0,0,3,s,0,1,5,c,1,0,5][..]
+    assert edit(h,0,9,[],mut p[..]) == s && edit(h,0,9,[],mut p[..]) == s
+    assert edit(h,0,9,[],mut p[..]) == s && edit(h,0,9,[],mut p[..]) == m
+    assert edit(h,0,9,[],mut p[..]) == s && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert move_rows(h,s,s,c,3) == 0 && move_rows(h,s,c,parent,3) == 0 && move_rows(h,s,s,m,3) == 0
+    assert move_rows(h,s,s,parent,2) == 0 && edit(h,0,10,[],mut p[..]) == s
+    assert move_rows(h,s,s,parent,3) == 0 && history(h) == 3
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == moved.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == moved
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && row_index(copy,mut index[..20]) == 5
+    assert index[..20] == [parent,0,0,4,o,1,0,2,s,1,0,4,c,2,0,4,m,0,0,5][..]
+    assert resolve(copy,std.utf16.utf8_to_utf16("n_ab_12")[..]) == s
+    // Place 1 addresses a physical sibling, not a parent. Carry the whole
+    // subtree, keep its mirror intact and undo back to the exact wire bytes.
+    for invalid in [0u32,s,c,m] {
+        assert can_move(copy,s,s,invalid,1) == 0 && move_rows(copy,s,s,invalid,1) == 0
+    }
+    assert move_rows(copy,s,c,o,1) == 0 && move_rows(copy,m,m,o,1) == 0
+    assert swap_neighbor(copy,s,false) == o && swap_neighbor(copy,o,true) == s
+    assert swap_neighbor(copy,o,false) == 0 && swap_neighbor(copy,s,true) == 0 && swap_neighbor(copy,c,true) == 0
+    assert can_move(copy,s,s,o,1) == s && history(copy) == 0
+    assert swap_selected(copy,o,true,c,0,1) == 0 && swap_selected(copy,o,true,s,0,2) == 0 && history(copy) == 0
+    assert swap_selected(copy,o,true,s,0,1) == s
+    assert edit(copy,0,9,[],mut p[..]) == o && p[2] == 0 && p[3] == 1
+    assert edit(copy,0,10,[],mut p[..]) == o && p[2] == 0 && p[3] == 1
+    assert edit(copy,0,9,[],mut p[..]) == o
+    assert move_rows(copy,s,s,o,1) == s && row_index(copy,mut index[..20]) == 5
+    assert swap_neighbor(copy,s,true) == o && swap_neighbor(copy,o,false) == s
+    assert index[..20] == [parent,0,0,4,s,1,0,3,c,2,0,3,o,1,0,4,m,0,0,5][..]
+    assert move_rows(copy,s,s,o,1) == 0 && history(copy) == 1
+    assert move_rows(copy,s,s,parent,1) == s && row_index(copy,mut index[..20]) == 5
+    assert index[..20] == [s,0,0,2,c,1,0,2,parent,0,0,4,o,1,0,4,m,0,0,5][..]
+    assert edit(copy,0,9,[],mut p[..]) == s && edit(copy,0,10,[],mut p[..]) == s
+    assert edit(copy,0,9,[],mut p[..]) == s && edit(copy,0,9,[],mut p[..]) == s
+    assert to_json(copy,mut buf[..]).to_u64() == moved.len() && std.text.from_utf8_lossy(buf[..moved.len()]) == moved
+    assert mutate(copy,s,0,[89]) == s && row(copy,4,false,mut text[..],mut info[..]) == m && text[0] == 89
+    assert drop_book(copy) && drop_book(h)
+}
+
+test "picker moves only the physical mirror, checking nested source edges before splicing" {
+    let fields = "\"isTask\":false,\"completed\":false,\"createdAt\":1,\"updatedAt\":2e1,\"origin\":null,\"locked\":false,\"kind\":null"
+    let plain = "\"text\":\"A\",\"bookmarkedAt\":null,\"collapsed\":false,$fields"
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let source = "{\"id\":\"S\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,$plain}"
+    let nested = "{\"id\":\"N\",\"parentId\":\"S\",\"prevSiblingId\":null,\"mirrorOf\":\"T\",$plain}"
+    let target = "{\"id\":\"T\",\"parentId\":null,\"prevSiblingId\":\"S\",\"mirrorOf\":null,$plain}"
+    let child = "{\"id\":\"C\",\"parentId\":\"T\",\"prevSiblingId\":null,\"mirrorOf\":null,$plain}"
+    let mirror = "{\"id\":\"$id\",\"mirrorOf\":\"\\u0053\",\"text\":\"old \\u0041\",\"bookmarkedAt\":4.2e1,\"collapsed\":true,\"extra\":9007199254740993,$fields,\"parentId\": "
+    let dest = "{\"id\":\"P\",\"parentId\":null,\"mirrorOf\":null,$plain,\"prevSiblingId\":"
+    let json = "[ ${mirror}null,\"prevSiblingId\":\"\\u0054\"}, $nested,$source,$target,$child,${dest}\"$id\"} ]"
+    let moved = "[ ${mirror}\"P\",\"prevSiblingId\":null}, $nested,$source,$target,$child,${dest}\"T\"} ]"
+    let h = from_json(json)
+    let index = [0u32;24]
+    assert h != 0 && row_index(h,mut index[..]) == 6
+    let m = index[16]
+    let parent = index[20]
+    let s = index[0]
+    let pos = [0u32;4]
+    let eligible = [99u8;8]
+    assert destinations(h,m,mut eligible[..]) == 7 && eligible[..] == [0u8,0,0,0,0,1,1,99][..]
+    for invalid in [s,index[4],index[8],index[12],m] {
+        assert can_move(h,m,m,invalid,3) == 0 && move_rows(h,m,m,invalid,3) == 0
+    }
+    assert account_nest(h,m,0,4,true,mut pos[..]) == 0 && can_move(h,m,m,parent,3) == m && history(h) == 0
+    assert move_rows(h,m,m,parent,3) == m && history(h) == 1
+    assert destinations(h,m,mut eligible[..]) == 7 && eligible[..] == [0u8,0,0,0,0,0,1,99][..]
+    assert move_rows(h,m,m,parent,3) == 0 && account_nest(h,m,0,5,true,mut pos[..]) == 0
+    let buf = [0u8;2048]
+    assert edit(h,0,9,[],mut pos[..]) == m && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut pos[..]) == m
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == moved.len()+8 && std.text.from_utf8_lossy(buf[8..n]) == moved
+    let copy = restore(buf[..n])
+    assert copy != 0 && mirror_source(copy,m) == s && occurrences(copy,s) == 2 && is_bookmarked(copy,m)
+    assert resolve(copy,std.utf16.utf8_to_utf16(id)[..]) == m && row_index(copy,mut index[..]) == 6
+    assert index[16..] == [parent,0,0,6,m,1,1,6][..] && drop_book(copy) && drop_book(h)
+}
+
+test "account nest opens a folded sibling, then lifts a non-last branch through both follower slots" {
+    let fields = "\"isTask\":false,\"bookmarkedAt\":null,\"createdAt\":2.00e1,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"kind\":null,\"mirrorOf\":null,\"completed\":false,\"text\":\"a🌙b\""
+    let p = "{\"id\":\"p\",\"parentId\":null,\"prevSiblingId\":null,$fields,\"collapsed\":"
+    let a = "{\"id\":\"a\",\"collapsed\":false,$fields,\"parentId\":"
+    let d = "{\"id\":\"d\",\"parentId\":\"a\",\"prevSiblingId\":null,\"collapsed\":false,$fields}"
+    let b = "{\"id\":\"b\",\"future\":{\"parentId\":9007199254740993},\"collapsed\":true,$fields,\"parentId\":"
+    let c = "{\"id\":\"c\",\"parentId\":\"b\",\"prevSiblingId\":null,\"collapsed\":false,$fields}"
+    let f = "{\"id\":\"f\",\"parentId\":null,\"collapsed\":false,$fields,\"prevSiblingId\":"
+    let child = "$a\"p\",\"prevSiblingId\":null}"
+    let json = "[ $c, $f\"\\u0062\"}, ${b}null,\"prevSiblingId\":\"p\"}, $d, $child, ${p}true} ]"
+    let nested = "[ $c, $f\"p\"}, $b\"p\",\"prevSiblingId\":\"a\"}, $d, $child, ${p}false} ]"
+    let lifted = "[ $c, $f\"a\"}, $b\"p\",\"prevSiblingId\":null}, $d, ${a}null,\"prevSiblingId\":\"p\"}, ${p}false} ]"
+    let h = from_json(json)
+    let index = [0u32;24]
+    assert h != 0 && row_index(h,mut index[..]) == 6
+    let parent = index[0]; let first = index[4]; let deep = index[8]
+    let second = index[12]; let hidden = index[16]; let last = index[20]
+    let pos = [1u32,3,91,92]
+    let buf = [0u8;2048]
+    assert account_nest(h,second,0,4,false,mut pos[..]) == second && history(h) == 0 && pos[2] == 91
+    assert account_nest(h,second,0,4,true,mut pos[..]) == second && pos[2] == 1 && pos[3] == 3
+    assert to_json(h,mut buf[..]).to_u64() == nested.len() && std.text.from_utf8_lossy(buf[..nested.len()]) == nested
+    assert account_nest(h,first,parent,5,true,mut pos[..]) == 0
+    assert account_nest(h,second,first,4,true,mut pos[..]) == 0
+    pos = [3u32,3,0,0]
+    assert account_nest(h,first,0,5,true,mut pos[..]) == first && pos[2] == 3 && pos[3] == 3
+    assert row_index(h,mut index[..]) == 6
+    assert index[..] == [parent,0,0,3,second,1,1,3,hidden,2,0,3,first,0,0,5,deep,1,0,5,last,0,0,6][..]
+    assert to_json(h,mut buf[..]).to_u64() == lifted.len() && std.text.from_utf8_lossy(buf[..lifted.len()]) == lifted
+    assert edit(h,0,9,[],mut pos[..]) == first && pos[2] == 3 && pos[3] == 3
+    assert to_json(h,mut buf[..]).to_u64() == nested.len() && std.text.from_utf8_lossy(buf[..nested.len()]) == nested
+    assert edit(h,0,9,[],mut pos[..]) == second && pos[2] == 1 && pos[3] == 3 && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut pos[..]) == second && edit(h,0,10,[],mut pos[..]) == first
+    assert to_json(h,mut buf[..]).to_u64() == lifted.len() && std.text.from_utf8_lossy(buf[..lifted.len()]) == lifted
+    assert drop_book(h)
+}
+
+test "account inserts after a branch and inside a folded source, types, moves, undoes and restores v4" {
+    let fields = "\"text\":\"X\",\"completed\":false,\"isTask\":true,\"bookmarkedAt\":null,\"createdAt\":2.00e1,\"updatedAt\":0,\"origin\":null,\"locked\":false,\"kind\":null"
+    let s = "{\"id\":\"a\\\"🌙\",\"parentId\":null,\"prevSiblingId\":null,\"future\":9007199254740993,\"mirrorOf\":null,$fields,\"collapsed\":"
+    let c = "{\"id\":\"c\",\"parentId\":\"a\\\"🌙\",\"prevSiblingId\":null,\"mirrorOf\":null,$fields,\"collapsed\":false}"
+    let g = "{\"id\":\"g\",\"parentId\":\"c\",\"prevSiblingId\":null,\"mirrorOf\":null,$fields,\"collapsed\":false}"
+    let f = "{\"id\":\"f\",\"parentId\":null,\"mirrorOf\":null,$fields,\"collapsed\":false,\"prevSiblingId\": "
+    let m = "{\"id\":\"m\",\"parentId\":null,\"prevSiblingId\":\"f\",\"mirrorOf\":\"a\\\"🌙\",$fields,\"collapsed\":false}"
+    let json = "[ $g, $m, $c, ${s}true}, $f\"\\u0061\\\"🌙\"} ]\n"
+    let first = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let second = "86E96725-F130-4B8B-944B-B109E4C9AA30"
+    let h = from_json(json)
+    let index = [0u32;28]
+    assert h != 0 && row_index(h,mut index[..]) == 5
+    let source = index[0]
+    let follower = index[12]
+    let mirror = index[16]
+    assert can_insert(h,source,2) == source && can_insert(h,source,3) == source && history(h) == 0
+    assert insert_blank(h,mirror,3,first,42) == 0 && can_insert(h,follower,2) == follower
+    assert can_insert(h,mirror,2) == mirror
+    let sibling = insert_blank(h,source,2,first,1730000000001)
+    assert sibling != 0 && row_policy(h,sibling) == 1 && occurrences(h,sibling) == 1
+    assert row_index(h,mut index[..]) == 6 && index[12..16] == [sibling,0,0,4][..] && index[16] == follower
+    let p = [0u32,0,1,1]
+    assert typing(h,sibling,1,10,[65],mut p[..]) == sibling
+    p = [1u32,1,3,3]
+    assert typing(h,sibling,1,20,[65,0xd83c,0xdf19],mut p[..]) == sibling
+    let added = insert_blank(h,source,3,second,42)
+    assert added != 0 && row_index(h,mut index[..]) == 7 && index[2] == 0 && index[3] == 4
+    assert index[12..16] == [added,1,0,4][..] && index[16] == sibling && index[20] == follower
+    assert mirror_source(h,mirror) == source && upgrade_key(h,21) == 0
+    let common = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null"
+    let a = "{\"id\":\"$first\",\"parentId\":null,\"prevSiblingId\":\"a\\\"🌙\",\"text\":\"A🌙\",$common,\"createdAt\":1730000000001,\"updatedAt\":1730000000001,\"origin\":null,\"kind\":null}"
+    let b = "{\"id\":\"$second\",\"parentId\":\"a\\\"🌙\",\"prevSiblingId\":\"c\",\"text\":\"\",$common,\"createdAt\":42,\"updatedAt\":42,\"origin\":null,\"kind\":null}"
+    let expected = "[ $g, $m, $c, ${s}false}, $f\"$first\"} ,$a,$b]\n"
+    let buf = [0u8;4096]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    assert n == expected.len()+8 && buf[3] == 4 && std.text.from_utf8_lossy(buf[8..n]) == expected
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0 && resolve(copy,std.utf16.utf8_to_utf16(second)[..]) == added
+    assert mutate(copy,added,0,[90]) == added && drop_book(copy)
+    assert move_rows(h,sibling,sibling,added,3) == sibling && edit(h,0,9,[],mut p[..]) == sibling
+    assert edit(h,0,9,[],mut p[..]) == source && row_index(h,mut index[..]) == 6 && index[2] == 1
+    assert resolve(h,std.utf16.utf8_to_utf16(second)[..]) == 0
+    assert insert_blank(h,source,3,first,42) == 0 && insert_blank(h,source,3,second,0) == 0
+    assert insert_blank(h,source,3,"7506ab46-fb81-43ab-0378-d7287492eb8a",42) == 0 && history(h) == 3
+    assert edit(h,0,9,[],mut p[..]) == sibling && p[2] == 0
+    assert edit(h,0,9,[],mut p[..]) == source && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == sibling && edit(h,0,10,[],mut p[..]) == sibling && p[2] == 3
+    assert edit(h,0,10,[],mut p[..]) == added && p[2] == 0
+    assert to_json(h,mut buf[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(buf[..expected.len()]) == expected
+    assert drop_book(h)
+}
+
+test "account Return keeps both halves, head relink and focus in one v4-safe history step" {
+    let fields = "\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":2e1,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let child = "{\"id\":\"C\",\"parentId\":\"1\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"old\",$fields}"
+    let source = "{\"id\":\"1\",\"parentId\":null,\"prevSiblingId\":null,\"mirrorOf\":null,\"future\":9007199254740993,\"text\": \"**🌙x\\u0062**\",$fields}"
+    let mirror = "{\"id\":\"M\",\"parentId\":null,\"prevSiblingId\":\"1\",\"mirrorOf\":\"1\",\"text\":\"fallback\",$fields}"
+    let json = "[ $child, $mirror, $source ]\n"
+    let h = from_json(json)
+    let index = [0u32;16]
+    assert h != 0 && row_index(h,mut index[..]) == 3
+    let s = index[0]
+    let c = index[4]
+    let m = index[8]
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let p = [3u32,3,91,92]
+    assert account_return(h,s,7,id,123,mut p[..]) == 0 && p[2] == 91 && history(h) == 0
+    p = [4u32,5,91,92]
+    assert account_return(h,m,7,id,123,mut p[..]) == 0
+    // Only M's physical predecessor changes. Its fallback stays private.
+    let peer = account_return(h,s,7,id,123,mut p[..])
+    assert peer != 0 && p[2] == 2 && mirror_source(h,m) == s
+    check_row(h,2,peer,"**b**")
+    let out = [0u8;2048]
+    let len = to_json(h,mut out[..]).to_u64()
+    assert std.text.from_utf8_lossy(out[..len]).contains("\"prevSiblingId\":\"$id\",\"mirrorOf\":\"1\",\"text\":\"fallback\"")
+    assert edit(h,0,9,[],mut p[..]) == s && history(h) == 2
+    assert to_json(h,mut out[..]).to_u64() == json.len() && std.text.from_utf8_lossy(out[..json.len()]) == json
+    let fresh = account_return(h,s,12,id,123,mut p[..])
+    assert fresh != 0 && fresh != s && p == [4u32,5,2,2]
+    check_row(h,0,s,"**🌙**")
+    check_row(h,1,fresh,"**b**",1)
+    check_row(h,2,c,"old",1)
+    let text = [0u16;16]
+    let info = [0u32;5]
+    assert row(h,3,false,mut text[..],mut info[..]) == m && std.utf16.utf16_to_utf8_lossy(text[..info[0].to_u64()]) == "**🌙**"
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let changed = std.text.from_utf8_lossy(buf[8..n])
+    assert changed.contains(mirror) && changed.contains("\"prevSiblingId\":\"$id\"") && changed.contains("9007199254740993")
+    let copy = restore(buf[..n])
+    assert copy != 0 && history(copy) == 0
+    check_row(copy,1,fresh,"**b**",1)
+    assert drop_book(copy)
+    assert edit(h,0,9,[],mut p[..]) == s && p[2] == 4 && p[3] == 5 && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == fresh && p[2] == 2 && p[3] == 2
+    assert to_json(h,mut buf[..]).to_u64() == changed.len() && std.text.from_utf8_lossy(buf[..changed.len()]) == changed
+    assert drop_book(h)
+}
+
+test "account Backspace rejoins split bold at the UTF16 seam with exact wire and focus history" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":2e1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let head = "{\"id\":\"S\",\"prevSiblingId\":null,\"future\":9007199254740993,$fields,\"text\": "
+    let next = "{\"id\":\"B\",\"text\":\"next\",$fields,\"prevSiblingId\": "
+    let json = "[ $next\"\\u0053\"}, $head\"**🌙\\u0062**\"} ]\n"
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let h = from_json(json)
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 2
+    let s = index[0]
+    let b = index[4]
+    let p = [4u32,4,91,92]
+    let fresh = account_return(h,s,7,id,123,mut p[..])
+    assert fresh != 0 && p == [4u32,4,2,2]
+    check_row(h,0,s,"**🌙**")
+    check_row(h,1,fresh,"**b**")
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let split = std.text.from_utf8_lossy(buf[8..n])
+    assert split.contains("$next\"$id\"}")
+    let copy = restore(buf[..n])
+    p = [0u32,0,91,92]
+    assert copy != 0 && account_backspace(copy,fresh,mut p[..]) == 0 && drop_book(copy)
+    assert account_backspace(h,b,mut p[..]) == 0 && p[2] == 91
+    p = [2u32,2,91,92]
+    assert account_backspace(h,fresh,mut p[..]) == s && p == [2u32,2,4,4]
+    assert row_index(h,mut index[..]) == 2 && index[4] == b
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,9,[],mut p[..]) == fresh && p[2] == 2 && p[3] == 2
+    assert to_json(h,mut buf[..]).to_u64() == split.len() && std.text.from_utf8_lossy(buf[..split.len()]) == split
+    assert edit(h,0,9,[],mut p[..]) == s && p[2] == 4 && history(h) == 2
+    assert edit(h,0,10,[],mut p[..]) == fresh && edit(h,0,10,[],mut p[..]) == s && p[2] == 4 && p[3] == 4
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert drop_book(h)
+}
+
+test "account Backspace uses both live halves, not deleted selection or stale split text" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let json = "[{\"id\":\"S\",\"prevSiblingId\":null,\"text\":\"**axz**\",$fields}]"
+    let h = from_json(json)
+    let index = [0u32;8]
+    assert h != 0 && row_index(h,mut index[..]) == 1
+    let s = index[0]
+    let p = [3u32,4,91,92]
+    let fresh = account_return(h,s,7,"7506ab46-fb81-43ab-8378-d7287492eb8a",123,mut p[..])
+    assert fresh != 0 && p[2] == 2
+    p = [0u32;4]
+    assert account_backspace(h,fresh,mut p[..]) == s && p[2] == 3 && p[3] == 3
+    check_row(h,0,s,"**az**")
+    assert edit(h,0,9,[],mut p[..]) == fresh && p[2] == 0 && p[3] == 0
+    assert mutate(h,s,0,std.utf16.utf8_to_utf16("🌙A")[..]) == s
+    assert mutate(h,fresh,0,std.utf16.utf8_to_utf16("B\"\nC")[..]) == fresh
+    for a in [0u32,1] {
+        p = [a,1,91,92]
+        assert account_backspace(h,fresh,mut p[..]) == 0 && p[2] == 91 && p[3] == 92
+    }
+    p = [0u32;4]
+    assert account_backspace(h,fresh,mut p[..]) == s && p[2] == 3 && p[3] == 3
+    let buf = [0u8;1024]
+    let expected = "[{\"id\":\"S\",\"prevSiblingId\":null,\"text\":\"🌙AB\\\"\\nC\",$fields}]"
+    assert to_json(h,mut buf[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(buf[..expected.len()]) == expected
+    assert edit(h,0,9,[],mut p[..]) == fresh && p[2] == 0
+    check_row(h,0,s,"🌙A")
+    check_row(h,1,fresh,"B\"\nC")
+    assert edit(h,0,10,[],mut p[..]) == s && p[2] == 3 && drop_book(h)
+}
+
+test "account Backspace refuses unsafe joins without changing selection, history or export" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let json = "[{\"id\":\"S\",\"prevSiblingId\":null,\"text\":\"left\",$fields},{\"id\":\"F\",\"prevSiblingId\":\"S\",\"text\":\"next\",$fields}]"
+    let h = from_json(json)
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 2
+    let s = index[0]
+    let f = index[4]
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let fresh = insert_blank(h,s,2,id,123)
+    assert fresh != 0 && mutate(h,fresh,0,std.utf16.utf8_to_utf16("right")[..]) == fresh
+    let image = "![moon](images/01234567-89ab-cdef-0123-456789abcdef.png)"
+    let buf = [0u8;2048]
+    for i in 0..6 {
+        let p = [0u32;4]
+        let changed = match i {
+            0 => mutate(h,s,0,[])
+            1 => mutate(h,s,0,std.utf16.utf8_to_utf16(image)[..])
+            2 => mutate(h,fresh,0,std.utf16.utf8_to_utf16(image)[..])
+            3 => mutate(h,f,0,std.utf16.utf8_to_utf16("[[$id]]")[..])
+            4 => edit(h,fresh,3,[],mut p[..])
+            _ => move_rows(h,f,f,fresh,3)
+        }
+        assert changed != 0
+        let size = to_json(h,mut buf[..]).to_u64()
+        let before = std.text.from_utf8_lossy(buf[..size])
+        p = [0u32,0,91,92]
+        assert account_backspace(h,fresh,mut p[..]) == 0 && p == [0u32,0,91,92]
+        assert to_json(h,mut buf[..]).to_u64() == size && std.text.from_utf8_lossy(buf[..size]) == before
+        assert edit(h,0,9,[],mut p[..]) == changed
+    }
+    let p = [0u32;4]
+    assert account_backspace(h,fresh,mut p[..]) == s && p[2] == 4 && history(h) == 1
+    check_row(h,0,s,"leftright")
+    assert drop_book(h)
+}
+
+test "account Backspace removes a fresh blank, not imported, restored or linked content" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let json = "[{\"id\":\"S\",\"prevSiblingId\":null,\"text\":\"[[n_ab_12]] [map](url)\",$fields},{\"id\":\"B\",\"prevSiblingId\":\"S\",\"text\":\"\",$fields}]"
+    let h = from_json(json)
+    let index = [0u32;12]
+    assert h != 0 && row_index(h,mut index[..]) == 2
+    let s = index[0]
+    let b = index[4]
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let p = [0u32;4]
+    assert account_backspace(h,b,mut p[..]) == 0
+    assert account_return(h,s,7,id,123,mut p[..]) == s
+    assert account_backspace(h,s,mut p[..]) == s && p[2] == 0
+    let buf = [0u8;2048]
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,9,[],mut p[..]) == s && row_index(h,mut index[..]) == 3 && index[4] == s
+    assert edit(h,0,10,[],mut p[..]) == s && row_index(h,mut index[..]) == 2
+    let fresh = insert_blank(h,s,2,id,123)
+    assert fresh != 0 && mutate(h,b,0,std.utf16.utf8_to_utf16("[[$id]]")[..]) == b
+    assert account_backspace(h,fresh,mut p[..]) == 0 && edit(h,0,9,[],mut p[..]) == b
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    assert copy != 0 && account_backspace(copy,fresh,mut p[..]) == 0 && drop_book(copy)
+    assert account_backspace(h,fresh,mut p[..]) == s && p[2] == 22
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,9,[],mut p[..]) == fresh && history(h) == 3
+    for i in [3u32,13,20] {
+        p = [i,i,91,92]
+        assert account_return(h,s,7,"86e96725-f130-4b8b-944b-b109e4c9aa30",42,mut p[..]) == 0
+        assert p[2] == 91 && p[3] == 92 && history(h) == 3
+    }
+    assert edit(h,0,10,[],mut p[..]) == s && drop_book(h)
+}
+
+test "account open task splits after the subtree but dives at end and carries quoted emphasis" {
+    let fields = "\"prevSiblingId\":null,\"collapsed\":false,\"bookmarkedAt\":7,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let s = "{\"id\":\"S\",\"parentId\":null,\"text\":\"> **ab**\",\"isTask\":true,\"completed\":true,$fields}"
+    let c = "{\"id\":\"C\",\"parentId\":\"S\",\"text\":\"old\",\"isTask\":false,\"completed\":false,$fields}"
+    let json = "[$c,$s]\n"
+    let h = from_json(json)
+    let key = 0x10000001u32
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let p = [5u32,5,91,92]
+    let fresh = account_return(h,key,7,id,123,mut p[..])
+    assert fresh == key+1 && account_kind(h,fresh) == 2 && p == [5u32,5,4,4]
+    check_row(h,0,key,"> **a**")
+    check_row(h,1,key-1,"old",1)
+    check_row(h,2,fresh,"> **b**")
+    assert edit(h,0,9,[],mut p[..]) == key && history(h) == 2
+    let buf = [0u8;2048]
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    p = [8u32,8,91,92]
+    assert account_return(h,key,7,id,123,mut p[..]) == fresh && p[2] == 2
+    check_row(h,1,fresh,"> ",1)
+    p = [2u32,2,91,92]
+    assert demote(h,fresh,8,mut p[..]) == fresh && p[2] == 0 && account_kind(h,fresh) == 2
+    p = [0u32;4]
+    assert demote(h,fresh,8,mut p[..]) == fresh && p[2] == 2 && account_kind(h,fresh) == 1
+    check_row(h,1,fresh,"[ ",1)
+    assert edit(h,0,9,[],mut p[..]) == fresh && account_kind(h,fresh) == 2
+    assert edit(h,0,9,[],mut p[..]) == fresh && p[2] == 2
+    assert edit(h,0,9,[],mut p[..]) == key && p[2] == 8
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert drop_book(h)
+}
+
+test "account numbered continuation, empty exit and ordinal demotion restore escaped marker bytes" {
+    let fields = "\"k\\u0069nd\": \"n\\u0075mbered\",\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"completed\":true,\"isTask\":true"
+    let s = "{\"id\":\"S\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"Hi\",$fields}"
+    let c = "{\"id\":\"C\",\"parentId\":\"S\",\"prevSiblingId\":null,\"text\":\"child\",$fields}"
+    let json = "[$s,$c]"
+    let h = from_json(json)
+    let key = 0x10000000u32
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let p = [2u32,2,91,92]
+    let fresh = account_return(h,key,7,id,123,mut p[..])
+    assert fresh == key+2 && account_kind(h,fresh) == 4 && row_policy(h,fresh) == 1
+    check_row(h,2,fresh,"")
+    let index = [0u32;18]
+    assert row_index(h,mut index[..]) == 3 && index[15..] == [1u32,1,2][..]
+    p = [0u32;4]
+    assert account_return(h,fresh,7,"86e96725-f130-4b8b-944b-b109e4c9aa30",124,mut p[..]) == fresh
+    assert row_index(h,mut index[..]) == 3 && index[15..] == [1u32,1,0][..]
+    assert account_kind(h,fresh) == 3 && edit(h,0,9,[],mut p[..]) == fresh && account_kind(h,fresh) == 4
+    assert demote(h,fresh,8,mut p[..]) == fresh && p[2] == 2
+    check_row(h,2,fresh,"2.")
+    assert demote(h,key,8,mut p[..]) == key && account_kind(h,key) == 3
+    check_row(h,0,key,"1.Hi")
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    assert copy != 0 && account_kind(copy,key) == 3 && account_kind(copy,fresh) == 3 && drop_book(copy)
+    assert edit(h,0,9,[],mut p[..]) == key && edit(h,0,9,[],mut p[..]) == fresh && edit(h,0,9,[],mut p[..]) == key
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == fresh && account_kind(h,fresh) == 4 && drop_book(h)
+}
+
+test "typed checked marker through a mirror is one source edit and never changes the fallback" {
+    let fields = "\"kind\":\"paragraph\",\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"completed\":false,\"isTask\":false,\"parentId\":null"
+    let s = "{\"id\":\"S\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"[xMoon 🌒\",$fields}"
+    let m = "{\"id\":\"M\",\"prevSiblingId\":\"S\",\"mirrorOf\":\"S\",\"text\":\"old\",$fields}"
+    let json = "[$s,$m]"
+    let h = from_json(json)
+    let key = 0x10000001u32
+    let p = [2u32,2,91,92]
+    assert set_marker(h,key,32,mut p[..]) == 0 && p[2] == 91 && history(h) == 0
+    assert set_marker(h,key,93,mut p[..]) == key && p[2] == 0 && p[3] == 0
+    assert account_kind(h,key) == 2 && account_kind(h,key-1) == 2
+    let index = [0u32;10]
+    assert row_index(h,mut index[..]) == 2 && index[8] == 1 && index[9] == 1
+    let visible = [0u16;16]
+    let info = [0u32;5]
+    assert row(h,1,false,mut visible[..],mut info[..]) == key && info[3] == 1
+    assert std.utf16.utf16_to_utf8_lossy(visible[..info[0].to_u64()]) == "Moon 🌒"
+    let buf = [0u8;2048]
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    assert copy != 0 && account_kind(copy,key) == 2 && drop_book(copy)
+    assert edit(h,0,9,[],mut p[..]) == key && p[2] == 2 && history(h) == 2
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == key && p[2] == 0
+    assert set_marker(h,key,4,mut p[..]) == key && account_kind(h,key) == 4
+    assert row_index(h,mut index[..]) == 2 && index[8] == 1 && index[9] == 1 && drop_book(h)
+}
+
+test "row slash through a mirror consumes only the UTF-16 query and restores one history step" {
+    let fields = "\"parentId\":null,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":1,\"updatedAt\":1,\"origin\":null"
+    let image = "![map](images/12345678-1234-1234-1234-123456789012.png)"
+    let title = "🌙 /To-Do✨ $image"
+    let s = "{\"id\":\"S\",\"prevSiblingId\":null,\"mirrorOf\":null,\"text\":\"$title\",\"kind\":\"paragraph\",\"isTask\":false,\"completed\":true,$fields}"
+    let m = "{\"id\":\"M\",\"prevSiblingId\":\"S\",\"mirrorOf\":\"S\",\"text\":\"fallback\",\"kind\":null,\"isTask\":false,\"completed\":false,$fields}"
+    let json = "[$s,$m]"
+    let edited = s.replace("/To-Do","").replace("\"paragraph\"","null").replace("\"isTask\":false","\"isTask\":true")
+    let expected = "[$edited,$m]"
+    let h = from_json(json)
+    let source = physical_key(h,"S"); let key = physical_key(h,"M")
+    let t = std.utf16.utf8_to_utf16(title)
+    let start = [99u32;32]
+    let p = [9u32,9,91,92]
+    let buf = [0u8;2048]
+    assert slash(t[..],9,mut start[..1]) == 0 && start[0] == 99
+    assert row_slash(h,key,t[..],9,mut start[..]) == 0x200 && start[0] == 3
+    assert set_marker(h,key,104,mut p[..]) == 0 && p[2] == 91 && history(h) == 0
+    assert set_marker(h,key,102,mut p[..]) == key && p[2] == 3 && p[3] == 3
+    assert account_kind(h,source) == 2 && account_kind(h,key) == 2 && mirror_source(h,key) == source
+    assert to_json(h,mut buf[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(buf[..expected.len()]) == expected
+    assert row_slash(h,key,t[..],9,mut start[..]) == 0 && set_marker(h,key,102,mut p[..]) == 0
+    assert edit(h,0,9,[],mut p[..]) == key && p[2] == 9 && p[3] == 9 && history(h) == 2
+    assert account_kind(h,key) == 3 && mirror_source(h,key) == source
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == key && p[2] == 3 && p[3] == 3 && history(h) == 1
+    assert account_kind(h,key) == 2 && mirror_source(h,key) == source
+    assert to_json(h,mut buf[..]).to_u64() == expected.len() && std.text.from_utf8_lossy(buf[..expected.len()]) == expected
+    assert drop_book(h)
+}
+
+test "row slash matches aliases and excludes the current kind without changing field commands" {
+    let h = from_json("[{\"id\":\"a\",\"parentId\":null,\"prevSiblingId\":null,\"text\":\"/\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null}]")
+    let key = physical_key(h,"a")
+    let start = [99u32;32]
+    let p = [1u32,1,91,92]
+    assert slash([47],1,mut start[..1]) == 0xff
+    assert row_slash(h,key,[47],1,mut start[..]) == 0x1ffffeff
+    assert start == [0u32,10,11,12,8,7,13,14,15,1,2,3,4,5,6,16,17,18,19,20,21,22,23,24,25,26,28,29,27,0,0,0]
+    assert set_marker(h,key,101,mut p[..]) == 0 && history(h) == 0
+    let queries = ["/EcKb", "/pRose", "/number", "/plain"]
+    let masks = [0x1ffffdffu32,0x1ffffbff,0x1ffff7ff,0x1ffffeff]
+    let kinds = [2u32,3,4,1]
+    for i in 0..queries.len() {
+        let t = std.utf16.utf8_to_utf16(queries[i])
+        let end = t.len().to_u32()
+        assert mutate(h,key,0,t[..]) == key
+        assert row_slash(h,key,t[..],end,mut start[..]) == (1u32 << (kinds[i]+7))
+        p = [end,end,91,92]
+        assert set_marker(h,key,100+kinds[i],mut p[..]) == key && p[2] == 0 && p[3] == 0
+        check_row(h,0,key,"")
+        assert account_kind(h,key) == kinds[i] && mutate(h,key,0,[47]) == key
+        assert row_slash(h,key,[47],1,mut start[..]) == masks[i]
+    }
+    let into = std.utf16.utf8_to_utf16("/into")
+    assert mutate(h,key,0,into[..]) == key && row_slash(h,key,into[..],5,mut start[..]) == 0x8680
+    assert slash(into[..],5,mut start[..1]) == 0x80
+    let bo = std.utf16.utf8_to_utf16("🌙 /Bo")
+    assert mutate(h,key,0,bo[..]) == key && row_slash(h,key,bo[..],6,mut start[..]) == 0x100201
+    assert start[..5] == [3u32,1,10,21,0][..]
+    // Lock outranks the earlier color, relocate and clone keyword matches.
+    let lo = std.utf16.utf8_to_utf16("/lo")
+    assert mutate(h,key,0,lo[..]) == key && row_slash(h,key,lo[..],3,mut start[..]) == 0x2018010
+    assert start[..6] == [0u32,26,5,16,17,0][..]
+    // Reorder includes the old Numbered list alias. Moving never suggests Delete.
+    let order = std.utf16.utf8_to_utf16("/OrDer")
+    assert mutate(h,key,0,order[..]) == key && row_slash(h,key,order[..],6,mut start[..]) == 0x1e0800
+    assert start[..7] == [0u32,12,18,19,20,21,0][..]
+    let mover = std.utf16.utf8_to_utf16("/MoVe")
+    assert mutate(h,key,0,mover[..]) == key && row_slash(h,key,mover[..],5,mut start[..]) == 0x1e8000
+    assert start[..7] == [0u32,16,18,19,20,21,0][..] && slash(mover[..],5,mut start[..1]) == 0
+    let remove = std.utf16.utf8_to_utf16("/remove")
+    assert mutate(h,key,0,remove[..]) == key && row_slash(h,key,remove[..],7,mut start[..]) == 0x4000000
+    let aliases = ["/home","/alias","/up","/down","/first","/last","/hide","/unfold","/focus","/bulk","/freeze","/trash","/journal"]
+    for i in 0..aliases.len() {
+        let text = std.utf16.utf8_to_utf16(aliases[i])
+        assert mutate(h,key,0,text[..]) == key
+        assert row_slash(h,key,text[..],text.len().to_u32(),mut start[..]) & (1u32 << (15+i.to_u32())) != 0
+    }
+    let pairs = ["/children","/mirror","/today"]
+    let first = [22u32,17,28]
+    let second = [23u32,29,29]
+    for i in 0..pairs.len() {
+        let text = std.utf16.utf8_to_utf16(pairs[i])
+        assert mutate(h,key,0,text[..]) == key
+        assert row_slash(h,key,text[..],text.len().to_u32(),mut start[..]) != 0
+        assert start[..4] == [0u32,first[i],second[i],0][..]
+    }
+    assert drop_book(h)
+}
+
+test "row slash rejects stale, locked, embedded and unsafe picks before changing focus or history" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null"
+    let a = "{\"id\":\"a\",\"prevSiblingId\":null,\"text\":\"/task🌙\",\"kind\":null,$fields}"
+    let b = "{\"id\":\"b\",\"prevSiblingId\":\"a\",\"text\":\"/task🌙\",\"kind\":\"embed\",$fields}"
+    let h = from_json("[$a,$b]")
+    let key = physical_key(h,"a")
+    let t = std.utf16.utf8_to_utf16("/task🌙")
+    let start = [99u32;32]
+    let p = [5u32,5,91,92]
+    for invalid in [0u32,physical_key(h,"b")] {
+        assert row_slash(h,invalid,t[..],5,mut start[..]) == 0 && set_marker(h,invalid,102,mut p[..]) == 0
+    }
+    assert row_slash(h,key,t[..5],5,mut start[..]) == 0 && row_slash(h,key,t[..],5,mut start[..16]) == 0
+    for caret in [6u32,8] {
+        p[0] = caret; p[1] = caret
+        assert row_slash(h,key,t[..],caret,mut start[..]) == 0 && set_marker(h,key,102,mut p[..]) == 0
+    }
+    p[0] = 4; p[1] = 5
+    assert set_marker(h,key,102,mut p[..]) == 0 && p[2] == 91 && p[3] == 92 && start[0] == 99 && history(h) == 0
+    p[0] = 5
+    assert row_slash(h,key,t[..],5,mut start[..]) == 0x200 && set_locked(h,key,true)
+    assert row_slash(h,key,t[..],5,mut start[..]) == 0 && set_marker(h,key,102,mut p[..]) == 0
+    assert edit(h,0,9,[],mut p[..]) == key && history(h) == 2
+    for value in ["[map /todo](https://example.org)", "||hi /todo||", "`map /todo`",
+        "[map /move](files/12345678-1234-1234-1234-123456789012.pdf \"42\")",
+        "![hi /move](images/12345678-1234-1234-1234-123456789012.png)"] {
+        let units = std.utf16.utf8_to_utf16(value)
+        assert mutate(h,key,0,units[..]) == key
+        p = [10,10,91,92]
+        assert row_slash(h,key,units[..],10,mut start[..]) == 0
+        assert set_marker(h,key,102,mut p[..]) == 0
+        check_row(h,0,key,value)
+    }
+    for value in ["/note", "x/todo", "/to do", "![map /todo](images/12345678-1234-1234-1234-123456789012.png)", "[map](a /todo)"] {
+        let units = std.utf16.utf8_to_utf16(value)
+        assert mutate(h,key,0,units[..]) == key
+        let end = (value.find(")") ?? value.len()).to_u32()
+        if value.starts_with("!") { end = 11 }
+        p = [end,end,91,92]
+        assert row_slash(h,key,units[..],end,mut start[..]) & 0x200 == 0
+        assert set_marker(h,key,102,mut p[..]) == 0 && p[2] == 91 && p[3] == 92
+        check_row(h,0,key,value)
+    }
+    let ids = today_ids()
+    assert account_day(h,20240229,1,[65],ids,123) != 0
+    let scaffold = physical_key(h,ids[..36])
+    let mover = std.utf16.utf8_to_utf16("/move")
+    assert scaffold != 0 && mutate(h,scaffold,0,mover[..]) == scaffold
+    assert row_slash(h,scaffold,mover[..],5,mut start[..]) == 0
+    assert account_kind(h,key) == 1 && drop_book(h)
+}

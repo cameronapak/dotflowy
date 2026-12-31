@@ -1,0 +1,1912 @@
+namespace desk
+
+@derive(Copy, Eq)
+priv struct Focus { id: u32, a: u32, b: u32 }
+// A patch exchanges a live range with the rows on the other side of the
+// transition. Lifting a subtree can change its index without touching any
+// of the siblings it crosses. Row allocation stays outside undo/redo.
+priv struct Patch {
+    at: u64
+    dest: u64
+    count: u64
+    saved: Vec<outline.Row>
+    splice: Option<AccountSplice> = .None
+    edge: Vec<EdgeSpan> = []
+    addition: Option<AccountInsert> = .None
+    pasted: Vec<AccountInsert> = []
+    calendar: Option<CalendarChange> = .None
+    account_text: str = ""
+    fold_only: bool = false
+    marker: Option<WireMarker> = .None
+    bookmark: Option<WireBookmark> = .None
+    // Lock patches address the physical occurrence and canonical transport
+    // slots (at and dest), never a possibly stale live preorder position.
+    locked: Option<bool> = .None
+}
+priv struct Step { patches: Vec<Patch>, before: Focus, after: Focus }
+
+pub struct Notebook {
+    pub tree: outline.State
+    wire: WireOutline = WireOutline {}
+    tags: TagCorpus = TagCorpus {}
+    // Transient: a confirmation is for one preview on this exact book.
+    trash_serial: u32 = 0
+    trash_offer: Option<TrashOffer> = .None
+    steps: Vec<Step> = []
+    cursor: u64 = 0
+    run: u32 = 0
+    last_ms: u32 = 0
+    // One-shot handoff to the newly mounted account day entry. Not part
+    // of the saved step: Redo must not grant a new typing continuation.
+    pending_day_entry: bool = false
+    cut: Vec<outline.Row> = []
+    clipboard: str = ""
+}
+
+@export("blood_ios_book")
+pub fn book(initial: [u16]) -> u64 {
+    std.hot.box_new(Notebook { tree:outline.State { rows: [
+        outline.Row { id:1, text:std.utf16.utf16_to_utf8_lossy(initial) },
+        outline.Row { id:2, text:"Packing list" },
+        outline.Row { id:3, depth:1, text:"Tripod, binoculars, red flashlight." },
+        outline.Row { id:4, text:"[Me at the zoo](https://youtu.be/jNQXAC9IVRw)" },
+        outline.Row { id:5, text:"[Evening music](https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT)" },
+    ] } })
+}
+
+// Mask before layout: code and attachment labels shield their contents from
+// the normal spoiler rule. A single unused scalar keeps links parseable and
+// counts as one character when shortening a referenced title.
+priv fn slide_mask(source: str, mut t: Vec<u16>) -> str {
+    let used = Set.new<u32>()
+    for c: u32 in source.chars() { if c >= 0xf0000 { let _ = used.insert(c) } }
+    let code = 0xf0000u32
+    while used.contains(code) { code += 1 }
+    let marker = ""
+    std.text.push_char(mut marker,std.text.Char(code))
+    let pair = std.utf16.utf8_to_utf16(marker)
+    let i = 0u64
+    let next = 0u64
+    while i < t.len() {
+        if t[i] == 124 {
+            let run = node.container(t[..],i)
+            if run.end != 0 {
+                t[next] = pair[0]; t[next+1] = pair[1]
+                next += 2; i = run.end
+                continue
+            }
+        }
+        t[next] = t[i]; next += 1; i += 1
+    }
+    t.truncate(next)
+    move marker
+}
+
+priv fn summary(source: str, full: bool = false, rows: [outline.Row] = [], space: u64 = 0, wire: WireOutline = WireOutline {}, slide: bool = false, disabled: u32 = 0) -> str {
+    let unused: Vec<u16> = []
+    summary_runs(source,full,rows,space,wire,slide,mut unused,disabled)
+}
+
+priv fn summary_runs(source: str, full: bool, rows: [outline.Row], space: u64, wire: WireOutline, slide: bool, mut flags: Vec<u16>, disabled: u32) -> str {
+    // Read the actual plugin runs: a filename, date or link inside code is literal.
+    let line = if full { source.len() } else { source.find("\n") ?? source.len() }
+    let t = std.utf16.utf8_to_utf16(source[..line])
+    let marker = if slide && source[..line].contains("||") { slide_mask(source[..line],mut t) } else { "" }
+    let styles = Vec.filled<u16>(t.len(),0)
+    let ranges = Vec.filled<u32>(t.len()*2,0)
+    let _ = node.layout(t[..],0xffffffff,0xffffffff,mut styles[..],mut ranges[..],disabled)
+    let name = ""
+    let labels = ""
+    let titles = Map.new<u64,str>()
+    let local_rows = Map.new<u64,u64>()
+    let indexed = 0u64
+    let after_chip = false
+    let previous_label = false
+    let i = 0u64
+    while i < t.len() {
+        let start = i
+        let style = styles[i]
+        i += 1
+        while i < t.len() && styles[i] == style { i += 1 }
+        if style == node.FOLD || style == node.URL { continue }
+        let kind = style & 0xfff7
+        let attached = kind == node.IMAGE || kind == node.FILE
+        // Like the browser, a referenced first line omits atoms and further
+        // mentions. The actual slide keeps visible labels and spacing.
+        if slide && !full && (attached || kind == node.NODE || kind == node.BIBLE || kind == node.TODO || kind == node.DONE) { continue }
+        // A visual gap alone runs the labels together when copied or spoken.
+        let projected = slide && (attached || kind == node.DATE || kind == node.NODE)
+        if previous_label && projected {
+            name.push(" ")
+            if full { flags.push(0) }
+        }
+        previous_label = projected
+        let before = name.len()
+        let chip = !slide && (attached || kind == node.DATE || kind == node.NODE)
+        let label = ""
+        if attached {
+            let body = start + (if kind == node.IMAGE { 2u64 } else { 1u64 })
+            let end = body
+            while end < i && t[end] != 93 { end += 1 }
+            label = std.utf16.utf16_to_utf8_lossy(t[body..end])
+            if slide {
+                name.push(if kind == node.IMAGE { "Image · " } else { "File · " })
+                if !marker.is_empty() { label = label.replace(marker,"[spoiler]") }
+                if label.is_empty() { label = "Untitled" }
+            } else { label = label.trim() }
+            if label.is_empty() { label = if kind == node.IMAGE { "Image" } else { "File" } }
+            // Full captions supply Find excerpts. Only compact titles omit
+            // attachments when the first line has something else to read.
+            if !full {
+                if !labels.is_empty() { labels.push(" · ") }
+                labels.push(label)
+                after_chip = true
+                continue
+            }
+        }
+        // A chip between words is a boundary, even without source spaces.
+        // When omitting it, keep only one side's surrounding whitespace.
+        let spaced = (chip || after_chip) && name.trim_end().len() < name.len()
+        if !full && after_chip && spaced {
+            while start < i && node.space(t[start]) { start += 1 }
+            if start == i { continue }
+        }
+        if (chip || after_chip) && !name.is_empty() && !spaced &&
+           (chip || (!node.space(t[start]) && !node.punctuation(t[start]))) { name.push(" ") }
+        after_chip = chip
+        if attached { name.push(label) }
+        else if kind == node.DATE {
+            // The date rule has validated YYYY-MM-DD and optional local HH:MM.
+            let body = t[start+2..i-2]
+            let month = std.time.Month(node.decimal_at(body,5,2).to_u8())
+            name.push("${std.time.month_short(month)} ${node.decimal_at(body,8,2)}, ${std.utf16.utf16_to_utf8_lossy(body[..4])}")
+            name.push(std.utf16.utf16_to_utf8_lossy(body[10..]))
+        } else if kind == node.NODE {
+            if full || wire.size != 0 {
+                let body = std.utf16.utf16_to_utf8_lossy(t[start+2..i-2])
+                // Project only one hop. A note may link to itself or back to its parent.
+                let title = "Missing link"
+                let target = rows.len()
+                if wire.size != 0 {
+                    let at = wire.by_id.get(body) ?? wire.rows.len()
+                    if at < wire.rows.len() && !wire.rows[at].trashed {
+                        target = wire.sources[wire.rows[at].live]
+                    }
+                } else {
+                    let id = local_target(space,body)
+                    if slide && id != 0 {
+                        // Local books lack wire.by_id. Scan up to each requested
+                        // key once, not from row zero for every link on a slide.
+                        while indexed < rows.len() && !local_rows.contains(id.to_u64()) {
+                            local_rows.insert(rows[indexed].id,indexed)
+                            indexed += 1
+                        }
+                        target = local_rows.get(id.to_u64()) ?? rows.len()
+                    } else if id != 0 {
+                        for j in 0..rows.len() {
+                            if rows[j].id == id.to_u64() { target = j; break }
+                        }
+                    }
+                }
+                if slide && target < rows.len() {
+                    if titles.get_view(target) is .Some(cached) { name.push(cached) }
+                    else {
+                        title = summary(rows[target].text,false,[],0,WireOutline {},true,disabled)
+                        name.push(title)
+                        titles.insert(target,move title)
+                    }
+                } else {
+                    // Slide-only marker: even a real note titled “Missing link”
+                    // must remain distinguishable from an unresolved reference.
+                    if slide { style = node.NODE | node.MARK }
+                    if target < rows.len() { title = summary(rows[target].text) }
+                    // Only non-slide callers fall back to compact link marks.
+                    if !slide && name.len()+title.len() > 65536 { return summary(source) }
+                    name.push(title)
+                }
+            }
+            else { name.push("↗") }
+        } else if slide && kind == node.TODO { name.push("☐") }
+        else if slide && kind == node.DONE { name.push("☑") }
+        else if (style & node.MASK) != 0 { name.push(if slide { "[spoiler]" } else { "••••" }) }
+        else if full && !marker.is_empty() { name.push(std.utf16.utf16_to_utf8_lossy(t[start..i]).replace(marker,"[spoiler]")) }
+        else { name.push(std.utf16.utf16_to_utf8_lossy(t[start..i])) }
+        if slide && full {
+            // Count only the newly emitted suffix, never the growing prefix.
+            // Redaction, dates and resolved titles all change UTF-16 length.
+            for c: u32 in name[before..].chars() {
+                flags.push(style)
+                if c > 65535 { flags.push(style) }
+            }
+        }
+    }
+    if slide {
+        if name.trim().is_empty() {
+            let fallback = "Untitled"
+            if full { flags = Vec.filled<u16>(fallback.len(),0) }
+            return fallback
+        }
+        if !full {
+            let title = ""
+            let count = 0u64
+            for c in name.trim().chars() {
+                if count == 40 { title.push("…"); break }
+                std.text.push_char(mut title,c)
+                count += 1
+            }
+            if !marker.is_empty() { return title.replace(marker,"[spoiler]") }
+            return move title
+        }
+    }
+    if !labels.is_empty() {
+        name = name.trim()
+        if name.is_empty() { return move labels }
+    }
+    if name.len() == 0 { "Untitled" } else { move name }
+}
+
+// Recovery compares literal Markdown, including whitespace and destinations.
+// Only spoilers change. Never use a presentation caption as a backup.
+@export("blood_ios_review_text")
+pub fn review_text(source: [u16], mut out: [u16]) -> u32 {
+    let text = std.utf16.utf16_to_utf8_lossy(source)
+    let masked = std.utf16.utf8_to_utf16(text)
+    let marker = slide_mask(text,mut masked)
+    let shown = std.utf16.utf16_to_utf8_lossy(masked[..]).replace(marker,"[spoiler]")
+    let units = std.utf16.utf8_to_utf16(shown)
+    if units.len() > out.len() { return 0 }
+    for i in 0..units.len() { out[i] = units[i] }
+    units.len().to_u32()
+}
+
+test "review conceals spoilers without reformatting the underlying Markdown" {
+    let source = std.utf16.utf8_to_utf16("  **Map** ||a||🌙\n`||b||` [[2027-02-01]]  ")
+    let out = Vec.filled<u16>(128,0)
+    let n = review_text(source[..],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == "  **Map** [spoiler]🌙\n`[spoiler]` [[2027-02-01]]  "
+    assert review_text(source[..],mut out[..5]) == 0
+}
+
+@export("blood_ios_caption")
+pub fn caption(h: u64, source: [u16], mut out: [u16]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let label = summary(std.utf16.utf16_to_utf8_lossy(source),true,book.tree.rows,book.tree.link_namespace,book.wire)
+    let units = std.utf16.utf8_to_utf16(label)
+    if units.len() > out.len() { return 0 }
+    for i in 0..units.len() { out[i] = units[i] }
+    units.len().to_u32()
+}
+
+// Read a physical key from the original book, never a deck occurrence ID.
+// Zero is a refusal, not permission to fall back to the raw editor source.
+priv fn slide_units(h: u64, key: u32, mut flags: Vec<u16>, disabled: u32 = 0) -> Vec<u16> {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return [] }
+    defer std.hot.box_put(h,move book)
+    let wire = book.wire
+    let rows = book.tree.rows
+    let source = if wire.size == 0 { find_row(book.tree,key) } else {
+        let slot = account_index(wire,key)
+        if slot == wire.rows.len() { return [] }
+        wire.sources[wire.rows[slot].live]
+    }
+    if source >= rows.len() { return [] }
+    let label = summary_runs(rows[source].text,true,rows,book.tree.link_namespace,wire,true,mut flags,disabled & 3)
+    std.utf16.utf8_to_utf16(label)
+}
+
+@export("blood_ios_slide_caption")
+pub fn slide_caption(h: u64, key: u32, mut out: [u16]) -> u32 {
+    let unused: Vec<u16> = []
+    let units = slide_units(h,key,mut unused)
+    if units.len() > out.len() { return 0 }
+    for i in 0..units.len() { out[i] = units[i] }
+    units.len().to_u32()
+}
+
+// One layout flag per displayed UTF-16 unit. Plugin labels (including an
+// entire linked title or attachment prefix) retain their exclusive token
+// and adjacent-run bit: check interaction before interpreting format bits.
+// A [spoiler] replacement inherits its surrounding run, never hidden styles.
+@export("blood_ios_slide_runs")
+pub fn slide_runs(h: u64, key: u32, mut out: [u16], mut flags: [u16], disabled: u32 = 0) -> u32 {
+    let styles: Vec<u16> = []
+    let units = slide_units(h,key,mut styles,disabled)
+    if units.len() != styles.len() || units.len() > out.len() || units.len() > flags.len() { return 0 }
+    for i in 0..units.len() { out[i] = units[i]; flags[i] = styles[i] }
+    units.len().to_u32()
+}
+
+@export("blood_ios_row")
+pub fn row(h: u64, index: u32, preview: bool, mut out: [u16], mut info: [u32]) -> u32 {
+    let notebook = std.hot.box_take<Notebook>(h)
+    let s = notebook.tree
+    let i = index.to_u64()
+    let id = 0u32
+    if i < s.rows.len() && info.len() == 5 {
+        let source = if notebook.wire.size == 0 { i } else { notebook.wire.sources[i] }
+        let units = if preview {
+            std.utf16.utf8_to_utf16(summary(s.rows[source].text,false,s.rows,s.link_namespace,notebook.wire))
+        } else { std.utf16.utf8_to_utf16(s.rows[source].text) }
+        if preview && units.len() > out.len() { units = std.utf16.utf8_to_utf16(summary(s.rows[source].text)) }
+        if units.len() <= out.len() {
+            for j in 0..units.len() { out[j] = units[j] }
+            id = s.rows[i].id.to_u32()
+            info[0] = units.len().to_u32()
+            info[1] = s.rows[i].depth.to_u32()
+            info[2] = if s.rows[i].folded { 1 } else { 0 }
+            info[3] = if s.rows[i].done { 1 } else { 0 }
+            info[4] = if notebook.wire.size == 0 { s.end(i).to_u32() } else { notebook.wire.stops[i].to_u32() }
+        }
+    }
+    std.hot.box_put(h,move notebook)
+    id
+}
+
+priv fn find_row(s: outline.State, key: u32) -> u64 {
+    if key == 0 { return s.rows.len() }
+    let i = 0u64
+    while i < s.rows.len() && s.rows[i].id != key.to_u64() { i += 1 }
+    i
+}
+
+// Scope is a view over the full preorder, including hidden descendants.
+@export("blood_ios_scope")
+pub fn branch_scope(h: u64, key: u32, mut info: [u32]) -> u32 {
+    if info.len() != 4 { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let s = notebook.tree
+    let i = find_row(s,key)
+    let found = key == 0 || i < s.rows.len()
+    if key == 0 {
+        info[0] = 0; info[1] = s.rows.len().to_u32(); info[2] = 0; info[3] = 0
+    } else if found {
+        let depth = s.rows[i].depth
+        let parent = i
+        if depth > 0 {
+            while parent > 0 && s.rows[parent].depth >= depth { parent -= 1 }
+        }
+        info[0] = i.to_u32(); info[1] = s.end(i).to_u32()
+        info[2] = depth.to_u32(); info[3] = if depth == 0 { 0 } else { s.rows[parent].id.to_u32() }
+    }
+    std.hot.box_put(h,move notebook)
+    if found { 1 } else { 0 }
+}
+
+priv fn valid_range(t: [u16], a: u32, b: u32) -> bool {
+    a <= b && b.to_u64() <= t.len() &&
+    (a.to_u64() == t.len() || !std.utf16.is_low_surrogate(t[a.to_u64()])) &&
+    (b.to_u64() == t.len() || !std.utf16.is_low_surrogate(t[b.to_u64()]))
+}
+
+priv fn insert_at(mut s: outline.State, at: u64, depth: u64, move value: str) -> u32 {
+    if s.next > 4294967295 { return 0 }
+    let item = outline.Row { id:s.next, depth, text:move value }
+    s.rows.insert(at,move item) catch { std.NotFound => return 0 }
+    s.next += 1
+    (s.next-1).to_u32()
+}
+
+priv fn insert_row(mut s: outline.State, i: u64, above: bool, move value: str, zoomed: bool = false) -> u32 {
+    let stop = if above || zoomed { i+1 } else { s.end(i) }
+    let child = zoomed || (stop > i+1 && !s.rows[i].folded)
+    let depth = s.rows[i].depth
+    let at = if above { i } else if child { i+1 } else { stop }
+    let id = insert_at(mut s,at,if child { depth+1 } else { depth },move value)
+    if above && id != 0 { s.rows[i+1].id.to_u32() } else { id }
+}
+
+priv fn spans(t: [u16]) -> Vec<u32> {
+    let flags = Vec.filled<u16>(t.len(),0)
+    let runs = Vec.filled<u32>(t.len()*2,0)
+    let count = node.layout(t,0,0,mut flags[..],mut runs[..])
+    runs.truncate(count.to_u64()*4)
+    move runs
+}
+
+// Check source references directly, even inside code where layout hides them.
+pub fn attachments(t: [u16]) -> Vec<str> {
+    let result: Vec<str> = []
+    let i = 0u64
+    while i < t.len() {
+        let end = node.attachment_end(t,i)
+        if end == i { i += 1; continue }
+        result.push(std.utf16.utf16_to_utf8_lossy(t[i..end]))
+        i = end
+    }
+    move result
+}
+
+priv struct EditableRow {
+    text: Vec<u16> = []
+    visible: str = ""
+    literal: Vec<str> = []
+    a: u64 = 0
+    b: u64 = 0
+    partial: bool = false
+}
+
+// Match `...` and ||...|| on the masked source, not on filenames or
+// plugin layout (an adjacent URL can swallow the start of a reference).
+priv fn shield_end(t: [u16], start: u64) -> u64 {
+    let c = t[start]
+    let width = if c == 96 { 1u64 } else { 2u64 }
+    if c != 96 && (c != 124 || start+1 >= t.len() || t[start+1] != c) { return start }
+    let end = start+width
+    while end < t.len() && t[end] != c && t[end] != 10 { end += 1 }
+    if end == start+width || end+width > t.len() || t[end] != c || t[end+width-1] != c { return start }
+    end+width
+}
+
+@derive(Copy)
+priv struct AttachmentRun { start: u64, end: u64, literal: bool = false }
+
+// Reserve each exact reference before looking at surrounding Markdown. Keep
+// adjacent occurrences separate even when their labels and storage keys match.
+priv fn attachment_runs(source: [u16], include_literals: bool = false) -> Vec<AttachmentRun> {
+    let runs: Vec<AttachmentRun> = []
+    let i = 0u64
+    while i < source.len() {
+        if source[i] != 33 && source[i] != 91 { i += 1; continue }
+        let end = node.attachment_end(source,i)
+        if end == i { i += 1; continue }
+        runs.push(AttachmentRun { start:i, end })
+        i = end
+    }
+    if runs.is_empty() { return move runs }
+    let mask = source.to_vec()
+    for run in runs {
+        for j in run.start..run.end { mask[j] = 32 }
+    }
+    let count = 0u64
+    i = 0
+    for k in 0..runs.len() {
+        let run = runs[k]
+        while i < run.start {
+            let end = shield_end(mask[..],i)
+            i = if end > i { end } else { i+1 }
+        }
+        run.literal = i > run.start
+        if run.literal && !include_literals { continue }
+        runs[count] = run
+        count += 1
+    }
+    runs.truncate(count)
+    move runs
+}
+
+priv fn editable_row(source: [u16], a: u64 = 0, b: u64 = 0) -> EditableRow {
+    let row = EditableRow { a, b }
+    // UIKit supplies raw UTF-16 positions. A selected whole attachment
+    // contributes no editable units; neither endpoint may cut through it.
+    let cursor = 0u64
+    let closers: Vec<u32> = []
+    for run in attachment_runs(source,true) {
+        let i = run.start
+        let end = run.end
+        for j in cursor..i { row.text.push(source[j]) }
+        if (a > i && a < end) || (b > i && b < end) { row.partial = true }
+        let ref = std.utf16.utf16_to_utf8_lossy(source[i..end])
+        if run.literal {
+            row.literal.push(move ref)
+            for j in i..end { row.text.push(source[j]) }
+        } else {
+            row.visible.push(ref)
+            if a >= end { row.a -= end-i }
+            if b >= end { row.b -= end-i }
+            // **word [file]** becomes "**word** ", not "**word **".
+            if end < source.len() && row.text.len() > 0 && node.space(row.text[row.text.len()-1]) &&
+               (source[end] == 42 || source[end] == 95 || source[end] == 126) {
+                if closers.len() == 0 {
+                    closers = Vec.filled<u32>(source.len(),0)
+                    let runs = spans(source)
+                    for n in 0..runs.len()/4 { closers[runs[n*4+2].to_u64()] = runs[n*4+3] }
+                }
+                let stop = closers[end].to_u64()
+                if stop > end {
+                    if (a > end && a < stop) || (b > end && b < stop) { row.partial = true }
+                    let edge = row.text.len()
+                    while edge > 0 && node.space(row.text[edge-1]) { edge -= 1 }
+                    if row.a > edge && row.a <= row.text.len() { row.a += stop-end }
+                    if row.b > edge && row.b <= row.text.len() { row.b += stop-end }
+                    for j in end..stop {
+                        row.text.insert(edge+j-end,source[j]) catch { std.NotFound => { row.partial = true; return move row } }
+                    }
+                    end = stop
+                }
+            }
+        }
+        cursor = end
+    }
+    for j in cursor..source.len() { row.text.push(source[j]) }
+    move row
+}
+
+priv fn valid_units(t: [u16]) -> bool {
+    let i = 0u64
+    while i < t.len() {
+        if std.utf16.is_low_surrogate(t[i]) { return false }
+        if std.utf16.is_high_surrogate(t[i]) {
+            i += 1
+            if i == t.len() || !std.utf16.is_low_surrogate(t[i]) { return false }
+        }
+        i += 1
+    }
+    true
+}
+
+priv fn retains(original: [u16], refs: [AttachmentRun], next: [u16], proposed: [AttachmentRun]) -> bool {
+    let k = 0u64
+    for run in proposed {
+        if k == refs.len() { break }
+        if original[refs[k].start..refs[k].end] == next[run.start..run.end] { k += 1 }
+    }
+    k == refs.len()
+}
+
+// Ordinary prose edits only. Explicit plugin actions can intentionally change
+// or remove a reference. 0 refuses, 1 accepts next, otherwise read n-2 units.
+@export("blood_ios_protect")
+pub fn protect(original: [u16], next: [u16], a: u32, b: u32, mut out: [u16]) -> u32 {
+    if original.len() > 16384 || next.len() > 16384 || !valid_range(original,a,b) ||
+       !valid_units(original) || !valid_units(next) { return 0 }
+    let refs = attachment_runs(original)
+    if refs.is_empty() { return 1 }
+    let proposed = attachment_runs(next)
+    if retains(original,refs[..],next,proposed[..]) { return 1 }
+
+    // Repair only a verified replacement. An IME, drag or collapsed deletion
+    // may have changed other text; guessing the splice could lose that prose.
+    let left = a.to_u64()
+    let right = b.to_u64()
+    let tail = original.len()-right
+    if left == right || next.len() < left+tail { return 0 }
+    let edge = next.len()-tail
+    if next[..left] != original[..left] || next[edge..] != original[right..] { return 0 }
+
+    // A host may have kept some selected chips. Match each once, inserting
+    // missing predecessors before it and any remainder at the replacement edge.
+    let k = 0u64
+    while k < proposed.len() && proposed[k].end <= left { k += 1 }
+    let result: Vec<u16> = []
+    let cursor = 0u64
+    for ref in refs {
+        if ref.end <= left || ref.start >= right { continue }
+        if ref.start < left || ref.end > right { return 0 }
+        let at = edge
+        if k < proposed.len() && proposed[k].start < edge {
+            let run = proposed[k]
+            if run.start < left || run.end > edge { return 0 }
+            if original[ref.start..ref.end] == next[run.start..run.end] { k += 1; continue }
+            at = run.start
+        }
+        for j in cursor..at { result.push(next[j]) }
+        for j in ref.start..ref.end { result.push(original[j]) }
+        cursor = at
+    }
+    if result.is_empty() || result.len()+next.len()-cursor > 16384 ||
+       result.len()+next.len()-cursor > out.len() { return 0 }
+    for j in cursor..next.len() { result.push(next[j]) }
+    // Reject ambiguous substitutions and changed visibility at either seam.
+    let check = attachment_runs(result[..])
+    if check.len() != refs.len() || !retains(original,refs[..],result[..],check[..]) { return 0 }
+    for j in 0..result.len() { out[j] = result[j] }
+    result.len().to_u32()+2
+}
+
+// Plan both halves without touching the tree. An imported split also has to
+// check the wire slot and the final encoded size before either half commits.
+priv struct RowSplit { above: bool, kept: str, added: str, caret: u32, at_end: bool = false }
+
+priv fn split_text(source: [u16], zoomed: bool, pos: [u32], imported: bool = false) -> Option<RowSplit> {
+    let row = editable_row(source,pos[0].to_u64(),pos[1].to_u64())
+    if row.partial { return .None }
+    let t = row.text[..]
+    let a = row.a
+    let b = row.b
+    let quote = imported && source.len() >= 2 && source[0] == 62 && source[1] == 32
+    if imported {
+        // Only a collapsed start makes room above. A selected prefix or
+        // a cut inside an opening emphasis run is still a real split.
+        if quote && a == 1 { a = 2; if b == 1 { b = 2 } }
+        if quote && b == 1 { return .None }
+        let marker = if quote { 2u64 } else { 0u64 }
+        let above = a <= marker && t.len() > marker
+        // A pure insertion must not reorder legacy interleaved attachments.
+        if a == b && (above || b == t.len()) {
+            return .Some(RowSplit { above, kept:std.utf16.utf16_to_utf8_lossy(source),
+                added:if quote { "> " } else { "" }, caret:if above { a.to_u32() } else { marker.to_u32() }, at_end:!above })
+        }
+    }
+    let runs = spans(t)
+    let left = a
+    let right = b
+    let close = ""
+    let open = ""
+    let trailing = ""
+    let leading = ""
+    let expected = 0u64
+    // Layout emits inner spans first. Close in that order and reopen in
+    // reverse. Keep trailing/leading spaces outside Markdown emphasis.
+    for n in 0..runs.len()/4 {
+        let k = n*4
+        let start = runs[k].to_u64()
+        let body = runs[k+1].to_u64()
+        let end = runs[k+2].to_u64()
+        let stop = runs[k+3].to_u64()
+        if stop <= a || start >= b { expected += 1; continue }
+        if start >= a && stop <= b { continue }
+        if t[start] == 91 { return .None }
+        let emphasis = t[start] == 42 || t[start] == 95 || t[start] == 126
+        if start < a {
+            if a < body || a > end { return .None }
+            if emphasis && close.len() == 0 {
+                let edge = left
+                while left > body && node.space(t[left-1]) { left -= 1 }
+                let spaces = std.utf16.utf16_to_utf8_lossy(t[left..edge])
+                trailing = "$spaces$trailing"
+            }
+            if left == body { left = start }
+            else { close.push(std.utf16.utf16_to_utf8_lossy(t[end..stop])); expected += 1 }
+        }
+        if stop > b {
+            if b < body || b > end { return .None }
+            if emphasis && open.len() == 0 {
+                let edge = right
+                while right < end && node.space(t[right]) { right += 1 }
+                leading.push(std.utf16.utf16_to_utf8_lossy(t[edge..right]))
+            }
+            if right == end { right = stop }
+            else {
+                let marker = std.utf16.utf16_to_utf8_lossy(t[start..body])
+                open = "$marker$open"
+                expected += 1
+            }
+        }
+    }
+    let prefix = std.utf16.utf16_to_utf8_lossy(t[..left])
+    prefix.push(close)
+    prefix.push(trailing)
+    let suffix = if quote { "> " } else { "" }
+    suffix.push(leading)
+    suffix.push(open)
+    let caret = std.utf16.utf8_to_utf16(suffix).len().to_u32()
+    suffix.push(std.utf16.utf16_to_utf8_lossy(t[right..]))
+    let l = std.utf16.utf8_to_utf16(prefix)
+    let r = std.utf16.utf8_to_utf16(suffix)
+    if l.len() > 16384 || r.len() > 16384 || spans(l[..]).len()+spans(r[..]).len() != expected*4 { return .None }
+    // A zoomed root cannot acquire a sibling, even at offset zero.
+    let above = !imported && !zoomed && l.len() == 0 && (r.len() != 0 || (a == b && row.visible.len() != 0))
+    if above { suffix.push(row.visible) } else { prefix.push(row.visible) }
+    let original = if above { std.utf16.utf8_to_utf16(suffix) } else { std.utf16.utf8_to_utf16(prefix) }
+    if original.len() > 16384 { return .None }
+    let kept = editable_row(original[..])
+    if kept.visible != row.visible { return .None }
+    if !above {
+        let added = editable_row(r[..])
+        if added.visible.len() != 0 { return .None }
+        for item in move added.literal { kept.literal.push(move item) }
+    }
+    if kept.literal != row.literal { return .None }
+    if above { return .Some(RowSplit { above, kept:move suffix, added:"", caret }) }
+    .Some(RowSplit { above, kept:move prefix, added:move suffix, caret, at_end:b == t.len() })
+}
+
+priv fn split_row(mut s: outline.State, i: u64, source: [u16], zoomed: bool, mut pos: [u32]) -> u32 {
+    let .Some(parts) = split_text(source,zoomed,pos) else { return 0 }
+    let focus = insert_row(mut s,i,parts.above,parts.added.clone(),zoomed)
+    if focus == 0 { return 0 }
+    s.rows[if parts.above { i+1 } else { i }].text = parts.kept.clone()
+    pos[2] = parts.caret; pos[3] = parts.caret
+    focus
+}
+
+priv fn merge_row(mut s: outline.State, i: u64, source: [u16], mut pos: [u32]) -> u32 {
+    if pos[1] != 0 || i == 0 || s.rows[i-1].depth != s.rows[i].depth { return 0 }
+    if s.rows[i-1].text.len() == 0 && !s.rows[i-1].done {
+        let _ = s.rows.remove(i-1) catch { std.NotFound => return 0 }
+        pos[2] = 0; pos[3] = 0
+        return s.rows[i-1].id.to_u32()
+    }
+    if s.end(i) != i+1 || s.rows[i-1].done != s.rows[i].done { return 0 }
+    let first = editable_row(std.utf16.utf8_to_utf16(s.rows[i-1].text)[..])
+    let second = editable_row(source)
+    if first.partial || second.partial { return 0 }
+    let prev = first.text[..]
+    let t = second.text[..]
+    let l = spans(prev[..])
+    let r = spans(t)
+    let left = prev.len()
+    let right = 0u64
+    let expected = l.len()+r.len()
+    // Fuse matching fences at the seam, outermost first, never link URLs.
+    let n = l.len()
+    while n > 0 {
+        n -= 4
+        if l[n+3].to_u64() != left { continue }
+        let start = l[n].to_u64()
+        if prev[start] == 91 { break }
+        let k = r.len()
+        while k > 0 {
+            k -= 4
+            if r[k].to_u64() != right { continue }
+            if prev[start..l[n+1].to_u64()] == t[right..r[k+1].to_u64()] {
+                left = l[n+2].to_u64()
+                right = r[k+1].to_u64()
+                expected -= 4
+            }
+            break
+        }
+    }
+    let value = std.utf16.utf16_to_utf8_lossy(prev[..left])
+    value.push(std.utf16.utf16_to_utf8_lossy(t[right..]))
+    first.visible.push(second.visible)
+    value.push(first.visible)
+    let units = std.utf16.utf8_to_utf16(value)
+    if units.len() > 16384 { return 0 }
+    let joined = editable_row(units[..])
+    for item in move second.literal { first.literal.push(move item) }
+    if joined.visible != first.visible || joined.literal != first.literal || spans(joined.text[..]).len() != expected { return 0 }
+    let _ = s.rows.remove(i) catch { std.NotFound => return 0 }
+    s.rows[i-1].text = move value
+    pos[2] = left.to_u32(); pos[3] = pos[2]
+    s.rows[i-1].id.to_u32()
+}
+
+priv fn capture(s: outline.State, at: u64, stop: u64, count: u64) -> Patch {
+    Patch { at, dest:at, count, saved:s.rows[at..stop].to_vec() }
+}
+
+// Equal-sized edits (including typing and formatting) only swap the affected
+// rows. For an insertion, deletion or move, shift the gap without cloning
+// any of the rows outside it, even for a large multi-row paste.
+priv fn exchange(mut rows: Vec<outline.Row>, mut patch: Patch) {
+    let at = patch.at
+    let dest = patch.dest
+    let count = patch.count
+    let size = patch.saved.len()
+    if at == dest && count == size {
+        for j in 0..count { std.mem.swap(mut rows[at+j],mut patch.saved[j]) }
+        return
+    }
+    let removed = Vec.with_capacity<outline.Row>(count)
+    for j in 0..count {
+        removed.push(std.mem.replace(mut rows[at+j],outline.Row { id:0, text:"" }))
+    }
+    if count != 0 {
+        for j in at+count..rows.len() { rows.swap(j-count,j) }
+        rows.truncate(rows.len()-count)
+    }
+    if size != 0 {
+        let end = rows.len()
+        for j in 0..size { rows.push(outline.Row { id:0, text:"" }) }
+        while end > dest { end -= 1; rows.swap(end,end+size) }
+        for j in 0..size { std.mem.swap(mut rows[dest+j],mut patch.saved[j]) }
+    }
+    patch.saved = move removed
+    patch.count = size
+    patch.at = dest
+    patch.dest = at
+}
+
+// A keyboard may report autocorrection or an IME commit as typing. Only
+// group it if the actual change is a pure insertion/deletion at the caret.
+priv fn contiguous(old: [u16], text: [u16], pos: [u32], kind: u32) -> bool {
+    if pos[0] != pos[1] || pos[2] != pos[3] { return false }
+    let a = pos[0].to_u64()
+    let b = pos[2].to_u64()
+    if kind == 1 { return b > a && old[..a] == text[..a] && old[a..] == text[b..] }
+    if kind == 2 { return b < a && old[..b] == text[..b] && old[a..] == text[b..] }
+    kind == 3 && b == a && text.len() < old.len() && old[..a] == text[..a] && old[a+(old.len()-text.len())..] == text[a..]
+}
+
+priv fn calendar_group(key: u32) -> bool {
+    key != 0 && !day_token(key)
+}
+
+priv fn change_row(mut s: outline.State, mut wire: WireOutline, key: u32, action: u32, text: [u16], mut pos: [u32], legacy: bool, mut patches: Vec<Patch>, mut kind: u32) -> u32 {
+    if wire.size != 0 && text.len() > 16384 { return 0 }
+    let id = key.to_u64()
+    let i = find_row(s,key)
+    if i == s.rows.len() { return 0 }
+    if wire.size != 0 && action != 0 && action != 6 {
+        if legacy || !text.is_empty() || (action != 2 && action != 3) { return 0 }
+        // This book has physical children only. Completion, unlike folding,
+        // targets shared content; the occurrence still owns the caret.
+        if action == 2 && s.end(i) == i+1 { return 0 }
+        let target = if action == 3 { wire.sources[i] } else { i }
+        if !valid_range(std.utf16.utf8_to_utf16(s.rows[target].text)[..],pos[0],pos[1]) { return 0 }
+        let patch = capture(s,target,target+1,1)
+        if action == 2 { patch.saved[0].folded = !s.rows[target].folded }
+        else { patch.saved[0].done = !s.rows[target].done }
+        if !account_exchange(mut wire,mut s.rows,mut patch) { return 0 }
+        patches.push(move patch)
+        pos[2] = pos[0]; pos[3] = pos[1]
+        return key
+    }
+    let protected = calendar_group(s.rows[i].daily)
+    if protected && (action == 3 || action == 4 || action == 5 || action == 7 || action == 8 || action == 12) { return 0 }
+    if action == 8 && i > 0 && calendar_group(s.rows[i-1].daily) { return 0 }
+    let t = std.utf16.utf8_to_utf16(s.rows[i].text)
+    if !valid_range(t[..],pos[0],pos[1]) { return 0 }
+    if action == 0 || action == 6 {
+        let value = std.utf16.utf16_to_utf8_lossy(text)
+        if action == 6 {
+            let split = s.rows[i].text.find("\n") ?? s.rows[i].text.len()
+            value.push(s.rows[i].text[split..])
+        }
+        let units = std.utf16.utf8_to_utf16(value)
+        if protected && (!has_daily_text(units[..]) || (value.starts_with("[") && find_text(value).todo)) { return 0 }
+        if (!legacy || action == 6 || wire.size != 0) && units.len() > 16384 { return 0 }
+        if (!legacy || wire.size != 0) && units[..text.len()] != text { return 0 }
+        if !valid_range(units[..],pos[2],pos[3]) { return 0 }
+        if action == 6 && attachments(t[..]) != attachments(units[..]) { return 0 }
+        let unchanged = s.rows[i].text == value
+        if wire.size != 0 {
+            let patch = capture(s,i,i+1,1)
+            patch.saved[0].text = move value
+            if !account_exchange(mut wire,mut s.rows,mut patch) { return 0 }
+            patches.push(move patch)
+        } else if !unchanged {
+            patches.push(capture(s,i,i+1,1))
+            s.rows[i].text = move value
+        }
+        if unchanged {
+            // Legacy saves acknowledge unchanged text, but don't enter history.
+            if legacy { pos[2] = 1 }
+            return 0
+        }
+        if kind != 0 && !contiguous(t[..],text,pos,kind) { kind = 0 }
+        return key
+    }
+    if action == 7 || action == 12 {
+        let zoomed = action == 12
+        let at = if !zoomed && s.rows[i].folded { s.end(i) } else { i+1 }
+        patches.push(capture(s,i,i+1,1))
+        let focus = split_row(mut s,i,t[..],zoomed,mut pos)
+        if focus == 0 { return 0 }
+        if focus == key { at = i }
+        patches.push(capture(s,at,at,1))
+        return focus
+    }
+    if action == 8 {
+        if i == 0 { return 0 }
+        patches.push(capture(s,i-1,i+1,1))
+        return merge_row(mut s,i,t[..],mut pos)
+    }
+    // Saving a reflection is one intention, including revealing its parent.
+    if action == 11 {
+        if text.len() == 0 || text.len() > 2048 || s.next > 4294967295 { return 0 }
+        let value = std.utf16.utf16_to_utf8_lossy(text)
+        if std.utf16.utf8_to_utf16(value)[..] != text { return 0 }
+        let child = outline.Row { id:s.next, depth:s.rows[i].depth+1, text:move value }
+        s.rows.insert(i+1,move child) catch { std.NotFound => return 0 }
+        for j in 0..i+1 {
+            if s.rows[j].folded && s.end(j) > i {
+                patches.push(capture(s,j,j+1,1))
+                s.rows[j].folded = false
+            }
+        }
+        patches.push(capture(s,i+1,i+1,1))
+        s.next += 1
+        pos[2] = text.len().to_u32(); pos[3] = pos[2]
+        return (s.next-1).to_u32()
+    }
+    if action == 1 {
+        pos[2] = 0; pos[3] = 0
+        let at = if s.rows[i].folded { s.end(i) } else { i+1 }
+        patches.push(capture(s,at,at,1))
+        return insert_row(mut s,i,false,"")
+    }
+    pos[2] = pos[0]; pos[3] = pos[1]
+    if action == 2 || action == 3 { patches.push(capture(s,i,i+1,1)) }
+    if action == 2 && s.end(i) > i+1 { let _ = outline.update(mut s,.Fold(id)); return key }
+    if action == 3 { let _ = outline.update(mut s,.Complete(id)); return key }
+    if action == 4 || action == 5 {
+        let depth = s.rows[i].depth
+        if action == 4 {
+            if i == 0 || s.rows[i-1].depth < depth { return 0 }
+            let parent = i-1
+            while s.rows[parent].depth > depth { parent -= 1 }
+            if s.rows[parent].folded { patches.push(capture(s,parent,parent+1,1)) }
+        } else if depth == 0 { return 0 }
+        let end = s.end(i)
+        let subtree = capture(s,i,end,end-i)
+        let focus = outline.update(mut s,.Nest(id,action==4)).to_u32()
+        if focus == 0 { return 0 }
+        while s.rows[subtree.at].id != id { subtree.at += 1 }
+        patches.push(move subtree)
+        return focus
+    }
+    0
+}
+
+priv fn remember(mut book: Notebook, move patches: Vec<Patch>, before: Focus, after: Focus, kind: u32, now: u32, text_only: bool = false) {
+    // Even joined keystrokes change the corpus. Only its separately read
+    // editor row can change without invalidating the sorted background.
+    if !text_only || book.tags.editor != before.id { book.tags.ready = false }
+    book.trash_offer = .None
+    book.pending_day_entry = false
+    let elapsed = (now.to_u64()+4294967296-book.last_ms.to_u64()) % 4294967296
+    let join = kind != 0 && book.run == kind && elapsed <= 1000 && book.cursor == book.steps.len() &&
+        book.cursor > 0 && book.steps[book.cursor-1].after == before
+    book.run = kind
+    book.last_ms = now
+    if join {
+        // A text patch holds the original row. An insertion instead takes
+        // the final live row on Undo, so Redo restores the whole typed run.
+        book.steps[book.cursor-1].after = after
+        return
+    }
+    book.steps.truncate(book.cursor)
+    if book.steps.len() == 64 { let _ = book.steps.remove(0) catch { std.NotFound => return } }
+    book.steps.push(Step { patches:move patches, before, after })
+    book.cursor = book.steps.len()
+}
+
+priv fn apply_edit(mut book: Notebook, key: u32, action: u32, text: [u16], mut pos: [u32], legacy: bool, typing_kind: u32 = 0, now: u32 = 0) -> u32 {
+    if action == 9 || action == 10 {
+        book.run = 0
+        book.pending_day_entry = false
+        if action == 9 && book.cursor == 0 || action == 10 && book.cursor == book.steps.len() { return 0 }
+        let index = if action == 9 { book.cursor-1 } else { book.cursor }
+        let focus = if action == 9 { book.steps[index].before } else { book.steps[index].after }
+        let count = book.steps[index].patches.len()
+        if count == 1 && book.steps[index].patches[0].calendar is .Some(_) {
+            if !exchange_calendar(mut book.wire,mut book.tree.rows,mut book.steps[index].patches[0],action == 9) { return 0 }
+            // Expanding since the original edit can exhaust the backup limit.
+            if book.wire.size > account_limit(book.wire) {
+                let _ = exchange_calendar(mut book.wire,mut book.tree.rows,mut book.steps[index].patches[0],action != 9)
+                return 0
+            }
+        } else if book.wire.size != 0 {
+            if !account_step(mut book.wire,mut book.tree.rows,mut book.steps[index].patches,action == 9) { return 0 }
+        } else {
+            for n in 0..count {
+                let j = if action == 9 { count-1-n } else { n }
+                exchange(mut book.tree.rows,mut book.steps[index].patches[j])
+            }
+        }
+        book.tags.ready = false
+        book.trash_offer = .None
+        book.cursor = index
+        if action == 10 { book.cursor += 1 }
+        // Only restoring the cut itself cancels a pending move. An unrelated
+        // Undo while looking for the destination must not turn it into Copy.
+        if book.cut.len() > 0 {
+            for row in book.tree.rows {
+                if row.id == book.cut[0].id { book.cut = []; book.clipboard = ""; break }
+            }
+        }
+        pos[2] = focus.a; pos[3] = focus.b
+        return focus.id
+    }
+    let patches: Vec<Patch> = []
+    let kind = typing_kind
+    let before = Focus { id:key, a:pos[0], b:pos[1] }
+    let focus = change_row(mut book.tree,mut book.wire,key,action,text,mut pos,legacy,mut patches,mut kind)
+    if focus == 0 { book.run = 0; return 0 }
+    let after = Focus { id:focus, a:pos[2], b:pos[3] }
+    remember(mut book,move patches,before,after,kind,now,action == 0 || action == 6)
+    focus
+}
+
+priv fn edit_handle(h: u64, key: u32, action: u32, text: [u16], mut pos: [u32], kind: u32, now: u32) -> u32 {
+    if pos.len() != 4 { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let result = [pos[0],pos[1],pos[2],pos[3]]
+    let focus = apply_edit(mut notebook,key,action,text,mut result[..],false,kind,now)
+    if focus != 0 { pos[2] = result[2]; pos[3] = result[3] }
+    std.hot.box_put(h,move notebook)
+    focus
+}
+
+@export("blood_ios_edit")
+pub fn edit(h: u64, key: u32, action: u32, text: [u16], mut pos: [u32]) -> u32 {
+    edit_handle(h,key,action,text,mut pos,0,0)
+}
+
+@export("blood_ios_capture")
+pub fn quick_capture(h: u64, parent: u32, text: [u16]) -> u32 {
+    if text.len() == 0 || text.len() > 16384 { return 0 }
+    append_child(h,parent,text)
+}
+
+@export("blood_ios_append")
+pub fn append_blank(h: u64, parent: u32) -> u32 { append_child(h,parent,[]) }
+
+priv fn append_child(h: u64, parent: u32, text: [u16]) -> u32 {
+    let value = std.utf16.utf16_to_utf8_lossy(text)
+    if std.utf16.utf8_to_utf16(value)[..] != text { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let i = find_row(notebook.tree,parent)
+    let id = 0u32
+    if notebook.wire.size == 0 && (parent == 0 || i < notebook.tree.rows.len()) {
+        let at = if parent == 0 { i } else { notebook.tree.end(i) }
+        let depth = if parent == 0 { 0u64 } else { notebook.tree.rows[i].depth+1 }
+        id = insert_at(mut notebook.tree,at,depth,move value)
+        if id != 0 {
+            // Home isn't a focusable row: undo must return a surviving ID.
+            let prior = if parent == 0 { notebook.tree.rows[0].id.to_u32() } else { parent }
+            let caret = text.len().to_u32()
+            let patches: Vec<Patch> = [capture(notebook.tree,at,at,1)]
+            remember(mut notebook,move patches,Focus { id:prior,a:0,b:0 },Focus { id,a:caret,b:caret },0,0)
+        }
+    }
+    std.hot.box_put(h,move notebook)
+    id
+}
+
+@export("blood_ios_typing")
+pub fn typing(h: u64, key: u32, kind: u32, now: u32, text: [u16], mut pos: [u32]) -> u32 {
+    if kind < 1 || kind > 3 { return 0 }
+    edit_handle(h,key,0,text,mut pos,kind,now)
+}
+
+@export("blood_ios_break_run")
+pub fn break_run(h: u64) -> u32 {
+    let notebook = std.hot.box_take<Notebook>(h)
+    let active: u32 = if notebook.run == 0 { 0 } else { 1 }
+    notebook.run = 0
+    std.hot.box_put(h,move notebook)
+    active
+}
+
+// Each selected root becomes a sibling. Descendants keep their exact depth
+// relative to that root, including when the selection crosses parents.
+priv fn rebase(mut rows: Vec<outline.Row>, depth: u64) {
+    let base = rows[0].depth
+    for i in 0..rows.len() {
+        if rows[i].depth < base { base = rows[i].depth }
+        rows[i].depth = depth + (rows[i].depth-base)
+    }
+}
+
+priv fn relocate(mut book: Notebook, first: u32, last: u32, target: u32, place: u32, commit: bool, created: bool = false) -> u32 {
+    if book.wire.size != 0 {
+        if first != last || (place != 1 && place != 3) || created { return 0 }
+        return account_move(mut book,first,target,place,commit)
+    }
+    if place < 1 || place > 3 { return 0 }
+    let span = bounds(book.tree,first,last)
+    if span.len() == 0 { return 0 }
+    let start = span[0]
+    let stop = span[1]
+    for j in start..stop { if calendar_group(book.tree.rows[j].daily) { return 0 } }
+    let i = 0u64
+    while i < book.tree.rows.len() && book.tree.rows[i].id != target.to_u64() {
+        if book.tree.rows[i].folded { i = book.tree.end(i) } else { i += 1 }
+    }
+    if i == book.tree.rows.len() || (i >= start && i < stop) { return 0 }
+    let gap = if place == 1 { i } else if place == 2 { book.tree.end(i) } else { i+1 }
+    if gap > start && gap < stop { return 0 }
+    let dest = if gap >= stop { gap-(stop-start) } else { gap }
+    let depth = book.tree.rows[i].depth + (if place == 3 { 1u64 } else { 0u64 })
+    let open = place == 3 && book.tree.rows[i].folded
+    if dest == start && depth == book.tree.rows[start].depth && !open {
+        let changed = for j in start..stop { if book.tree.rows[j].depth < depth { break true } } else { false }
+        if !changed { return 0 }
+    }
+    let key = book.tree.rows[start].id.to_u32()
+    if !commit { return key }
+    let patches: Vec<Patch> = []
+    if created { patches.push(capture(book.tree,i,i,1)) }
+    if open {
+        patches.push(capture(book.tree,i,i+1,1))
+        book.tree.rows[i].folded = false
+    }
+    let patch = capture(book.tree,start,stop,stop-start)
+    patch.dest = dest
+    rebase(mut patch.saved,depth)
+    exchange(mut book.tree.rows,mut patch)
+    patches.push(move patch)
+    remember(mut book,move patches,Focus { id:first,a:0,b:0 },Focus { id:key,a:0,b:0 },0,0)
+    key
+}
+
+@export("blood_ios_can_move")
+pub fn can_move(h: u64, first: u32, last: u32, target: u32, place: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    let key = relocate(mut book,first,last,target,place,false)
+    std.hot.box_put(h,move book)
+    key
+}
+
+@export("blood_ios_move")
+pub fn move_rows(h: u64, first: u32, last: u32, target: u32, place: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    let key = relocate(mut book,first,last,target,place,true)
+    std.hot.box_put(h,move book)
+    key
+}
+
+// Return the new destination. The caller already knows which rows it moved.
+@export("blood_ios_create_move")
+pub fn create_move(h: u64, first: u32, last: u32, title: [u16]) -> u32 {
+    if title.len() == 0 || title.len() > 16384 { return 0 }
+    let book = std.hot.box_take<Notebook>(h)
+    let result = 0u32
+    if book.wire.size == 0 && book.tree.next <= 4294967295 {
+        let end = book.tree.rows.len()
+        let id = book.tree.next
+        book.tree.rows.push(outline.Row { id, text:std.utf16.utf16_to_utf8_lossy(title) })
+        if relocate(mut book,first,last,id.to_u32(),3,true,true) != 0 {
+            book.tree.next += 1
+            result = id.to_u32()
+        } else { book.tree.rows.truncate(end) }
+    }
+    std.hot.box_put(h,move book)
+    result
+}
+
+test "creating a destination and moving a branch takes one undo" {
+    let h = book([])
+    let p = [0u32;4]
+    assert create_move(h,99,99,[65]) == 0 && history(h) == 0
+    assert create_move(h,2,2,[65]) == 9
+    check_row(h,3,9,"A")
+    check_row(h,5,3,"Tripod, binoculars, red flashlight.",2)
+    assert edit(h,2,9,[],mut p[..]) == 2 && history(h) == 2
+    check_row(h,1,2,"Packing list")
+    assert edit(h,2,10,[],mut p[..]) == 2
+    check_row(h,4,2,"Packing list",1)
+    assert drop_book(h)
+}
+
+@export("blood_ios_forget_cut")
+pub fn forget_cut(h: u64) -> u32 {
+    let book = std.hot.box_take<Notebook>(h)
+    book.cut = []; book.clipboard = ""
+    std.hot.box_put(h,move book)
+    1
+}
+
+@export("blood_ios_block")
+pub fn block(h: u64, first: u32, last: u32, action: u32, text: [u16], mut pos: [u32]) -> u32 {
+    if pos.len() != 4 || action < 1 || action > 4 { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    if notebook.wire.size != 0 { std.hot.box_put(h,move notebook); return 0 }
+    notebook.run = 0
+    let span = bounds(notebook.tree,first,last)
+    let focus = 0u32
+    if span.len() != 0 {
+        let start = if action == 3 { span[1] } else { span[0] }
+        for j in start..span[1] {
+            if calendar_group(notebook.tree.rows[j].daily) {
+                std.hot.box_put(h,move notebook)
+                return 0
+            }
+        }
+        let untouched = notebook.tree.rows.len()-(span[1]-start)
+        let patch = capture(notebook.tree,start,span[1],0)
+        let result = [pos[0],pos[1],pos[2],pos[3]]
+        let cut = if action == 4 { markdown(notebook.tree,first,last) } else { "" }
+        let reuse = (action == 2 || action == 3) && notebook.cut.len() > 0 && std.utf16.utf8_to_utf16(notebook.clipboard)[..] == text
+        if reuse {
+            let depth = notebook.tree.rows[span[0]].depth
+            if action == 3 {
+                let root = span[0]
+                while root < span[1] { depth = notebook.tree.rows[root].depth; root = notebook.tree.end(root) }
+            }
+            let restored = std.mem.replace(mut notebook.cut,[])
+            rebase(mut restored,depth)
+            focus = restored[0].id.to_u32()
+            result[2] = 0; result[3] = 0
+            patch.saved = move restored; patch.count = span[1]-start
+            exchange(mut notebook.tree.rows,mut patch)
+            notebook.clipboard = ""
+        } else if action != 4 || cut.len() > 0 {
+            focus = change_block(mut notebook.tree,first,last,if action == 4 { 1 } else { action },text,mut result[..])
+        }
+        if focus != 0 {
+            if action == 4 {
+                notebook.cut = patch.saved[..].to_vec()
+                notebook.clipboard = move cut
+            }
+            // Includes the replacement blank when the entire book was cut.
+            patch.count = notebook.tree.rows.len()-untouched
+            let before = Focus { id:first, a:pos[0], b:pos[1] }
+            let after = Focus { id:focus, a:result[2], b:result[3] }
+            let patches: Vec<Patch> = [move patch]
+            remember(mut notebook,move patches,before,after,0,0)
+            pos[2] = result[2]; pos[3] = result[3]
+        }
+    }
+    std.hot.box_put(h,move notebook)
+    focus
+}
+
+@export("blood_ios_history")
+pub fn history(h: u64) -> u32 {
+    let notebook = std.hot.box_take<Notebook>(h)
+    let flags: u32 = if notebook.cursor > 0 { 1 } else { 0 }
+    if notebook.cursor < notebook.steps.len() { flags |= 2 }
+    std.hot.box_put(h,move notebook)
+    flags
+}
+
+// A pending text-only request must not acquire a new parent via Redo.
+@export("blood_ios_redoes_move")
+pub fn redoes_move(h: u64) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    if book.cursor >= book.steps.len() { return false }
+    for patch in book.steps[book.cursor].patches {
+        if patch.splice is .Some || !patch.edge.is_empty() || patch.calendar is .Some { return true }
+    }
+    false
+}
+
+@export("blood_ios_mutate")
+pub fn mutate(h: u64, key: u32, action: u32, text: [u16]) -> u32 {
+    if action > 6 { return 0 }
+    let notebook = std.hot.box_take<Notebook>(h)
+    let pos = [0u32;4]
+    // Both hosts replay a single old typing overlay on a freshly restored
+    // base and check that the returned ID equals the persisted ID.
+    let target = if action == 0 && notebook.steps.is_empty() { account_upgrade(notebook.wire,key) } else { key }
+    let focus = apply_edit(mut notebook,target,action,text,mut pos[..],true)
+    std.hot.box_put(h,move notebook)
+    if action == 0 && focus != 0 { return key }
+    if (action == 0 || action == 6) && pos[2] == 1 { return key }
+    if action == 2 || action == 3 { 0 } else { focus }
+}
+
+@export("blood_ios_drop_book")
+pub fn drop_book(h: u64) -> bool {
+    std.hot.try_box_drop<Notebook>(h) || std.hot.try_box_drop<Deck>(h)
+}
+
+test "calendar grouping survives range replacement and structural edits, days remain ordinary content" {
+    let h = book([])
+    let pos = [0u32;4]
+    let date = day(h,20280229,2)
+    assert date == 13
+    for id in 9u32..13u32 {
+        assert edit(h,id,0,[32,9],mut pos[..]) == 0 && edit(h,id,0,[91,93,32,65],mut pos[..]) == 0
+        assert edit(h,id,3,[],mut pos[..]) == 0 && edit(h,id,12,[],mut pos[..]) == 0
+        assert block(h,5,id,2,[66],mut pos[..]) == 0 && block(h,id,id,4,[],mut pos[..]) == 0
+        assert move_rows(h,id,id,1,3) == 0
+    }
+    assert edit(h,9,0,[65],mut pos[..]) == 9 && day(h,20280229,0) == 13
+    assert edit(h,date,3,[],mut pos[..]) == date && block(h,date,date,1,[],mut pos[..]) != 0
+    assert day(h,20280229,0) == 0 && drop_book(h)
+}
+
+priv fn check_row(h: u64, index: u32, key: u32, value: str, depth: u32 = 0) {
+    let notebook = std.hot.box_take<Notebook>(h)
+    let item = notebook.tree.rows[index.to_u64()]
+    assert item.id == key.to_u64() && item.depth == depth.to_u64()
+    assert item.text == value
+    std.hot.box_put(h,move notebook)
+}
+
+test "scope and capture include folded descendants without changing the folds" {
+    let h = std.hot.box_new(Notebook { tree:outline.seed() })
+    let p = [0u32;4]
+    let info = [99u32;4]
+    assert edit(h,4,2,[],mut p[..]) == 4
+    assert branch_scope(h,0,mut info[..]) == 1 && info[..] == [0u32,8,0,0][..]
+    assert branch_scope(h,6,mut info[..]) == 1 && info[..] == [5u32,6,2,5][..]
+    assert branch_scope(h,99,mut info[..]) == 0 && branch_scope(h,0,mut info[..3]) == 0
+    assert info[..] == [5u32,6,2,5][..]
+    assert quick_capture(h,4,std.utf16.utf8_to_utf16("🌙\nA")[..]) == 9
+    assert branch_scope(h,4,mut info[..]) == 1 && info[..] == [3u32,8,0,0][..]
+    assert branch_scope(h,9,mut info[..]) == 1 && info[..] == [7u32,8,1,4][..]
+    check_row(h,6,7,"Breakfast by the *lake*",1)
+    check_row(h,7,9,"🌙\nA",1)
+    check_row(h,8,8,"Sunday drive home")
+    let data = [0u32;36]
+    assert row_index(h,mut data[..]) == 9 && data[14] == 1
+    assert edit(h,9,9,[],mut p[..]) == 4
+    assert branch_scope(h,9,mut info[..]) == 0 && branch_scope(h,4,mut info[..]) == 1 && info[1] == 7
+    assert quick_capture(h,9,[65]) == 0 && edit(h,4,10,[],mut p[..]) == 9
+    assert p[2] == 4 && p[3] == 4 && row_index(h,mut data[..]) == 9 && data[14] == 1
+    assert append_blank(h,4) == 10
+    check_row(h,8,10,"",1)
+    assert edit(h,10,9,[],mut p[..]) == 4 && row_index(h,mut data[..]) == 9
+    assert drop_book(h)
+}
+
+test "Home capture validates UTF16 and never reuses a key after undo" {
+    let s = outline.seed()
+    s.next = 4294967295
+    let h = std.hot.box_new(Notebook { tree:move s })
+    let p = [0u32;4]
+    let long = Vec.filled<u16>(16385,65)
+    assert quick_capture(h,0,[]) == 0 && quick_capture(h,0,[0xd800u16]) == 0
+    assert quick_capture(h,0,long[..]) == 0 && history(h) == 0
+    assert quick_capture(h,0,long[..16384]) == 4294967295
+    assert branch_scope(h,4294967295,mut p[..]) == 1 && p[..] == [8u32,9,0,0][..]
+    assert edit(h,0,9,[],mut p[..]) != 0 && history(h) == 2
+    assert quick_capture(h,0,[65]) == 0 && edit(h,0,10,[],mut p[..]) == 4294967295
+    assert p[2] == 16384 && drop_book(h)
+}
+
+test "zoomed Enter at the start of a folded root inserts inside it and undoes exactly" {
+    let h = book([])
+    let p = [0u32;4]
+    assert edit(h,2,2,[],mut p[..]) == 2
+    assert edit(h,2,12,[],mut p[..]) == 9 && p[2] == 0
+    check_row(h,1,2,"")
+    check_row(h,2,9,"Packing list",1)
+    check_row(h,3,3,"Tripod, binoculars, red flashlight.",1)
+    assert edit(h,9,9,[],mut p[..]) == 2
+    check_row(h,1,2,"Packing list")
+    check_row(h,2,3,"Tripod, binoculars, red flashlight.",1)
+    let data = [0u32;24]
+    assert row_index(h,mut data[..]) == 5 && data[6] == 1
+    assert edit(h,2,10,[],mut p[..]) == 9 && row_index(h,mut data[..]) == 6 && data[6] == 1
+    check_row(h,2,9,"Packing list",1)
+    assert drop_book(h)
+}
+
+test "zoomed leaf split respects UTF16, fences, attachments and selection history" {
+    let file = "[file](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let h = book(std.utf16.utf8_to_utf16("**🌙xb**$file")[..])
+    let p = [3u32,3,99,99]
+    assert edit(h,1,12,[],mut p[..]) == 0
+    p[0] = 9; p[1] = 9
+    assert edit(h,1,12,[],mut p[..]) == 0 && p[2] == 99 && history(h) == 0
+    p[0] = 4; p[1] = 5
+    assert edit(h,1,12,[],mut p[..]) == 9 && p[2] == 2 && p[3] == 2
+    check_row(h,0,1,"**🌙**$file")
+    check_row(h,1,9,"**b**",1)
+    assert edit(h,9,9,[],mut p[..]) == 1 && p[2] == 4 && p[3] == 5 && history(h) == 2
+    check_row(h,0,1,"**🌙xb**$file")
+    assert drop_book(h)
+}
+
+test "move a branch into a folded parent, reject cycles and preserve redo on a no-op" {
+    let h = book([])
+    let p = [0u32;4]
+    assert move_rows(h,2,2,3,3) == 0 && history(h) == 0
+    assert edit(h,2,2,[],mut p[..]) == 2
+    assert can_move(h,1,1,2,3) == 1
+    assert move_rows(h,1,1,2,3) == 1
+    check_row(h,1,1,"",1)
+    assert edit(h,1,9,[],mut p[..]) == 1
+    let data = [0u32;20]
+    assert row_index(h,mut data[..]) == 5 && data[6] == 1
+    assert move_rows(h,1,1,2,1) == 0 && history(h) == 3
+    assert edit(h,1,10,[],mut p[..]) == 1
+    assert row_index(h,mut data[..]) == 5 && data[2] == 0
+    assert move_rows(h,3,2,5,2) == 2
+    check_row(h,2,2,"Packing list")
+    check_row(h,3,1,"",1)
+    check_row(h,4,3,"Tripod, binoculars, red flashlight.",1)
+    assert drop_book(h)
+}
+
+test "only the first matching paste restores original keys including folded descendants" {
+    let h = book([])
+    let p = [0u32;4]
+    let buf = [0u16;200]
+    assert edit(h,2,2,[],mut p[..]) == 2
+    let length = copy_block(h,2,2,mut buf[..]).to_u64()
+    assert block(h,2,2,4,[],mut p[..]) == 4
+    assert edit(h,5,3,[],mut p[..]) == 5
+    assert edit(h,5,9,[],mut p[..]) == 5
+    assert block(h,5,5,3,buf[..length],mut p[..]) == 2
+    check_row(h,3,2,"Packing list")
+    check_row(h,4,3,"Tripod, binoculars, red flashlight.",1)
+    let data = [0u32;20]
+    assert row_index(h,mut data[..]) == 5 && data[14] == 1
+    assert block(h,2,2,3,buf[..length],mut p[..]) == 10
+    check_row(h,5,9,"Packing list")
+    assert edit(h,10,9,[],mut p[..]) == 2
+    assert edit(h,2,9,[],mut p[..]) == 5
+    assert edit(h,5,9,[],mut p[..]) == 2
+    check_row(h,1,2,"Packing list")
+    assert block(h,2,2,4,[],mut p[..]) == 4
+    assert edit(h,4,9,[],mut p[..]) == 2
+    assert block(h,5,5,3,buf[..length],mut p[..]) == 12
+    check_row(h,5,11,"Packing list")
+    assert drop_book(h)
+}
+
+test "slide runs keep nested flags on combining marks, surrogate pairs and expanded spoilers" {
+    let source = "> ==🔴***é🌙***== ~u~ ~~s~~ `a||**secret**||b` [**go**](https://example.org/private) #tag"
+    let h = book(std.utf16.utf8_to_utf16(source)[..])
+    let out = [99u16;29]
+    let flags = [77u16;29]
+    assert slide_runs(h,1,mut out[..27],mut flags[..]) == 0
+    assert slide_runs(h,1,mut out[..],mut flags[..27]) == 0
+    assert slide_runs(h,42,mut out[..],mut flags[..]) == 0
+    assert out == [99u16;29] && flags == [77u16;29]
+    assert slide_runs(h,1,mut out[..28],mut flags[..28]) == 28
+    assert std.utf16.utf16_to_utf8_lossy(out[..28]) == "é🌙 u s a[spoiler]b go #tag"
+    for i in 0..4 { assert flags[i] == (32768 | 1040 | 3) }
+    assert flags[4] == 32768 && flags[5] == (32768 | 4) && flags[7] == (32768 | 8)
+    for i in 9..20 { assert flags[i] == (32768 | 32) }
+    assert flags[21] == (32768 | 64 | 1) && flags[22] == flags[21] && flags[23] == 32768
+    for i in 24..28 { assert flags[i] == (32768 | 8192) }
+    assert out[28] == 99 && flags[28] == 77 && drop_book(h)
+}
+
+test "slide plugins style their displayed labels, including adjacent dates and cached titles" {
+    let source = "[x] [[2028-02-29]][[2028-03-01 09:05]] [[n_ab_12]][[n_ab_12]] [site](https://example.org/private)"
+    let h = book(std.utf16.utf8_to_utf16(source)[..])
+    let out = [99u16;64]
+    let flags = [77u16;64]
+    assert slide_runs(h,1,mut out[..],mut flags[..]) == 63
+    assert std.utf16.utf16_to_utf8_lossy(out[..63]) == "☑ Feb 29, 2028 Mar 1, 2028 09:05 Packing list Packing list site"
+    assert flags[0] == 4103 && flags[1] == 0 && flags[32] == 0 && flags[58] == 0
+    for i in 2..14 { assert flags[i] == 4099 }
+    assert flags[14] == 0 && flags[45] == 0
+    for i in 15..32 { assert flags[i] == (4099 | 8) }
+    for i in 33..45 { assert flags[i] == 4098 && flags[i+13] == (4098 | 8) }
+    for i in 59..63 { assert flags[i] == 64 }
+    assert flags[63] == 77 && out[63] == 99 && drop_book(h)
+    let links = book(std.utf16.utf8_to_utf16("[[n_ab_12]][[n_lost_1]]")[..])
+    assert mutate(links,2,0,std.utf16.utf8_to_utf16("Missing link")[..]) == 2
+    assert slide_runs(links,1,mut out[..],mut flags[..]) == 25
+    assert std.utf16.utf16_to_utf8_lossy(out[..25]) == "Missing link Missing link"
+    assert flags[0] == node.NODE && flags[12] == 0 && flags[13] == (node.NODE | node.MARK)
+    assert drop_book(links)
+    let blank = book([32u16,10,32])
+    assert slide_runs(blank,1,mut out[..],mut flags[..]) == 8
+    assert std.utf16.utf16_to_utf8_lossy(out[..8]) == "Untitled" && drop_book(blank)
+    for i in 0..8 { assert flags[i] == 0 }
+}
+
+test "slides honor disabled plugins in dates and referenced titles without exposing spoilers" {
+    let h = book(std.utf16.utf8_to_utf16("[[2027-01-12 09:15]] [[n_ab_12]] ||secret||")[..])
+    assert mutate(h,2,0,std.utf16.utf8_to_utf16("[[2028-02-29]] ||hidden||")[..]) == 2
+    let out = [0u16;96]
+    let flags = [0u16;96]
+    let n = slide_runs(h,1,mut out[..],mut flags[..],3)
+    assert std.utf16.utf16_to_utf8_lossy(out[..n]) == "[[2027-01-12 09:15]] [[2028-02-29]] [spoiler] [spoiler]"
+    assert flags[0] == 0 && flags[21] == node.NODE && drop_book(h)
+}
+
+test "long slide runs stay aligned beyond 65536 after repeated redacted titles" {
+    let h = book(std.utf16.utf8_to_utf16(std.text.repeat("[[n_ab_12]]`x` ",1024))[..])
+    assert mutate(h,2,0,std.utf16.utf8_to_utf16(std.text.repeat("||x||",40))[..]) == 2
+    // Each 40-scalar title expands to 360 units followed by code and a space.
+    let out = Vec.filled<u16>(362*1024,99)
+    let flags = Vec.filled<u16>(362*1024,77)
+    assert slide_runs(h,1,mut out[..],mut flags[..]) == 362*1024
+    let title = std.text.repeat("[spoiler]",40)
+    assert std.utf16.utf16_to_utf8_lossy(out[..]) == std.text.repeat("${title}x ",1024)
+    for i in 0..1024 {
+        let start = i*362
+        assert flags[start] == 4098 && flags[start+359] == 4098
+        assert flags[start+360] == 32 && flags[start+361] == 0
+    }
+    assert drop_book(h)
+}
+
+test "slide captions mask the browser hostile fixture, code and attachment labels before layout" {
+    let id = "01234567-89ab-cdef-0123-456789abcdef"
+    let privacy = "Real … · ||SECRET|| · `||SECRET||` · [||SECRET||](https://example.org/PRIVATE)"
+    let image = "![Moon ||SECRET||](images/$id.jpg)"
+    let file = "[map ||SECRET||.pdf](files/$id.pdf \"42\")"
+    let collision = std.utf16.utf16_to_utf8_lossy([0xdb80,0xdc00])
+    let h = book(std.utf16.utf8_to_utf16("$privacy\n$image $file\n**$collision** · [[2027-01-12 19:30]]")[..])
+    let out = [99u16;256]
+    let n = slide_caption(h,1,mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == "Real … · [spoiler] · [spoiler] · [spoiler]\nImage · Moon [spoiler] File · map [spoiler].pdf\n$collision · Jan 12, 2027 19:30"
+    let rich = [99u16;256]
+    let flags = [77u16;256]
+    assert slide_runs(h,1,mut rich[..],mut flags[..]) == n && rich == out
+    for i in 43..65 { assert flags[i] == 4096 }
+    for i in 66..90 { assert flags[i] == 4097 }
+    assert out[n.to_u64()] == 99 && history(h) == 0 && drop_book(h)
+    let dense = std.text.repeat("||x||",3276)
+    let full = book(std.utf16.utf8_to_utf16("$dense End")[..])
+    let buf = Vec.filled<u16>(29489,99)
+    assert slide_caption(full,1,mut buf[..16384]) == 0 && buf[0] == 99
+    assert slide_caption(full,1,mut buf[..29488]) == 29488 && buf[29488] == 99
+    let expected = std.text.repeat("[spoiler]",3276)
+    assert std.utf16.utf16_to_utf8_lossy(buf[..29488]) == "$expected End" && drop_book(full)
+}
+
+test "slide captions use physical keys and redact canonical first lines before the 40 scalar cutoff" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"locked\":false,\"bookmarkedAt\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
+    let prefix = std.text.repeat("🌙",39)
+    let source = "{\"id\":\"n_ab_12\",\"prevSiblingId\":null,\"text\":\"**$prefix**`||SECRET||`tail\\nBODY\",\"mirrorOf\":null,$fields}"
+    let mirror = "{\"id\":\"n_m_1\",\"prevSiblingId\":\"n_ab_12\",\"text\":\"fallback\",\"mirrorOf\":\"n_ab_12\",$fields}"
+    let route = "{\"id\":\"n_a_1\",\"prevSiblingId\":\"n_m_1\",\"text\":\"Map: [[n_m_1]] · [guide](https://example.org/PRIVATE) [[n_ab_12]] [[n_lost_1]]\",\"mirrorOf\":null,$fields}"
+    let h = from_json("[$route,$mirror,$source]")
+    let idx = [0u32;12]
+    assert h != 0 && row_index(h,mut idx[..]) == 3
+    let out = [99u16;256]
+    let m = slide_caption(h,idx[4],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..m.to_u64()]) == "$prefix[spoiler]tail\nBODY"
+    let n = slide_caption(h,idx[8],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == "Map: $prefix[spoiler]… · guide $prefix[spoiler]… Missing link"
+    assert history(h) == 0 && drop_book(h)
+    let local = book(std.utf16.utf8_to_utf16("[[n_ab_12]]")[..])
+    assert mutate(local,2,0,std.utf16.utf8_to_utf16("North 🌙 [[n_ab_12]]||SECRET||")[..]) == 2
+    let exact = [99u16;19]
+    assert slide_caption(local,1,mut exact[..17]) == 0 && exact == [99u16;19]
+    assert slide_caption(local,1,mut exact[..18]) == 18 && exact[18] == 99
+    assert std.utf16.utf16_to_utf8_lossy(exact[..18]) == "North 🌙 [spoiler]"
+    assert slide_caption(local,0,mut exact[..]) == 0 && slide_caption(local,42,mut exact[..]) == 0
+    assert drop_book(local) && slide_caption(local,1,mut exact[..]) == 0
+}
+
+test "notebook titles prefer prose, but captions and Find retain attachment labels" {
+    let image = "![Moon 🌙](images/01234567-89ab-cdef-0123-456789abcdef.jpg)"
+    let file = "[map.pdf](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let source = std.utf16.utf8_to_utf16("**Night**$image${image}hike $file\n||secret|| [[n_ab_12]] [[2027-01-12 19:30]].")
+    let h = book(source[..])
+    let info = [0u32;5]
+    let out = [0u16;512]
+    assert row(h,0,true,mut out[..],mut info[..]) == 1
+    assert std.utf16.utf16_to_utf8_lossy(out[..info[0].to_u64()]) == "Night hike"
+    let n = caption(h,source[..],mut out[..])
+    assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == "Night Moon 🌙 Moon 🌙 hike map.pdf\n•••• Packing list Jan 12, 2027 19:30."
+    for query in ["moon", "map.pdf"] {
+        assert find(h,0,std.utf16.utf8_to_utf16(query)[..],mut info[..]) == 1 && info[0] == 0
+    }
+    assert drop_book(h)
+}
+
+test "notebook links use readable first-line titles and preserve literal inline code" {
+    let key = "01234567-89ab-cdef-0123-456789abcdef"
+    let image = "![Moon 🌙](images/$key.jpg)"
+    let file = "[map.pdf](files/$key.pdf \"42\")"
+    let h = book([])
+    let info = [0u32;5]
+    let out = [0u16;512]
+    let link = std.utf16.utf8_to_utf16("[[n_ab_12]]")
+    for (source,expected) in [
+        (" $image$image$file ","Moon 🌙 · Moon 🌙 · map.pdf"),
+        ("![](images/$key.png)[ ](files/$key.pdf \"0\")","Image · File"),
+        ("$image [Trip](https://example.org) $file\nBody","Trip"),
+        ("Pack $file for$image #trip","Pack for #trip"),
+        ("`$file` `[[2027-01-12]]` `[[n_ab_12]]`","$file [[2027-01-12]] [[n_ab_12]]"),
+        (image,"Moon 🌙"), (file,"map.pdf"),
+        ("On [[2027-01-12 19:30]] see [[n_ab_12]]","On Jan 12, 2027 19:30 see ↗"),
+        ("[[2028-02-29]][[2028-03-01]]","Feb 29, 2028 Mar 1, 2028"),
+    ] {
+        assert mutate(h,2,0,std.utf16.utf8_to_utf16(source)[..]) == 2
+        assert row(h,1,true,mut out[..],mut info[..]) == 2
+        assert std.utf16.utf16_to_utf8_lossy(out[..info[0].to_u64()]) == expected
+        let n = caption(h,link[..],mut out[..])
+        assert std.utf16.utf16_to_utf8_lossy(out[..n.to_u64()]) == expected
+    }
+    assert find(h,0,std.utf16.utf8_to_utf16("2028-02-29")[..],mut info[..]) == 1 && info[0] == 1
+    assert drop_book(h)
+}
+
+test "notebook spaces stay outside emphasis, no partial fence or malformed UTF16 edit" {
+    let t = std.utf16.utf8_to_utf16("**ab  cd**\nbody")
+    let h = book(t[..])
+    let p = [1u32,1,0,0]
+    assert mutate(h,1,0,t[..]) == 1 && history(h) == 0
+    assert edit(h,1,7,[],mut p[..]) == 0
+    assert edit(h,1,0,[0xd800u16],mut p[..]) == 0
+    assert edit(h,1,7,[],mut p[..3]) == 0 && history(h) == 0
+    p[0] = 5; p[1] = 5
+    assert edit(h,1,7,[],mut p[..]) == 9 && p[2] == 3
+    check_row(h,0,1,"**ab** ")
+    check_row(h,1,9," **cd**\nbody")
+    assert drop_book(h)
+}
+
+test "notebook split and merge matching styles at UTF16 boundaries" {
+    for marker in ["**","*","__","_","~~","~","***","==","||","`"] {
+        let t = std.utf16.utf8_to_utf16("${marker}🌙星$marker")
+        let h = book(t[..])
+        let at = marker.len().to_u32()+2
+        let p = [at-1,at-1,99,99]
+        assert edit(h,1,7,[],mut p[..]) == 0 && p[2] == 99 && history(h) == 0
+        p[0] = at; p[1] = at
+        assert edit(h,1,7,[],mut p[..]) == 9
+        assert p[2] == at-2 && p[3] == at-2
+        check_row(h,0,1,"${marker}🌙$marker")
+        check_row(h,1,9,"${marker}星$marker")
+        p[0] = 0; p[1] = 0
+        assert edit(h,9,8,[],mut p[..]) == 1 && p[2] == at && p[3] == at
+        check_row(h,0,1,"${marker}🌙星$marker")
+        assert edit(h,1,9,[],mut p[..]) == 9 && history(h) == 3
+        assert edit(h,9,9,[],mut p[..]) == 1 && p[2] == at && history(h) == 2
+        assert edit(h,1,10,[],mut p[..]) == 9 && p[2] == at-2
+        assert edit(h,9,10,[],mut p[..]) == 1 && history(h) == 1
+        assert drop_book(h)
+    }
+}
+
+test "notebook formatting, nested split over a selection, redo invalidation" {
+    let h = book(std.utf16.utf8_to_utf16("ab cd")[..])
+    let p = [0u32,5,2,9]
+    let t = std.utf16.utf8_to_utf16("**a_b c_d**")
+    assert edit(h,1,0,t[..],mut p[..]) == 1
+    assert edit(h,1,9,[],mut p[..]) == 1 && p[2] == 0 && p[3] == 5
+    assert edit(h,1,10,[],mut p[..]) == 1 && p[2] == 2 && p[3] == 9
+    let nested = std.utf16.utf8_to_utf16("**a *b c* d**")
+    assert edit(h,1,0,nested[..],mut p[..]) == 1
+    p[0] = 6; p[1] = 7
+    assert edit(h,1,7,[],mut p[..]) == 9 && p[2] == 3 && p[3] == 3
+    check_row(h,0,1,"**a *b***")
+    check_row(h,1,9,"***c* d**")
+    assert edit(h,9,9,[],mut p[..]) == 1 && p[2] == 6 && p[3] == 7
+    assert edit(h,1,0,nested[..],mut p[..]) == 0 && history(h) == 3
+    assert edit(h,1,3,[],mut p[..]) == 1 && history(h) == 1
+    assert edit(h,1,10,[],mut p[..]) == 0
+    assert drop_book(h)
+}
+
+test "notebook refuses destructive structural edits and preserves references" {
+    let ref = "[file](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let t = std.utf16.utf8_to_utf16("a${ref}b")
+    let h = book(t[..])
+    let p = [2u32,2,0,0]
+    assert edit(h,1,7,[],mut p[..]) == 0
+    p[0] = 1; p[1] = t.len().to_u32()-1
+    assert edit(h,1,6,[],mut p[..]) == 0 && history(h) == 0
+    p[1] = 1
+    assert edit(h,1,7,[],mut p[..]) == 9
+    check_row(h,0,1,"a$ref")
+    check_row(h,1,9,"b")
+    assert edit(h,9,8,[],mut p[..]) == 0
+    p[0] = 0; p[1] = 0
+    assert edit(h,9,8,[],mut p[..]) == 1 && p[2] == 1
+    check_row(h,0,1,"ab$ref")
+    assert edit(h,2,8,[],mut p[..]) == 0 && edit(h,3,8,[],mut p[..]) == 0
+    p[0] = 3; p[1] = 3
+    assert edit(h,4,7,[],mut p[..]) == 0
+    assert drop_book(h)
+}
+
+test "notebook prose replacement preserves whole visible references once per occurrence" {
+    let file = "[a`b](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let image = "![🌙||](images/01234567-89ab-cdef-0123-456789abcdef.jpg \"thumbnail 1x2\")"
+    let literal = "`$file` ||$image||"
+    let t = std.utf16.utf8_to_utf16("🌙$image middle $file$file$literal!")
+    let end = t.len().to_u32()
+    let out = Vec.filled<u16>(512,0)
+    let value = std.utf16.utf8_to_utf16("new 🌙$image$file$file")
+    let n = value.len().to_u32()
+    assert protect(t[..],value[..6],0,end,mut out[..]) == n+2 && out[..value.len()] == value[..]
+    assert protect(t[..],[],0,end,mut out[..]) == n-4 && out[..value.len()-6] == value[6..]
+    let partial = std.utf16.utf8_to_utf16("new 🌙$file")
+    assert protect(t[..],partial[..],0,end,mut out[..]) == n+2 && out[..value.len()] == value[..]
+    let middle = std.utf16.utf8_to_utf16("🌙x!")
+    let kept = std.utf16.utf8_to_utf16("🌙x$image$file$file!")
+    assert protect(t[..],middle[..],2,end-1,mut out[..]) == kept.len().to_u32()+2
+    assert out[..kept.len()] == kept[..]
+    let edge = std.utf16.utf8_to_utf16("🌙x$image middle $file$file$literal!")
+    assert protect(t[..],edge[..],2,2,mut out[..0]) == 1
+    assert protect(std.utf16.utf8_to_utf16(literal)[..],[],0,0,mut out[..]) == 1
+    assert protect(t[..],middle[..],2,2,mut out[..]) == 0
+    assert protect(t[..],t[..3],3,end,mut out[..]) == 0
+    assert protect(t[..],[],1,end,mut out[..]) == 0
+    assert protect(t[..],[],0,end,mut out[..value.len()-7]) == 0
+}
+
+test "notebook prose protection fails closed on malformed UTF16 and oversized results" {
+    let t = std.utf16.utf8_to_utf16("![](images/01234567-89ab-cdef-0123-456789abcdef.jpg)")
+    let next = Vec.filled<u16>(16385,65)
+    let out = Vec.filled<u16>(16385,0)
+    let end = t.len().to_u32()
+    assert protect(t[..],next[..16384-t.len()],0,end,mut out[..]) == 16386
+    assert out[16384-t.len()..16384] == t[..]
+    assert protect(t[..],next[..16385-t.len()],0,end,mut out[..]) == 0
+    assert protect([],next[..],0,0,mut out[..]) == 0
+    assert protect(next[..],[],0,16385,mut out[..]) == 0
+    assert protect(t[..],[],end,0,mut out[..]) == 0
+    assert protect(t[..],[],0,end+1,mut out[..]) == 0
+    assert protect([0xd800u16],[],0,1,mut out[..]) == 0
+    assert protect([],[0xdc00u16],0,0,mut out[..]) == 0
+}
+
+test "notebook selections exclude attachments and merge fuses editable fences before both sets" {
+    let file = "[file](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let image = "![moon](images/01234567-89ab-cdef-0123-456789abcdef.jpg)"
+    let t = std.utf16.utf8_to_utf16("**ax${file}yb**$image")
+    let h = book(t[..])
+    let p = [3u32,5,99,99]
+    assert edit(h,1,7,[],mut p[..]) == 0 && p[2] == 99 && history(h) == 0
+    p[1] = 5+file.len().to_u32()
+    assert edit(h,1,7,[],mut p[..]) == 9 && p[2] == 2
+    check_row(h,0,1,"**a**$file$image")
+    check_row(h,1,9,"**b**")
+    p[0] = 0; p[1] = 0
+    assert edit(h,9,0,std.utf16.utf8_to_utf16("${image}**b**$file")[..],mut p[..]) == 9
+    assert edit(h,9,8,[],mut p[..]) == 1 && p[2] == 3
+    check_row(h,0,1,"**ab**$file$image$image$file")
+    assert drop_book(h)
+}
+
+test "notebook keeps a separator outside emphasis when lifting a trailing file" {
+    let file = "[file](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let h = book(std.utf16.utf8_to_utf16("**word $file** next")[..])
+    let at = 8+file.len().to_u32()
+    let p = [at,at,0,0]
+    assert edit(h,1,7,[],mut p[..]) == 0 && history(h) == 0
+    p[0] = 7; p[1] = 7
+    assert edit(h,1,7,[],mut p[..]) == 9
+    check_row(h,0,1,"**word** $file")
+    check_row(h,1,9," next")
+    assert drop_book(h)
+}
+
+test "notebook refuses a merge forming a new reference without modifying either row" {
+    let file = "[file](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let tail = "(images/01234567-89ab-cdef-0123-456789abcdef.jpg)"
+    let h = book(std.utf16.utf8_to_utf16("![moon]$file")[..])
+    let p = [7u32,7,0,0]
+    assert edit(h,1,7,[],mut p[..]) == 9
+    p[0] = 0; p[1] = 0
+    assert edit(h,9,0,std.utf16.utf8_to_utf16(tail)[..],mut p[..]) == 9
+    assert edit(h,9,8,[],mut p[..]) == 0
+    check_row(h,0,1,"![moon]$file")
+    check_row(h,1,9,tail)
+    assert edit(h,9,9,[],mut p[..]) == 9
+    check_row(h,1,9,"")
+    assert drop_book(h)
+}
+
+test "notebook blank above keeps identity and literal references stay in code and spoilers" {
+    let file = "[fi`le](files/01234567-89ab-cdef-0123-456789abcdef.pdf \"42\")"
+    let literal = "`$file` ||$file||"
+    let h = book(std.utf16.utf8_to_utf16("${file}a$literal")[..])
+    let p = [0u32;4]
+    assert edit(h,1,7,[],mut p[..]) == 1
+    check_row(h,0,9,"")
+    check_row(h,1,1,"a$literal$file")
+    assert edit(h,1,8,[],mut p[..]) == 1
+    p[0] = 1; p[1] = 1
+    assert edit(h,1,7,[],mut p[..]) == 10
+    check_row(h,0,1,"a$file")
+    check_row(h,1,10,literal)
+    assert drop_book(h)
+}
+
+test "notebook split above, within and after a folded branch; nesting follows stable IDs" {
+    let h = book([])
+    let p = [0u32;4]
+    assert edit(h,2,7,[],mut p[..]) == 2
+    check_row(h,1,9,"")
+    check_row(h,2,2,"Packing list")
+    assert edit(h,2,9,[],mut p[..]) == 2
+    p[0] = 7; p[1] = 8
+    assert edit(h,2,7,[],mut p[..]) == 10
+    check_row(h,2,10,"list",1)
+    assert edit(h,10,5,[],mut p[..]) == 0
+    p[0] = 1; p[1] = 3
+    assert edit(h,10,5,[],mut p[..]) == 10 && p[2] == 1 && p[3] == 3
+    check_row(h,3,10,"list")
+    assert edit(h,10,4,[],mut p[..]) == 10
+    check_row(h,3,10,"list",1)
+    assert edit(h,2,2,[],mut p[..]) == 2
+    assert edit(h,2,1,[],mut p[..]) == 11
+    check_row(h,4,11,"")
+    assert drop_book(h)
+}
+
+test "notebook legacy rename retains body and history holds 64 transitions" {
+    let h = book(std.utf16.utf8_to_utf16("Title\n**body**")[..])
+    assert mutate(h,1,6,std.utf16.utf8_to_utf16("🌙")[..]) == 1
+    check_row(h,0,1,"🌙\n**body**")
+    let p = [0u32;4]
+    for i in 0..64 { assert edit(h,1,3,[],mut p[..]) == 1 }
+    for i in 0..64 { assert edit(h,1,9,[],mut p[..]) == 1 }
+    assert history(h) == 2 && edit(h,1,9,[],mut p[..]) == 0
+    check_row(h,0,1,"🌙\n**body**")
+    assert drop_book(h)
+}
+
+test "notebook groups insert, backward and forward runs independently across UTF16 and clock wrap" {
+    let h = book([])
+    let p = [0u32,0,2,2]
+    let moon = std.utf16.utf8_to_utf16("🌙")
+    let both = std.utf16.utf8_to_utf16("🌙a")
+    assert typing(h,1,1,4294967290,moon[..],mut p[..]) == 1
+    p = [2,2,3,3]
+    assert typing(h,1,1,30,both[..],mut p[..]) == 1
+    let saved = std.hot.box_take<Notebook>(h)
+    assert saved.steps.len() == 1 && saved.steps[0].patches.len() == 1
+    assert saved.steps[0].patches[0].saved.len() == 1 && saved.steps[0].patches[0].saved[0].text == ""
+    std.hot.box_put(h,move saved)
+    p = [3,3,2,2]
+    assert typing(h,1,2,50,moon[..],mut p[..]) == 1
+    p = [2,2,0,0]
+    assert typing(h,1,2,1050,[],mut p[..]) == 1
+    assert edit(h,1,9,[],mut p[..]) == 1 && p[2] == 3
+    check_row(h,0,1,"🌙a")
+    assert edit(h,1,9,[],mut p[..]) == 1 && history(h) == 2 && p[2] == 0
+    assert edit(h,1,10,[],mut p[..]) == 1 && p[2] == 3
+    p = [0,0,0,0]
+    assert typing(h,1,3,1100,[97u16],mut p[..]) == 1 && history(h) == 1
+    assert typing(h,1,3,1110,[],mut p[..]) == 1
+    assert edit(h,1,9,[],mut p[..]) == 1 && p[2] == 0
+    check_row(h,0,1,"🌙a")
+    assert edit(h,1,10,[],mut p[..]) == 1
+    check_row(h,0,1,"")
+    assert drop_book(h)
+}
+
+test "notebook run breaks on navigation, time, selection replacement, plugin, row and history branch" {
+    let h = book([])
+    let p = [0u32,0,1,1]
+    assert typing(h,1,1,1,[97u16],mut p[..]) == 1
+    assert break_run(h) == 1 && break_run(h) == 0
+    p = [1,1,2,2]
+    assert typing(h,1,1,2,[97u16,98],mut p[..]) == 1
+    p = [2,2,3,3]
+    assert typing(h,1,1,1003,[97u16,98,99],mut p[..]) == 1
+    p = [1,3,2,2]
+    assert typing(h,1,1,1004,[97u16,120],mut p[..]) == 1
+    p = [2,2,3,3]
+    assert typing(h,1,1,1005,[97u16,120,121],mut p[..]) == 1
+    p = [3,3,4,4]
+    assert edit(h,1,0,[97u16,120,121,33],mut p[..]) == 1
+    p = [4,4,5,5]
+    assert typing(h,1,1,1006,[97u16,120,121,33,33],mut p[..]) == 1
+    p = [5,5,6,6]
+    assert typing(h,2,1,1007,std.utf16.utf8_to_utf16("Packi!ng list")[..],mut p[..]) == 2
+    assert edit(h,2,9,[],mut p[..]) == 2
+    assert typing(h,1,1,1008,[97u16,120,121,33,33,33],mut p[..]) == 1 && history(h) == 1
+    for expected in ["axy!!","axy!","axy","ax","abc","ab","a",""] {
+        assert edit(h,1,9,[],mut p[..]) == 1
+        check_row(h,0,1,expected)
+        if expected == "abc" { assert p[2] == 1 && p[3] == 3 }
+    }
+    assert history(h) == 2 && drop_book(h)
+}
+
+test "notebook block uses subtree bounds, undo restores reverse endpoint focus, delete all and insert are atomic" {
+    let h = book([])
+    let p = [0u32;4]
+    assert edit(h,2,1,[],mut p[..]) == 9
+    p = [0,0,44,44]
+    let text = std.utf16.utf8_to_utf16("A\n\t🌙")
+    assert block(h,9,2,2,text[..],mut p[..]) == 11 && p[2] == 2 && p[3] == 2
+    check_row(h,1,10,"A")
+    check_row(h,2,11,"🌙",1)
+    let state = std.hot.box_take<Notebook>(h)
+    let patch = state.steps[1].patches[0]
+    assert patch.at == 1 && patch.count == 2 && patch.saved.len() == 3 && patch.saved[2].id == 3
+    assert state.tree.rows[3].id == 4
+    std.hot.box_put(h,move state)
+    assert edit(h,11,9,[],mut p[..]) == 9 && p[2] == 0
+    check_row(h,3,3,"Tripod, binoculars, red flashlight.",1)
+    assert block(h,2,9,2,[0xd800u16],mut p[..]) == 0 && history(h) == 3
+    assert edit(h,9,10,[],mut p[..]) == 11 && p[2] == 2
+    assert block(h,10,10,3,text[..],mut p[..]) == 13
+    check_row(h,3,12,"A")
+    assert edit(h,13,9,[],mut p[..]) == 10
+    assert edit(h,10,10,[],mut p[..]) == 13
+    assert block(h,10,10,1,[],mut p[..]) == 12
+    check_row(h,1,12,"A")
+    assert edit(h,12,9,[],mut p[..]) == 10
+    check_row(h,3,12,"A")
+    assert block(h,5,1,1,[],mut p[..]) == 14
+    check_row(h,0,14,"")
+    assert edit(h,14,9,[],mut p[..]) == 5
+    check_row(h,4,13,"🌙",1)
+    assert edit(h,5,10,[],mut p[..]) == 14
+    let empty = std.hot.box_take<Notebook>(h)
+    assert empty.tree.rows.len() == 1 && empty.tree.rows[0].id == 14
+    std.hot.box_put(h,move empty)
+    assert drop_book(h)
+}
+
+test "notebook moves only the lifted subtree and restores the folds revealed by a reflection" {
+    let h = book([])
+    let p = [0u32;4]
+    assert edit(h,2,1,[],mut p[..]) == 9
+    assert edit(h,9,11,[97u16],mut p[..]) == 10
+    assert edit(h,9,5,[],mut p[..]) == 9
+    check_row(h,4,10,"a",1)
+    assert edit(h,9,9,[],mut p[..]) == 9
+    check_row(h,3,10,"a",2)
+    assert edit(h,9,10,[],mut p[..]) == 9
+    check_row(h,2,3,"Tripod, binoculars, red flashlight.",1)
+    assert edit(h,9,9,[],mut p[..]) == 9
+    assert edit(h,9,2,[],mut p[..]) == 9
+    assert edit(h,2,2,[],mut p[..]) == 2
+    assert edit(h,10,11,[98u16],mut p[..]) == 11
+    assert edit(h,11,9,[],mut p[..]) == 10
+    let folded = std.hot.box_take<Notebook>(h)
+    assert folded.tree.rows[1].folded && folded.tree.rows[2].folded
+    std.hot.box_put(h,move folded)
+    assert edit(h,10,10,[],mut p[..]) == 11
+    check_row(h,4,11,"b",3)
+    assert drop_book(h)
+}

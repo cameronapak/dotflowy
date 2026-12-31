@@ -1,0 +1,110 @@
+namespace desk
+
+test "Shift arrows shrink through the anchor and skip hidden branches without skipping locked roots" {
+    // A > C, B, M→A, locked L. Transport order differs from display order.
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let l = physical_key(h,"abcdef01-2345-4567-89ab-cdef12345680")
+    let out = [0u32;202]; let pos = [0u32;4]
+    assert select_range(h,0,0,3,0,0,mut out[..]) == 4 && out[..6] == [a,l,a,b,m,l][..]
+    assert selected_total(h,out[2..6]) == 5 && selected_total(h,[c,m,a]) == 3 && selected_total(h,[m]) == 1
+    assert select_range(h,m,b,1,0,0,mut out[..]) == 3 && out[..5] == [m,a,a,b,m][..]
+    assert select_range(h,m,a,1,0,0,mut out[..]) == 3 && out[..5] == [m,a,a,b,m][..]
+    assert select_range(h,m,a,2,0,0,mut out[..]) == 2 && out[..4] == [m,b,b,m][..]
+    assert select_range(h,m,b,2,0,0,mut out[..]) == 1 && out[..3] == [m,m,m][..]
+    assert select_range(h,m,m,2,0,0,mut out[..]) == 2 && out[..4] == [m,l,m,l][..]
+    assert select_range(h,m,l,1,0,0,mut out[..]) == 1 && out[..3] == [m,m,m][..]
+    assert history(h) == 0 && edit(h,a,3,[],mut pos[..]) == a
+    assert select_range(h,b,b,2,0,1,mut out[..]) == 2 && out[..4] == [b,l,b,l][..]
+    assert select_range(h,l,l,1,0,1,mut out[..]) == 2 && out[..4] == [l,b,b,l][..]
+    assert select_range(h,b,m,2,0,1,mut out[..]) == 0 && select_range(h,a,b,1,0,1,mut out[..]) == 0
+    assert select_range(h,c,c,1,0,1,mut out[..]) == 0 && select_range(h,c,c,1,a,1,mut out[..]) == 1
+    assert out[..3] == [c,c,c][..] && edit(h,0,9,[],mut pos[..]) == a && drop_book(h)
+}
+
+test "zoom ignores the title fold and completion, but only physical children are selectable" {
+    let json = projection_fixture("S")
+    let h = from_json(json)
+    let p = physical_key(h,"P"); let m = physical_key(h,"M"); let s = physical_key(h,"S")
+    let a = physical_key(h,"A"); let b = physical_key(h,"B"); let c = physical_key(h,"C")
+    let t = physical_key(h,"T"); let l = physical_key(h,"L")
+    let out = [0u32;202]; let bytes = [0u8;4096]
+    assert select_range(h,m,m,1,0,0,mut out[..]) == 1 && out[..3] == [p,p,p][..]
+    assert select_range(h,m,m,1,p,0,mut out[..]) == 1 && out[..3] == [m,m,m][..]
+    assert select_range(h,t,t,2,0,0,mut out[..]) == 1 && out[..3] == [t,t,t][..]
+    assert select_range(h,a,a,2,0,0,mut out[..]) == 0 && select_range(h,s,s,1,s,0,mut out[..]) == 0
+    assert select_range(h,p,p,1,s,0,mut out[..]) == 0 && select_range(h,p,m,1,0,0,mut out[..]) == 0
+    assert select_range(h,0xffffffff,0,3,s,0,mut out[..]) == 3 && out[..5] == [a,c,a,b,c][..]
+    assert select_range(h,0,0,3,s,1,mut out[..]) == 0 && select_range(h,0,0,3,m,0,mut out[..]) == 0
+    assert select_range(h,c,c,2,s,0,mut out[..]) == 1 && out[..3] == [c,c,c][..]
+    assert select_range(h,0,0,3,t,1,mut out[..]) == 1 && out[..3] == [l,l,l][..]
+    assert select_range(h,0,0,3,42,0,mut out[..]) == 0 && select_range(h,p,42,1,0,0,mut out[..]) == 0
+    assert select_range(h,p,p,6,0,0,mut out[..]) == 0 && select_range(h,p,p,1,0,2,mut out[..]) == 0
+    assert select_range(h,p,p,1,0,0,mut out[..201]) == 0 && history(h) == 0
+    assert to_json(h,mut bytes[..]).to_u64() == json.len() && std.text.from_utf8_lossy(bytes[..json.len()]) == json
+    assert drop_book(h) && select_range(h,0,0,3,0,0,mut out[..]) == 0
+}
+
+test "Shift-click lifts visible endpoints to siblings, preserving direction and containment below zoom" {
+    let h = book([])
+    let a = append_blank(h,1); let inner = append_blank(h,a); let x = append_blank(h,inner)
+    let gap = append_blank(h,1); let b = append_blank(h,1); let y = append_blank(h,b)
+    let out = [0u32;202]; let pos = [0u32;4]
+    assert select_range(h,x,y,4,0,0,mut out[..]) == 3 && out[..5] == [a,b,a,gap,b][..]
+    assert select_range(h,y,x,4,1,0,mut out[..]) == 3 && out[..5] == [b,a,a,gap,b][..]
+    assert select_range(h,x,a,4,1,0,mut out[..]) == 1 && out[..3] == [a,a,a][..]
+    assert select_range(h,a,x,4,1,0,mut out[..]) == 1 && out[..3] == [a,a,a][..]
+    assert select_range(h,x,y,4,a,0,mut out[..]) == 0 && select_range(h,1,y,4,1,0,mut out[..]) == 0
+    assert select_range(h,x,y,5,1,0,mut out[..]) == 0 && select_range(h,x,a,5,1,0,mut out[..]) == 0
+    assert edit(h,gap,3,[],mut pos[..]) == gap && edit(h,1,2,[],mut pos[..]) == 1
+    assert select_range(h,x,y,4,1,1,mut out[..]) == 2 && out[..4] == [a,b,a,b][..]
+    assert select_range(h,b,a,5,1,1,mut out[..]) == 2 && out[..4] == [b,a,a,b][..]
+    assert select_range(h,a,b,5,0,1,mut out[..]) == 0 && select_range(h,a,gap,5,1,1,mut out[..]) == 0
+    assert edit(h,b,3,[],mut pos[..]) == b && select_range(h,x,y,4,1,1,mut out[..]) == 0
+    assert edit(h,inner,2,[],mut pos[..]) == inner && select_range(h,x,y,4,1,0,mut out[..]) == 0
+    assert drop_book(h)
+}
+
+test "the exact run exposes gaps and rejects stale wire endpoints after deletion until Undo" {
+    let h = from_json(today_fixture())
+    let a = physical_key(h,"a"); let c = physical_key(h,"c")
+    let b = physical_key(h,"b"); let m = physical_key(h,"m")
+    let out = [0u32;202]; let pos = [0u32;4]
+    assert select_range(h,m,c,4,0,0,mut out[..]) == 3 && out[..5] == [m,a,a,b,m][..]
+    assert select_range(h,m,a,5,0,0,mut out[..]) == 3 && out[..5] == [m,a,a,b,m][..]
+    assert select_range(h,a,a,5,0,0,mut out[..]) == 1 && out[..3] == [a,a,a][..]
+    assert account_delete(h,b,0,true,mut pos[..]) == c
+    for action in [1u32,2,4,5] {
+        assert select_range(h,b,a,action,0,0,mut out[..]) == 0 && select_range(h,m,b,action,0,0,mut out[..]) == 0
+    }
+    assert select_range(h,m,a,5,0,0,mut out[..]) == 2 && out[..4] == [m,a,a,m][..]
+    assert edit(h,0,9,[],mut pos[..]) == b && select_range(h,m,b,5,0,0,mut out[..]) == 2
+    assert out[..4] == [m,b,b,m][..] && drop_book(h)
+}
+
+test "only a single trailing root dives into its first visible child and climbs back" {
+    let h = book([])
+    let hidden = quick_capture(h,5,std.utf16.utf8_to_utf16("[x] finished"))
+    let sub = append_blank(h,hidden); let child = append_blank(h,5)
+    let out = [0u32;202]
+    assert select_range(h,4,5,2,0,1,mut out[..]) == 2 && out[..4] == [4u32,5,4,5][..]
+    assert select_range(h,5,5,2,0,1,mut out[..]) == 1 && out[..3] == [child,child,child][..]
+    assert select_range(h,child,child,1,0,1,mut out[..]) == 1 && out[..3] == [5u32,5,5][..]
+    assert select_range(h,child,child,1,0,0,mut out[..]) == 2 && out[..4] == [child,hidden,hidden,child][..]
+    assert select_range(h,sub,sub,1,0,1,mut out[..]) == 0 && drop_book(h)
+}
+
+test "200 selected roots fit; neither extension nor Select all publishes a truncated range" {
+    let h = book([])
+    let out = [99u32;202]
+    let keys = [0u32;201]
+    for i in 0..201 { keys[i] = append_blank(h,1) }
+    assert select_range(h,0,0,3,1,0,mut out[..]) == 0xffffffff && out == [99u32;202]
+    assert select_range(h,keys[0],keys[199],2,1,0,mut out[..]) == 0xffffffff && out == [99u32;202]
+    for action in [4u32,5] {
+        assert select_range(h,keys[200],keys[0],action,1,0,mut out[..]) == 0xffffffff && out == [99u32;202]
+    }
+    assert select_range(h,keys[200],keys[2],1,1,0,mut out[..]) == 200
+    assert out[0] == keys[200] && out[1] == keys[1] && out[2..] == keys[1..] && drop_book(h)
+}

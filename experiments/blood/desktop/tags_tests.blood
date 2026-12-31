@@ -1,0 +1,98 @@
+namespace desk
+
+priv fn suggestions(h: u64, active: u32, before: str, after: str = "") -> str {
+    let caret = std.utf16.utf8_to_utf16(before).len().to_u32()
+    let text = std.utf16.utf8_to_utf16("$before$after")
+    let out = [0u16;256]
+    let n = tag_options(h,active,text[..],caret,mut out[..])
+    let tags = ""
+    let i = 1u64
+    for j in 0..n.to_u64() {
+        if j != 0 { tags.push(" ") }
+        let end = i+1+out[i].to_u64()
+        tags.push(std.utf16.utf16_to_utf8_lossy(out[i+1..end]))
+        i = end
+    }
+    move tags
+}
+
+test "tag menu includes the editor and folded descendants but not opaque or concealed source" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:1, text:"#Work #work #wo #123 #ff5733 #3D", folded:true },
+        outline.Row { id:2, depth:1, text:"**#Workflow** _#home_ ==#Café== #WORK #𐐀test" },
+        outline.Row { id:3, text:"`x #code` [x #link](https://x) ||**#secret**|| a#no" },
+    ] } })
+    assert suggestions(h,1,"#") == "#Café #home #Workflow #𐐀test #3D #wo #Work"
+    assert suggestions(h,1,"#wo") == "#wo #Workflow #Work"
+    assert suggestions(h,1,"#WORK") == "#WORK #Workflow"
+    assert suggestions(h,1,"\t#3") == "#3D"
+    assert suggestions(h,1,"　#𐐨") == "#𐐨 #𐐀test"
+    for query in ["x#wo","(#wo","#wo!","#wo ","#🌙","#unknown","##wo"] {
+        assert suggestions(h,1,query) == ""
+    }
+    assert suggestions(h,1,"`a #wo","`") == ""
+    assert suggestions(h,1,"[a #wo","](https://x)") == ""
+    assert suggestions(h,1,"||a #wo","||") == ""
+    let q = std.utf16.utf8_to_utf16("🌙 #FÉ")
+    let out = [99u16;12]
+    assert tag_suggest(h,1,q[..],6,mut out[..10]) == 0 && out[0] == 99
+    assert tag_suggest(h,1,q[..],6,mut out[..11]) == 2 && out == [3u16,3,35,70,201,5,35,67,97,102,233,99]
+    assert tag_suggest(h,1,[35,0xd801,0xdc00],2,mut out[..]) == 0
+    assert tag_suggest(h,1,[0xd800,32,35],3,mut out[..]) == 0
+    assert history(h) == 0 && drop_book(h)
+}
+
+test "tag menu follows joined edits, another row, Undo, Redo and removal" {
+    let h = book(std.utf16.utf8_to_utf16("#Art")[..])
+    assert mutate(h,2,0,std.utf16.utf8_to_utf16("#ART #B")[..]) == 2
+    assert suggestions(h,1,"#") == "#B #Art"
+    let p = [4u32,4,5,5]
+    assert typing(h,1,1,100,std.utf16.utf8_to_utf16("#Arts")[..],mut p[..]) == 1
+    assert suggestions(h,1,"#") == "#ART #B #Arts"
+    p = [5,5,6,6]
+    assert typing(h,1,1,200,std.utf16.utf8_to_utf16("#Artsy")[..],mut p[..]) == 1
+    assert suggestions(h,1,"#") == "#ART #B #Artsy"
+    assert edit(h,0,9,[],mut p[..]) == 1 && suggestions(h,1,"#") == "#B #Art"
+    assert edit(h,0,10,[],mut p[..]) == 1 && suggestions(h,1,"#") == "#ART #B #Artsy"
+    assert mutate(h,2,0,std.utf16.utf8_to_utf16("#Blue")[..]) == 2
+    assert suggestions(h,1,"#") == "#Blue #Artsy"
+    assert block(h,2,2,1,[],mut p[..]) != 0 && suggestions(h,1,"#") == "#Artsy"
+    assert edit(h,0,9,[],mut p[..]) == 2 && suggestions(h,1,"#") == "#Blue #Artsy"
+    assert drop_book(h)
+}
+
+test "tag menu reads canonical account source only and does not resurrect Trash" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let mirror = "{\"id\":\"m\",\"prevSiblingId\":null,\"text\":\"#Fallback\",\"mirrorOf\":\"s\",$fields}"
+    let source = "{\"id\":\"s\",\"prevSiblingId\":\"m\",\"text\":\"#Live\",\"mirrorOf\":null,$fields}"
+    let other = "{\"id\":\"o\",\"prevSiblingId\":\"s\",\"text\":\"#Gone #LIVE\",\"mirrorOf\":null,$fields}"
+    let h = from_json("[$mirror,$source,$other]")
+    let m = physical_key(h,"m")
+    let s = physical_key(h,"s")
+    let o = physical_key(h,"o")
+    let p = [0u32;4]
+    assert m != 0 && s != 0 && o != 0 && suggestions(h,m,"#") == "#Gone #Live"
+    assert account_delete(h,o,0,true,mut p[..]) != 0 && suggestions(h,m,"#") == "#Live"
+    p = [0,0,0,0]
+    assert edit(h,s,0,std.utf16.utf8_to_utf16("#Edited")[..],mut p[..]) == s
+    assert suggestions(h,m,"#") == "#Edited"
+    assert edit(h,0,9,[],mut p[..]) == s && suggestions(h,m,"#") == "#Live"
+    assert edit(h,0,9,[],mut p[..]) == o && suggestions(h,m,"#") == "#Gone #Live"
+    assert drop_book(h)
+}
+
+test "Return keeps a new tag before prefix and substring matches and suggests unused tags first" {
+    let h = book(std.utf16.utf8_to_utf16("#Cabin #ca")[..])
+    assert mutate(h,2,0,std.utf16.utf8_to_utf16("#Camp #Campfire #Cabin")[..]) == 2
+    assert suggestions(h,1,"#Cabin #ca") == "#ca #Camp #Campfire #Cabin"
+    assert suggestions(h,1,"#FIRE") == "#FIRE #Campfire"
+    assert suggestions(h,1,"#unknown") == "" && drop_book(h)
+}
+
+test "tag menu limits sorted matches, not the corpus" {
+    let h = book(std.utf16.utf8_to_utf16("#Zoo #M #L #K #J #I #H #G #F #E #D #C #B #A")[..])
+    assert suggestions(h,2,"#") == "#A #B #C #D #E #F #G #H #I #J #K #L"
+    assert suggestions(h,2,"#z") == "#z #Zoo"
+    assert mutate(h,1,0,std.utf16.utf8_to_utf16("#az #bz #cz #dz #ez #fz #gz #hz #iz #jz #kz #lz #Zoo")[..]) == 1
+    assert suggestions(h,2,"#z") == "#z #Zoo #az #bz #cz #dz #ez #fz #gz #hz #iz #jz" && drop_book(h)
+}

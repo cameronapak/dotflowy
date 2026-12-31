@@ -1,0 +1,226 @@
+namespace desk
+
+// The reader decodes XML first, then parses inline HTML. Text and hrefs
+// therefore need both layers; generated tags and the title need only XML.
+priv fn opml_xml(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+}
+
+priv fn opml_html(s: str) -> str { opml_xml(s).replace("\"","&quot;") }
+
+priv fn opml_attr(html: str) -> str {
+    opml_html(html).replace("'","&#39;").replace("\n","&#10;").replace("\r","&#13;").replace("\t","&#9;")
+}
+
+// Resolve only to check the scheme, never to rewrite relative destinations.
+priv fn opml_href(t: [u16]) -> str {
+    // Match JS trim (including U+FEFF) before the WHATWG scheme check.
+    let lo = 0u64
+    let hi = t.len()
+    while lo < hi && node.space(t[lo]) { lo += 1 }
+    while hi > lo && node.space(t[hi-1]) { hi -= 1 }
+    if hi == lo { return "" }
+    let href = std.utf16.utf16_to_utf8_lossy(t[lo..hi])
+    let url = std.url.resolve("https://dotflowy.invalid/",href) catch { std.Malformed { .. } => return "" }
+    if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" { move href } else { "" }
+}
+
+priv fn opml_label(t: [u16]) -> Vec<u16> {
+    let label: Vec<u16> = []
+    let i = 0u64
+    while i < t.len() {
+        if t[i] == 92 && i+1 < t.len() && (t[i+1] == 91 || t[i+1] == 93 || t[i+1] == 92) { i += 1 }
+        label.push(t[i]); i += 1
+    }
+    move label
+}
+
+// The day_ref rule already validated the date and optional HH:MM.
+priv fn opml_time(t: [u16]) -> str {
+    let year = node.decimal_at(t,0,4)
+    let month = node.decimal_at(t,5,2)
+    let day = node.decimal_at(t,8,2)
+    let date = std.time.date(year.to_i32(),std.time.Month(month.to_u8()),std.time.Day(day.to_u8())) catch {
+        std.Malformed { .. } => return "[[${std.utf16.utf16_to_utf8_lossy(t)}]]"
+    }
+    let attrs = "startYear=\"$year\" startMonth=\"$month\" startDay=\"$day\""
+    let display = "${std.time.weekday_short(std.time.weekday(date))}, ${std.time.month_short(date.month)} $day, $year"
+    if t.len() == 16 {
+        let hour = node.decimal_at(t,11,2)
+        let minute = node.decimal_at(t,14,2)
+        attrs.push(" startHour=\"$hour\"")
+        if minute != 0 { attrs.push(" startMinute=\"$minute\"") }
+        display.push(" at ${(hour+11)%12+1}:${std.utf16.utf16_to_utf8_lossy(t[14..])}")
+        display.push(if hour < 12 { "am" } else { "pm" })
+    }
+    "<time $attrs>$display</time>"
+}
+
+// Use the editor's balanced token readers, not its folded preview. Only
+// formatting is active inside a link label; code shields its whole interior.
+priv struct ExportScope { rows: [outline.Row], links: Map<u32,u64>, space: u64 }
+priv fn opml_emit_inline(mut html: str, rules: [node.Rule], t: [u16], label: bool, depth: u64, scope: ExportScope) {
+    let i = 0u64
+    let plain = 0u64
+    let escaped = false
+    while i < t.len() {
+        let tok = node.dispatch(rules,0,label,t,node.Scan { base:0, at:i, escaped, depth })
+        let run = tok.run
+        escaped = t[i] == 92 && !escaped
+        if run.end == 0 { i += tok.literal; continue }
+        // Spoilers have no OPML equivalent. Keep their literal fences and
+        // project the contents, as in the personal (not MCP) exporter.
+        if tok.style == node.MASK { i += 2; continue }
+        if plain < i { html.push(opml_html(std.utf16.utf16_to_utf8_lossy(t[plain..i]))) }
+        let body = i+run.width
+        if tok.style == node.DATE {
+            html.push(opml_time(t[i+2..run.end-2]))
+        } else if tok.style == node.NODE {
+            // Never publish a local key as an account URL or disclose a title
+            // outside the exported subtree, even when that target exists.
+            let id = std.utf16.utf16_to_utf8_lossy(t[i+2..run.end-2])
+            let key = local_target(scope.space,id)
+            let index = scope.links.get(key) ?? scope.rows.len()
+            if index < scope.rows.len() { html.push(opml_html(summary(scope.rows[index].text))) }
+            else if key != 0 || id.starts_with("n_local") { html.push("[Linked note]") }
+            else { html.push("<a href=\"https://app.dotflowy.com/$id\">$id</a>") }
+        } else if tok.style == node.BIBLE {
+            let passage = t[i..run.end]
+            html.push("<a href=\"${opml_html(node.bible_url(passage))}\">${opml_html(std.utf16.utf16_to_utf8_lossy(passage))}</a>")
+        } else if tok.style == node.LINK {
+            let href = opml_href(t[run.close+2..run.end-1])
+            if !href.is_empty() { html.push("<a href=\"${opml_html(href)}\">") }
+            let text = opml_label(t[body..run.close])
+            opml_emit_inline(mut html,rules,text[..],true,depth+1,scope)
+            if !href.is_empty() { html.push("</a>") }
+        } else if tok.style == node.CODE {
+            html.push("<code>${opml_html(std.utf16.utf16_to_utf8_lossy(t[body..run.close]))}</code>")
+        } else {
+            let tag = match tok.style {
+                node.BOLD => "b", node.ITALIC => "i", node.UNDERLINE => "u", node.STRIKE => "s", _ => "mark"
+            }
+            if tok.style == node.HIGHLIGHT {
+                let color = if body+2 < run.close { node.highlight_color(t,body) } else { 0u16 }
+                if color != 0 { body += 2 }
+                let classes = ["sky","red","orange","yellow","green","sky","purple"]
+                html.push("<mark class=\"colored bc-${classes[color.to_u64()]}\">")
+            } else { html.push("<$tag>") }
+            opml_emit_inline(mut html,rules,t[body..run.close],label,depth+1,scope)
+            html.push("</$tag>")
+        }
+        i = run.end
+        plain = i
+    }
+    if plain < t.len() { html.push(opml_html(std.utf16.utf16_to_utf8_lossy(t[plain..]))) }
+}
+
+priv fn opml_put(mut out: [u8], mut at: u64, s: str) {
+    if out.len() != 0 { for i in 0..s.len() { out[at+i] = s.byte(i) } }
+    at += s.len()
+}
+
+// Bound cosmetic whitespace, not nesting. A long chain stays linear in
+// output size and never needs a recursive tree walk.
+priv fn opml_pad(depth: u64) -> str { std.text.repeat("  ",if depth > 32 { 34 } else { depth+2 }) }
+
+priv fn opml_document(scope: ExportScope, zoomed: bool, mut out: [u8]) -> u64 {
+    let rows = scope.rows
+    let editor = node.rules()
+    let rules = [node.Rule { read:node.rich_link }, node.Rule { read:node.node_ref },
+        node.Rule { read:node.day_ref },
+        node.Rule { read:node.inline_code, formatting:true }, node.Rule { read:node.passage_ref },
+        node.Rule { read:node.em, formatting:true }, node.Rule { read:node.decorated, formatting:true }]
+    let base = rows[0].depth
+    let at = 0u64
+    for i in 0..rows.len() {
+        let t = std.utf16.utf8_to_utf16(rows[i].text)
+        // XML 1.0 cannot represent these scalars, even as character references.
+        for c in t {
+            if (c < 32 && c != 9 && c != 10 && c != 13) || c >= 0xfffe { return 0 }
+        }
+        let start = 0u64
+        let done = rows[i].done
+        if t.len() > 0 && t[0] == 91 {
+            let first = node.dispatch(editor[..],0,false,t[..],node.Scan { base:0, at:0, escaped:false, depth:0 })
+            if first.style == node.TODO || first.style == node.DONE {
+                done = done || first.style == node.DONE
+                start = first.run.end
+                if start < t.len() && t[start] == 32 { start += 1 }
+            }
+        }
+        if i == 0 {
+            let title = "dotflowy export"
+            if zoomed {
+                let flat = find_text(std.utf16.utf16_to_utf8_lossy(t[start..]),false,true)
+                if !flat.visible.is_empty() { title = flat.visible.clone() }
+            }
+            opml_put(mut out,mut at,"<?xml version=\"1.0\"?>\n<opml version=\"2.0\">\n  <head>\n    <title>${opml_xml(title)}</title>\n  </head>\n  <body>\n")
+        }
+        let depth = rows[i].depth-base
+        let next = if i+1 < rows.len() { rows[i+1].depth-base } else { 0u64 }
+        let html = ""
+        opml_emit_inline(mut html,rules[..],t[start..],false,0,scope)
+        opml_put(mut out,mut at,"${opml_pad(depth)}<outline")
+        if done { opml_put(mut out,mut at," _complete=\"true\"") }
+        if start != 0 { opml_put(mut out,mut at," _task=\"true\"") }
+        opml_put(mut out,mut at," text=\"${opml_attr(html)}\"")
+        opml_put(mut out,mut at,if next > depth { ">\n" } else { " />\n" })
+        while depth > next {
+            depth -= 1
+            opml_put(mut out,mut at,"${opml_pad(depth)}</outline>\n")
+        }
+        if at > DFO_BYTES { return 0 }
+    }
+    opml_put(mut out,mut at,"  </body>\n</opml>")
+    at
+}
+
+// Dry-run the same immutable preorder slice first. Invalid scope, invalid
+// XML or insufficient capacity must leave the caller's entire buffer alone.
+@export("blood_ios_opml")
+pub fn opml(h: u64, root: u32, mut out: [u8]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    // This projection knows only pilot references and no mirror semantics.
+    if book.wire.size != 0 { return 0 }
+    let s = book.tree
+    let first = if root == 0 { 0u64 } else { find_row(s,root) }
+    if first == s.rows.len() { return 0 }
+    let stop = if root == 0 { s.rows.len() } else { s.end(first) }
+    let links = Map.new<u32,u64>()
+    for i in first..stop { links.insert(s.rows[i].id.to_u32(),i-first) }
+    let scope = ExportScope { rows:s.rows[first..stop], links:move links, space:s.link_namespace }
+    let n = opml_document(scope,root != 0,mut out[..0])
+    if n == 0 || n > 4294967295 { return 0 }
+    if n <= out.len() { let _ = opml_document(scope,root != 0,mut out) }
+    n.to_u32()
+}
+
+test "OPML exports local titles only inside the selected branch" {
+    let h = book(std.utf16.utf8_to_utf16("See [[n_ab_12]]")[..])
+    let out = [0u8;2048]
+    let n = opml(h,0,mut out[..])
+    assert n > 0 && std.text.from_utf8_lossy(out[..n.to_u64()]).contains("See Packing list")
+    let m = opml(h,1,mut out[..])
+    let scoped = std.text.from_utf8_lossy(out[..m.to_u64()])
+    assert scoped.contains("See [Linked note]") && !scoped.contains("Packing list") && !scoped.contains("n_ab_12")
+    assert drop_book(h)
+}
+
+test "OPML zoom includes hidden tasks and never writes a truncated document" {
+    let h = std.hot.box_new(Notebook { tree:outline.State { rows:[
+        outline.Row { id:1, text:"outside" },
+        outline.Row { id:7, depth:1, folded:true, text:"R&D" },
+        outline.Row { id:4, depth:2, text:"[x] **🌙** < [x](javascript:bad)" },
+        outline.Row { id:3, depth:1, text:"sibling" }
+    ] } })
+    let out = [0xabu8;512]
+    let n = opml(h,7,mut out[..0])
+    assert n > 0 && n < 512 && opml(h,7,mut out[..n.to_u64()-1]) == n
+    for b in out { assert b == 0xab }
+    assert opml(h,7,mut out[..]) == n
+    let xml = std.text.from_utf8_lossy(out[..n.to_u64()])
+    assert xml.contains("<title>R&amp;D</title>") && xml.contains("<outline text=\"R&amp;amp;D\">")
+    assert xml.contains("<outline _complete=\"true\" _task=\"true\" text=\"&lt;b&gt;🌙&lt;/b&gt; &amp;lt; x\" />")
+    assert !xml.contains("outside") && !xml.contains("sibling") && drop_book(h)
+}

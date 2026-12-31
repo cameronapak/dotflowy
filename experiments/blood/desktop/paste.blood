@@ -1,0 +1,145 @@
+namespace desk
+
+// Paste and Mirror to Today insert a contiguous run of transport slots.
+// Undo pops them in reverse, including predecessor and occurrence changes.
+// The same operation unwinds a partially admitted batch.
+priv fn unpaste(mut doc: WireOutline, additions: [AccountInsert]) {
+    let i = additions.len()
+    while i != 0 {
+        i -= 1
+        let add = additions[i]
+        if add.mirror != WIRE_NULL { doc.rows[add.mirror].occurrences -= 1 }
+        if add.follower != WIRE_NULL { doc.rows[add.follower].prev.current = add.prev }
+        let _ = doc.by_id.remove(add.id)
+        doc.size = add.before
+    }
+    doc.rows.truncate(doc.rows.len()-additions.len())
+    doc.sources.truncate(doc.sources.len()-additions.len())
+    doc.stops.truncate(doc.stops.len()-additions.len())
+}
+
+// One gap for new children and one for new siblings. Shifting and rebuilding
+// the physical index for each line makes a large paste quadratic.
+priv fn exchange_paste(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patch: Patch) -> bool {
+    if patch.count == 0 {
+        for i in 0..patch.pasted.len() {
+            patch.pasted[i].before = doc.size
+            if !account_add_wire(mut doc,mut rows,patch.pasted[i],patch,i) {
+                unpaste(mut doc,patch.pasted[..i])
+                return false
+            }
+        }
+    } else {
+        if doc.rows.len() < doc.preorder.len()+patch.count { return false }
+        let first = doc.rows.len()-patch.count
+        for i in 0..patch.count {
+            if doc.rows[first+i].id != patch.pasted[i].id || rows[patch.at+i].id != ACCOUNT_FIRST+first+i { return false }
+        }
+        unpaste(mut doc,patch.pasted[..])
+    }
+    exchange(mut rows,mut patch)
+    account_reindex(mut doc,rows)
+    true
+}
+
+priv fn paste_marker(line: MdNode) -> WireMarker {
+    let kind: WireKind = match line.kind {
+        .Paragraph => .Paragraph
+        .Numbered => .Numbered
+        .Unset => .Unset
+    }
+    WireMarker { kind, task:line.task }
+}
+
+// flags: bit 0 is a zoomed title, bit 1 is Paste without formatting.
+// The host supplies one UUID per possible new line. Blank separators use none.
+// On refusal pos[2] reports the reason, without moving the selection:
+// 0 selection/input, 1 bullet count, 2 line length, 3 lock, 4 capacity,
+// 5 attachment, 6 insertion failed (including duplicate IDs or storage limit).
+@export("blood_ios_paste_markdown")
+pub fn paste_markdown(h: u64, key: u32, flags: u32, input: [u16], ids: [u8], stamp: u64, mut pos: [u32]) -> u32 {
+    if pos.len() != 4 { return 0 }
+    pos[2] = 0
+    if flags > 3 || input.is_empty() || input.len() > 10485760 || !valid_units(input) { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let source = account_index(doc,key)
+    if source < doc.rows.len() && doc.rows[source].lock_owner != 0 { pos[2] = 3; return 0 }
+    if !account_writable(doc,source) || doc.rows[source].marker.kind is .Embed { return 0 }
+    let at = doc.rows[source].live
+    let anchor = book.tree.rows[at]
+    if calendar_group(anchor.daily) { return 0 }
+    let text = std.utf16.utf8_to_utf16(anchor.text)
+    if !valid_range(text[..],pos[0],pos[1]) || !account_boundaries(text[..],pos) { return 0 }
+    let original = editable_row(text[..],pos[0].to_u64(),pos[1].to_u64())
+    if original.partial { pos[2] = 5; return 0 }
+    let lines = parse_markdown_forest(std.utf16.utf16_to_utf8_lossy(input),(flags & 2) != 0)
+    if lines.len() > 50000 { pos[2] = 1; return 0 }
+    if lines.is_empty() || ids.len() < (lines.len()-1)*36 { return 0 }
+    if doc.rows.len()+lines.len()-1 > WIRE_ROWS { pos[2] = 4; return 0 }
+    let last = lines.len()-1
+    let head = std.utf16.utf16_to_utf8_lossy(original.text[..original.a])
+    head.push(lines[0].text)
+    lines[0].text = move head
+    let offset = std.utf16.utf8_to_utf16(lines[last].text).len().to_u32()
+    lines[last].text.push(std.utf16.utf16_to_utf8_lossy(original.text[original.b..]))
+    lines[0].text.push(original.visible)
+    let kept = std.utf16.utf8_to_utf16(lines[0].text)
+    if kept.len() > 16384 { pos[2] = 2; return 0 }
+    if !editable_row(kept[..]).visible.ends_with(original.visible) { pos[2] = 5; return 0 }
+    let edit = capture(book.tree,at,at+1,1)
+    edit.saved[0].text = lines[0].text.clone()
+    if original.a == 0 && (lines[0].task || lines[0].kind != .Unset) {
+        edit.marker = .Some(paste_marker(lines[0]))
+        if lines[0].task { edit.saved[0].done = lines[0].completed }
+    }
+    let patches = [move edit].to_vec()
+    let split = 1u64
+    while split < lines.len() && lines[split].depth != 0 { split += 1 }
+    if (flags & 1) != 0 {
+        for i in split..lines.len() { lines[i].depth += 1 }
+        split = lines.len()
+    }
+    if split > 1 && anchor.folded {
+        let fold = capture(book.tree,at,at+1,1)
+        fold.saved[0] = patches[0].saved[0].clone()
+        fold.saved[0].folded = false
+        patches.push(move fold)
+    }
+    for side in 0..2 {
+        let children = side == 0
+        let first = if children { 1u64 } else { split }
+        let stop = if children { split } else { lines.len() }
+        if first == stop { continue }
+        let parent = if children { source } else { doc.rows[source].parent.current }
+        if parent != WIRE_NULL && !account_writable(doc,parent) { pos[2] = 3; return 0 }
+        let base = if children { 1u64 } else { 0u64 }
+        let gap = if children { at+1 } else { doc.stops[at] }
+        let follower = if gap < book.tree.rows.len() && book.tree.rows[gap].depth == anchor.depth+base { book.tree.rows[gap].id-ACCOUNT_FIRST } else { WIRE_NULL }
+        let dest = if children { gap } else { gap+split-1 }
+        let batch = Patch { at:dest, dest, count:0, saved:[] }
+        let path: Vec<u64> = []
+        for i in first..stop {
+            let line = lines[i]
+            let depth = line.depth-base
+            if depth > path.len() { return 0 }
+            if line.text.len() > 49152 || std.utf16.utf8_to_utf16(line.text).len() > 16384 { pos[2] = 2; return 0 }
+            let start = (i-1)*36
+            let .Some(id) = account_new_id(ids[start..start+36],stamp) else { return 0 }
+            let prev = if depth < path.len() { path[depth] } else if depth == 0 && !children { source } else { WIRE_NULL }
+            let slot = doc.rows.len()+i-1
+            batch.pasted.push(AccountInsert { id:move id, stamp, marker:paste_marker(line), prev,
+                parent:if depth == 0 { parent } else { path[depth-1] }, follower:if depth == 0 { follower } else { WIRE_NULL }, unfold:false, before:0 })
+            batch.saved.push(outline.Row { id:ACCOUNT_FIRST+slot, depth:anchor.depth+line.depth, text:line.text.clone(), done:line.completed })
+            path.truncate(depth)
+            path.push(slot)
+        }
+        patches.push(move batch)
+    }
+    let focus = if last == 0 { key } else { (ACCOUNT_FIRST+doc.rows.len()+last-1).to_u32() }
+    if !account_step(mut book.wire,mut book.tree.rows,mut patches,false) { pos[2] = 6; return 0 }
+    remember(mut book,move patches,Focus { id:key, a:pos[0], b:pos[1] },Focus { id:focus, a:offset, b:offset },0,0)
+    pos[2] = offset; pos[3] = offset
+    focus
+}

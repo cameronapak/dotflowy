@@ -1,0 +1,307 @@
+namespace desk
+
+// DFO v1: magic, CRC of payload, next ID, row count, preorder rows. No
+// transient selection, clipboard ownership or inverse patches cross sessions.
+// Only notebooks with Daily identities use v2. Bit 31 of a row's byte
+// length signals a u32 Daily key immediately before that row's UTF-8.
+// v3 keeps that row format and appends a checksummed, nonzero u64 link
+// namespace. Only issuing a local reference upgrades an older book.
+// v4 is exclusively a NodeSchema book. The checksummed payload is the
+// complete JSON itself; never restore a second, potentially divergent tree.
+// v5 adds a count and that many u32 trash slots before the transport array.
+// Its two independent root lists are never exposed as a single JSON export.
+// v6 adds a length-prefixed table of original destinations after the slots.
+// Neither the slot table nor the destinations are outside the payload CRC.
+// v7 uses that same layout only while Trash contains a physical mirror.
+// Its mirrorOf is a reserved live source, not an active projection edge.
+// v8 prefixes a v4..7 payload with its magic, a count, then (u32 local key,
+// 36-byte physical UUID) pairs. A plain JSON export never sees the prefix.
+// v9 Sunday: high-bit-tagged inner magic inside the CRC, then a v1..3
+// payload or v8-style account table (including count zero before first use).
+// Monday keeps the original format, including on Undo.
+priv const DFO_V1: u32 = 0x014f4644
+priv const DFO_V2: u32 = 0x024f4644
+priv const DFO_V3: u32 = 0x034f4644
+priv const DFO_V4: u32 = 0x044f4644
+priv const DFO_V5: u32 = 0x054f4644
+priv const DFO_V6: u32 = 0x064f4644
+priv const DFO_V7: u32 = 0x074f4644
+priv const DFO_V8: u32 = 0x084f4644
+priv const DFO_V9: u32 = 0x094f4644
+priv const DFO_DAILY: u32 = 0x80000000
+priv const DFO_BYTES: u64 = 67108864
+priv const DFO_ROWS: u64 = 200000
+
+priv fn daily_prefix(indexed: u64, sunday: bool) -> u64 {
+    if indexed == 0 && !sunday { 0 } else { 8+40*indexed }
+}
+
+priv fn account_header(count: u64, gaps: u64, indexed: u64, sunday: bool) -> u64 {
+    let header = if count == 0 { 8u64 } else if gaps == 0 { 12+4*count } else { 16+4*count+gaps }
+    header+daily_prefix(indexed,sunday)
+}
+
+priv fn write_daily(doc: WireOutline, rows: [outline.Row], mut out: [u8]) -> bool {
+    let at = 0u64
+    for row in doc.rows {
+        if row.trashed { continue }
+        let key = rows[row.live].daily
+        if key == 0 { continue }
+        if at+40 > out.len() || row.id.len() != 36 || (doc.daily.get(key) ?? WIRE_NULL) != row.position { return false }
+        std.bytes.store_u32_le_slice(mut out,at,key)
+        at += 4
+        std.json.put(mut out,mut at,row.id)
+    }
+    at == out.len()
+}
+
+priv fn read_daily(mut doc: WireOutline, mut rows: [outline.Row], bytes: [u8]) -> bool {
+    if bytes.is_empty() { return true }
+    let keys = Set.new<u32>()
+    for i in 0..bytes.len()/40 {
+        let key = std.bytes.load_u32_le(bytes,i*40)
+        if key == 0 || !keys.insert(key) { return false }
+        let .Some(id) = account_uuid(bytes[i*40+4..i*40+40]) else { return false }
+        let slot = doc.by_id.get(id) ?? WIRE_NULL
+        if !account_writable(doc,slot) { return false }
+        let at = doc.rows[slot].live
+        if rows[at].daily != 0 || (calendar_group(key) && doc.rows[slot].marker.task) { return false }
+        rows[at].daily = key
+        doc.daily.insert(key,slot)
+    }
+    // Validate only after rebinding every UUID: a moved day may precede
+    // its owning week in both the transport and physical forests.
+    valid_daily_rows(rows,keys,doc.sunday)
+}
+
+// Runtime references are reserved transport slots. On disk use the actual
+// UTF-8 wire IDs; even the empty ID is distinct from a list boundary.
+@derive(Copy)
+priv struct TrashGap { parent: u64, prev: u64, next: u64 }
+
+priv fn gap_size(doc: WireOutline, gap: Option<TrashGap>) -> u64 {
+    let .Some(g) = gap else { return 0 }
+    let n = 16u64
+    for slot in [g.parent,g.prev,g.next] {
+        if slot != WIRE_NULL { n += doc.rows[slot].id.len() }
+    }
+    n
+}
+
+priv fn write_gaps(doc: WireOutline, mut out: [u8]) -> bool {
+    let at = 0u64
+    for row in doc.trash {
+        let root = row.id-ACCOUNT_FIRST
+        let .Some(g) = doc.rows[root].gap else { continue }
+        std.bytes.store_u32_le_slice(mut out,at,root.to_u32())
+        at += 4
+        for slot in [g.parent,g.prev,g.next] {
+            if slot == WIRE_NULL {
+                std.bytes.store_u32_le_slice(mut out,at,0xffffffff)
+                at += 4
+            } else {
+                let id = doc.rows[slot].id
+                std.bytes.store_u32_le_slice(mut out,at,id.len().to_u32())
+                at += 4
+                std.json.put(mut out,mut at,id)
+            }
+        }
+    }
+    at == out.len()
+}
+
+priv fn read_gaps(mut doc: WireOutline, bytes: [u8]) -> bool {
+    if bytes.is_empty() { return true }
+    let at = 0u64
+    let cursor = 0u64
+    while at < bytes.len() {
+        if at+16 > bytes.len() { return false }
+        let root = std.bytes.load_u32_le(bytes,at).to_u64()
+        if root >= doc.rows.len() || !doc.rows[root].trashed { return false }
+        let start = doc.rows[root].live
+        // Unknown v5 roots can only precede the new deletions. Every known
+        // root is recorded once, in recovery order, never a descendant.
+        if doc.trash[start].depth != 0 || (at != 0 && start != cursor) { return false }
+        cursor = start+1
+        while cursor < doc.trash.len() && doc.trash[cursor].depth != 0 { cursor += 1 }
+        at += 4
+        let slots = [WIRE_NULL;3]
+        for i in 0..3 {
+            if at+4 > bytes.len() { return false }
+            let n = std.bytes.load_u32_le(bytes,at).to_u64()
+            at += 4
+            if n == 0xffffffff { continue }
+            if at+n > bytes.len() { return false }
+            let id = std.text.from_utf8_slice(bytes[at..at+n]) catch { std.Malformed { .. } => return false }
+            at += n
+            let slot = doc.by_id.get(id) catch { std.NotFound => return false }
+            // An anchor could only have entered trash after this branch.
+            if doc.rows[slot].trashed && doc.rows[slot].live < cursor { return false }
+            for j in 0..i { if slots[j] == slot { return false } }
+            slots[i] = slot
+        }
+        doc.rows[root].gap = .Some(TrashGap { parent:slots[0], prev:slots[1], next:slots[2] })
+    }
+    doc.gap_bytes = at
+    cursor == doc.trash.len()
+}
+
+priv fn snapshot_layout(rows: Vec<outline.Row>, link_namespace: u64 = 0, sunday: bool = false) -> (u64,u32) {
+    let size = if sunday { 24u64 } else { 20u64 }
+    let version = DFO_V1
+    for item in rows {
+        size += 20 + item.text.len()
+        if item.daily != 0 { size += 4; version = DFO_V2 }
+    }
+    if link_namespace != 0 { return (size+8,DFO_V3) }
+    (size,version)
+}
+
+@export("blood_ios_book_snapshot")
+pub fn snapshot(h: u64, mut out: [u8]) -> u32 {
+    let notebook = std.hot.box_take<Notebook>(h)
+    defer std.hot.box_put(h,move notebook)
+    let sunday = notebook.wire.sunday
+    if notebook.wire.size != 0 {
+        let trash = notebook.wire.trash
+        let gaps = notebook.wire.gap_bytes
+        let indexed = notebook.wire.daily.len()
+        let prefix = daily_prefix(indexed,sunday)
+        let start = account_header(trash.len(),gaps,indexed,sunday)
+        let n = notebook.wire.size+start
+        if n > DFO_BYTES { return 0 }
+        if n <= out.len() {
+            let version = if trash.is_empty() { DFO_V4 } else if gaps == 0 { DFO_V5 } else { DFO_V6 }
+            if !trash.is_empty() {
+                std.bytes.store_u32_le_slice(mut out,prefix+8,trash.len().to_u32())
+                for i in 0..trash.len() {
+                    let slot = trash[i].id-ACCOUNT_FIRST
+                    if notebook.wire.rows[slot].mirror_of is .Some(_) { version = DFO_V7 }
+                    std.bytes.store_u32_le_slice(mut out,prefix+12+4*i,slot.to_u32())
+                }
+                if gaps != 0 {
+                    std.bytes.store_u32_le_slice(mut out,start-gaps-4,gaps.to_u32())
+                    if !write_gaps(notebook.wire,mut out[start-gaps..start]) { return 0 }
+                }
+            }
+            if prefix != 0 {
+                std.bytes.store_u32_le_slice(mut out,8,if sunday { version | DFO_DAILY } else { version })
+                std.bytes.store_u32_le_slice(mut out,12,indexed.to_u32())
+                if !write_daily(notebook.wire,notebook.tree.rows,mut out[16..prefix+8]) { return 0 }
+                version = if sunday { DFO_V9 } else { DFO_V8 }
+            }
+            if wire_write(notebook.wire,mut out[start..n],notebook.tree.rows).to_u64() != n-start { return 0 }
+            let crc = std.hash.crc32(out[8..n])
+            std.bytes.store_u32_le_slice(mut out,0,version)
+            std.bytes.store_u32_le_slice(mut out,4,crc)
+        }
+        return n.to_u32()
+    }
+    let (size,version) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,sunday)
+    if size > DFO_BYTES || notebook.tree.rows.len() > DFO_ROWS { size = 0 }
+    if size > 0 && size <= out.len() {
+        let buf = std.bytes.Bytes.with_capacity(size)
+        buf.push_u32_le(if sunday { DFO_V9 } else { version })
+        buf.push_u32_le(0)
+        if sunday { buf.push_u32_le(version | DFO_DAILY) }
+        buf.push_u64_le(notebook.tree.next)
+        buf.push_u32_le(notebook.tree.rows.len().to_u32())
+        for item in notebook.tree.rows {
+            buf.push_u32_le(item.id.to_u32())
+            let flags = (if item.done { 1u32 } else { 0u32 }) + (if item.folded { 2u32 } else { 0u32 })
+            buf.push_u32_le(item.depth.to_u32()*4+flags)
+            buf.push_u64_le(item.revision)
+            let n = item.text.len().to_u32()
+            if item.daily == 0 { buf.push_u32_le(n) }
+            else { buf.push_u32_le(n | DFO_DAILY); buf.push_u32_le(item.daily) }
+            buf.push_str(item.text)
+        }
+        if version == DFO_V3 { buf.push_u64_le(notebook.tree.link_namespace) }
+        let crc = std.hash.crc32(buf.view_of()[8..])
+        buf.put_u32_le(4,crc)
+        let bytes = buf.view_of()
+        for i in 0..size { out[i] = bytes[i] }
+    }
+    size.to_u32()
+}
+
+@export("blood_ios_restore")
+pub fn restore(bytes: [u8]) -> u64 {
+    restore_book(bytes,false)
+}
+
+priv fn restore_account(version: u32, payload: [u8], daily: [u8], sunday: bool) -> u64 {
+    if version == DFO_V4 { return account_open(payload,[],[],false,daily,sunday) }
+    if payload.len() < 4 || (version != DFO_V5 && version != DFO_V6 && version != DFO_V7) { return 0 }
+    let retired = std.bytes.load_u32_le(payload,0).to_u64()
+    let start = 4+4*retired
+    if retired == 0 || retired >= DFO_ROWS || start >= payload.len() { return 0 }
+    if version == DFO_V5 { return account_open(payload[start..],payload[4..start],[],false,daily,sunday) }
+    if start+4 > payload.len() { return 0 }
+    let n = std.bytes.load_u32_le(payload,start).to_u64()
+    let end = start+4+n
+    if n == 0 || end >= payload.len() { return 0 }
+    account_open(payload[end..],payload[4..start],payload[start+4..end],version == DFO_V7,daily,sunday)
+}
+
+priv fn restore_book(bytes: [u8], wired_only: bool) -> u64 {
+    if bytes.len() < 40 || bytes.len() > DFO_BYTES { return 0 }
+    let version = std.bytes.load_u32_le(bytes,0)
+    if std.hash.crc32(bytes[8..]) != std.bytes.load_u32_le(bytes,4) { return 0 }
+    let sunday = version == DFO_V9
+    let indexed = version == DFO_V8
+    if sunday {
+        let inner = std.bytes.load_u32_le(bytes,8)
+        if inner < DFO_DAILY { return 0 }
+        version = inner-DFO_DAILY
+    } else if indexed { version = std.bytes.load_u32_le(bytes,8) }
+    if indexed || (sunday && version >= DFO_V4) {
+        let count = std.bytes.load_u32_le(bytes,12).to_u64()
+        let start = 16+40*count
+        if (count < 5 && (!sunday || count != 0)) || count > DFO_ROWS || start >= bytes.len() { return 0 }
+        return restore_account(version,bytes[start..],bytes[16..start],sunday)
+    }
+    if version != DFO_V1 && version != DFO_V2 && version != DFO_V3 { return restore_account(version,bytes[8..],[],false) }
+    if wired_only { return 0 }
+    let at = if sunday { 24u64 } else { 20u64 }
+    let next = std.bytes.load_u64_le(bytes,at-12)
+    let count = std.bytes.load_u32_le(bytes,at-4).to_u64()
+    if next > 4294967296 || count == 0 || count > DFO_ROWS || count*20 > bytes.len()-at { return 0 }
+    let ids = Set.new<u64>()
+    let keys = Set.new<u32>()
+    let rows: Vec<outline.Row> = []
+    let limit = 0u64
+    for i in 0..count {
+        if at+20 > bytes.len() { return 0 }
+        let id = std.bytes.load_u32_le(bytes,at).to_u64()
+        let bits = std.bytes.load_u32_le(bytes,at+4).to_u64()
+        let depth = bits/4
+        let revision = std.bytes.load_u64_le(bytes,at+8)
+        let length = std.bytes.load_u32_le(bytes,at+16)
+        at += 20
+        let daily = 0u32
+        if length >= DFO_DAILY {
+            if version == DFO_V1 || at+4 > bytes.len() { return 0 }
+            length -= DFO_DAILY
+            daily = std.bytes.load_u32_le(bytes,at)
+            at += 4
+            if daily == 0 || !keys.insert(daily) { return 0 }
+        }
+        let n = length.to_u64()
+        if id == 0 || id >= next || !ids.insert(id) || depth > limit || n > 49152 || at+n > bytes.len() { return 0 }
+        let text = std.text.from_utf8(bytes[at..at+n].to_vec()) catch { std.Malformed { .. } => return 0 }
+        if n > 16384 && std.utf16.utf8_to_utf16(text).len() > 16384 { return 0 }
+        rows.push(outline.Row { id, depth, revision, daily, done:bits%2 == 1, folded:bits%4 >= 2, text:move text })
+        limit = depth+1
+        at += n
+    }
+    let link_namespace = 0u64
+    if version == DFO_V3 {
+        if at+8 != bytes.len() { return 0 }
+        link_namespace = std.bytes.load_u64_le(bytes,at)
+        if link_namespace == 0 { return 0 }
+        at += 8
+    }
+    if at != bytes.len() || ((version == DFO_V2 || keys.len() > 0) && !valid_daily_rows(rows[..],keys,sunday)) { return 0 }
+    std.hot.box_new(Notebook { tree:outline.State { rows:move rows, next, link_namespace }, wire:WireOutline { sunday } })
+}

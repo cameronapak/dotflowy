@@ -1,0 +1,248 @@
+/* Dotflowy default palette and Soft surfaces. Keep the editor canvas opaque. */
+:root {
+  color-scheme: light;
+  --background: oklch(.98 0 0);
+  --foreground: oklch(.27 0 0);
+  --primary: oklch(.205 0 0);
+  --primary-foreground: oklch(.985 0 0);
+  --muted-foreground: oklch(.55 0 0);
+  --popover: oklch(.99 0 0);
+  --chrome-surface: var(--background);
+  --chrome-selected: color-mix(in oklab,var(--foreground) 8%,var(--background));
+  --chrome-shadow:
+    0 0 0 1px color-mix(in oklab,var(--foreground) 7%,transparent),0 6px 20px
+      rgb(0 0 0 / 10%);
+  --link: oklch(.435 .13 255);
+  --destructive: oklch(.5 .2 27);
+  --warning: oklch(.45 .13 46);
+  --success: oklch(.43 .11 150);
+  --selection: rgb(35 123 230 / 24%);
+  --field: oklch(1 0 0);
+  --input: oklch(.922 0 0);
+  --segment: var(--field);
+  --segment-edge: rgb(0 0 0 / 13%);
+  --detail: color-mix(in oklab,var(--foreground) 74%,var(--background));
+  --control-border: color-mix(in oklab,var(--foreground) 55%,var(--background));
+  --border: color-mix(in srgb,var(--foreground) 15%,transparent);
+  --hover: color-mix(in srgb,var(--foreground) 7%,transparent);
+  --quiet: color-mix(in srgb,var(--foreground) 4%,transparent);
+  --atom-fill: color-mix(in oklab,oklch(.62 .18 255) 18%,var(--background));
+  --link-tint: color-mix(in oklab,var(--link) 10%,transparent);
+  --link-edge: color-mix(in oklab,var(--link) 56%,transparent);
+  --warning-fill: color-mix(in oklab,var(--warning) 10%,var(--background));
+  --primary-hover: color-mix(in oklab,var(--primary) 90%,var(--background));
+  background: var(--background);
+  color: var(--foreground);
+  accent-color: var(--primary);
+}
+:root.dark {
+  color-scheme: dark;
+  --background: oklch(.205 0 0);
+  --foreground: oklch(.92 0 0);
+  --primary: oklch(.922 0 0);
+  --primary-foreground: oklch(.205 0 0);
+  --muted-foreground: oklch(.708 0 0);
+  --popover: var(--chrome-surface);
+  --chrome-surface: color-mix(in srgb,var(--foreground) 10%,var(--background));
+  --chrome-selected: color-mix(
+    in srgb,var(--foreground) 12%,var(--chrome-surface)
+  );
+  --chrome-shadow:
+    0 0 0 1px color-mix(in oklab,var(--foreground) 16%,transparent),0 6px 20px
+      rgb(0 0 0 / 32%);
+  --link: oklch(.84 .083 255);
+  --destructive: oklch(.8 .12 26);
+  --warning: oklch(.84 .095 48);
+  --success: oklch(.83 .12 150);
+  --selection: rgb(65 140 205 / 42%);
+  --field: var(--background);
+  --input: oklch(1 0 0 / 15%);
+  --segment: oklch(.47 0 0);
+  --segment-edge: rgb(255 255 255 / 38%);
+}
+::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+/* This is a reading preference, not page zoom. Dotflowy uses 1.5 leading
+   at all three sizes. Keep controls and the root rem independent. */
+:root {
+  --reading-font-size: 17px;
+  --reading-line-box: calc(var(--reading-font-size) * 1.5);
+  --reading-title-size: calc(var(--reading-font-size) * 1.4);
+}
+:root[data-text-size="small"] {
+  --reading-font-size: 15px;
+}
+:root[data-text-size="large"] {
+  --reading-font-size: 19px;
+}
+main > article #note,
+#tree .line > .rowText,
+.snapshot #tree .mirrorPreview [data-preview-key],
+.navigator #emptyDay textarea {
+  font-size: var(--reading-font-size);
+  line-height: 1.5;
+}
+#capture textarea {
+  font-size: max(17px, var(--reading-font-size));
+}
+.snapshot
+  #tree
+  :is(.line[data-marker="numbered"] > .bullet, .mirrorPreview .previewMarker) {
+  font-size: min(var(--reading-font-size), calc(56px / var(--digits, 4)));
+  font-variant-numeric: tabular-nums;
+}
+.navigator #tree .line:is([data-title], .pageTitle) > .rowText,
+.navigator #emptyDay h2 {
+  font-size: var(--reading-title-size);
+  line-height: 1.3;
+}
+@media (max-width: 767px) {
+  .navigator
+    #tree
+    .line:has(> time[data-daily-date]):is([data-title], .pageTitle)
+    > .rowText,
+  .navigator #emptyDay h2 {
+    font-size: calc(var(--reading-font-size) * 1.15);
+  }
+}
+#tree .atom[data-kind="2"]:after,
+#tree .taskLabel {
+  font-size: var(--reading-font-size);
+}
+.snapshot .reading[contenteditable] .fold[data-fence] {
+  font-size: inherit;
+}
+/* Center the first line within the existing button target, including in
+   the invisible textarea sizing copy. Additional lines use the full leading. */
+#tree {
+  --reading-pad: calc(20px - var(--reading-line-box) / 2);
+}
+.snapshot #tree,
+#emptyDay {
+  --reading-pad: calc(22px - var(--reading-line-box) / 2);
+}
+@media (max-width: 767px) {
+  .navigator #tree {
+    --reading-pad: calc(22px - var(--reading-line-box) / 2);
+  }
+}
+#tree .line:not([data-title], .pageTitle) > .rowText:not([data-value]),
+.snapshot
+  #tree
+  .line:not([data-title])
+  > .rowText[data-value]
+  > :is(.reading, textarea),
+.snapshot #tree .line:not([data-title]) > .rowText[data-value]:after,
+.snapshot #tree .mirrorPreview [data-preview-key]:not([data-value]),
+.snapshot #tree .mirrorPreview .reading[contenteditable],
+.navigator #emptyDay textarea {
+  padding-block: var(--reading-pad);
+}
+main > article:not(.quote):before {
+  margin-top: calc(var(--reading-line-box) / 2 - 1.5px);
+}
+#appearance {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  border: 0;
+  padding: 4px 10px 8px;
+  margin: 0;
+  color: var(--foreground);
+}
+#appearance fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+#appearance fieldset + fieldset {
+  margin-top: 12px;
+}
+#appearance legend {
+  padding: 0 2px 6px;
+  font-size: 15px;
+}
+#appearance div {
+  display: flex;
+  gap: 2px;
+  background: var(--chrome-selected);
+  border-radius: 99px;
+  padding: 3px;
+}
+#appearance label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  flex: 1;
+  border-radius: 99px;
+  cursor: pointer;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+}
+#appearance label:hover {
+  background: var(--hover);
+}
+#appearance input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+#appearance label:has(:checked) {
+  color: var(--foreground);
+  background: var(--segment);
+  font-weight: 600;
+  box-shadow:
+    0 0 0 1px var(--segment-edge),
+    0 1px 3px var(--segment-edge);
+}
+#appearance label:has(:focus-visible) {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+  z-index: 1;
+}
+#appearance output span:not(:empty) {
+  display: block;
+  margin-top: 8px;
+  color: var(--warning);
+  font-size: 14px;
+}
+main > header #modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+main > header #appearance {
+  flex: 1 1 236px;
+}
+@media (pointer: coarse) {
+  #appearance label {
+    min-height: 44px;
+  }
+}
+@media (max-width: 767px) {
+  .navigator .sheet {
+    background: var(--popover);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --chrome-shadow: 0 0 0 1px var(--foreground);
+  }
+  dialog,
+  .navigator main > header > div,
+  #focusBand {
+    outline: 1px solid CanvasText;
+  }
+  #appearance label:has(:checked) {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}

@@ -1,0 +1,108 @@
+namespace outline
+
+pub struct Row {
+    pub id: u64
+    pub text: str
+    pub depth: u64 = 0
+    pub folded: bool = false
+    pub done: bool = false
+    pub revision: u64 = 0
+    pub daily: u32 = 0
+}
+
+pub struct State {
+    pub rows: Vec<Row>
+    pub next: u64 = 9
+    pub link_namespace: u64 = 0
+}
+
+pub enum Msg { Edit(u64, str), Add(u64), Fold(u64), Complete(u64), Nest(u64, bool) }
+
+pub fn seed() -> State {
+    State { rows: [
+        Row { id: 1, text: "Friday night" },
+        Row { id: 2, depth: 1, text: "Pick up the cabin keys", done: true },
+        Row { id: 3, depth: 1, text: "Pack the **telescope**" },
+        Row { id: 4, text: "Saturday morning" },
+        Row { id: 5, depth: 1, text: "Walk the ridge ==before sunrise==" },
+        Row { id: 6, depth: 2, text: "Bring coffee and a warm layer #packing" },
+        Row { id: 7, depth: 1, text: "Breakfast by the *lake*" },
+        Row { id: 8, text: "Sunday drive home" },
+    ] }
+}
+
+pub fn State.end(s: State, i: u64) -> u64 {
+    let j = i + 1
+    while j < s.rows.len() && s.rows[j].depth > s.rows[i].depth { j += 1 }
+    j
+}
+
+// Return a stable row ID only when the view should transfer focus.
+pub fn update(mut s: State, move msg: Msg) -> u64 {
+    let id = match msg {
+        .Edit(k, _) => k
+        .Add(k) => k
+        .Fold(k) => k
+        .Complete(k) => k
+        .Nest(k, _) => k
+    }
+    let i: u64 = 0
+    while i < s.rows.len() && s.rows[i].id != id { i += 1 }
+    if i == s.rows.len() { return 0 }
+    let depth = s.rows[i].depth
+    match move msg {
+        .Complete(_) => { s.rows[i].done = !s.rows[i].done; return 0 }
+        .Fold(_) => { if s.end(i) > i+1 { s.rows[i].folded = !s.rows[i].folded }; return 0 }
+        .Nest(_, inward) => {
+            let stop = s.end(i)
+            if inward {
+                if i == 0 || s.rows[i-1].depth < depth { return 0 }
+                let parent = i-1
+                while s.rows[parent].depth > depth { parent -= 1 }
+                s.rows[parent].folded = false
+            } else if depth == 0 { return 0 }
+            for n in i..stop {
+                if inward { s.rows[n].depth += 1 } else { s.rows[n].depth -= 1 }
+            }
+            // Leave later siblings with their parent when lifting this subtree.
+            if !inward {
+                let j = stop
+                while j < s.rows.len() && s.rows[j].depth >= depth {
+                    let sibling = s.rows.remove(j) catch { std.NotFound => return 0 }
+                    s.rows.insert(j-(stop-i), move sibling) catch { std.NotFound => return 0 }
+                    j += 1
+                }
+            }
+            return id
+        }
+        .Edit(_, value) => {
+            let split = value.find("\n") ?? value.len()
+            if split == value.len() { s.rows[i].text = move value; return 0 }
+            // Replace only the source field: the browser already inserted a newline
+            // even when the text before it matches the previous render exactly.
+            s.rows[i].revision += 1
+            let parts = value.split("\n")
+            if split == 0 && parts.len() == 2 && value.len() > 1 {
+                s.rows[i].text = parts[1].clone()
+                s.rows.insert(i, Row { id: s.next, depth, text: "" }) catch { std.NotFound => return 0 }
+                s.next += 1
+                return id
+            }
+            s.rows[i].text = parts[0].clone()
+            let stop = s.end(i)
+            let child = stop > i+1 && !s.rows[i].folded
+            let at = if child { i+1 } else { stop }
+            for n in 1..parts.len() {
+                let row = Row { id: s.next, text: parts[n].clone(), depth: if child { depth+1 } else { depth } }
+                s.rows.insert(at+n-1, move row) catch { std.NotFound => return 0 }
+                s.next += 1
+            }
+            return s.next-1
+        }
+        .Add(_) => {
+            let value = s.rows[i].text.clone()
+            value.push("\n")
+            return update(mut s, .Edit(id, move value))
+        }
+    }
+}

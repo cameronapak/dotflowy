@@ -1,0 +1,38 @@
+namespace desk
+
+test "linked task prefix follows the editor, including links that look like tasks" {
+    assert task_prefix([]) == 0
+    assert task_prefix(std.utf16.utf8_to_utf16("[]🌙")[..]) == 2
+    assert task_prefix(std.utf16.utf8_to_utf16("[]  title")[..]) == 3
+    assert task_prefix(std.utf16.utf8_to_utf16("[ ] Buy film")[..]) == 4
+    assert task_prefix(std.utf16.utf8_to_utf16("[X]\nbody")[..]) == 259
+    assert task_prefix(std.utf16.utf8_to_utf16("[x] 🌙")[..]) == 260
+    assert task_prefix(std.utf16.utf8_to_utf16(" [x] title")[..]) == 0
+    assert task_prefix(std.utf16.utf8_to_utf16("[x](https://example.org)")[..]) == 0
+}
+
+test "linked task toggles only the marker in one history step" {
+    let h = book(std.utf16.utf8_to_utf16("[]  **Film** 🌙\n[x] body")[..])
+    let pos = [0u32;4]
+    assert toggle_task(0,1,1,0,0) == 0 && toggle_task(h,0,1,0,0) == 0 && toggle_task(h,2,1,0,0) == 0 && history(h) == 0
+    assert toggle_task(h,1,1,7,7) == 1
+    check_row(h,0,1,"[x]  **Film** 🌙\n[x] body")
+    assert edit(h,1,9,[],mut pos[..]) == 1 && history(h) == 2 && pos[3] == 7
+    check_row(h,0,1,"[]  **Film** 🌙\n[x] body")
+    assert edit(h,1,10,[],mut pos[..]) == 1 && pos[3] == 8 && toggle_task(h,1,2,4,4) == 1
+    check_row(h,0,1,"[ ]  **Film** 🌙\n[x] body")
+    assert edit(h,2,9,[],mut pos[..]) == 2 && pos[3] == 4
+    assert edit(h,2,10,[],mut pos[..]) == 2 && pos[3] == 4
+    assert drop_book(h)
+}
+
+test "linked task cannot change an editable account snapshot" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"createdAt\":0,\"updatedAt\":0,\"origin\":null,\"kind\":null"
+    let json = "[{\"id\":\"s\",\"prevSiblingId\":null,\"text\":\"[ ] Film\",\"mirrorOf\":null,\"locked\":false,$fields}]"
+    let h = from_json(json)
+    let index = [0u32;4]
+    assert h != 0 && row_index(h,mut index[..]) == 1 && row_policy(h,index[0]) == 1
+    assert toggle_task(h,index[0],index[0],0,0) == 0 && history(h) == 0
+    check_row(h,0,index[0],"[ ] Film")
+    assert drop_book(h)
+}

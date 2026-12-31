@@ -1,0 +1,155 @@
+namespace desk
+
+// Work in live preorder throughout. The one-past-end position denotes Home
+// or a missing row; a mirror's position is never replaced with its source.
+priv fn selection_position(book: Notebook, key: u32) -> u64 {
+    let doc = book.wire
+    if doc.size == 0 { return find_row(book.tree,key) }
+    let slot = account_index(doc,key)
+    if slot == doc.rows.len() { return book.tree.rows.len() }
+    doc.rows[slot].live
+}
+
+priv fn selection_parent(book: Notebook, at: u64) -> u64 {
+    let rows = book.tree.rows
+    if rows[at].depth == 0 { return rows.len() }
+    let doc = book.wire
+    if doc.size != 0 { return doc.rows[doc.rows[rows[at].id-ACCOUNT_FIRST].parent.current].live }
+    let i = at-1
+    while rows[i].depth >= rows[at].depth { i -= 1 }
+    i
+}
+
+priv fn selection_stop(book: Notebook, at: u64) -> u64 {
+    if book.wire.size == 0 { book.tree.end(at) } else { book.wire.stops[at] }
+}
+
+// Count physical descendants even when folded, never a mirror preview or
+// a second copy of a child already covered by a selected parent.
+@export("blood_ios_selected_total")
+pub fn selected_total(h: u64, keys: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let roots = selection_roots(book,keys)
+    let total = 0u64
+    for key in roots {
+        let at = selection_position(book,key)
+        total += selection_stop(book,at)-at
+    }
+    total.to_u32()
+}
+
+// Start at a physical child or just past a sibling's entire subtree. At
+// either edge, stop before crossing into a different sibling list.
+priv fn selection_next(book: Notebook, start: u64, depth: u64, hide: bool) -> u64 {
+    let rows = book.tree.rows
+    let i = start
+    while i < rows.len() && rows[i].depth == depth {
+        if !hide || !view_completed(rows[i],book.wire.size == 0) { return i }
+        i = selection_stop(book,i)
+    }
+    rows.len()
+}
+
+priv fn selection_previous(book: Notebook, at: u64, hide: bool) -> u64 {
+    let doc = book.wire
+    let rows = book.tree.rows
+    let i = at
+    while i > 0 {
+        if doc.size == 0 {
+            i -= 1
+            while rows[i].depth > rows[at].depth { i -= 1 }
+            if rows[i].depth != rows[at].depth { break }
+        } else {
+            let prev = doc.rows[rows[i].id-ACCOUNT_FIRST].prev.current
+            if prev == WIRE_NULL { break }
+            i = doc.rows[prev].live
+        }
+        if !hide || !view_completed(rows[i],doc.size == 0) { return i }
+    }
+    rows.len()
+}
+
+// Check the original paths before lifting either endpoint. A hidden child
+// cannot select its visible parent. The zoom title never prunes its page.
+priv fn selection_path(book: Notebook, parent: u64, page: u64, hide: bool) -> bool {
+    let rows = book.tree.rows
+    let p = parent
+    while p != page {
+        if p == rows.len() || rows[p].folded || (hide && view_completed(rows[p],book.wire.size == 0)) { return false }
+        p = selection_parent(book,p)
+    }
+    true
+}
+
+// 1 Shift-Up, 2 Shift-Down, 3 Select all on page, 4 Shift-click span,
+// 5 exact visible sibling run. Output is the directed anchor/focus pair
+// followed by the roots in document order. Locks restrict edits, not
+// selection. Never publish a prefix on overflow.
+@export("blood_ios_select_range")
+pub fn select_range(h: u64, anchor: u32, focus: u32, action: u32, root: u32, hide_completed: u32, mut out: [u32]) -> u32 {
+    if action < 1 || action > 5 || hide_completed > 1 || out.len() < 202 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let rows = book.tree.rows
+    let end = rows.len()
+    let page = selection_position(book,root)
+    if root != 0 && page == end { return 0 }
+    let hide = hide_completed == 1
+    let local = book.wire.size == 0
+    let a = end
+    let f = end
+    if action == 3 {
+        a = if page == end { selection_next(book,0,0,hide) } else { selection_next(book,page+1,rows[page].depth+1,hide) }
+        if a == end { return 0 }
+    } else {
+        a = selection_position(book,anchor)
+        f = selection_position(book,focus)
+        if a == end || f == end { return 0 }
+        if hide && (view_completed(rows[a],local) || view_completed(rows[f],local)) { return 0 }
+        let parent = selection_parent(book,a)
+        let other = selection_parent(book,f)
+        if parent != other && action != 4 { return 0 }
+        if !selection_path(book,parent,page,hide) || (parent != other && !selection_path(book,other,page,hide)) { return 0 }
+        // Shift-click lifts the deeper end until the two are siblings. If
+        // one contains the other they meet on the containing row instead.
+        while parent != other {
+            if rows[a].depth >= rows[f].depth {
+                a = parent
+                parent = selection_parent(book,a)
+            } else {
+                f = other
+                other = selection_parent(book,f)
+            }
+        }
+        if action <= 2 {
+            let up = action == 1
+            let next = if up { selection_previous(book,f,hide) } else { selection_next(book,selection_stop(book,f),rows[f].depth,hide) }
+            if next != end { f = next }
+            else if a == f {
+                if up && parent != page { a = parent }
+                if !up && !rows[a].folded {
+                    let child = selection_next(book,a+1,rows[a].depth+1,hide)
+                    if child != end { a = child }
+                }
+                f = a
+            }
+        }
+    }
+
+    let i = if a < f { a } else { f }
+    let last = if a < f { f } else { a }
+    let roots = [0u32;200]
+    let n = 0u64
+    while i != end {
+        if n == roots.len() { return 0xffffffff }
+        roots[n] = rows[i].id.to_u32()
+        n += 1
+        if i == last { break }
+        i = selection_next(book,selection_stop(book,i),rows[i].depth,hide)
+    }
+    out[0] = rows[a].id.to_u32()
+    out[1] = if action == 3 { roots[n-1] } else { rows[f].id.to_u32() }
+    for j in 0..n { out[j+2] = roots[j] }
+    n.to_u32()
+}

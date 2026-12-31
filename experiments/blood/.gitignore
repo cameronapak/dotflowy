@@ -1,0 +1,13 @@
+/dist/
+/web/editor.wasm
+/web/raster.js
+/web/cuelume.js
+/web/predicates.js
+/web/creators.js
+/web/Scribble.woff2
+/web/Redacted.woff2
+# Interrupted lab runs can leave disposable sessions and SQLite files here.
+/sync/*-??????/
+/sync/run-*/
+/tests/*/
+/tests/*.png

@@ -1,0 +1,292 @@
+namespace desk
+
+// A group owns one generated row. A day or unrelated note is an opaque
+// preorder interval, including folds, entries and any relocated descendants.
+priv struct CalendarGroup {
+    row: outline.Row
+    parent: u32
+    children: Vec<(u32,u64,u64)> = []
+    original: u64 = std.u64.MAX
+    first_retained: u64 = std.u64.MAX
+}
+
+priv struct CalendarPlan {
+    at: u64
+    stop: u64
+    groups: Vec<CalendarGroup> = []
+    index: Map<u32,u64> = Map.new<u32,u64>()
+    added: u64 = 0
+}
+
+priv struct CalendarChange { ids: Vec<str>, stamp: u64 }
+
+// Resolve existing weeks first. A Sunday on its own can require a new week,
+// but must never steal the identity of one with six days of overlap.
+priv fn calendar_plan(book: Notebook) -> Option<CalendarPlan> {
+    let rows = book.tree.rows
+    let sunday = !book.wire.sunday
+    let plan = CalendarPlan { at:0, stop:0 }
+    let keys = Set.new<u32>()
+    for item in book.cut { if item.daily != 0 { return .None } }
+    for item in rows { if item.daily != 0 && !keys.insert(item.daily) { return .None } }
+    if keys.is_empty() { return .Some(move plan) }
+    if !valid_daily_rows(rows,keys,book.wire.sunday) { return .None }
+    for i in 0..rows.len() {
+        let key = rows[i].daily
+        if !calendar_group(key) { continue }
+        let row = rows[i].clone()
+        let parent = 0u32
+        if key == 1 {
+            plan.at = i
+            plan.stop = book.tree.end(i)
+        } else if key < 10000 {
+            if row.text != "$key" { return .None }
+            parent = 1
+        } else if key < WEEK_TAG {
+            if row.text != std.time.month_long(std.time.Month((key%100).to_u8())) { return .None }
+            parent = key/100
+        } else {
+            let .Some(old) = calendar_date(key-WEEK_TAG) else { return .None }
+            if row.text != week_title(old) { return .None }
+            let .Some(chain) = calendar_chain(std.time.add_days(old,3),sunday) else { return .None }
+            row.daily = chain.keys[3]
+            row.text = week_title(chain.start)
+            parent = chain.keys[2]
+        }
+        if plan.index.contains(row.daily) { return .None }
+        plan.index.insert(row.daily,plan.groups.len())
+        plan.groups.push(CalendarGroup { row:move row, parent, original:i })
+    }
+    let wired = book.wire.size != 0
+    if wired {
+        // Moving an effective lock or adding an edge through a shared
+        // ancestor needs a separate graph migration, not a physical sort.
+        for item in rows[plan.at..plan.stop] {
+            let node = book.wire.rows[item.id-ACCOUNT_FIRST]
+            if node.lock_owner != 0 || node.occurrences != 1 || node.mirror_of is .Some(_) { return .None }
+        }
+    }
+    let next = if wired { ACCOUNT_FIRST+book.wire.rows.len() } else { book.tree.next }
+    let stack = [0u64;4]
+    let old_week = 0u32
+    let i = plan.at+1
+    while i < plan.stop {
+        let depth = rows[i].depth
+        if depth == 0 || depth > 4 { return .None }
+        let parent = stack[depth-1]
+        let key = rows[i].daily
+        if key == 0 {
+            let end = book.tree.end(i)
+            plan.groups[parent].children.push((0,i,end))
+            i = end
+            continue
+        }
+        if depth < 3 {
+            if day_token(key) { return .None }
+            stack[depth] = plan.index.get(key) catch { std.NotFound => return .None }
+            i += 1
+            continue
+        }
+        // A day directly under the wrong scaffold has been deliberately
+        // relocated. Do not silently normalize it on a preference change.
+        let pivot = if depth == 3 {
+            if key < WEEK_TAG { return .None }
+            old_week = key
+            let .Some(start) = calendar_date(key-WEEK_TAG) else { return .None }
+            std.time.add_days(start,3)
+        } else {
+            let .Some(date) = calendar_date(key) else { return .None }
+            if WEEK_TAG+calendar_key(week_of(date,book.wire.sunday)) != old_week { return .None }
+            date
+        }
+        let .Some(chain) = calendar_chain(pivot,sunday) else { return .None }
+        for level in 1..depth {
+            let needed = chain.keys[level]
+            if plan.index.contains(needed) { continue }
+            let row = outline.Row { id:next+plan.added, daily:needed, depth:level, text:scaffold_title(chain,level) }
+            plan.index.insert(needed,plan.groups.len())
+            plan.groups.push(CalendarGroup { row:move row, parent:chain.keys[level-1] })
+            plan.added += 1
+        }
+        if plan.groups[parent].row.daily == chain.keys[depth-1] && i < plan.groups[parent].first_retained {
+            plan.groups[parent].first_retained = i
+        }
+        if depth == 3 {
+            stack[3] = plan.index.get(chain.keys[3]) catch { std.NotFound => return .None }
+            i += 1
+        } else {
+            let week = plan.index.get(chain.keys[3]) catch { std.NotFound => return .None }
+            let end = book.tree.end(i)
+            plan.groups[week].children.push((key,i,end))
+            i = end
+        }
+    }
+    // Days outside the organized tree keep their physical parent. Reject
+    // rather than strand one without the week required by portable restore.
+    for item in rows {
+        if !day_token(item.daily) { continue }
+        let .Some(date) = calendar_date(item.daily) else { return .None }
+        if !plan.index.contains(WEEK_TAG+calendar_key(week_of(date,sunday))) { return .None }
+    }
+    for level in [3u64,2,1] {
+        for j in 1..plan.groups.len() {
+            if plan.groups[j].row.depth != level { continue }
+            if level < 3 && plan.groups[j].children.is_empty() {
+                // Removing an account slot would change other runtime IDs.
+                // A local namespace can already have links to this page.
+                if wired || book.tree.link_namespace != 0 { return .None }
+                continue
+            }
+            let p = plan.index.get(plan.groups[j].parent) catch { std.NotFound => return .None }
+            let key = plan.groups[j].row.daily
+            let original = plan.groups[j].original
+            if level < 3 && original < plan.groups[p].first_retained { plan.groups[p].first_retained = original }
+            plan.groups[p].children.push((key,j,0))
+        }
+    }
+    if (wired && book.wire.rows.len()+plan.added > WIRE_ROWS) || (!wired && next+plan.added > 4294967296) { return .None }
+    // Only after pruning do we know which original month/year survived.
+    // Insert the sorted calendar block at the first retained sibling or,
+    // if none remain, after the parent's unrelated notes.
+    for j in 0..plan.groups.len() {
+        for k in 0..plan.groups[j].children.len() {
+            let (rank,at,end) = plan.groups[j].children[k]
+            if rank == 0 && at > plan.groups[j].first_retained { plan.groups[j].children[k] = (0xffffffff,at,end) }
+        }
+        plan.groups[j].children.sort()
+    }
+    .Some(move plan)
+}
+
+// Recursion is bounded by Daily/year/month/week. Do not copy authored text
+// into history: exchange_calendar moves that storage by identity instead.
+priv fn emit_group(groups: [CalendarGroup], i: u64, rows: [outline.Row], mut out: Vec<outline.Row>) {
+    let g = groups[i]
+    out.push(g.row.clone())
+    for child in g.children {
+        let (_,at,end) = child
+        if end == 0 { emit_group(groups,at,rows,mut out); continue }
+        for item in rows[at..end] {
+            out.push(outline.Row { id:item.id, text:"", depth:item.depth, daily:item.daily, folded:item.folded, done:item.done, revision:item.revision })
+        }
+    }
+}
+
+priv fn exchange_calendar(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut patch: Patch, undo: bool) -> bool {
+    let .Some(change) = patch.calendar else { return false }
+    if patch.count == 0 { doc.sunday = !doc.sunday; return true }
+    let live = Map.new<u64,u64>()
+    for i in patch.at..patch.at+patch.count {
+        if !calendar_group(rows[i].daily) { live.insert(rows[i].id,i) }
+    }
+    let pairs: Vec<(u64,u64)> = []
+    for j in 0..patch.saved.len() {
+        if calendar_group(patch.saved[j].daily) { continue }
+        let i = live.get(patch.saved[j].id) catch { std.NotFound => return false }
+        let _ = live.remove(patch.saved[j].id)
+        pairs.push((i,j))
+    }
+    if !live.is_empty() { return false }
+    for pair in pairs {
+        let (i,j) = pair
+        std.mem.swap(mut rows[i].text,mut patch.saved[j].text)
+    }
+    doc.sunday = !doc.sunday
+    if doc.size != 0 {
+        if undo {
+            let n = doc.rows.len()-change.ids.len()
+            for id in change.ids { let _ = doc.by_id.remove(id) }
+            doc.rows.truncate(n)
+        } else {
+            for id in change.ids {
+                let slot = doc.rows.len()
+                doc.by_id.insert(id.clone(),slot)
+                doc.rows.push(WireNode { id:id.clone(), position:slot, source:slot, occurrences:1,
+                    created_at:change.stamp.to_f64(), updated_at:change.stamp.to_f64() })
+            }
+        }
+    }
+    exchange(mut rows,mut patch)
+    if doc.size == 0 { return true }
+    doc.daily = Map.new<u32,u64>()
+    let stack: Vec<u64> = []
+    for item in rows {
+        let slot = item.id-ACCOUNT_FIRST
+        if item.daily != 0 { doc.daily.insert(item.daily,slot) }
+        doc.rows[slot].parent.current = if item.depth == 0 { WIRE_NULL } else { stack[item.depth-1] }
+        doc.rows[slot].prev.current = if item.depth == stack.len() { WIRE_NULL } else { stack[item.depth] }
+        stack.truncate(item.depth)
+        stack.push(slot)
+    }
+    doc.sources = Vec.filled<u64>(rows.len(),0)
+    doc.stops = Vec.filled<u64>(rows.len(),0)
+    account_reindex(mut doc,rows)
+    let empty = [0u8;1]
+    doc.size = wire_write(doc,mut empty[..0],rows,.None,true).to_u64()
+    true
+}
+
+// Weekday numbers match Date.getDay(): 0 Sunday, 1 Monday.
+@export("blood_ios_week_start")
+pub fn week_start(h: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0xffffffff }
+    defer std.hot.box_put(h,move book)
+    if book.wire.sunday { 0 } else { 1 }
+}
+
+// An empty calendar page has no editable row. It can still undo a week
+// change, without accidentally undoing typing from a different day.
+@export("blood_ios_week_history")
+pub fn week_history(h: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let flags = 0u32
+    if book.cursor > 0 && book.steps[book.cursor-1].patches[0].calendar is .Some(_) { flags |= 1 }
+    if book.cursor < book.steps.len() && book.steps[book.cursor].patches[0].calendar is .Some(_) { flags |= 2 }
+    flags
+}
+
+// Number of fresh UUIDs for this account, not a reservation. Commit repeats
+// every check including the final byte limit; local books never require IDs.
+@export("blood_ios_week_start_needed")
+pub fn week_start_needed(h: u64, target: u32) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0xffffffff }
+    defer std.hot.box_put(h,move book)
+    if target > 1 { return 0xffffffff }
+    if book.wire.sunday == (target == 0) { return 0 }
+    let .Some(plan) = calendar_plan(book) else { return 0xffffffff }
+    if book.wire.size == 0 { 0 } else { plan.added.to_u32() }
+}
+
+// 0 rejected, 1 one committed history step, 2 already set (no new history).
+@export("blood_ios_set_week_start")
+pub fn set_week_start(h: u64, target: u32, ids: [u8], stamp: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if target > 1 { return 0 }
+    if book.wire.sunday == (target == 0) { return 2 }
+    let .Some(plan) = calendar_plan(book) else { return 0 }
+    let wired = book.wire.size != 0
+    let needed = if wired { plan.added } else { 0u64 }
+    if ids.len() != 36*needed { return 0 }
+    let seen = Set.new<str>()
+    let change = CalendarChange { ids:[], stamp }
+    for i in 0..needed {
+        let .Some(id) = account_new_id(ids[36*i..36*i+36],stamp) else { return 0 }
+        if book.wire.by_id.contains(id) || !seen.insert(id.clone()) { return 0 }
+        change.ids.push(move id)
+    }
+    let patch = Patch { at:plan.at, dest:plan.at, count:plan.stop-plan.at, saved:[], calendar:.Some(move change) }
+    if !plan.groups.is_empty() { emit_group(plan.groups,0,book.tree.rows,mut patch.saved) }
+    let focus = Focus { id:book.tree.rows[plan.at].id.to_u32(), a:0, b:0 }
+    if !exchange_calendar(mut book.wire,mut book.tree.rows,mut patch,false) { return 0 }
+    let size = if wired { book.wire.size+account_header(book.wire.trash.len(),book.wire.gap_bytes,book.wire.daily.len(),book.wire.sunday) }
+               else { let (n,_) = snapshot_layout(book.tree.rows,book.tree.link_namespace,book.wire.sunday); n }
+    if size > DFO_BYTES || book.tree.rows.len() > DFO_ROWS {
+        let _ = exchange_calendar(mut book.wire,mut book.tree.rows,mut patch,true)
+        return 0
+    }
+    if !wired { book.tree.next += plan.added }
+    remember(mut book,[move patch],focus,focus,0,0)
+    1
+}

@@ -1,0 +1,110 @@
+namespace desk
+
+priv struct TrashOffer { root: u32, keys: Vec<u32> }
+
+// Count physical descendants even when selection_roots discarded a covered
+// key. Skip a whole fold after counting it so nested folds never count twice.
+priv fn trash_counts(book: Notebook, roots: [u32], mut info: [u32]) {
+    let doc = book.wire
+    info[0] = roots.len().to_u32()
+    for key in roots {
+        let at = doc.rows[key.to_u64()-ACCOUNT_FIRST].live
+        let stop = doc.stops[at]
+        info[1] += (stop-at).to_u32()
+        while at < stop {
+            if book.tree.rows[at].folded {
+                info[2] += (doc.stops[at]-at-1).to_u32()
+                at = doc.stops[at]
+            } else { at += 1 }
+        }
+    }
+}
+
+// Stage in physical order under the exclusive book handle. Each splice must
+// price the *current* predecessor, follower and recovery tail. For adjacent
+// roots the earlier gap consequently names the later root; restore newest
+// first, exactly as for consecutive single deletions. Never guess an anchor.
+priv fn stage_trash(mut book: Notebook, keys: [u32], root: u32, mut info: [u32], expected: [u32]) -> u32 {
+    if book.wire.size == 0 { return 0 }
+    let roots = selection_roots(book,keys)
+    if roots.is_empty() { return TRASH_STALE }
+    trash_counts(book,roots[..],mut info)
+    if info[1] >= 30 { return TRASH_LARGE }
+    if info[1].to_u64() == book.tree.rows.len() { return TRASH_EMPTY }
+    if !trash_opaque_safe(book.wire) { return TRASH_OPAQUE }
+    // Removing the last mirror changes shared_path. Check the original view
+    // first so a later root cannot silently remove part of its source.
+    for key in roots {
+        let slot = key.to_u64()-ACCOUNT_FIRST
+        let parent = book.wire.rows[slot].parent.current
+        if parent != WIRE_NULL && book.wire.rows[parent].shared_path {
+            info[3] = key
+            if book.wire.rows[book.wire.rows[slot].source].lock_owner != 0 { return TRASH_LOCK }
+            return TRASH_SHARED
+        }
+    }
+    let patches: Vec<Patch> = []
+    let status = TRASH_READY
+    for key in roots {
+        let (reason,slot,plan) = trash_plan(book,key,root,true)
+        let .Some(patch) = plan else {
+            status = reason
+            info[3] = if slot == WIRE_NULL { key } else { (ACCOUNT_FIRST+slot).to_u32() }
+            break
+        }
+        if !account_exchange(mut book.wire,mut book.tree.rows,mut patch) {
+            status = TRASH_GAP; info[3] = key; break
+        }
+        patches.push(move patch)
+        // At the page head the next sibling may itself be picked.
+        if info[3] == 0 || info[3] == key { info[3] = (ACCOUNT_FIRST+slot).to_u32() }
+    }
+    if status == TRASH_READY && !expected.is_empty() {
+        if info[..4] == expected[..4] {
+            remember(mut book,move patches,Focus { id:roots[0],a:0,b:0 },Focus { id:info[3],a:0,b:0 },0,0)
+            return TRASH_READY
+        }
+        status = TRASH_STALE
+    }
+    // Preview and every refusal unwind the same prefix. These are only
+    // infallible splice inverses, each returning to an already priced state.
+    let _ = account_step(mut book.wire,mut book.tree.rows,mut patches,true)
+    status
+}
+
+// Only status 1 can be confirmed. Seven words: root count, all rows, rows
+// hidden by folds, focus (or blocking key), serial and book handle low/high.
+// Only unfiltered physical pages are supported. Home is root zero.
+@export("blood_ios_group_trash")
+pub fn group_trash(h: u64, keys: [u32], root: u32, filtered: u32, mut info: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    book.trash_offer = .None
+    if info.len() != 7 { return 0 }
+    for i in 0..7 { info[i] = 0 }
+    if filtered != 0 { return TRASH_PAGE }
+    if book.trash_serial == 4294967295 { return TRASH_STALE }
+    let status = stage_trash(mut book,keys,root,mut info,[])
+    if status == TRASH_READY {
+        book.trash_serial += 1
+        info[4] = book.trash_serial
+        info[5] = (h % 4294967296).to_u32()
+        info[6] = (h / 4294967296).to_u32()
+        book.trash_offer = .Some(TrashOffer { root, keys:keys.to_vec() })
+    }
+    status
+}
+
+// Confirm once with the exact preview. Revalidate rather than trusting the
+// counts or treating a same-size selection on another page as equivalent.
+@export("blood_ios_trash_group")
+pub fn trash_group(h: u64, keys: [u32], root: u32, filtered: u32, expected: [u32]) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let .Some(offer) = std.mem.replace(mut book.trash_offer,.None) else { return 0 }
+    if filtered != 0 || expected.len() != 7 || expected[4] != book.trash_serial ||
+       expected[5].to_u64()+expected[6].to_u64()*4294967296 != h || root != offer.root || keys != offer.keys[..] { return 0 }
+    let info = [0u32;4]
+    if stage_trash(mut book,keys,root,mut info[..],expected) != TRASH_READY { return 0 }
+    info[3]
+}

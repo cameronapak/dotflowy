@@ -1,0 +1,124 @@
+namespace desk
+
+@derive(Copy)
+priv struct MirrorFrame { source: u64, next: u64, faded: bool, entered: bool }
+
+// Explicitly preview one physical mirror, regardless of its own or its
+// source's fold. Descendant folds belong to instances. No edits or new IDs.
+// Returns 0..min(256, out.len()/5) records in visible preorder:
+// [instance key, content key, live position for row(), relative depth, flags].
+// Direct children are depth 0. Flags: 1 folded, 2 expandable, 4 cycle leaf,
+// 8 completed ancestor (starting at this mirror), 16 effective content lock,
+// 32 more rows omitted (last record only). Jump via the content key. Keys may
+// repeat: capture mirror_path before a change, then refresh via mirror_slot.
+@export("blood_ios_mirror_children")
+pub fn mirror_children(h: u64, key: u32, mut out: [u32]) -> u32 {
+    if out.len() < 5 { return 0 }
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    let doc = book.wire
+    let at = account_index(doc,key)
+    if at == doc.rows.len() { return 0 }
+    let root = doc.rows[at].live
+    let source = doc.sources[root]
+    // Preorder intervals test the physical ancestry in O(1), even when
+    // the host requests a single row many thousands of levels down.
+    if source <= root && root < doc.stops[source] { return 0 }
+    let rows = book.tree.rows
+    let path = Set.new<u64>()
+    let stack: Vec<MirrorFrame> = [MirrorFrame { source, next:source+1, faded:rows[source].done, entered:path.insert(source) }]
+    let used = 0u64
+    while !stack.is_empty() {
+        let depth = stack.len()-1
+        let parent = stack[depth].source
+        let i = stack[depth].next
+        if i == doc.stops[parent] {
+            // In a cycle a physical (non-mirror) child can repeat an earlier
+            // content ID. Only its first frame owns the set entry.
+            if stack[depth].entered { let _ = path.remove(parent) }
+            stack.truncate(depth)
+            continue
+        }
+        // Only signal truncation if another visible sibling or child exists.
+        if used == 256 || used == out.len()/5 {
+            out[used*5-1] |= 32
+            break
+        }
+        stack[depth].next = doc.stops[i]
+        let target = doc.sources[i]
+        // A repeated source on a different path is a distinct occurrence.
+        let capped = i != target && (path.contains(target) || (target <= root && root < doc.stops[target]))
+        let children = !capped && target+1 < doc.stops[target]
+        let faded = stack[depth].faded
+        let flags = 0u32
+        if rows[i].folded { flags |= 1 }
+        if children { flags |= 2 }
+        if capped { flags |= 4 }
+        if faded { flags |= 8 }
+        if doc.rows[rows[target].id-ACCOUNT_FIRST].lock_owner != 0 { flags |= 16 }
+        out[used*5] = rows[i].id.to_u32()
+        out[used*5+1] = rows[target].id.to_u32()
+        out[used*5+2] = i.to_u32()
+        out[used*5+3] = depth.to_u32()
+        out[used*5+4] = flags
+        used += 1
+        if children && !rows[i].folded {
+            stack.push(MirrorFrame { source:target, next:target+1, faded:faded || rows[target].done, entered:path.insert(target) })
+        }
+    }
+    used.to_u32()
+}
+
+// Capture at render time: even the same content at the same zero-based slot
+// can belong to a different branch after an edit. The host keeps the owner
+// separately. Write the full instance chain below it, or nothing on failure.
+@export("blood_ios_mirror_path")
+pub fn mirror_path(h: u64, owner: u32, slot: u32, content: u32, mut out: [u32]) -> u32 {
+    if slot >= 256 { return 0 }
+    let records = [0u32;1280]
+    let at = slot.to_u64()*5
+    if mirror_children(h,owner,mut records[..at+5]) <= slot ||
+       records[at+1] != content || (records[at+4] & 4) != 0 { return 0 }
+    let size = records[at+3].to_u64()+1
+    if out.len() < size { return 0 }
+    // In preorder the last instance at each shallower depth is an ancestor.
+    for i in 0..slot.to_u64()+1 {
+        let depth = records[i*5+3].to_u64()
+        if depth < size { out[depth] = records[i*5] }
+    }
+    size.to_u32()
+}
+
+// Resolve within the host's visible prefix (limit in rows, not words).
+// Return slot + 1, or 0. A nonzero replacement selects a sibling after a
+// split: both the original and replacement must occur under the exact path.
+@export("blood_ios_mirror_slot")
+pub fn mirror_slot(h: u64, owner: u32, path: [u32], replacement: u32, limit: u32) -> u32 {
+    let cap = if limit > 256 { 256u64 } else { limit.to_u64() }
+    if path.is_empty() || path.len() > cap { return 0 }
+    let records = [0u32;1280]
+    let count = mirror_children(h,owner,mut records[..cap*5])
+    let matched = 0u64
+    let original = false
+    let sibling = 0u32
+    for i in 0..count.to_u64() {
+        let depth = records[i*5+3].to_u64()
+        // Skip descendants of a mismatch. Backtracking drops the old prefix
+        // before considering a sibling, even if it mirrors the same source.
+        if depth > matched { continue }
+        matched = depth
+        if (records[i*5+4] & 4) != 0 { continue }
+        let key = records[i*5]
+        if depth+1 < path.len() {
+            if key == path[depth] { matched += 1 }
+            continue
+        }
+        if key == path[depth] {
+            if replacement == 0 { return i.to_u32()+1 }
+            original = true
+        }
+        if key == replacement { sibling = i.to_u32()+1 }
+        if original && sibling != 0 { return sibling }
+    }
+    0
+}

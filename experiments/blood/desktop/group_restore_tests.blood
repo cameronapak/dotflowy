@@ -1,0 +1,126 @@
+namespace desk
+
+test "exact group recovery reopens adjacent gaps after relaunch without inferring the rest of a deletion" {
+    let fields = "\"text\":\"note\",\"isTask\":false,\"completed\":false,\"locked\":false,\"mirrorOf\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let top = "\"parentId\":null,\"bookmarkedAt\":null,$fields"
+    let json = "{\"id\":\"kid\",\"parentId\":\"B\",\"prevSiblingId\":null,\"bookmarkedAt\":1.70e12,\"collapsed\":false,$fields}"
+    let prev = "null"
+    // Reverse transport order so sorting key values would restore backwards.
+    for id in ["X","A","B","C","D","E"] {
+        let folded = if id == "B" { "true" } else { "false" }
+        json = "{\"id\":\"$id\",\"prevSiblingId\":$prev,\"collapsed\":$folded,$top},$json"
+        prev = "\"$id\""
+    }
+    let h = from_json("[$json]")
+    let x = physical_key(h,"X"); let a = physical_key(h,"A"); let b = physical_key(h,"B")
+    let c = physical_key(h,"C"); let d = physical_key(h,"D"); let e = physical_key(h,"E"); let kid = physical_key(h,"kid")
+    let pos = [0u32;4]; let info = [0u32;7]; let title = [0u16;4]; let idx = [0u32;24]
+    let before = [0u8;4096]; let deleted = [0u8;4096]; let check = [0u8;4096]
+    assert account_delete(h,x,0,true,mut pos[..]) == a
+    let n = snapshot(h,mut before[..]).to_u64()
+    assert group_trash(h,[d,b,c],0,0,mut info[..]) == 1 && trash_group(h,[d,b,c],0,0,info[..]) == a
+    let size = snapshot(h,mut deleted[..]).to_u64()
+    assert size > n && drop_book(h)
+    let copy = restore(deleted[..size])
+    assert copy != 0 && trash_roots(copy,mut idx[..]) == 4 && idx[..4] == [x,b,c,d][..]
+    assert !is_bookmarked(copy,kid) && trash_count(copy) == 5
+    assert trash_info(copy,b,mut title[..],mut info[..5]) == 2 && info[..5] == [4u32,197,0,a,c][..]
+    assert trash_info(copy,c,mut title[..],mut info[..5]) == 1 && info[..5] == [4u32,69,0,a,d][..]
+    let needed = [0u32;29]
+    assert restore_needed(copy,[b],mut needed[..]) == 2 && needed[..2] == [c,d][..]
+    assert restore_needed(copy,[c],mut needed[..]) == 1 && needed[0] == d
+    assert restore_needed(copy,[d],mut needed[..]) == 0 && restore_needed(copy,[c,d],mut needed[..]) == 0
+    assert restore_needed(copy,[],mut needed[..]) == 0 && restore_needed(copy,[b],mut needed[..1]) == 0
+    for bad in [0u32,0xffffffff,a,kid,b] { assert restore_needed(copy,[b,bad],mut needed[..]) == 0 }
+    assert restore_group(copy,[b,c,d],false) == b && history(copy) == 0
+    assert snapshot(copy,mut check[..]).to_u64() == size && check[..size] == deleted[..size]
+    // A selection can span separate deletions. D reopens C's gap, so its
+    // neighbor hint clears and B can now restore with C alone.
+    assert restore_group(copy,[d,x],true) == x && trash_roots(copy,mut idx[..]) == 2 && idx[..2] == [b,c][..]
+    assert trash_info(copy,c,mut title[..],mut info[..5]) == 1 && info[..5] == [4u32,7,0,a,d][..]
+    assert trash_info(copy,b,mut title[..],mut info[..5]) == 2 && info[..5] == [4u32,69,0,a,c][..]
+    assert restore_needed(copy,[b],mut needed[..]) == 1 && needed[0] == c
+    assert edit(copy,0,9,[],mut pos[..]) == a
+    assert restore_group(copy,[d,c],true) == c && trash_roots(copy,mut idx[..]) == 2 && idx[..2] == [x,b][..]
+    assert trash_info(copy,b,mut title[..],mut info[..5]) == 2 && info[..5] == [4u32,7,0,a,c][..]
+    assert restore_group(copy,[b,c,d],true) == 0 && edit(copy,0,9,[],mut pos[..]) == a
+    // D can return, but without C the older gap still fails. Neither the
+    // preview nor a failed commit may consume the pending pair's Redo.
+    assert restore_needed(copy,[d,b],mut needed[..]) == 1 && needed[0] == c
+    for commit in [false,true] {
+        assert restore_group(copy,[],commit) == 0 && restore_group(copy,[d],commit) == 0
+        for bad in [0u32,0xffffffff,a,kid,d] { assert restore_group(copy,[d,bad],commit) == 0 }
+        assert restore_group(copy,[b,d],commit) == 0 && history(copy) == 2
+        assert snapshot(copy,mut check[..]).to_u64() == size && check[..size] == deleted[..size]
+    }
+    assert edit(copy,0,10,[],mut pos[..]) == c && trash_count(copy) == 3
+    assert edit(copy,0,9,[],mut pos[..]) == a && restore_group(copy,[d,c,b],false) == b
+    assert history(copy) == 2 && restore_group(copy,[c,b,d],true) == b && history(copy) == 1
+    assert row_index(copy,mut idx[..]) == 6 && idx[..] == [a,0,0,1,b,0,1,3,kid,1,0,3,c,0,0,4,d,0,0,5,e,0,0,6][..]
+    assert account_bookmarks(copy,mut idx[..]) == 1 && idx[0] == kid
+    assert snapshot(copy,mut check[..]).to_u64() == n && check[..n] == before[..n]
+    assert edit(copy,0,9,[],mut pos[..]) == a && history(copy) == 2 && !is_bookmarked(copy,kid)
+    assert snapshot(copy,mut check[..]).to_u64() == size && check[..size] == deleted[..size]
+    assert edit(copy,0,10,[],mut pos[..]) == b && snapshot(copy,mut check[..]).to_u64() == n && check[..n] == before[..n]
+    assert drop_book(copy)
+}
+
+test "exact group recovery needs the branch holding a missing parent but refuses a moved neighbor" {
+    let fields = "\"text\":\"note\",\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let head = "{\"id\":\"A\",\"parentId\":null,\"prevSiblingId\":null,$fields}"
+    let outer = "{\"id\":\"G\",\"parentId\":null,\"prevSiblingId\":\"A\",$fields}"
+    let parent = "{\"id\":\"P\",\"parentId\":\"G\",\"prevSiblingId\":null,$fields}"
+    let left = "{\"id\":\"L\",\"parentId\":\"P\",\"prevSiblingId\":null,$fields}"
+    let last = "{\"id\":\"X\",\"parentId\":\"P\",\"prevSiblingId\":\"L\",$fields}"
+    let h = from_json("[$head,$outer,$parent,$left,$last]")
+    let a = physical_key(h,"A"); let g = physical_key(h,"G"); let p = physical_key(h,"P")
+    let l = physical_key(h,"L"); let x = physical_key(h,"X")
+    let pos = [0u32;4]; let needed = [0u32;29]
+    assert account_delete(h,x,0,true,mut pos[..]) == l && account_delete(h,l,0,true,mut pos[..]) == p
+    assert account_delete(h,g,0,true,mut pos[..]) == a
+    // Both gaps name P, but only G can restore it.
+    assert restore_needed(h,[x],mut needed[..]) == 2 && needed[..2] == [g,l][..]
+    assert restore_needed(h,[x,l],mut needed[..]) == 1 && needed[0] == g
+    assert edit(h,0,9,[],mut pos[..]) == g && account_delete(h,p,0,true,mut pos[..]) == g
+    assert restore_needed(h,[l],mut needed[..]) == 1 && needed[0] == p
+    assert edit(h,0,9,[],mut pos[..]) == p && edit(h,0,9,[],mut pos[..]) == l
+    assert move_rows(h,l,l,a,3) == l && account_delete(h,l,0,true,mut pos[..]) == a
+    // L can return under A, but that no longer opens X's gap under P.
+    assert restore_branch(h,l,false,false) == l && restore_group(h,[x,l],false) == 0
+    assert restore_needed(h,[x],mut needed[..]) == 0 && needed[0] == p && trash_count(h) == 2
+    assert edit(h,0,9,[],mut pos[..]) == l && edit(h,0,9,[],mut pos[..]) == l
+    assert restore_branch(h,x,false,false) == x && drop_book(h)
+}
+
+test "exact group recovery limits both root count and physical rows including folded children" {
+    let fields = "\"text\":\"note\",\"isTask\":false,\"completed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"origin\":null,\"kind\":null,\"createdAt\":0,\"updatedAt\":0"
+    let json = "[{\"id\":\"F\",\"parentId\":null,\"prevSiblingId\":null,\"collapsed\":true,$fields},{\"id\":\"K\",\"parentId\":\"F\",\"prevSiblingId\":null,\"collapsed\":false,$fields}"
+    let prev = "F"
+    for i in 0..31 {
+        json.push(",{\"id\":\"$i\",\"parentId\":null,\"prevSiblingId\":\"$prev\",\"collapsed\":false,$fields}")
+        prev = "$i"
+    }
+    json.push("]")
+    let h = from_json(json)
+    let f = physical_key(h,"F"); let anchor = physical_key(h,"0")
+    let keys = [0u32;30]; let pos = [0u32;4]
+    assert account_delete(h,f,0,true,mut pos[..]) == anchor
+    for i in 0..30 {
+        keys[i] = physical_key(h,"${i+1}")
+        assert account_delete(h,keys[i],0,true,mut pos[..]) == anchor
+    }
+    let needed = [0u32;29]
+    assert restore_needed(h,keys[..29],mut needed[..]) == 0
+    assert restore_needed(h,[keys[0]],mut needed[..]) == 0xffffffff && needed[0] == 0
+    assert restore_needed(h,[keys[1]],mut needed[..]) == 28 && needed[..28] == keys[2..]
+    assert restore_needed(h,keys[1..29],mut needed[..]) == 1 && needed[0] == keys[29]
+    assert restore_needed(h,[f,keys[2]],mut needed[..]) == 0xffffffff
+    assert restore_needed(h,[f,keys[3]],mut needed[..]) == 26 && needed[..26] == keys[4..]
+    assert restore_group(h,keys[..],false) == 0 && restore_group(h,keys[..],true) == 0 && trash_count(h) == 32
+    assert restore_group(h,keys[1..],true) == keys[1] && trash_count(h) == 3
+    assert edit(h,0,9,[],mut pos[..]) == anchor && trash_count(h) == 32
+    keys[1] = f
+    assert restore_group(h,keys[1..],false) == 0 && restore_group(h,keys[1..],true) == 0 && history(h) == 3
+    keys[2] = f
+    assert restore_group(h,keys[2..],true) == f && trash_count(h) == 3 && drop_book(h)
+}
