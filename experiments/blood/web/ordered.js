@@ -60,10 +60,11 @@ export function ordered(initial, read) {
         row.mirrorOf === null &&
         !row.locked,
     );
-  // A sibling split appends one ordinary bullet after its source. Blood's wire
-  // marks lock coverage on every covered row, so check the ancestor chain as
-  // well as the row itself.
-  function splitSource(nodes, sourceId) {
+  // Return either appends a sibling after a cut plain source or, at the end of
+  // an expanded plain parent, adds an empty first child and relinks the old
+  // first child. Blood's wire marks lock coverage on every covered row, so
+  // check the ancestor chain as well as the row itself.
+  function splitBase(nodes, sourceId) {
     const rows = preorder(nodes),
       byId = new Map(rows.map((row) => [row.id, row]));
     const covered = (row) => {
@@ -92,6 +93,14 @@ export function ordered(initial, read) {
       (!parent || parent.mirrorOf !== null || covered(parent))
     )
       return null;
+    return { rows, source, covered };
+  }
+  // A sibling split appends one ordinary bullet after its source and relinks
+  // the source's old follower. A protected sibling blocks only this path.
+  function splitSource(nodes, sourceId) {
+    const base = splitBase(nodes, sourceId);
+    if (!base) return null;
+    const { rows, source, covered } = base;
     const followers = rows.filter(
       (row) =>
         row.parentId === source.parentId && row.prevSiblingId === sourceId,
@@ -102,11 +111,36 @@ export function ordered(initial, read) {
       return null;
     return { source, follower };
   }
-  const canSplit = (id) =>
-    isString(id) && canExtend() && splitSource(previous, id) !== null;
+  // A first-child split needs an expanded plain parent and a writable old
+  // first child to relink. Its siblings are untouched.
+  function firstChildSource(nodes, sourceId) {
+    const base = splitBase(nodes, sourceId);
+    if (!base) return null;
+    const { rows, source, covered } = base;
+    if (source.collapsed) return null;
+    const children = rows.filter(
+      (row) => row.parentId === sourceId && row.prevSiblingId === null,
+    );
+    if (children.length !== 1) return null;
+    const child = children[0];
+    if (child.mirrorOf !== null || covered(child)) return null;
+    return { source, child };
+  }
+  // With no second argument either exact Return shape may proceed. Pass true
+  // or false when replaying a known step so its shape is checked precisely.
+  const canSplit = (id, firstChild) =>
+    isString(id) &&
+    canExtend() &&
+    (firstChild === true
+      ? firstChildSource(previous, id) !== null
+      : firstChild === false
+        ? splitSource(previous, id) !== null
+        : splitSource(previous, id) !== null ||
+          firstChildSource(previous, id) !== null);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // An outdent's destination is local history, never a picker argument.
   // `before` is private text history. Only beforeId designates a wire follower.
+  // A split's optional firstChild marker belongs to the wire command.
   const project = ({ before: _before, from: _from, beforeId, ...command }) =>
     command.kind === "outdent"
       ? { kind: "outdent", id: command.id }
@@ -187,18 +221,23 @@ export function ordered(initial, read) {
     )
       throw Error("Unexpected insertion");
   }
-  // Blood appends the new row after the source's branch, relinks the old
-  // follower to it and cuts the source's text. The source and follower keep
-  // their timestamps; only the new row carries createdAt. A start split that
-  // inserts above the source, a first-child split, a task or a marked row do
-  // not match and must not become a sibling split step.
+  // A sibling split appends the new row after the source's branch, relinks
+  // the old follower to it and cuts the source's text. A first-child split
+  // instead adds an empty first child, relinks the old first child to it and
+  // leaves the source's text alone. The old rows keep their timestamps; only
+  // the new row carries createdAt. A start split that inserts above the
+  // source, a task or a marked row do not match and must not become a step.
   function verifySplit(nodes, step) {
-    const { id, sourceId, leftText, text, createdAt } = step;
+    const { id, sourceId, leftText, text, createdAt, firstChild } = step;
     const current = new Map(nodes.map((row) => [row.id, row]));
-    const found = splitSource(previous, sourceId),
-      child = current.get(id);
+    const childFirst = firstChild === true;
+    const found = childFirst
+      ? firstChildSource(previous, sourceId)
+      : splitSource(previous, sourceId);
+    const child = current.get(id);
     if (
       step.kind !== "split" ||
+      (firstChild !== undefined && firstChild !== true) ||
       !found ||
       !isString(id) ||
       !isString(leftText) ||
@@ -208,14 +247,18 @@ export function ordered(initial, read) {
       /[\ud800-\udfff]/u.test(leftText) ||
       /[\ud800-\udfff]/u.test(text) ||
       found.source.text !== leftText + text ||
+      (childFirst && text !== "") ||
       !Number.isSafeInteger(createdAt) ||
       createdAt <= 0 ||
       previous.some((row) => row.id === id) ||
       nodes.length !== previous.length + 1 ||
       !child ||
       previous.some((row) => {
-        const expected =
-          row.id === sourceId
+        const expected = childFirst
+          ? row.id === found.child.id
+            ? { ...row, prevSiblingId: id }
+            : row
+          : row.id === sourceId
             ? { ...row, text: leftText }
             : row.id === found.follower?.id
               ? { ...row, prevSiblingId: id }
@@ -223,8 +266,8 @@ export function ordered(initial, read) {
         return !same(expected, current.get(row.id));
       }) ||
       child.id !== id ||
-      child.parentId !== found.source.parentId ||
-      child.prevSiblingId !== sourceId ||
+      child.parentId !== (childFirst ? sourceId : found.source.parentId) ||
+      child.prevSiblingId !== (childFirst ? null : sourceId) ||
       child.text !== text ||
       child.createdAt !== createdAt ||
       child.updatedAt !== createdAt ||

@@ -106,9 +106,8 @@ static BOOL LabSwapMatches(NSArray *before,NSArray *after,NSDictionary *step){
     }
     return YES;
 }
-// A sibling split appends one transport record, rewrites the source to its
-// left half and relinks the source's old follower. Compare the whole physical
-// projection so a partial edit never authorizes Undo or Redo.
+// Return relinks the next sibling or the first child. Compare the whole
+// physical projection so a partial edit never authorizes Undo or Redo.
 static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
     if(![base isKindOfClass:NSArray.class] || ![step[@"kind"] isEqual:@"split"])return nil;
     NSString *newId=step[@"id"],*sourceId=step[@"sourceId"],*left=step[@"leftText"],*right=step[@"text"];
@@ -122,7 +121,10 @@ static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
     if(!source || LabRow(base,newId) || source[@"mirrorOf"]!=NSNull.null || [source[@"isTask"] boolValue] ||
        [source[@"completed"] boolValue] || source[@"kind"]!=NSNull.null || [source[@"locked"] boolValue] ||
        ![source[@"text"] isEqual:[left stringByAppendingString:right]])return nil;
-    id parentId=source[@"parentId"]?:NSNull.null;
+    BOOL child=[step[@"firstChild"] boolValue];
+    if(child && (right.length || [source[@"collapsed"] boolValue]))return nil;
+    id parentId=child?sourceId:source[@"parentId"]?:NSNull.null;
+    id previous=child?NSNull.null:sourceId;
     id key=parentId;
     for(NSUInteger depth=0;key!=NSNull.null;depth++){
         if(depth>=base.count)return nil;
@@ -136,15 +138,16 @@ static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
         NSMutableDictionary *next=row.mutableCopy;
         if(row==source){
             next[@"text"]=left;
-        }else if([row[@"prevSiblingId"] isKindOfClass:NSString.class] && [row[@"prevSiblingId"] isEqual:sourceId]){
-            if(follower || ![row[@"parentId"] isEqual:parentId] || row[@"mirrorOf"]!=NSNull.null || [row[@"locked"] boolValue])return nil;
+        }else if([row[@"parentId"] isEqual:parentId] && [row[@"prevSiblingId"] isEqual:previous]){
+            if(follower || row[@"mirrorOf"]!=NSNull.null || [row[@"locked"] boolValue])return nil;
             follower=row;
             next[@"prevSiblingId"]=newId;
         }
         [expected addObject:next];
     }
+    if(child && !follower)return nil;
     [expected addObject:@{
-        @"id":newId,@"parentId":parentId,@"prevSiblingId":sourceId,@"text":right,
+        @"id":newId,@"parentId":parentId,@"prevSiblingId":previous,@"text":right,
         @"isTask":@NO,@"completed":@NO,@"collapsed":@NO,@"bookmarkedAt":NSNull.null,
         @"locked":@NO,@"mirrorOf":NSNull.null,@"createdAt":stamp,@"updatedAt":stamp,
         @"origin":NSNull.null,@"kind":NSNull.null
@@ -449,11 +452,13 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             }
         BOOL changedLink=![other[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]];
         BOOL changedFollower=swap && now && ![(LabFollower(earlier,row)[@"id"]?:NSNull.null) isEqual:(LabFollower(current,other)[@"id"]?:NSNull.null)];
-        // A queued sibling split already explains its follower's relink.
+        // Return already explains its follower's relink.
         BOOL splitLink=NO;
-        if(!sent)for(NSDictionary *command in commands)if([command[@"kind"] isEqual:@"split"] &&
-            (([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:command[@"sourceId"]]) ||
-             ([row[@"prevSiblingId"] isEqual:command[@"sourceId"]] && [other[@"prevSiblingId"] isEqual:command[@"id"]])))splitLink=YES;
+        if(!sent)for(NSDictionary *command in commands)if([command[@"kind"] isEqual:@"split"]){
+            id previous=command[@"firstChild"]?NSNull.null:command[@"sourceId"];
+            if(([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:previous]) ||
+               ([row[@"prevSiblingId"] isEqual:previous] && [other[@"prevSiblingId"] isEqual:command[@"id"]]))splitLink=YES;
+        }
         BOOL shifted=now && !moved && !splitLink && (sent?(swap && changedLink && ![original[@"prevSiblingId"] isEqual:row[@"prevSiblingId"]]):(changedLink || changedFollower));
         BOOL draft=text && (!original || [old compare:original[@"text"] options:NSLiteralSearch]!=NSOrderedSame);
         BOOL move=shifted || (moved && (!original || ![original[@"parentId"] isEqual:row[@"parentId"]]));
@@ -511,11 +516,12 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if(!sent)for(NSDictionary *command in commands){
                 BOOL split=[command[@"kind"] isEqual:@"split"];
                 BOOL identity=[[command[@"id"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key];
-                BOOL source=split && [[command[@"sourceId"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key];
-                BOOL follower=split && (([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:command[@"sourceId"]]) ||
-                    ([row[@"prevSiblingId"] isEqual:command[@"sourceId"]] && [other[@"prevSiblingId"] isEqual:command[@"id"]]));
+                BOOL source=split && !command[@"firstChild"] && [[command[@"sourceId"] dataUsingEncoding:NSUTF8StringEncoding] isEqual:key];
+                id previous=command[@"firstChild"]?NSNull.null:command[@"sourceId"];
+                BOOL follower=split && (([row[@"prevSiblingId"] isEqual:command[@"id"]] && [other[@"prevSiblingId"] isEqual:previous]) ||
+                    ([row[@"prevSiblingId"] isEqual:previous] && [other[@"prevSiblingId"] isEqual:command[@"id"]]));
                 if(!identity && !source && !follower)continue;
-                if(split)change[@"intent"]=@"Your split";
+                if(split)change[@"intent"]=command[@"firstChild"]?@"Your first child":@"Your split";
                 else if([command[@"kind"] isEqual:@"outdent"])change[@"intent"]=@"Your outdent";
                 else if([command[@"kind"] isEqual:@"insert"])change[@"intent"]=@"Your Quick add";
                 else if([command[@"kind"] isEqual:@"move"])change[@"intent"]=swap?@"Bullet order":@"Your move";
@@ -883,7 +889,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if([step[@"kind"] isEqual:@"complete"])[checks addObject:key];
             if([step[@"kind"] isEqual:@"split"]){
                 NSData *source=[step[@"sourceId"] dataUsingEncoding:NSUTF8StringEncoding];
-                if(source)[texts addObject:source];
+                if(source && !step[@"firstChild"])[texts addObject:source];
                 [texts addObject:key];
             }
         }
@@ -1041,6 +1047,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
         BOOL text=[step[@"kind"] isEqual:@"text"];
         BOOL split=[step[@"kind"] isEqual:@"split"];
         NSString *kind=text?@"Edit text":[step[@"kind"] isEqual:@"insert"]?@"Quick add":split?@"Split bullet":self.outdent?@"Outdent":@"Move";
+        if(step[@"firstChild"])kind=@"Add first child";
         if(step[@"completed"])kind=[step[@"completed"] boolValue]?@"Complete":@"Mark incomplete";
         line.text=self.steps.count==1?kind:[NSString stringWithFormat:@"%lu. %@",(unsigned long)number,kind];
         line.textProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -1071,6 +1078,8 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
             if(self.removingMirror){
                 line.text=@"Remove from shared copy";
                 line.secondaryText=self.moveSummary;
+            }else if(step[@"firstChild"]){
+                line.secondaryText=[NSString stringWithFormat:@"Under “%@”",name(step[@"sourceId"])];
             }else if(split){
                 // A subsequent indent can change the new row's final parent.
                 NSString *original=[step[@"leftText"] stringByAppendingString:step[@"text"]];

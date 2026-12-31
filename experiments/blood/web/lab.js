@@ -72,6 +72,8 @@ const structural = (command) =>
   command.kind === "split";
 const moveCount = (count) => `${count} move${count === 1 ? "" : "s"}`;
 const splitCount = (count) => `${count} split${count === 1 ? "" : "s"}`;
+const firstChildCount = (count) =>
+  count === 1 ? "1 first child added" : `${count} first children added`;
 const mirrorCount = (count) => `${count} mirror${count === 1 ? "" : "s"}`;
 const textChanged = 1,
   locationChanged = 2,
@@ -335,10 +337,11 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
   const canChangeStructure = () =>
     !!activeBase() && ordered.journal.steps.length < 128;
   // Defined for every ordered lab copy so a direct call is false, not a
-  // TypeError, before a copy is linked. A sibling split is journaled only for
-  // an ordinary writable source.
+  // TypeError, before a copy is linked. Return is journaled only for an
+  // ordinary writable source: a sibling cut or an empty first child.
   if (ordered)
-    storage.canSplit = (id) => ordered.canSplit(id) && canChangeStructure();
+    storage.canSplit = (id, firstChild) =>
+      ordered.canSplit(id, firstChild) && canChangeStructure();
   if (copy && ordered) {
     ordered.submittedMirror = (id) => {
       try {
@@ -722,7 +725,12 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
       (step) => step.beforeId !== undefined,
     ).length;
     const additions = steps.filter((step) => step.kind === "insert").length;
-    const splits = steps.filter((step) => step.kind === "split").length;
+    const splits = steps.filter(
+      (step) => step.kind === "split" && !step.firstChild,
+    ).length;
+    const firstChildren = steps.filter(
+      (step) => step.kind === "split" && step.firstChild,
+    ).length;
     const mirrors = steps.filter((step) => step.kind === "mirror").length;
     const completed = steps.some((step) => step.kind === "complete");
     const pending =
@@ -775,10 +783,18 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         ? "A bullet needs review. Newer edits won’t be sent."
         : "Sync unconfirmed. Newer edits won’t be retried.";
     else if (current?.note) message.textContent = "A bullet needs review.";
-    else if (positions || splits || completed || additions || mirrors) {
+    else if (
+      positions ||
+      splits ||
+      firstChildren ||
+      completed ||
+      additions ||
+      mirrors
+    ) {
       const edits = [
         positions && moveCount(positions),
         splits && splitCount(splits),
+        firstChildren && firstChildCount(firstChildren),
         completed && "Completion",
         additions &&
           (additions === 1 ? "Quick add" : `${additions} Quick adds`),
@@ -1248,7 +1264,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         steps.filter((step) => step.kind === "complete").map((step) => step.id),
       );
       const changes = new Set(steps.filter(structural).map((step) => step.id));
-      // A split adds a new bullet and cuts its source's text here.
+      // A split adds a new bullet; a sibling split also cuts its source text.
       const addedHere = new Set(
         steps
           .filter((step) => step.kind === "insert" || step.kind === "split")
@@ -1256,7 +1272,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
       );
       const splitHere = new Set(
         steps
-          .filter((step) => step.kind === "split")
+          .filter((step) => step.kind === "split" && !step.firstChild)
           .map((step) => step.sourceId),
       );
       const positions = new Set(
@@ -1408,12 +1424,12 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         const pair = add(parent, "section");
         pair.className = "pair";
         const number = ++bullet;
-        const undoneKind =
+        const undone =
           retry && !one
             ? commands?.find(
                 (c) =>
                   (c.kind === "insert" || c.kind === "split") && c.id === id,
-              )?.kind
+              )
             : undefined;
         const badge = retry
           ? one
@@ -1500,12 +1516,14 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
           place: place(b, two, shifted && !shown, position),
           action: saved ? "Copy shared text" : null,
         });
-        if (undoneKind)
+        if (undone)
           add(
             parent,
             "p",
-            undoneKind === "split"
-              ? "Retry includes this split even though you undid it here."
+            undone.kind === "split"
+              ? undone.firstChild
+                ? "Retry includes this first child even though you undid it here."
+                : "Retry includes this split even though you undid it here."
               : "Retry includes this Quick add even though you undid it here.",
           ).className = "warning";
         if (draft && !two && saved)
@@ -3059,9 +3077,15 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
             (c) => c.kind === "complete",
           ).length;
           const additions = commands.filter((c) => c.kind === "insert").length;
-          const splits = commands.filter((c) => c.kind === "split").length;
+          const splits = commands.filter(
+            (c) => c.kind === "split" && !c.firstChild,
+          ).length;
+          const firstChildren = commands.filter(
+            (c) => c.kind === "split" && c.firstChild,
+          ).length;
           const mirrors = commands.filter((c) => c.kind === "mirror").length;
-          const orderedChanges = positions || completions || splits || mirrors;
+          const orderedChanges =
+            positions || completions || splits || firstChildren || mirrors;
           const name = (id) =>
             id === null
               ? "Home"
@@ -3081,6 +3105,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
               [
                 positions && moveCount(positions),
                 splits && splitCount(splits),
+                firstChildren && firstChildCount(firstChildren),
                 completions &&
                   `${completions} completion change${completions === 1 ? "" : "s"}`,
                 additions &&
@@ -3171,6 +3196,10 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
                 add(step, "bdi", conceal(command.text));
                 step.append(" to the end of ");
                 add(step, "bdi", atMove(command.parentId));
+                prior.set(command.id, command);
+              } else if (command.kind === "split" && command.firstChild) {
+                step.append("Add first child under ");
+                add(step, "bdi", atMove(command.sourceId));
                 prior.set(command.id, command);
               } else if (command.kind === "split") {
                 step.append("Split ");

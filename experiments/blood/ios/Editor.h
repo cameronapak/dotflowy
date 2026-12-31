@@ -171,6 +171,11 @@ static UIFont *ReadingFont(void){
 - (NSUndoManager *)undoManager { return self.outlineUndo ?: [super undoManager]; }
 - (CGRect)caretRectForPosition:(UITextPosition *)position {
     CGRect rect = [super caretRectForPosition:position];
+    // At the end of a folded URL, keep the caret in the pencil's padding
+    // rather than painting it on the closing parenthesis.
+    NSInteger at=[self offsetFromPosition:self.beginningOfDocument toPosition:position];
+    if(at>0 && at<self.textStorage.length && [self.textStorage.string characterAtIndex:at]==')' &&
+       [self.textStorage attribute:@"FoldedURL" atIndex:at-1 effectiveRange:nil])rect.origin.x-=3;
     CGFloat height = ReadingFont().lineHeight*(self.pageTitle?1.25:1);
     if (!CGRectIsNull(rect) && rect.size.height < height) {
         rect.origin.y = CGRectGetMaxY(rect)-height;
@@ -287,6 +292,7 @@ static UIFont *ReadingFont(void){
 @end
 @implementation LinkPencil
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    if(self.tag==6)return CGRectContainsPoint(CGRectInset(self.bounds,-2,-9),p);
     if(self.task && p.x<0 && p.x>=-8 && p.y>=0 && p.y<self.bounds.size.height)return YES;
     return [super pointInside:p withEvent:event];
 }
@@ -432,7 +438,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     uint32_t matchCount,hiddenMatches;
     NSMutableArray *savedFilters;
     BOOL hideCompleted;
-    BOOL spotlight;
+    BOOL spotlight, tappingRow;
     uint32_t returningRow;
     UIButton *queryButton,*findButton,*pinFilter,*showHidden;
     NSLayoutConstraint *queryTop,*queryHeight;
@@ -1177,9 +1183,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 - (NSDictionary *)labNest:(uint32_t)key operation:(uint32_t)op {
 #if TARGET_OS_SIMULATOR
     if(!labCopy || !key || key==rootKey || outlineQuery || ![self canQueueStructure])return nil;
-    NSDictionary *last=[local.lab[@"steps"] lastObject];
+    NSDictionary *last=nil;
+    for(NSDictionary *step in [local.lab[@"steps"] reverseObjectEnumerator]){
+        if(![step[@"kind"] isEqual:@"text"]){last=step;break;}
+    }
     BOOL fresh=op==4 && [last[@"kind"] isEqual:@"split"];
-    if(!fresh)for(NSDictionary *step in local.lab[@"steps"])if(![step[@"kind"] isEqual:@"text"])return nil;
+    if(last && !fresh)return nil;
     uint32_t plan[4]={0};
     if(!blood_ios_linked_nest(bookHandle,key,rootKey,op,plan,4))return nil;
     uint32_t target=plan[2];
@@ -1798,7 +1807,6 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     UIButtonConfiguration *config=copyMenu.configuration;
     BOOL expired=[NSUserDefaults.standardUserDefaults boolForKey:[local.name stringByAppendingString:@".expired"]];
     config.title=expired?@"Local only · Review":queued?@"Edits not synced · Review":@"Sync unconfirmed · Review";
-    if(queued && !expired && [self pendingMove])config.title=@"Sync before another move · Review";
     if(!expired && local.lab[@"attempt"] && [[local.lab[@"frozen"][@"commands"] firstObject][@"kind"] isEqual:@"removeMirror"])config.title=@"New edits aren’t syncing · Review";
     config.baseForegroundColor=queued&&!expired?DetailInk():WarningInk();
     config.image=[UIImage systemImageNamed:expired||!queued?@"exclamationmark.circle":@"clock"];
@@ -1934,7 +1942,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             if(move[@"beforeId"])page.moveSummary=move[@"beforeId"]==NSNull.null?@"Indent bullet":@"Change bullet order";
             if(completion)page.moveSummary=@"Update completion";
             if([move[@"kind"] isEqual:@"mirror"])page.moveSummary=@"Create a mirror";
-            if([move[@"kind"] isEqual:@"split"])page.moveSummary=@"Split bullet";
+            if([move[@"kind"] isEqual:@"split"])page.moveSummary=move[@"firstChild"]?@"Add first child":@"Split bullet";
             if(page.inserting)page.moveSummary=[NSString stringWithFormat:@"Add “%@” to %@",QuickAddPreview(LabPreview(move[@"text"]),44),to];
             if(move[@"after"]){
                 NSString *after=QuickAddPreview(LabPreview(LabRow(page.input[@"nodes"],move[@"after"])[@"text"]),36);
@@ -2895,7 +2903,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     spotlight=enabled;
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"Spotlight"];
     [self updatePath];
-    if(field.isFirstResponder){[self rebuildRows];[self alignSpotlight];}
+    [self rebuildRows];
+    [self alignSpotlight];
 }
 - (NSArray *)outlineActions:(uint32_t)contextKey {
     if (field.markedTextRange) return @[];
@@ -3216,6 +3225,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // Wait for UIKit to place the tapped caret. Never chase the caret on each
     // keystroke or when a selection handle moves across a wrapped paragraph.
     uint32_t row=activeRow,mirror=activeMirror,slot=mirrorSlot;
+    BOOL animate=tappingRow && !UIAccessibilityIsReduceMotionEnabled();
     dispatch_async(dispatch_get_main_queue(),^{
         Editor *e=self;
         if(!e->spotlight || e->activeRow!=row || e->activeMirror!=mirror || e->mirrorSlot!=slot || !e->field.isFirstResponder ||
@@ -3225,7 +3235,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(e->field.bounds.size.height+24>height)return;
         CGFloat target=e.view.bounds.size.width>=768 ? CGRectGetMidY(e->field.frame)-height/2 : CGRectGetMinY(e->field.frame)-5;
         CGFloat top=MAX(0,MIN(target,view.contentSize.height-height));
-        if(fabs(view.contentOffset.y-top)>1)[view setContentOffset:CGPointMake(0,top) animated:!UIAccessibilityIsReduceMotionEnabled()];
+        if(fabs(view.contentOffset.y-top)>1)[view setContentOffset:CGPointMake(0,top) animated:animate];
     });
 }
 - (void)indexRows {
@@ -3598,11 +3608,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if (width!=measuredWidth) { [heights removeAllObjects]; measuredWidth=width; }
     uint32_t day=emptyDay?:(rootKey?blood_ios_day_key(bookHandle,rootKey):0);
     y=[self layoutWeek:day width:width];
-    // The reading column caps at 760pt even on a full-width iPad. Use the
-    // window width for Dotflowy's breakpoint and keep the same row in view
-    // as the keyboard changes the space above the first and below the last.
-    BOOL following=spotlight && field.isFirstResponder && !anchorKey;
-    CGFloat pad=following && self.view.bounds.size.width>=768 ? measuredHeight/2 : 0;
+    // Size the scroll range to the whole window. UIKit can clamp the offset
+    // before layout when the keyboard leaves, shifting the first or last row.
+    BOOL following=spotlight && !anchorKey;
+    CGFloat pad=following ? self.view.bounds.size.height/2 : 0;
     adjust+=pad-spotlightPad;
     spotlightPad=pad;
     y+=pad;
@@ -3715,7 +3724,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         h+=[self mediaBelow:rowText key:key mirror:0 slot:0 at:CGPointMake(x,y+h) locked:(policy&2)!=0];
         if(guides)for(NSUInteger ancestor=0;ancestor<MIN(levels,depth);ancestor++){
-            UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset,y,1,h)];
+            UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset-.5,y,1,h)];
+            line.accessibilityIdentifier=@"outline-guide";
             line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
             line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
         }
@@ -3952,7 +3962,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                     }
                     height+=[self mediaBelow:childText key:target mirror:key slot:j at:CGPointMake(left+inset,y+h+height) locked:locked];
                     if(guides)for(uint32_t level=0;level<MIN(3,children[j*5+3]);level++){
-                        UIView *line=[[UIView alloc] initWithFrame:CGRectMake(bulletX+step*(level+1)-dotInset,y+h,1,height)];
+                        UIView *line=[[UIView alloc] initWithFrame:CGRectMake(bulletX+step*(level+1)-dotInset-.5,y+h,1,height)];
+                        line.accessibilityIdentifier=@"outline-guide";
                         line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                         line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
                     }
@@ -3996,11 +4007,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 h+=height;
             }
             if(guides)for(NSUInteger ancestor=0;ancestor<MIN(levels,depth);ancestor++){
-                UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset,top,1,y+h-top)];
+                UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset-.5,top,1,y+h-top)];
+                line.accessibilityIdentifier=@"outline-guide";
                 line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                 line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
             }
-            UIView *guide=[[UIView alloc] initWithFrame:CGRectMake(bulletX-dotInset,top,2,y+h-top)];
+            UIView *guide=[[UIView alloc] initWithFrame:CGRectMake(bulletX-dotInset-1,top,2,y+h-top)];
+            guide.accessibilityIdentifier=@"outline-guide";
             guide.backgroundColor=[AccentInk() colorWithAlphaComponent:activeMirror==key && field.isFirstResponder?1:.5];guide.userInteractionEnabled=NO;
             [paper addSubview:guide];[lines addObject:guide];
         }
@@ -4074,7 +4087,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     }else if(!outlineQuery && !anchorKey && !local.locked && (!snapshotMode || anchor)){
         UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,44);
         [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16]] forState:UIControlStateNormal];
-        add.tintColor=UIColor.secondaryLabelColor;add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
+        add.tintColor=Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
+        add.accessibilityIdentifier=@"outline-add";
         [add addAction:[UIAction actionWithHandler:^(UIAction *a){if(anchor)[owner insertAt:anchor place:place];else [owner addHere];}] forControlEvents:UIControlEventTouchUpInside];
         [paper addSubview:add];[lines addObject:add];y+=44;
     }
@@ -4088,12 +4102,16 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(spotlight && field.isFirstResponder && !field.hidden && !anchorKey){
         field.alpha=1;
         CGFloat dim=UIAccessibilityDarkerSystemColorsEnabled()?.85:.3;
-        for(NSUInteger n=0;n<lines.count;n++)if(!NSLocationInRange(n,lit))lines[n].alpha*=dim;
+        for(NSUInteger n=0;n<lines.count;n++){
+            NSString *role=lines[n].accessibilityIdentifier;
+            if(NSLocationInRange(n,lit) || [role isEqual:@"outline-guide"] || [role isEqual:@"outline-add"])continue;
+            lines[n].alpha*=dim;
+        }
     }
     // Rows before the anchor were culled against the old offset. After a
     // large reflow, fill the corrected viewport once with the new heights.
     CGFloat oldTop=windowTop;
-    CGFloat extent=y+(following ? measuredHeight-pad : 36);
+    CGFloat extent=y+(following ? (self.view.bounds.size.width>=768 ? pad : 2*pad) : 36);
     paper.contentSize=CGSizeMake(width,extent);
     if(adjust){windowTop=MAX(0,MIN(windowTop+adjust,extent-paper.bounds.size.height));paper.contentOffset=CGPointMake(0,windowTop);}
     if(weekStrip){[self positionWeek];[paper bringSubviewToFront:weekStrip];}
@@ -4132,7 +4150,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(held)return;
     uint32_t key=(uint32_t)tap.view.tag;
     NSRange tag=[self tokenIn:preview at:[tap locationInView:preview]];
+    tappingRow=YES;
     [self visitRow:key mirror:preview.mirror slot:preview.slot];
+    tappingRow=NO;
     if(activeRow!=key || activeMirror!=preview.mirror)return;
     if(tag.length && [field.text isEqual:preview.text]){[self showPlugin:tag];return;}
     if(!field.editable){[self explainProtection:key];return;}
@@ -4308,6 +4328,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                        @"leftText":[field.text substringToIndex:r.location],@"text":[field.text substringFromIndex:r.location]};
             }
             key=blood_ios_return(bookHandle,activeRow,labCopy?13:op,uuid.bytes,uuid.length,stamp,pos,4);
+            uint32_t inserted[4];
+            if(labCopy && key && blood_ios_scope(bookHandle,key,inserted,4) && inserted[3]==activeRow){
+                NSMutableDictionary *child=step.mutableCopy;
+                child[@"firstChild"]=@YES;
+                step=child;
+            }
         }
         [self clearReceipt];
         if(!key){
@@ -5251,7 +5277,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         b.hidden = b.tag < 7 ? !selection : b.tag != 12 && (selection || (b.tag>=9 && !nesting));
         if(b.tag==13)b.hidden=selection || !nesting || activeMirror || !field.editable;
         if(b.tag==11)b.enabled=activeRow!=0;
-        if((b.tag==9 || b.tag==10) && labCopy){b.hidden=selection;b.enabled=linked && [self labNest:activeRow operation:b.tag==9?5:4]!=nil;}
+        if((b.tag==9 || b.tag==10) && labCopy){
+            BOOL pending=linked && [self pendingMove];
+            b.hidden=selection;
+            b.enabled=pending || (linked && [self labNest:activeRow operation:b.tag==9?5:4]!=nil);
+            b.accessibilityHint=pending?@"Sync the move first":nil;
+            b.alpha=pending?.6:1;
+        }
         if(b.tag==11 && labCopy)b.hidden=selection || !canCheck;
         if(outlineQuery && (b.tag==9 || b.tag==10))b.hidden=YES;
         b.tintColor = UIColor.labelColor;
@@ -5391,7 +5423,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             chip.accessibilityHint=nil;chip.accessibilityCustomActions=nil;
             [chip setAttributedTitle:nil forState:UIControlStateNormal];
             [chip setTitle:nil forState:UIControlStateNormal];
-            chip.reservedWidth = 32;
+            chip.tintColor=nil;
             chip.backgroundColor = UIColor.tertiarySystemBackgroundColor;
             [chip removeTarget:self action:@selector(chooseToken:forEvent:) forControlEvents:UIControlEventTouchUpInside];
             BOOL pen = f == 2048;
@@ -5518,9 +5550,14 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             } else {
                 [chip addTarget:self action:@selector(command:) forControlEvents:UIControlEventTouchUpInside];
                 chip.destination = NSMakeRange(i,j-i);
+                chip.backgroundColor=UIColor.clearColor;
+                chip.tintColor=Palette(blood_ios_ink(64,true),blood_ios_ink(64,false));
+                chip.reservedWidth=24;
                 attrs[NSFontAttributeName] = [UIFont systemFontOfSize:0.01];
                 attrs[NSForegroundColorAttributeName] = UIColor.clearColor;
-                attrs[NSKernAttributeName] = @(32.0/(j-i));
+                attrs[NSKernAttributeName] = @(chip.reservedWidth/(j-i));
+                attrs[@"KeepPen"]=@YES;
+                attrs[@"FoldedURL"]=@YES;
             }
         }
         if (f&4) attrs[NSUnderlineStyleAttributeName] = @1;

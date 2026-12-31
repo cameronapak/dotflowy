@@ -6041,7 +6041,9 @@ export function snapshotEditor(w, book, host) {
     if (composing || byId.get(row.id) !== row || $("dialog[open]")) return;
     const linked = !controls && storage.ordered && !projection;
     const lift = linked && (action === 4 || action === 5);
-    const last = linked && storage.ordered.journal.steps.at(-1);
+    const last =
+      lift &&
+      storage.ordered.journal.steps.findLast((step) => step.kind !== "text");
     const fresh =
       action === 4 && last?.kind === "split" && last.id === physical(row.id);
     const split = linked && action === 13;
@@ -6196,9 +6198,12 @@ export function snapshotEditor(w, book, host) {
     const [, , a, b] = pos();
     if (split) {
       const value = valueOf(field);
+      const firstChild =
+        w.blood_ios_scope(book, id, ptr + 32768, 4) && pos()[3] === row.id;
       storage.ordered.split(
         {
           kind: "split",
+          ...(firstChild && { firstChild: true }),
           id: uuid,
           sourceId,
           leftText: value.slice(0, prior.a),
@@ -6410,12 +6415,12 @@ export function snapshotEditor(w, book, host) {
       }
       const source = position && rows.find((r) => physical(r.id) === step.id);
       const indent = position && step.beforeId === null;
-      const anchor = source && !indent && adjacent(source, false);
+      const anchor = source && adjacent(source, false);
       const canInsert =
         step.kind === "mirror"
           ? storage.canMirror
           : step.kind === "split"
-            ? () => storage.canSplit(step.sourceId)
+            ? () => storage.canSplit(step.sourceId, step.firstChild === true)
             : storage.canInsert;
       if (
         composing ||
@@ -6425,9 +6430,9 @@ export function snapshotEditor(w, book, host) {
         (insert
           ? !canInsert?.() || resolve(step.id)
           : indent
-            ? !source ||
-              !storage.canPosition?.() ||
-              storage.ordered.journal.steps.at(-1)?.id !== step.id
+            ? !anchor ||
+              anchor.end !== anchor.index + 1 ||
+              physical(anchor.id) !== step.to
             : position
               ? !anchor || physical(anchor.id) !== step.beforeId
               : !canCompleteSource(

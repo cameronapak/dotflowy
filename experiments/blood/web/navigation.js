@@ -701,7 +701,7 @@ export function navigation(w, book, host) {
       else if (id === "plugins") settingsActions.dismiss();
       else el.close();
     });
-    el.addEventListener("close", host.restoreCaret);
+    if (id !== "more") el.addEventListener("close", host.restoreCaret);
     return el;
   }
   function ancestors(id) {
@@ -939,6 +939,9 @@ export function navigation(w, book, host) {
   let resumeEditor;
   function resume() {
     if (resumeEditor && !host.busy() && !emptyDay) {
+      // More already closed. Its queued close event must not put the old
+      // selection back after the next keystroke.
+      more.removeEventListener("close", host.restoreCaret);
       $("#note").focus({ preventScroll: true });
       host.restoreCaret();
     }
@@ -989,6 +992,7 @@ export function navigation(w, book, host) {
       },
     );
   const moreButton = action(actions, "More", "more", (event) => {
+    more.addEventListener("close", host.restoreCaret, { once: true });
     resumeEditor = event.detail && priorFocus;
     if (markdown) markdown.hidden = host.busy();
     copyPage.hidden = !root();

@@ -16,6 +16,7 @@ import { validateLockedWrite } from "../../../worker/lock-policy";
 import {
   planOfflineAction,
   recognizeDisconnectedMove,
+  type OfflineAction,
 } from "../../../worker/offline-action";
 import {
   planDeleteNode,
@@ -67,6 +68,9 @@ export const Split = Schema.Struct({
   leftText: Schema.String.check(Schema.isMaxLength(16_384)),
   text: Schema.String.check(Schema.isMaxLength(16_384)),
   createdAt: Insert.fields.createdAt,
+  // Linked Return at the end of an expanded plain parent inserts a first
+  // child instead of a sibling. Absent means the sibling shape.
+  firstChild: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const Mirror = Schema.Struct({
@@ -461,10 +465,13 @@ export function quickAdd(nodes: readonly Node[], command: typeof Insert.Type) {
 }
 
 // A sibling split is the exact insert-after-source, optional follower relink
-// and left-text update that Dotflowy's offline split action and Blood's Return
-// both produce. Only ordinary plain sources can take this path.
+// and left-text update that Dotflowy's offline split action produces. Linked
+// Return at the end of an expanded plain parent instead inserts a first child:
+// the source stays unchanged and the old head is relinked. Both shapes use the
+// Worker's exact plan and compare Blood's entire export.
 export function split(nodes: readonly Node[], command: typeof Split.Type) {
   const { id, sourceId, leftText, text, createdAt } = command;
+  const firstChild = command.firstChild === true;
   const tree = buildTreeIndex([...nodes]);
   const source = tree.byId.get(sourceId);
   if (!source) throw new Error("Invalid split source");
@@ -486,26 +493,51 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
     chainDisagreements(childrenOf(tree, parentId)).length
   )
     throw new Error("Invalid split source");
-  const followers = childrenOf(tree, parentId).filter(
-    (row) => row.prevSiblingId === sourceId,
-  );
-  if (followers.length > 1 || followers[0]?.id === id)
-    throw new Error("Invalid split follower");
-  const follower = followers[0];
-  if (
-    follower &&
-    (follower.mirrorOf !== null || isNodeLocked(tree, follower.id))
-  )
-    throw new Error("Invalid split follower");
-  const action = {
-    kind: "split" as const,
-    nodeId: id,
-    sourceId,
-    parentId,
-    followerId: follower?.id ?? null,
-    leftText,
-    text,
-  };
+  let follower: Node | undefined;
+  let action: OfflineAction;
+  if (firstChild) {
+    if (text !== "" || source.collapsed)
+      throw new Error("Invalid first-child split");
+    const children = childrenOf(tree, sourceId);
+    const head = children.find((row) => row.prevSiblingId === null);
+    if (
+      chainDisagreements(children).length ||
+      !head ||
+      head.id === sourceId ||
+      head.mirrorOf !== null ||
+      isNodeLocked(tree, head.id)
+    )
+      throw new Error("Invalid first-child split");
+    follower = head;
+    action = {
+      kind: "create",
+      nodeId: id,
+      parentId: sourceId,
+      text: "",
+      slot: { prevSiblingId: null, followerId: head.id },
+    };
+  } else {
+    const followers = childrenOf(tree, parentId).filter(
+      (row) => row.prevSiblingId === sourceId,
+    );
+    if (followers.length > 1 || followers[0]?.id === id)
+      throw new Error("Invalid split follower");
+    follower = followers[0];
+    if (
+      follower &&
+      (follower.mirrorOf !== null || isNodeLocked(tree, follower.id))
+    )
+      throw new Error("Invalid split follower");
+    action = {
+      kind: "split",
+      nodeId: id,
+      sourceId,
+      parentId,
+      followerId: follower?.id ?? null,
+      leftText,
+      text,
+    };
+  }
   const ops = planOfflineAction(nodes, action, createdAt);
   if (!ops) throw new Error("Unsupported split");
   const expected = new Map(nodes.map((row) => [row.id, row]));
@@ -532,7 +564,7 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
   const exactOps = [
     { op: "insert" as const, value: added },
     ...(nextFollower ? [{ op: "update" as const, value: nextFollower }] : []),
-    { op: "update" as const, value: left },
+    ...(firstChild ? [] : [{ op: "update" as const, value: left }]),
   ];
   if (validateLockedWrite(nodes, exactOps))
     throw new Error("Unsupported split");

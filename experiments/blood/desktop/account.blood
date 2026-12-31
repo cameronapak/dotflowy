@@ -1313,7 +1313,7 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     if source == n || (place != 2 && !account_writable(doc,source)) { return 0 }
     let anchor = doc.rows[source]
     let i = anchor.live
-    // The sync journal can replay only an exact cut after this source. A
+    // The sync journal can replay only an exact cut or an empty first child. A
     // refused cut must leave the live book and its Undo stack untouched.
     let linked = place == 13
     if linked && (pos[0] != pos[1] || anchor.marker.kind != .Unset || anchor.marker.task ||
@@ -1337,7 +1337,6 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     }
     let first = place == 12 || (parts.at_end && stop > i+1 && !rows[i].folded && anchor.marker.kind != .Numbered)
     let child = place == 3 || first
-    if linked && child { return 0 }
     let at = if parts.above { i } else if first { i+1 } else { stop }
     let depth = rows[i].depth + (if child { 1u64 } else { 0u64 })
     let parent = if child { source } else { anchor.parent.current }
@@ -1555,6 +1554,10 @@ priv fn split_edge(book: Notebook, key: u32, offset: u32) -> bool {
     if step.after.id != key || step.after.a != offset || step.patches.len() != 1 { return false }
     let patch = step.patches[0]
     let .Some(add) = patch.addition else { return false }
+    // At the end of a bullet Return inserts a blank without changing the
+    // source. A later edit, even one that clears the row, has no addition.
+    if offset == 0 && patch.count == 1 && patch.at < book.tree.rows.len() &&
+        book.tree.rows[patch.at].id == key.to_u64() && book.tree.rows[patch.at].text.is_empty() { return true }
     patch.count == 1 && add.source != WIRE_NULL && add.prev == add.source && !add.marker.task &&
         (add.marker.kind is .Unset || add.marker.kind is .Paragraph)
 }

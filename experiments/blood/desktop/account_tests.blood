@@ -457,6 +457,14 @@ test "account Return keeps both halves, head relink and focus in one v4-safe his
     assert account_return(h,s,7,id,123,mut p[..]) == 0 && p[2] == 91 && history(h) == 0
     p = [4u32,4,91,92]
     assert account_return(h,s,13,id,123,mut p[..]) == 0 && history(h) == 0
+    // At the end, Return inserts before C without touching the mirror after S.
+    p = [8u32,8,91,92]
+    let head = account_return(h,s,13,id,123,mut p[..])
+    assert head != 0 && p[2] == 0
+    check_row(h,1,head,"",1)
+    check_row(h,2,c,"old",1)
+    assert at_split_edge(h,head,0) && !at_split_edge(h,c,0)
+    assert edit(h,0,9,[],mut p[..]) == s && p[2] == 8
     p = [1u32,1,91,92]
     let cut = account_return(h,c,13,id,123,mut p[..])
     assert cut != 0 && history(h) == 1

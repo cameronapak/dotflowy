@@ -12,7 +12,7 @@ import { createNode } from "../../../src/data/tree";
 import { NodeSchema } from "../../../src/data/wire-schema";
 import { pull } from "./client";
 import { start } from "./local";
-import { split as planSplit, type Split } from "./move";
+import { blood, Split, split as planSplit } from "./move";
 import { openOutbox } from "./outbox";
 import { serveLab, type LabFixture } from "./server";
 
@@ -309,6 +309,275 @@ test("split: ordinary source only, lost reply replay, stale and locked conflicts
   }
 }, 60_000);
 
+test("split: linked Return at an expanded plain parent inserts a first child", () => {
+  const decode = Schema.decodeUnknownSync(Split, {
+    onExcessProperty: "error",
+  });
+  const command = splitCommand({
+    leftText: "Alpha beta",
+    text: "",
+    firstChild: true,
+  });
+  assert.deepEqual(decode(command), command);
+  const siblingCommand = splitCommand();
+  assert.deepEqual(decode(siblingCommand), siblingCommand);
+  assert.throws(() => decode({ ...command, firstChild: false }));
+
+  const before = byId(seed);
+  const planned = planSplit(seed, command);
+  assert.deepEqual(
+    planned.ops.map((op) => [op.op, op.value.id]),
+    [
+      ["insert", command.id],
+      ["update", "child"],
+    ],
+  );
+  const after = byId(planned.nodes);
+  const added = after.get(command.id);
+  assert(added);
+  assert.equal(added.parentId, "a");
+  assert.equal(added.prevSiblingId, null);
+  assert.equal(added.text, "");
+  assert.equal(added.createdAt, command.createdAt);
+  assert.equal(added.updatedAt, command.createdAt);
+  assert.deepEqual(after.get("a"), before.get("a"));
+  assert.deepEqual(after.get("child"), {
+    ...before.get("child"),
+    prevSiblingId: command.id,
+  });
+  assert.deepEqual(after.get("b"), before.get("b"));
+  assert.equal(planned.nodes.length, seed.length + 1);
+
+  // Blood's Return makes a first child at this text seam when firstChild is
+  // omitted, and a sibling when the source has no old head. Neither shape may
+  // be reinterpreted as the other.
+  const missingMarker = splitCommand({ leftText: "Alpha beta", text: "" });
+  assert.throws(() => planSplit(seed, missingMarker));
+  const leafCommand = splitCommand({
+    sourceId: "leaf",
+    leftText: "Leaf source",
+    text: "",
+    firstChild: true,
+  });
+  assert.throws(() => planSplit(seed, leafCommand));
+
+  const collapsed = seed.map((node) =>
+    node.id === "a" ? { ...node, collapsed: true } : node,
+  );
+  assert.throws(() => planSplit(collapsed, command));
+
+  const lockedHead = seed.map((node) =>
+    node.id === "child" ? { ...node, locked: true } : node,
+  );
+  assert.throws(() => planSplit(lockedHead, command));
+  assert.equal(blood(lockedHead, command), null);
+
+  const mirrorHead = seed.map((node) =>
+    node.id === "child" ? { ...node, mirrorOf: "b" } : node,
+  );
+  assert.throws(() => planSplit(mirrorHead, command));
+  assert.equal(blood(mirrorHead, command), null);
+
+  const lockedParent = seed.map((node) =>
+    node.id === "a" ? { ...node, locked: true } : node,
+  );
+  assert.throws(() => planSplit(lockedParent, command));
+  assert.equal(blood(lockedParent, command), null);
+
+  const fan = [...seed, row("child2", "a", null, "Second child")];
+  assert.throws(() => planSplit(fan, command));
+
+  for (const overrides of [
+    { leftText: "Alpha", text: " beta" },
+    { leftText: "Alpha", text: "" },
+    { sourceId: "task", leftText: "Task", text: "" },
+    { sourceId: "para", leftText: "Para", text: "" },
+    { sourceId: "done", leftText: "Done", text: "" },
+    { sourceId: "locked", leftText: "Locked", text: "" },
+    { sourceId: "mirror", leftText: "fallback", text: "" },
+    { sourceId: "missing", leftText: "Alpha beta", text: "" },
+  ])
+    assert.throws(() =>
+      planSplit(seed, splitCommand({ ...overrides, firstChild: true })),
+    );
+});
+
+test("split: first child survives a lost reply, stale head edits and a locked head", async () => {
+  const dir = await mkdtemp(join(import.meta.dir, "first-child-"));
+  try {
+    const worker = await start(dir);
+    try {
+      const [a, b] = await Promise.all([worker.login(), worker.login()]);
+      const account = worker.account;
+      const read = () => pull(b, account);
+      const initial = await read();
+      const live = async (
+        method: "POST" | "PATCH",
+        data:
+          | { nodes: Node[] }
+          | { updates: { id: string; changes: Partial<Node> }[] },
+      ) => {
+        const res = await b("/api/nodes", {
+          method,
+          headers: {
+            "x-dotflowy-expected-account": account,
+            "x-dotflowy-timeline": initial.timeline,
+          },
+          body: JSON.stringify(data),
+        });
+        assert.equal(res.status, 200, await res.text());
+      };
+      await live("POST", {
+        nodes: [
+          row("parent", null, null, "Parent line"),
+          row("head", "parent", null, "Old head"),
+          row("tail", "parent", "head", "Tail"),
+          row("after", null, "parent", "Next sibling"),
+        ],
+      });
+      const base = await pull(a, account);
+      const command = splitCommand({
+        sourceId: "parent",
+        leftText: "Parent line",
+        text: "",
+        firstChild: true,
+      });
+      const planned = planSplit(base.nodes, command);
+      assert.deepEqual(
+        planned.ops.map((op) => [op.op, op.value.id]),
+        [
+          ["insert", command.id],
+          ["update", "head"],
+        ],
+      );
+      const before = byId(base.nodes);
+      assert.equal(byId(planned.nodes).get("parent")?.text, "Parent line");
+      assert.equal(byId(planned.nodes).get("head")?.prevSiblingId, command.id);
+      assert.equal(byId(planned.nodes).get(command.id)?.parentId, "parent");
+      assert.equal(byId(planned.nodes).get(command.id)?.prevSiblingId, null);
+      assert.equal(byId(planned.nodes).get("tail")?.prevSiblingId, "head");
+      assert.equal(byId(planned.nodes).get("after")?.prevSiblingId, "parent");
+
+      const writes: { method: string; status: number; body: string }[] = [];
+      let lose = false;
+      const track: Transport = async (url, init) => {
+        const response = await a(url, init);
+        if (init.method && init.method !== "GET") {
+          assert(isString(init.body));
+          writes.push({
+            method: init.method,
+            status: response.status,
+            body: init.body,
+          });
+          if (lose && init.method === "POST" && response.ok) {
+            lose = false;
+            throw new Error("Lost first-child reply");
+          }
+        }
+        return response;
+      };
+      const path = join(dir, "first-child.sqlite");
+      const box = openOutbox(path, account, track);
+      box.append(base, "A", command);
+      lose = true;
+      assert.deepEqual(await box.send(), { state: "pending" });
+      box.close();
+      const committed = await read();
+      assert.equal(committed.seq, base.seq + 1);
+      const rows = byId(committed.nodes);
+      const added = rows.get(command.id);
+      assert(added);
+      assert.equal(added.parentId, "parent");
+      assert.equal(added.prevSiblingId, null);
+      assert.equal(added.text, "");
+      assert.equal(added.createdAt, command.createdAt);
+      assert.equal(added.updatedAt, command.createdAt);
+      assert.deepEqual(rows.get("parent"), before.get("parent"));
+      assert.equal(rows.get("head")?.prevSiblingId, command.id);
+      assert.equal(rows.get("tail")?.prevSiblingId, "head");
+      assert.equal(rows.get("after")?.prevSiblingId, "parent");
+      const post = writes[0];
+      assert(post);
+      assert.equal(post.method, "POST");
+      assert.equal(post.status, 200);
+      const prepared = JSON.parse(post.body);
+      assert.equal(prepared.baseSeq, base.seq);
+      assert.match(prepared.batchId, /^[0-9a-f-]{36}$/);
+      assert.deepEqual(prepared.ops, planned.ops);
+
+      const retry = openOutbox(path, account, track);
+      assert.equal((await retry.send()).state, "saved");
+      assert.equal(writes.length, 2);
+      assert.equal(writes[1]?.status, 200);
+      assert.equal(writes[1]?.body, post.body);
+      assert.deepEqual(await read(), committed);
+      retry.close();
+
+      const staleBase = await pull(a, account);
+      const staleCommand = splitCommand({
+        sourceId: "parent",
+        leftText: "Parent line",
+        text: "",
+        firstChild: true,
+      });
+      const staleBox = openOutbox(join(dir, "stale-head.sqlite"), account, a);
+      staleBox.append(staleBase, "A", staleCommand);
+      await live("PATCH", {
+        updates: [{ id: command.id, changes: { text: "Peer head" } }],
+      });
+      assert.deepEqual(await staleBox.send(), {
+        state: "draft",
+        reason: "stale",
+        status: 409,
+      });
+      assert.deepEqual(await staleBox.send(), { state: "blocked" });
+      staleBox.close();
+      const peer = await read();
+      assert.equal(byId(peer.nodes).get(command.id)?.text, "Peer head");
+      assert.equal(
+        peer.nodes.some((node) => node.id === staleCommand.id),
+        false,
+      );
+
+      const lockBase = await pull(a, account);
+      const lockCommand = splitCommand({
+        sourceId: "parent",
+        leftText: "Parent line",
+        text: "",
+        firstChild: true,
+      });
+      const lockBox = openOutbox(join(dir, "lock-head.sqlite"), account, a);
+      lockBox.append(lockBase, "A", lockCommand);
+      await live("PATCH", {
+        updates: [{ id: command.id, changes: { locked: true } }],
+      });
+      assert.deepEqual(await lockBox.send(), {
+        state: "draft",
+        reason: "stale",
+        status: 409,
+      });
+      await live("PATCH", {
+        updates: [{ id: command.id, changes: { locked: false } }],
+      });
+      assert.deepEqual(await lockBox.send(), { state: "blocked" });
+      lockBox.close();
+      const unlocked = await read();
+      assert.equal(byId(unlocked.nodes).get(command.id)?.locked, false);
+      assert.equal(
+        unlocked.nodes.some((node) => node.id === lockCommand.id),
+        false,
+      );
+      console.log(
+        `First child: seq ${base.seq} lost → ${committed.seq}; stale head edit and locked head block the split`,
+      );
+    } finally {
+      await worker.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test("/lab ordered split: lost reply replay and stale peer edit block the suffix", async () => {
   const dir = await mkdtemp(join(import.meta.dir, "split-lab-"));
   try {
@@ -375,6 +644,17 @@ test("/lab ordered split: lost reply replay and stale peer edit block the suffix
                 id: "plain-follower",
                 prevSiblingId: "plain",
                 text: "Follower",
+              }),
+              createNode({
+                id: "branch",
+                prevSiblingId: "plain-follower",
+                text: "Branch line",
+              }),
+              createNode({
+                id: "branch-head",
+                parentId: "branch",
+                prevSiblingId: null,
+                text: "Branch head",
               }),
             ],
           }),
@@ -450,8 +730,50 @@ test("/lab ordered split: lost reply replay and stale peer edit block the suffix
           after.nodes.some((node) => node.id === staleCommand.id),
           false,
         );
+        const branchOpen = ready(await send("web", { action: "open" }));
+        const firstChild = splitCommand({
+          sourceId: "branch",
+          leftText: "Branch line",
+          text: "",
+          firstChild: true,
+        });
+        const branchSplit = planSplit(branchOpen.nodes, firstChild);
+        const branchBatch = {
+          action: "sync",
+          base: branchOpen.base,
+          commands: [firstChild],
+          nodes: branchSplit.nodes,
+        };
+        const writesBefore = writes.length;
+        lose = "POST";
+        pending(await send("web", branchBatch));
+        const branchCommitted = await pull(web, account);
+        assert.equal(branchCommitted.seq, after.seq + 1);
+        const branchRows = byId(branchCommitted.nodes);
+        const branchAdded = branchRows.get(firstChild.id);
+        assert(branchAdded);
+        assert.equal(branchAdded.parentId, "branch");
+        assert.equal(branchAdded.prevSiblingId, null);
+        assert.equal(branchAdded.text, "");
+        assert.equal(branchRows.get("branch")?.text, "Branch line");
+        assert.equal(
+          branchRows.get("branch-head")?.prevSiblingId,
+          firstChild.id,
+        );
+        assert.equal(branchRows.get("branch")?.prevSiblingId, "plain-follower");
+        assert.equal(writes.length, writesBefore + 1);
+        assert.equal(writes[writesBefore]?.status, 200);
+        const branchReplay = ready(await send("web", branchBatch));
+        assert.deepEqual(branchReplay.nodes, branchCommitted.nodes);
+        assert.equal(writes.length, writesBefore + 2);
+        assert.equal(
+          writes[writesBefore + 1]?.body,
+          writes[writesBefore]?.body,
+        );
+        assert.equal(writes[writesBefore + 1]?.status, 200);
+        assert.deepEqual(await pull(web, account), branchCommitted);
         console.log(
-          `Ordered split: lost ${base.seq + 1}, peer text blocked stale split`,
+          `Ordered split: lost ${base.seq + 1}, peer text blocked stale split; first child replayed ${firstChild.id}`,
         );
       } finally {
         await app.close();

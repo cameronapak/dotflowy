@@ -424,7 +424,10 @@ async function run(engine) {
     await switchMode(true);
     await selected(note, saved);
     await p.keyboard.press("ArrowRight");
-    await p.keyboard.press("End");
+    // End scrolls the outline in Chromium on macOS and does nothing in WebKit.
+    await p.keyboard.press(
+      process.platform === "darwin" ? "Meta+ArrowRight" : "End",
+    );
     await p.keyboard.press("ArrowRight");
     await expect(note).toContainText("Tripod");
     await aligned(note, "pilot ArrowRight");
