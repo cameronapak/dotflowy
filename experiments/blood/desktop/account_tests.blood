@@ -611,6 +611,16 @@ test "saved paragraph join keeps the previous identity and refuses protected gap
     let expanded = json.replace(last,nested)
     let collapsed = expanded.replace(left,left.replace("\"collapsed\":false","\"collapsed\":true"))
     let first = json.replace(right,right.replace("\"parentId\":null","\"parentId\":\"a\"").replace("\"prevSiblingId\":\"a\"","\"prevSiblingId\":null")).replace(last,last.replace("middle","a"))
+    for input in [json.clone(),first.clone()] {
+        let saved = input.replace("BC","")
+        let book = from_json(saved)
+        assert book != 0 && erase_start(book,b,0,a,mut p[..]) == a && p[2] == 3 && p[3] == 3
+        check_row(book,0,a,"🌙A")
+        check_row(book,1,z,"D")
+        assert edit(book,0,9,[],mut p[..]) == b && to_json(book,mut buf[..]).to_u64() == saved.len()
+        assert std.text.from_utf8_lossy(buf[..saved.len()]) == saved && edit(book,0,10,[],mut p[..]) == a
+        assert drop_book(book)
+    }
     for outline in [expanded.clone(),collapsed,first.clone()] {
         let book = from_json(outline)
         let target = if outline == expanded { z } else { a }

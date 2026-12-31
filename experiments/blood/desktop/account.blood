@@ -1592,15 +1592,16 @@ pub fn erase_start(h: u64, key: u32, root: u32, previous: u32, mut pos: [u32]) -
         let text = book.tree.rows[row.live].text
         let prev = row.prev.current
         let room = prev >= doc.preorder.len() && prev+1 == doc.rows.len() && book.tree.rows[doc.rows[prev].live].text.is_empty()
+        let inverse = room || split_edge(book,key,pos[0])
         marker = (text.starts_with("> ") && pos[0] <= 2) || row.marker.kind is .Numbered ||
-            (row.marker.kind is .Unset && (row.marker.task || (!text.is_empty() && !room && !split_edge(book,key,pos[0]))))
+            (row.marker.kind is .Unset && (row.marker.task || !inverse))
         // A reopened paragraph has no split to invert. Keep its physical slot
         // and retire only that leaf, so Undo and later siblings keep their IDs.
-        if !marker && !room && row.marker.kind is .Paragraph && !text.is_empty() && pos[0] == 0 && !split_edge(book,key,0) {
+        if !marker && !inverse && row.marker.kind is .Paragraph && pos[0] == 0 {
             defer std.hot.box_put(h,move book)
             let at = row.live
-            if at == 0 || !trash_opaque_safe(doc) { return 0 }
-            let blank = prev != WIRE_NULL && doc.rows[prev].live+1 == at && book.tree.rows[at-1].text.is_empty()
+            if !trash_opaque_safe(doc) { return 0 }
+            let blank = !text.is_empty() && prev != WIRE_NULL && doc.rows[prev].live+1 == at && book.tree.rows[at-1].text.is_empty()
             let slot = if blank { prev } else { i }
             if !trash_plain(doc,slot) { return 0 }
             let removed = doc.rows[slot]
@@ -1614,7 +1615,13 @@ pub fn erase_start(h: u64, key: u32, root: u32, previous: u32, mut pos: [u32]) -
             if previous != 0 && shown != (if blank { slot } else { target }) { return 0 }
             let patches: Vec<Patch> = [move remove]
             let focus = Focus { id:key,a:0,b:0 }
-            if !blank {
+            if text.is_empty() {
+                // A saved empty paragraph retires without rewriting its
+                // neighbor. Only the first row falls forward to its sibling.
+                let above = doc.rows[target].live
+                let caret = if above < at { std.utf16.utf8_to_utf16(book.tree.rows[doc.sources[above]].text).len().to_u32() } else { 0u32 }
+                focus = Focus { id:(ACCOUNT_FIRST+target).to_u32(),a:caret,b:caret }
+            } else if !blank {
                 // The delete plan already walks down the preceding expanded
                 // branch and stops at a fold, or picks the first child's parent.
                 if !trash_plain(doc,target) { return 0 }

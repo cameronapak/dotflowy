@@ -593,6 +593,30 @@ async function check(engine) {
       await p.reload();
       await expect(fields).toHaveText(edited);
       await shot("home-joined");
+      await fields.first().evaluate((field) => {
+        field.focus();
+        getSelection().selectAllChildren(field);
+        getSelection().collapseToEnd();
+      });
+      await p.keyboard.press("Enter");
+      await expect(fields).toHaveText([edited[0], "", edited[1]]);
+      await saved();
+      await p.reload();
+      await expect(fields).toHaveCount(3);
+      await startOf(fields.nth(1));
+      await p.keyboard.press("Backspace");
+      await expect(fields.nth(1)).toHaveText("-");
+      await p.keyboard.press("Backspace");
+      await expect(fields.nth(1)).toHaveText("");
+      await p.keyboard.press("Backspace");
+      await expect(fields).toHaveText(edited);
+      await expect(fields.first()).toBeFocused();
+      await press(button("Undo"));
+      await expect(fields).toHaveText([edited[0], "", edited[1]]);
+      await press(button("Redo"));
+      await saved();
+      await p.reload();
+      await expect(fields).toHaveText(edited);
       await fields.last().press("Tab");
       if (!touch) {
         await fields.first().click();
