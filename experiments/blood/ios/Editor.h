@@ -1997,6 +1997,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         return YES;
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:page];
+    if(page.steps.count>1 && self.traitCollection.horizontalSizeClass==UIUserInterfaceSizeClassRegular){
+        nav.modalPresentationStyle=UIModalPresentationFormSheet;
+        nav.preferredContentSize=CGSizeMake(580,900);
+    }
     nav.sheetPresentationController.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
     if(page.laterEdits || page.steps.count)nav.sheetPresentationController.selectedDetentIdentifier=UISheetPresentationControllerDetentIdentifierLarge;
     nav.sheetPresentationController.prefersGrabberVisible=YES;

@@ -2604,7 +2604,7 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           await retry.locator("summary").click();
           await expect(retry.locator("li")).toHaveCount(7);
           await expect(retry.locator("li").nth(4)).toHaveText(
-            "BeforeTrail [spoiler]AfterTrail map",
+            "Edit textBeforeTrail [spoiler]AfterTrail map",
           );
           assert.doesNotMatch(await dialog.ariaSnapshot(), /secret/);
           await retry.locator("li").last().scrollIntoViewIfNeeded();
@@ -2759,7 +2759,7 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
             `Add ${draft} to the end of Field notes 🌙`,
             `New order: ${draft} then ${forecast}`,
             `Split ${draft} → “${left}” then “${right}”`,
-            `Before${right}After${rest}`,
+            `Edit textBefore${right}After${rest}`,
             `Complete ${telescope}`,
           ]);
           await shot("split-review");
@@ -2876,9 +2876,11 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
             `Add ${draft} to the end of Field notes 🌙`,
             `New order: ${draft} then ${forecast}`,
             `Split ${draft} → “${left}” then “${right}”`,
-            `Before${right}After${rest}`,
+            `Edit textBefore${right}After${rest}`,
             `Complete ${telescope}`,
           ]);
+          await retry.locator("li").last().scrollIntoViewIfNeeded();
+          await expect(retry.locator("li").last()).toBeInViewport({ ratio: 1 });
           await shot("split-retry-steps");
           loseReply = true;
           await press("Retry same version");

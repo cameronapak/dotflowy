@@ -3191,6 +3191,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
                 // An earlier insert or rename in this exact sequence survives Undo.
                 const previous = prior.get(command.id)?.text ?? before[index];
                 prior.set(command.id, command);
+                step.append("Edit text");
                 const change = add(step, "dl");
                 for (const [label, text] of [
                   ["Before", previous],
