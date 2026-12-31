@@ -314,9 +314,9 @@ async function check(engine) {
     const folded = (field) =>
       field.evaluate((el) => el.querySelectorAll(".fold").length);
 
-    const linked = "Read the [guide](https://example.org/docs)";
+    const linked = "Read the [guide](https://Example.org/Docs)";
     expect(await selectWord(root, "guide")).toBe("guide");
-    await homePaste({ "text/plain": "https://example.org/docs" });
+    await homePaste({ "text/plain": "HTTPS://Example.org/Docs" });
     await expect(root).toHaveText(linked);
     expect(await caretSource()).toEqual([linked.length, true]);
     await press(button("Undo"));
@@ -341,7 +341,8 @@ async function check(engine) {
     const anchored = "[Anchor docs](https://example.org/anchor) ";
     await homePaste({
       "text/plain": "Anchor docs",
-      "text/html": '<a href="https://example.org/anchor">Anchor docs</a>',
+      "text/html":
+        '<head><style>a { color: red; }</style></head><body><a href="HTTPS://example.org/anchor">Anchor docs</a></body>',
     });
     await expect.poll(homeRows).toEqual([linked, anchored]);
     expect(await caretSource()).toEqual([anchored.length, true]);
@@ -426,6 +427,24 @@ async function check(engine) {
       "textContent",
       `[${raw}](${raw}) `,
     );
+    // Embeds off: an overlong URL at a collapsed caret pastes plain text,
+    // while the same URL still refuses to overwrite a selected label.
+    await caretToEnd(homeFields.last());
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(7);
+    await expect(homeFields.last()).toBeFocused();
+    const longUrl = "https://example.org/".padEnd(2049, "a");
+    await homePaste({ "text/plain": longUrl });
+    await expect(homeFields.last()).toHaveText(longUrl);
+    await expect(p.locator("#status")).not.toContainText(
+      "Keep each link field under 2,049 characters.",
+    );
+    expect(await selectWord(homeFields.nth(2), "guide")).toBe("guide");
+    await homePaste({ "text/plain": longUrl });
+    await expect(p.locator("#status")).toContainText(
+      "Keep each link field under 2,049 characters.",
+    );
+    await expect(homeFields.nth(2)).toHaveText("Read the guide");
     expect(errors).toEqual([]);
     console.log(
       name,

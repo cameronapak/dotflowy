@@ -162,7 +162,7 @@ static UIFont *ReadingFont(void){
 @property(nonatomic) BOOL muted;
 @property(nonatomic) uint32_t mirror, slot;
 @property(nonatomic,strong) OutlineUndo *outlineUndo;
-@property(nonatomic,copy) void (^pasteURL)(NSString *, NSRange, NSString *);
+@property(nonatomic,copy) BOOL (^pasteURL)(NSString *, NSRange, NSString *);
 @property(nonatomic,copy) void (^joinPrevious)(void);
 @property(nonatomic,copy) BOOL (^splitEdge)(NSUInteger);
 @property(nonatomic,copy) BOOL (^pasteOutline)(NSString *);
@@ -226,7 +226,7 @@ static UIFont *ReadingFont(void){
         [provider loadObjectOfClass:NSString.class completionHandler:^(id<NSItemProviderReading> value, NSError *failure){
             NSString *plain = (NSString *)value;
             if (!plain.length) { [item setAttributedStringResult:s]; return; }
-            if ([plain hasPrefix:@"http://"] || [plain hasPrefix:@"https://"]) { [item setStringResult:plain]; return; }
+            if ([plain.lowercaseString hasPrefix:@"http://"] || [plain.lowercaseString hasPrefix:@"https://"]) { [item setStringResult:plain]; return; }
             [item setAttributedStringResult:[[NSAttributedString alloc] initWithString:plain attributes:@{NSLinkAttributeName:link}]];
         }];
     }];
@@ -236,9 +236,8 @@ static UIFont *ReadingFont(void){
         NSRange run = NSMakeRange(0,0);
         NSString *href = [[string attribute:NSLinkAttributeName atIndex:0 longestEffectiveRange:&run inRange:NSMakeRange(0,string.length)] description];
         NSString *label = [string.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        NSURL *url = href ? [NSURL URLWithString:href] : nil;
-        if (url.host.length && [@[@"http",@"https"] containsObject:url.scheme] && label.length && ![label containsString:@"\n"] && [label isEqualToString:[[string.string substringWithRange:run] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]]) {
-            self.pasteURL(href,NSMakeRange([self offsetFromPosition:self.beginningOfDocument toPosition:target.start],0),label);
+        if (href.length && label.length && ![label containsString:@"\n"] && [label isEqualToString:[[string.string substringWithRange:run] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]] &&
+            self.pasteURL(href,NSMakeRange([self offsetFromPosition:self.beginningOfDocument toPosition:target.start],0),label)) {
             return self.selectedTextRange;
         }
     }
@@ -259,13 +258,9 @@ static UIFont *ReadingFont(void){
         ([s hasPrefix:@"- "] || [s hasPrefix:@"* [x] "] || [s containsString:@"\n"])) {
         self.pasteOutline(s); return self.selectedTextRange;
     }
-    if (!literal && r.length && !self.markedTextRange && ![s containsString:@"\n"]) {
+    if (!literal && !self.markedTextRange && ![s containsString:@"\n"]) {
         NSString *candidate = [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        NSURL *url = [NSURL URLWithString:candidate];
-        if (url.host.length && [@[@"https",@"http"] containsObject:url.scheme] && [candidate rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location == NSNotFound) {
-            self.pasteURL(candidate,r,nil);
-            return self.selectedTextRange;
-        }
+        if (self.pasteURL(candidate,r,nil)) return self.selectedTextRange;
     }
     self.pasting=YES;
     [self replaceRange:target withText:s];
@@ -539,9 +534,21 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // after paste, once the title is already a single caret stop.
     field.smartQuotesType = UITextSmartQuotesTypeNo;
     field.smartDashesType = UITextSmartDashesTypeNo;
-    field.pasteURL = ^(NSString *url, NSRange r, NSString *label){
+    field.pasteURL = ^BOOL(NSString *url, NSRange r, NSString *label){
         Editor *owner = weakSelf;
-        if (owner) [owner apply:label ? 9 : 6 range:r url:url label:label ?: @""];
+        if (!owner || (!label && !r.length && !(owner->disabledPlugins&EmbedsOff))) return NO;
+        NSURL *address = [NSURL URLWithString:url];
+        NSString *scheme = address.scheme.lowercaseString;
+        if (!address.host.length || ![@[@"http",@"https"] containsObject:scheme] ||
+            [url rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound) return NO;
+        if (url.length>2048 || label.length>2048) {
+            if (!r.length) return NO;
+            [owner showReceipt:@"Link too long. Nothing changed." key:nil];
+            return YES;
+        }
+        NSString *href = [url stringByReplacingCharactersInRange:NSMakeRange(0,scheme.length) withString:scheme];
+        [owner apply:r.length ? 6 : 9 range:r url:href label:label ?: (r.length ? @"" : url)];
+        return YES;
     };
     chips = [NSMutableArray array];
     field.backgroundColor = UIColor.clearColor;
@@ -6468,7 +6475,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     NSData *title = [label dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
     NSMutableData *out = [NSMutableData dataWithLength:2*(src.length+title.length)+3*dest.length+8];
     uint32_t info[5];
-    if (!blood_ios_format(src.bytes,src.length/2,r.location,NSMaxRange(r),action,dest.bytes,url.length,title.bytes,label.length,out.mutableBytes,out.length/2,info,5,disabledPlugins)) return;
+    if (!blood_ios_format(src.bytes,src.length/2,r.location,NSMaxRange(r),action,dest.bytes,url.length,title.bytes,label.length,out.mutableBytes,out.length/2,info,5,disabledPlugins) ||
+        (bookHandle && field.text.length-info[1]+info[2]>16384)) {
+        if (action==6 || action==9) [self showReceipt:@"Can’t add this link. Nothing changed." key:nil];
+        return;
+    }
     NSString *replacement = [[NSString alloc] initWithCharacters:out.bytes length:info[2]];
     NSRange selection=NSMakeRange(info[3],info[4]);
     if(action==6 || action==9)selection=NSMakeRange(info[0]+info[2],0);

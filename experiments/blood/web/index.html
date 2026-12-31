@@ -4621,10 +4621,15 @@
     function pastedLink(clipboard, value, selected, embeds = true) {
       if (!clipboard || value.includes("\n")) return;
       const candidate = value.trim();
+      // Blood accepts only lowercase http(s) destinations; normalize just the
+      // scheme so host casing and case-sensitive paths keep pasted casing.
+      const normalizeScheme = (url) =>
+        url.replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase());
       const bare =
-        /^https?:\/\/\S+$/.test(candidate) && URL.canParse(candidate);
+        /^https?:\/\/\S+$/i.test(candidate) && URL.canParse(candidate);
       if (selected || (bare && embeds)) {
-        if (selected && bare) return { action: 6, href: candidate, title: "" };
+        if (selected && bare)
+          return { action: 6, href: normalizeScheme(candidate), title: "" };
         return;
       }
       if (clipboard.types.includes("text/html")) {
@@ -4632,6 +4637,9 @@
         if (html.length > clipLimit) return;
         const template = document.createElement("template");
         template.innerHTML = html;
+        // A copied head style block is metadata, not the link's title text.
+        for (const style of template.content.querySelectorAll("style"))
+          style.remove();
         const links = template.content.querySelectorAll("a[href]"),
           href = links[0]?.getAttribute("href"),
           title = links[0]?.textContent.trim();
@@ -4640,16 +4648,20 @@
           title &&
           title === template.content.textContent.trim() &&
           !title.includes("\n") &&
-          /^https?:\/\/\S+$/.test(href) &&
+          /^https?:\/\/\S+$/i.test(href) &&
           URL.canParse(href) &&
           title.length <= 2048 &&
           href.length <= 2048
         ) {
-          return { action: 9, href, title };
+          return { action: 9, href: normalizeScheme(href), title };
         }
       }
-      if (bare && !embeds)
-        return { action: 9, href: candidate, title: candidate };
+      // A bare URL too long for a link stays plain at the caret; selected
+      // labels still reach the link length refusal in each host.
+      if (bare && !embeds && candidate.length <= 2048) {
+        const url = normalizeScheme(candidate);
+        return { action: 9, href: url, title: url };
+      }
     }
     function keyboard() {
       const v = visualViewport;
