@@ -501,6 +501,57 @@ async function check(engine) {
       await p.keyboard.press("ArrowUp");
       await expect(fields.first()).toBeFocused();
       expect(Math.abs((await column()) - x)).toBeLessThan(8);
+      await fields.last().press("Shift+Tab");
+      await fields.last().evaluate((field) => {
+        field.focus();
+        getSelection().selectAllChildren(field);
+        getSelection().collapseToEnd();
+      });
+      await fields.last().press("Enter");
+      await expect(fields).toHaveText([
+        "Saturday plans",
+        "Pack the camera",
+        "",
+      ]);
+      await fields.last().fill("Leave early");
+      await saved();
+      await p.reload();
+      const three = ["Saturday plans", "Pack the camera", "Leave early"];
+      await expect(fields).toHaveText(three);
+      const ids = () =>
+        fields.evaluateAll((nodes) =>
+          nodes.map((node) => node.closest(".line").dataset.id),
+        );
+      const before = await ids();
+      await fields.nth(1).evaluate((field) => {
+        field.focus();
+        getSelection().selectAllChildren(field);
+        getSelection().collapseToStart();
+      });
+      for (const middle of ["-Pack the camera", "Pack the camera"]) {
+        await p.keyboard.press("Backspace");
+        await expect(fields.nth(1)).toHaveText(middle);
+      }
+      await p.keyboard.press("Backspace");
+      const joined = ["Saturday plansPack the camera", "Leave early"];
+      await expect(fields).toHaveText(joined);
+      expect(await ids()).toEqual([before[0], before[2]]);
+      await p.keyboard.insertText(": ");
+      const edited = ["Saturday plans: Pack the camera", "Leave early"];
+      await expect(fields).toHaveText(edited);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(joined);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(three);
+      expect(await ids()).toEqual(before);
+      await press(button("Redo"));
+      await expect(fields).toHaveText(joined);
+      await press(button("Redo"));
+      await saved();
+      await p.reload();
+      await expect(fields).toHaveText(edited);
+      await shot("home-joined");
+      await fields.last().press("Tab");
       if (!touch) {
         await fields.first().click();
         await fields.last().hover();

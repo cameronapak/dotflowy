@@ -4255,7 +4255,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if([self pendingDayText])return;
     BOOL weekChange=(op==9 || op==10) && (blood_ios_week_history(bookHandle)&(1<<(op-9)));
     BOOL restoringMove=op==10 && snapshotMode && blood_ios_redoes_move(bookHandle);
-    BOOL localHistory=snapshotMode&&!labCopy&&(op==9||op==10);
+    BOOL localHistory=snapshotMode&&!labCopy&&(op==9||op==10)&&!blood_ios_join_history(bookHandle,op);
     uint32_t removedBefore=localHistory?blood_ios_trash_count(bookHandle):0;
     uint32_t routeDay=emptyDay?:((op==9||op==10) && rootKey && !(disabledPlugins&DailyOff)?blood_ios_day_key(bookHandle,rootKey):0);
 #if TARGET_OS_SIMULATOR

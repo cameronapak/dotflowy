@@ -1502,10 +1502,13 @@ priv fn account_styles(text: [u16]) -> Vec<u16> {
 
 // Plan against a pair, never the live tree. A sibling with a subtree is
 // not necessarily the row above; a blank target must not inherit identity.
-priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32) -> Option<(str,u32)> {
+priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32, saved: bool = false) -> Option<(str,u32)> {
     let target = book.wire.rows[prev]
     if target.live+1 != at || target.occurrences != 1 || target.marker.task ||
-       target.marker.kind != book.wire.rows[book.tree.rows[at].id-ACCOUNT_FIRST].marker.kind || target.origin is .Some(_) { return .None }
+       target.origin is .Some(_) { return .None }
+    if saved {
+        if !(target.marker.kind is .Unset || target.marker.kind is .Paragraph) { return .None }
+    } else if target.marker.kind != book.wire.rows[book.tree.rows[at].id-ACCOUNT_FIRST].marker.kind { return .None }
     let rows = book.tree.rows
     let left = rows[at-1]
     let right = rows[at]
@@ -1518,7 +1521,7 @@ priv fn account_join(book: Notebook, prev: u64, at: u64, offset: u32) -> Option<
     // grants a nonzero start, and only a collapsed split is losslessly
     // invertible. Never resurrect a deleted selection or an earlier edit.
     let start = 0u32
-    if book.cursor > 0 {
+    if !saved && book.cursor > 0 {
         let step = book.steps[book.cursor-1]
         let patch = step.patches[0]
         if patch.addition is .Some(add) {
@@ -1587,6 +1590,37 @@ pub fn erase_start(h: u64, key: u32, mut pos: [u32]) -> u32 {
         let room = prev >= doc.preorder.len() && prev+1 == doc.rows.len() && book.tree.rows[doc.rows[prev].live].text.is_empty()
         marker = (text.starts_with("> ") && pos[0] <= 2) || row.marker.kind is .Numbered ||
             (row.marker.kind is .Unset && (row.marker.task || (!text.is_empty() && !room && !split_edge(book,key,pos[0]))))
+        // A reopened paragraph has no split to invert. Keep its physical slot
+        // and retire only that leaf, so Undo and later siblings keep their IDs.
+        if !marker && !room && row.marker.kind is .Paragraph && !text.is_empty() && pos[0] == 0 && !split_edge(book,key,0) {
+            defer std.hot.box_put(h,move book)
+            let at = row.live
+            if !trash_plain(doc,prev) || doc.rows[prev].live+1 != at || !trash_opaque_safe(doc) { return 0 }
+            let blank = book.tree.rows[at-1].text.is_empty()
+            let slot = if blank { prev } else { i }
+            let removed = doc.rows[slot]
+            let leaf = book.tree.rows[removed.live]
+            if removed.marker.task || removed.bookmark.stamp is .Some(_) || leaf.folded || leaf.done ||
+               doc.stops[removed.live] != removed.live+1 || !(removed.marker.kind is .Unset || removed.marker.kind is .Paragraph) { return 0 }
+            let (_,target,plan) = trash_plan(book,(ACCOUNT_FIRST+slot).to_u32(),0,false)
+            let .Some(remove) = plan else { return 0 }
+            let patches: Vec<Patch> = [move remove]
+            let focus = Focus { id:key,a:0,b:0 }
+            if !blank {
+                if target != prev { return 0 }
+                let .Some((value,seam)) = account_join(book,prev,at,0,true) else { return 0 }
+                if value.contains(row.id) { return 0 }
+                let append = capture(book.tree,at-1,at,1)
+                append.saved[0].text = move value
+                patches.push(move append)
+                focus = Focus { id:(ACCOUNT_FIRST+prev).to_u32(),a:seam,b:seam }
+            }
+            if !account_step(mut book.wire,mut book.tree.rows,mut patches,false) { return 0 }
+            remember(mut book,move patches,Focus { id:key,a:0,b:0 },focus,0,0)
+            book.steps[book.cursor-1].joined = true
+            pos[2] = focus.a; pos[3] = focus.b
+            return focus.id
+        }
     }
     std.hot.box_put(h,move book)
     if marker { demote(h,key,8,mut pos) } else { account_backspace(h,key,mut pos) }

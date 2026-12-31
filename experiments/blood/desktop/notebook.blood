@@ -23,7 +23,7 @@ priv struct Patch {
     // slots (at and dest), never a possibly stale live preorder position.
     locked: Option<bool> = .None
 }
-priv struct Step { patches: Vec<Patch>, before: Focus, after: Focus }
+priv struct Step { patches: Vec<Patch>, before: Focus, after: Focus, joined: bool = false }
 
 pub struct Notebook {
     pub tree: outline.State
@@ -1223,6 +1223,16 @@ pub fn history(h: u64) -> u32 {
     if notebook.cursor < notebook.steps.len() { flags |= 2 }
     std.hot.box_put(h,move notebook)
     flags
+}
+
+// A join retains the removed leaf for recovery. Its inverse is still an
+// editing gesture, not a request to navigate to Trash.
+@export("blood_ios_join_history")
+pub fn join_history(h: u64, action: u32) -> bool {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return false }
+    defer std.hot.box_put(h,move book)
+    if action == 9 { return book.cursor > 0 && book.steps[book.cursor-1].joined }
+    action == 10 && book.cursor < book.steps.len() && book.steps[book.cursor].joined
 }
 
 // A pending text-only request must not acquire a new parent via Redo.

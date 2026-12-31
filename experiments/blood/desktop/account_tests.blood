@@ -572,6 +572,53 @@ test "account Backspace uses both live halves, not deleted selection or stale sp
     assert edit(h,0,10,[],mut p[..]) == s && p[2] == 3 && drop_book(h)
 }
 
+test "saved paragraph join keeps the previous identity and refuses protected gaps" {
+    let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null"
+    let left = "{\"id\":\"a\",\"prevSiblingId\":null,\"kind\":null,\"text\":\"🌙A\",$fields}"
+    let right = "{\"id\":\"middle\",\"prevSiblingId\":\"a\",\"kind\":\"paragraph\",\"text\":\"BC\",$fields}"
+    let last = "{\"id\":\"z\",\"prevSiblingId\":\"middle\",\"kind\":null,\"text\":\"D\",$fields}"
+    let json = "[$last,$left,$right]"
+    let buf = [0u8;4096]
+    let h = from_json(json)
+    let a = physical_key(h,"a")
+    let b = physical_key(h,"middle")
+    let z = physical_key(h,"z")
+    let p = [0u32,0,91,92]
+    assert a != 0 && b != 0 && z != 0 && erase_start(h,b,mut p[..]) == a && p[2] == 3 && p[3] == 3
+    check_row(h,0,a,"🌙ABC")
+    check_row(h,1,z,"D")
+    assert edit(h,0,9,[],mut p[..]) == b && p[2] == 0 && p[3] == 0
+    assert to_json(h,mut buf[..]).to_u64() == json.len() && std.text.from_utf8_lossy(buf[..json.len()]) == json
+    assert edit(h,0,10,[],mut p[..]) == a && p[2] == 3 && p[3] == 3
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    assert copy != 0 && physical_key(copy,"a") == a && physical_key(copy,"z") == z
+    check_row(copy,0,a,"🌙ABC")
+    check_row(copy,1,z,"D")
+    assert drop_book(h) && drop_book(copy)
+    let locked = "\"locked\":true"
+    let open = "\"locked\":false"
+    let child = last.replace("\"parentId\":null","\"parentId\":\"middle\"").replace("\"prevSiblingId\":\"middle\"","\"prevSiblingId\":null")
+    let empty = json.replace("🌙A","").replace(last,child)
+    let room = from_json(empty)
+    assert room != 0 && erase_start(room,b,mut p[..]) == b && p[2] == 0 && p[3] == 0
+    check_row(room,0,b,"BC")
+    check_row(room,1,z,"D",1)
+    assert join_history(room,9) && edit(room,0,9,[],mut p[..]) == b && join_history(room,10)
+    assert to_json(room,mut buf[..]).to_u64() == empty.len() && std.text.from_utf8_lossy(buf[..empty.len()]) == empty
+    assert edit(room,0,10,[],mut p[..]) == b && drop_book(room)
+    for input in [json.replace(left,left.replace(open,locked)),json.replace(right,right.replace(open,locked)),
+                  empty.replace(child,child.replace("\"parentId\":\"middle\"","\"parentId\":\"a\"")),
+                  json.replace(last,last.replace(open,locked)),json.replace(last,child),json.replace("D","[[middle]]"),
+                  json.replace(last,last.replace("\"mirrorOf\":null","\"mirrorOf\":\"middle\""))] {
+        let guarded = from_json(input)
+        p = [0u32,0,91,92]
+        assert guarded != 0 && erase_start(guarded,b,mut p[..]) == 0 && p == [0u32,0,91,92]
+        assert history(guarded) == 0 && to_json(guarded,mut buf[..]).to_u64() == input.len()
+        assert std.text.from_utf8_lossy(buf[..input.len()]) == input && drop_book(guarded)
+    }
+}
+
 test "account Backspace refuses unsafe joins without changing selection, history or export" {
     let fields = "\"parentId\":null,\"isTask\":false,\"completed\":false,\"collapsed\":false,\"bookmarkedAt\":null,\"locked\":false,\"mirrorOf\":null,\"createdAt\":1,\"updatedAt\":1,\"origin\":null,\"kind\":null"
     let json = "[{\"id\":\"S\",\"prevSiblingId\":null,\"text\":\"left\",$fields},{\"id\":\"F\",\"prevSiblingId\":\"S\",\"text\":\"next\",$fields}]"
