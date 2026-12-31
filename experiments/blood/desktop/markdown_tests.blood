@@ -23,8 +23,19 @@ test "pasting into a folded branch rolls back both gaps and preserves Redo on re
     assert physical_key(h,x) == 0 && physical_key(h,y) == 0 && history(h) == 2
     assert to_json(h,mut out[..]).to_u64() == json.len() && std.bytes.eq(out[..json.len()],json)
     assert edit(h,0,10,[],mut p[..]) == end && physical_key(h,z) == end
-    let added = [0u32]
-    assert applied_paste(h,mut added[..]) == key && added[0] == 3 && drop_book(h)
+    let added = [0u32;2]
+    assert paste_history(h,false,mut added[..]) == key && added[0] == 3
+    assert edit(h,0,9,[],mut p[..]) == key
+    let owner = mirror(h,key,physical_key(h,"c"),x,43)
+    assert owner != 0
+    let forest = std.utf16.utf8_to_utf16("Q\n  Child\nSibling")
+    let sibling = paste_markdown(h,owner,0,forest[..],"$y$z",44,mut p[..])
+    assert sibling != 0 && sibling == physical_key(h,z)
+    let scope = [0u32;4]
+    assert branch_scope(h,physical_key(h,y),mut scope[..]) != 0 && scope[3] == key
+    assert branch_scope(h,physical_key(h,z),mut scope[..]) != 0 && scope[3] == 0
+    assert edit(h,0,9,[],mut p[..]) == owner && p[2] == 1 && p[3] == 2
+    assert edit(h,0,10,[],mut p[..]) == physical_key(h,z) && drop_book(h)
 }
 
 test "Markdown includes a folded local title and its full subtree, no partial UTF-8 writes" {

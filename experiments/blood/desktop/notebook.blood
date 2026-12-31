@@ -23,7 +23,13 @@ priv struct Patch {
     // slots (at and dest), never a possibly stale live preorder position.
     locked: Option<bool> = .None
 }
-priv struct Step { patches: Vec<Patch>, before: Focus, after: Focus, joined: bool = false }
+priv struct Step {
+    patches: Vec<Patch>
+    before: Focus
+    after: Focus
+    joined: bool = false
+    paste_path: Vec<u32> = []
+}
 
 pub struct Notebook {
     pub tree: outline.State

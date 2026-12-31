@@ -142,6 +142,28 @@ test "Return follows the same projected parent as earlier copies gain siblings" 
     assert mirror_slot(h,m,[c,fresh],l,7) == 0 && drop_book(h)
 }
 
+test "multiline paste remembers the exact projected copy and refuses stale or locked paths" {
+    let text = std.utf16.utf8_to_utf16("head\ntail")
+    let id = "7506ab46-fb81-43ab-8378-d7287492eb8a"
+    let json = projection_fixture("S")
+    let locked = from_json(json)
+    let h = from_json(json.replace("\"locked\":true","\"locked\":false"))
+    let m = physical_key(h,"M")
+    let c = physical_key(h,"C")
+    let l = physical_key(h,"L")
+    let pos = [1u32,1,0,0,m,c,l]
+    assert paste_markdown(locked,l,0,text[..],id,42,mut pos[..]) == 0 && pos[2] == 3 && history(locked) == 0 && drop_book(locked)
+    pos[5] = physical_key(h,"B")
+    assert paste_markdown(h,l,0,text[..],id,42,mut pos[..]) == 0 && history(h) == 0
+    pos[5] = c
+    let tail = paste_markdown(h,l,0,text[..],id,42,mut pos[..])
+    let path = [0u32;5]
+    assert tail != 0 && mirror_slot(h,m,[c,tail],0,256) == 7
+    assert paste_history(h,false,mut path[..]) == l && path == [1u32,3,m,c,l]
+    assert edit(h,0,9,[],mut pos[..4]) == l && paste_history(h,true,mut path[..]) == l && path == [1u32,3,m,c,l]
+    assert edit(h,0,10,[],mut pos[..4]) == tail && mirror_slot(h,m,[c,tail],0,256) == 7 && drop_book(h)
+}
+
 test "Mirror to Home flattens a locked occurrence without copying its stale fallback or effective flags" {
     let json = projection_fixture("S")
     let h = from_json(json)

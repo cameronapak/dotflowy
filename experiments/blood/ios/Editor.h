@@ -2199,9 +2199,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         });
         return YES;
     };
-    if(activeMirror || blood_ios_mirror_source(bookHandle,activeRow)){
-        return refuse(@"Open the source to paste bullets",@(activeRow));
-    }
+    if(mirror && (!mirrorPath.length || mirrorPath.length>256*sizeof(uint32_t)))return refuse(@"Open the source to paste bullets",@(row));
     if(text.length>10485760)return refuse(@"Paste a smaller section",nil);
     [self storeRow];
     if(local.unsaved || ![source isEqual:storedText])return refuse(@"Save your changes before pasting",nil);
@@ -2211,25 +2209,47 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     for(NSUInteger i=0;i<data.length/2 && count<49999;i++)if(units[i]=='\n')count++;
     NSMutableData *ids=[NSMutableData dataWithCapacity:36*count];
     for(NSUInteger i=0;i<count;i++)[ids appendData:[NSUUID.UUID.UUIDString.lowercaseString dataUsingEncoding:NSASCIIStringEncoding]];
-    uint32_t pos[4]={range.location,NSMaxRange(range),0,0};
-    uint32_t flags=(activeRow==rootKey?1:0)|(literal?2:0);
-    uint32_t focus=count?blood_ios_paste_markdown(bookHandle,activeRow,flags,units,data.length/2,ids.bytes,ids.length,(uint64_t)(NSDate.date.timeIntervalSince1970*1000),pos,4):0;
+    uint32_t pos[261]={range.location,NSMaxRange(range),0,0},length=4;
+    if(mirror || blood_ios_mirror_source(bookHandle,row)){
+        pos[length++]=mirror?:row;
+        if(mirror){[mirrorPath getBytes:pos+length length:mirrorPath.length];length+=mirrorPath.length/4;}
+    }
+    uint32_t flags=(!mirror && row==rootKey?1:0)|(literal?2:0);
+    uint32_t focus=count?blood_ios_paste_markdown(bookHandle,row,flags,units,data.length/2,ids.bytes,ids.length,(uint64_t)(NSDate.date.timeIntervalSince1970*1000),pos,length):0;
     if(!focus){
         NSArray *reason=@[@"Change the selection.",@"Limit: 50,000 bullets.",@"One line is too long.",@"This branch is locked.",@"This outline is full.",@"Keep the attachment intact.",@"Try a smaller section."];
         NSString *hint=reason[pos[2]<reason.count?pos[2]:0];
         return refuse([hint stringByAppendingString:@" Nothing pasted."],nil);
     }
     [self clearReceipt];[self saveOutline];
-    [self loadPaste:focus selection:NSMakeRange(pos[2],0)];
+    [self loadPaste:focus selection:NSMakeRange(pos[2],0) undone:NO];
     [field becomeFirstResponder];[self revealCaret];
     return YES;
 }
-- (void)loadPaste:(uint32_t)tail selection:(NSRange)selection {
+- (void)loadPaste:(uint32_t)tail selection:(NSRange)selection undone:(BOOL)undone {
     // Paste allocates consecutive physical keys ending at the tail, even
     // when the original children separate the inserts in display order.
-    uint32_t added=0,anchor=blood_ios_applied_paste(bookHandle,&added,1);
+    uint32_t history[259]={0},anchor=blood_ios_paste_history(bookHandle,undone,history,259);
     if(!anchor){[self loadRow:tail selection:selection];return;}
-    [self indexRowsKeeping:anchor];
+    uint32_t added=history[0],length=history[1],owner=history[2];
+    activeMirror=0;mirrorPath=nil;
+    [self indexRowsKeeping:owner?:anchor];
+    if(owner && [visibleKeys containsObject:@(owner)] && expandedMirrors[@(owner)]){
+        // Prefer the edited occurrence. Another mirror can expose the very
+        // same tail, so require the original branch above the edited row.
+        uint32_t records[1280],path[256];
+        uint32_t n=blood_ios_mirror_children(bookHandle,owner,records,1280);
+        NSUInteger prefix=length>1?length-2:0;
+        for(uint32_t i=0;i<n;i++){
+            const uint32_t *item=records+5*i;
+            path[item[3]]=item[0];
+            if(item[1]!=tail || (item[4]&4) || item[3]<prefix || memcmp(path,history+3,prefix*4))continue;
+            if((undone || !added) && (item[3]+2!=length || item[0]!=history[length+1]))continue;
+            activeMirror=owner;mirrorPath=[NSData dataWithBytes:path length:(item[3]+1)*4];
+            [self loadRow:tail selection:selection];return;
+        }
+    }
+    if(undone || !added){[self loadRow:anchor selection:selection];return;}
     [self leaveZoomIfOutside:tail];
     if([visibleKeys containsObject:@(tail)]){
         [self loadRow:tail selection:selection];return;
@@ -4449,7 +4469,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
     }
     NSUInteger previousCount=rowIndex.length/16;
-    if(op==10 && snapshotMode)[self loadPaste:key selection:selection];
+    if((op==9 || op==10) && snapshotMode)[self loadPaste:key selection:selection undone:op==9];
     else [self loadRow:key selection:selection];
     if(op==1||op==7||op==12) [field becomeFirstResponder];
     [self revealCaret];

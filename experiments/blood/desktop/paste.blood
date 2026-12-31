@@ -53,18 +53,23 @@ priv fn paste_marker(line: MdNode) -> WireMarker {
 
 // A subsequent Send to Today can append calendar setup to this step.
 // Only the non-mirror paste patches belong to the caret's destination range.
-@export("blood_ios_applied_paste")
-pub fn applied_paste(h: u64, mut added: [u32]) -> u32 {
-    if added.len() != 1 { return 0 }
-    added[0] = 0
+// Return the original owner and instance path, not a display slot that
+// may now point to a different copy of the same content.
+@export("blood_ios_paste_history")
+pub fn paste_history(h: u64, undone: bool, mut out: [u32]) -> u32 {
+    if out.len() < 2 { return 0 }
+    out[0] = 0; out[1] = 0
     let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     defer std.hot.box_put(h,move book)
-    if book.cursor == 0 { return 0 }
-    let step = book.steps[book.cursor-1]
+    if (undone && book.cursor == book.steps.len()) || (!undone && book.cursor == 0) { return 0 }
+    let step = book.steps[if undone { book.cursor } else { book.cursor-1 }]
+    if out.len() < 2+step.paste_path.len() { return 0 }
+    out[1] = step.paste_path.len().to_u32()
+    for i in 0..step.paste_path.len() { out[i+2] = step.paste_path[i] }
     for patch in step.patches {
-        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { added[0] += patch.pasted.len().to_u32() }
+        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { out[0] += patch.pasted.len().to_u32() }
     }
-    if added[0] != 0 { step.before.id } else { 0 }
+    if out[0] != 0 || out[1] != 0 { step.before.id } else { 0 }
 }
 
 // flags: bit 0 is a zoomed title, bit 1 is Paste without formatting.
@@ -74,14 +79,26 @@ pub fn applied_paste(h: u64, mut added: [u32]) -> u32 {
 // 5 attachment, 6 insertion failed (including duplicate IDs or storage limit).
 @export("blood_ios_paste_markdown")
 pub fn paste_markdown(h: u64, key: u32, flags: u32, input: [u16], ids: [u8], stamp: u64, mut pos: [u32]) -> u32 {
-    if pos.len() != 4 { return 0 }
+    // Native projections append the owner and exact physical path.
+    if pos.len() < 4 || pos.len() > 261 { return 0 }
     pos[2] = 0
     if flags > 3 || input.is_empty() || input.len() > 10485760 || !valid_units(input) { return 0 }
+    if pos.len() > 4 {
+        if mirror_source(h,pos[4]) == 0 { return 0 }
+        if pos.len() == 5 {
+            if pos[4] != key { return 0 }
+        } else {
+            let last = pos[pos.len()-1]
+            if (last != key && mirror_source(h,last) != key) || mirror_slot(h,pos[4],pos[5..],0,256) == 0 { return 0 }
+        }
+    }
     let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     defer std.hot.box_put(h,move book)
     let doc = book.wire
-    let source = account_index(doc,key)
-    if source < doc.rows.len() && doc.rows[source].lock_owner != 0 { pos[2] = 3; return 0 }
+    let instance = account_index(doc,key)
+    if instance == doc.rows.len() { return 0 }
+    let source = doc.rows[instance].source
+    if doc.rows[source].lock_owner != 0 { pos[2] = 3; return 0 }
     if !account_writable(doc,source) || doc.rows[source].marker.kind is .Embed { return 0 }
     let at = doc.rows[source].live
     let anchor = book.tree.rows[at]
@@ -150,6 +167,7 @@ pub fn paste_markdown(h: u64, key: u32, flags: u32, input: [u16], ids: [u8], sta
     let focus = if last == 0 { key } else { (ACCOUNT_FIRST+doc.rows.len()+last-1).to_u32() }
     if !account_step(mut book.wire,mut book.tree.rows,mut patches,false) { pos[2] = 6; return 0 }
     remember(mut book,move patches,Focus { id:key, a:pos[0], b:pos[1] },Focus { id:focus, a:offset, b:offset },0,0)
+    if pos.len() > 4 { book.steps[book.cursor-1].paste_path = pos[4..].to_vec() }
     pos[2] = offset; pos[3] = offset
     focus
 }
