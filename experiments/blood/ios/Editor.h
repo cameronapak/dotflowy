@@ -69,6 +69,10 @@ static UIColor *DetailInk(void){return Palette(0x656565,0xb5b5b5);}
 static UIColor *AccentInk(void){return Palette(0x2d4e78,0xa1c7f8);}
 static UIColor *WarningInk(void){return Palette(0x913e06,0xffa858);}
 static UIColor *TagInk(uint32_t index){return Palette(blood_ios_tag(index,true),blood_ios_tag(index,false));}
+// The pointer outline uses desktop spacing. Keep the full touch target on iOS.
+static const CGFloat RowMinimum = TARGET_OS_MACCATALYST ? 34 : 44;
+static const CGFloat RowPadding = TARGET_OS_MACCATALYST ? 4 : 8;
+static const CGFloat DotSize = TARGET_OS_MACCATALYST ? 6 : 8;
 static UIFont *ReadingFont(void){
     NSInteger size=[NSUserDefaults.standardUserDefaults integerForKey:@"ReadingSize"];
     CGFloat points=[UIFontMetrics.defaultMetrics scaledValueForValue:size==15 || size==19 ? size : 17];
@@ -691,7 +695,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         [field.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-59],
         [field.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
     ]];
-    field.textContainerInset = UIEdgeInsetsMake(8,4,8,0);
+    field.textContainerInset = UIEdgeInsetsMake(RowPadding,4,RowPadding,0);
     UIView *accessory = [[UIView alloc] initWithFrame:CGRectMake(0,0,390,64)];
     accessory.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     capsule = [UIView new];
@@ -1459,7 +1463,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         UIButtonConfiguration *plain=UIButtonConfiguration.plainButtonConfiguration;
         plain.image=button.configuration.image;
         plain.contentInsets=NSDirectionalEdgeInsetsZero;
-        plain.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
+        plain.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:TARGET_OS_MACCATALYST?16:18 weight:UIImageSymbolWeightRegular];
         plain.baseForegroundColor=UIColor.labelColor;
         button.configuration=plain;
     }
@@ -2069,7 +2073,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     CGFloat y=0;
     for(uint32_t i=scope[0];i<scope[1];i=idx[4*i]!=rootKey && idx[4*i+2]?idx[4*i+3]:i+1){
         uint32_t key=idx[4*i],depth=idx[4*i+1]-scope[2];
-        CGFloat height=MAX(44,heights[@(key)].doubleValue),x=29+MIN(6,depth)*18;
+        CGFloat height=MAX(RowMinimum,heights[@(key)].doubleValue),x=29+MIN(6,depth)*18;
         if(pt.y>=y+height && i+1<scope[1]){y+=height; continue;}
         if(key==rootKey)return;
         BOOL below=pt.y>=y+height/2;
@@ -3436,11 +3440,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(title)field.accessibilityTraits|=UIAccessibilityTraitHeader;else field.accessibilityTraits&=~UIAccessibilityTraitHeader;
     // Link widths and caret rectangles must use the final text column.
     if((changed||field.bounds.size.width!=w) && !field.markedTextRange){
-        field.frame=CGRectMake(point.x,point.y,w,MAX(44,field.bounds.size.height));
+        field.frame=CGRectMake(point.x,point.y,w,MAX(RowMinimum,field.bounds.size.height));
         [self refresh];
     }
-    CGFloat h=MAX(44,ceil([field sizeThatFits:CGSizeMake(w,CGFLOAT_MAX)].height));
-    if(!field.text.length)h=MAX(h,ceil(ReadingFont().lineHeight)+16);
+    CGFloat h=MAX(RowMinimum,ceil([field sizeThatFits:CGSizeMake(w,CGFLOAT_MAX)].height));
+    if(!field.text.length)h=MAX(h,ceil(ReadingFont().lineHeight)+2*RowPadding);
     editorHeight=h;
     field.frame=CGRectMake(point.x,point.y,w,h); [field setNeedsLayout];
     return h;
@@ -3600,7 +3604,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         CGFloat edge=windowTop+(weekStrip.frame.origin.y>0?weekStrip.bounds.size.height:0);
         for(uint32_t i=scope[0];i<scope[1];i=!roles && old[4*i]!=rootKey && old[4*i+2]?old[4*i+3]:i+1){
             if(roles && !roles[i])continue;
-            CGFloat h=MAX(44,heights[@(old[4*i])].doubleValue);
+            CGFloat h=MAX(RowMinimum,heights[@(old[4*i])].doubleValue);
             if(top+h>edge+1){reading=old[4*i];gap=top-edge;break;}
             top+=h;
         }
@@ -3635,9 +3639,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     const uint32_t *completed=completedRows.bytes;
     uint32_t mutedUntil=0;
     CGFloat step=large?20:24,start=large?36:41;
-    // Keep the zoom target clear of the first glyph, but center the ink
-    // on the same 18pt gutter as the touch outline.
-    CGFloat inkOffset=4;
+    // Move the ink toward the text without covering the first glyph.
+    CGFloat inkOffset=TARGET_OS_MACCATALYST?8:4;
     CGFloat dotInset=22-inkOffset-field.textContainerInset.left-field.textContainer.lineFragmentPadding;
     UIColor *dotInk=UIAccessibilityDarkerSystemColorsEnabled()?UIColor.labelColor:Palette(0x565656,0xb5b5b5);
     // Reserve more than a word of text beside creator, mirror and fold controls
@@ -3652,7 +3655,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         BOOL pickedRoot=selectedIndex<selectedBranches.length/4 && roots[selectedIndex]==key;
         if(pickedRoot){selectedIndex++;selectedEnd=idx[4*i+3];}
         if(completed[i])mutedUntil=MAX(mutedUntil,idx[4*i+3]);
-        CGFloat estimate=MAX(44,heights[@(key)].doubleValue);
+        CGFloat estimate=MAX(RowMinimum,heights[@(key)].doubleValue);
         if(key==reading)adjust=y-[self pinnedWeekHeight]-gap-windowTop;
         if (key!=(activeMirror?:activeRow) && (y+estimate<windowTop+adjust-360 || y>CGRectGetMaxY(paper.bounds)+adjust+360)) {
             y+=estimate; i=!roles && key!=rootKey && idx[4*i+2]?idx[4*i+3]:i+1; continue;
@@ -3705,7 +3708,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             NodeText *preview=[self readOnlyRow:i buffer:buf width:w title:key==rootKey muted:i<mutedUntil];
             if(!preview)break;
             rowText=preview;
-            h=MAX(44,ceil([preview sizeThatFits:CGSizeMake(w,CGFLOAT_MAX)].height));
+            h=MAX(RowMinimum,ceil([preview sizeThatFits:CGSizeMake(w,CGFLOAT_MAX)].height));
             UIView *label=[[UIView alloc] initWithFrame:CGRectMake(x,y,w,h)];
             label.tag=key; label.isAccessibilityElement=YES; label.accessibilityLabel=name;
             if(roles && roles[i]==1 && key!=rootKey){preview.alpha=.72;label.accessibilityHint=@"Parent of a search result";}
@@ -3745,18 +3748,18 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }else{
             BOOL paragraph=snapshotMode&&blood_ios_kind(bookHandle,key)==3;
             NSString *symbol=focused?@"timer":paragraph?@"text.alignleft":(policy&4)?@"circle":@"circle.fill";
-            UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:focused?15:paragraph?12:8 weight:UIImageSymbolWeightSemibold]];
+            UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:focused?15:paragraph?12:DotSize weight:UIImageSymbolWeightSemibold]];
             UIImageView *icon=[[UIImageView alloc] initWithImage:image];
-            icon.center=CGPointMake(22+inkOffset,22);
+            icon.center=CGPointMake(22+inkOffset,RowMinimum/2);
             [dot addSubview:icon];
         }
         if(branch && d[2]){
-            UIView *halo=[[UIView alloc] initWithFrame:CGRectMake(14+inkOffset,14,16,16)];halo.layer.cornerRadius=8;
+            UIView *halo=[[UIView alloc] initWithFrame:CGRectMake(14+inkOffset,RowMinimum/2-8,16,16)];halo.layer.cornerRadius=8;
             halo.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:.1];halo.userInteractionEnabled=NO;[dot insertSubview:halo atIndex:0];
         }
         CGFloat firstSize=rowText.pageTitle && !(day>=10000000 && day<100000000)?body*1.4:body;
-        CGFloat firstLine=y+(large?MAX(0,8+firstSize*.63-22):0);
-        dot.frame=CGRectMake(MAX(0,bulletX-dotInset-inkOffset-22),firstLine,44,44); dot.tintColor=ordinal?DetailInk():dotInk;
+        CGFloat firstLine=y+(large?MAX(0,RowPadding+firstSize*.63-RowMinimum/2):0);
+        dot.frame=CGRectMake(MAX(0,bulletX-dotInset-inkOffset-22),firstLine,44,RowMinimum); dot.tintColor=ordinal?DetailInk():dotInk;
         if(!ordinal && !(policy&4) && field.isFirstResponder && rowText!=field && !UIAccessibilityDarkerSystemColorsEnabled())dot.tintColor=[dotInk colorWithAlphaComponent:.45];
         if(!ordinal && !focused && i<mutedUntil)dot.alpha=.6;
         if(focused){
@@ -3778,12 +3781,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         [dot addAction:[UIAction actionWithHandler:^(UIAction *a){[owner openBranch:key query:nil here:NO];}] forControlEvents:UIControlEventTouchUpInside];
         [paper addSubview:dot]; [lines addObject:dot];
         if(creator){
-            creator.frame=CGRectMake(controlEnd+6,firstLine,30,44);
+            creator.frame=CGRectMake(controlEnd+6,firstLine,30,RowMinimum);
             [paper addSubview:creator];[lines addObject:creator];
         }
         if(policy&2){
             UIButton *lock=[UIButton buttonWithType:UIButtonTypeSystem];
-            lock.frame=CGRectMake(bulletX+1,firstLine,28,44);lock.tintColor=UIColor.secondaryLabelColor;
+            lock.frame=CGRectMake(bulletX+1,firstLine,28,RowMinimum);lock.tintColor=UIColor.secondaryLabelColor;
             BOOL direct=!labCopy && !local.unsaved && blood_ios_lock_action(bookHandle,key)==2;
             lock.accessibilityLabel=direct?@"Unlock this branch":@"Why is this locked?";
             lock.accessibilityHint=protection;
@@ -3795,7 +3798,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         if(task){
             UIButton *box=[UIButton buttonWithType:UIButtonTypeSystem];
-            box.frame=CGRectMake(controlEnd-31,firstLine,36,44);
+            box.frame=CGRectMake(controlEnd-31,firstLine,36,RowMinimum);
             if(i<mutedUntil)box.alpha=.65;
             box.contentHorizontalAlignment=UIControlContentHorizontalAlignmentTrailing;
             box.configuration=UIButtonConfiguration.plainButtonConfiguration;
@@ -3813,7 +3816,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         if(places>1){
             UIButton *mark=[UIButton buttonWithType:UIButtonTypeSystem];
-            mark.frame=CGRectMake(width-(reserve?100:58),firstLine,48,44);
+            mark.frame=CGRectMake(width-(reserve?100:58),firstLine,48,RowMinimum);
             mark.tintColor=(policy&4)?AccentInk():DetailInk();
             NSString *count=[NSString stringWithFormat:@"%u places",places];
             mark.accessibilityLabel=[NSString stringWithFormat:@"%@ · %@",(policy&4)?@"Mirror":@"Source",count];
@@ -3826,7 +3829,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         if(disclosure){
             UIButton *fold=[UIButton buttonWithType:UIButtonTypeSystem];fold.tintColor=UIColor.secondaryLabelColor;
-            fold.frame=CGRectMake(width-(large?44:51),firstLine,44,44);fold.accessibilityLabel=[(d[2]?@"Expand ":@"Collapse ") stringByAppendingString:[dot.accessibilityLabel substringFromIndex:5]];
+            fold.frame=CGRectMake(width-(large?44:51),firstLine,44,RowMinimum);fold.accessibilityLabel=[(d[2]?@"Expand ":@"Collapse ") stringByAppendingString:[dot.accessibilityLabel substringFromIndex:5]];
             [fold setImage:[UIImage systemImageNamed:d[2]?@"chevron.right":@"chevron.up" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
             if(projected){
                 fold.accessibilityLabel=[(expanded?@"Hide mirror contents of ":@"Show mirror contents of ") stringByAppendingString:name];
@@ -3846,7 +3849,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             [paper addSubview:fold];[lines addObject:fold];
         }else if (origin) {
             UIButton *mark=[UIButton buttonWithType:UIButtonTypeSystem];
-            mark.frame=CGRectMake(width-(large?44:52),firstLine,44,44); mark.tintColor=UIColor.secondaryLabelColor;
+            mark.frame=CGRectMake(width-(large?44:52),firstLine,44,RowMinimum); mark.tintColor=UIColor.secondaryLabelColor;
             mark.accessibilityLabel=@[@"",@"Amp origin",@"YouTube origin",@"Spotify origin"][origin];
             if (origin==1) { [mark setTitle:@"Amp" forState:UIControlStateNormal]; mark.titleLabel.font=[UIFont boldSystemFontOfSize:12]; }
             else [mark setImage:[UIImage systemImageNamed:origin==2?@"play.rectangle.fill":@"music.note"] forState:UIControlStateNormal];
@@ -3870,7 +3873,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             range.accessibilityLabel=[NSString stringWithFormat:@"%@ %@",pickedRoot?@"Deselect":covered?@"Included with parent:":@"Select",QuickAddPreview(name,72)];
             if(d[3])range.accessibilityValue=@"Completed";
             UIImageView *check=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:pickedRoot?@"checkmark.circle.fill":covered?@"circle.fill":@"circle" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:covered?12:21]]];
-            check.center=CGPointMake(CGRectGetMidX(dot.frame)-6,firstLine+22-y);
+            check.center=CGPointMake(CGRectGetMidX(dot.frame)-6,firstLine+RowMinimum/2-y);
             check.tintColor=covered?[AccentInk() colorWithAlphaComponent:.48]:pickedRoot?AccentInk():DetailInk();[range addSubview:check];
             if(i<selectedEnd){
                 range.backgroundColor=[AccentInk() colorWithAlphaComponent:pickedRoot?.14:.06];
@@ -3953,7 +3956,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         NodeText *text=[self readOnlyRow:pos buffer:buf width:available title:NO muted:(flags&8)||i<mutedUntil];
                         if(!text)continue;
                         childText=text;
-                        height=MAX(44,ceil([text sizeThatFits:CGSizeMake(available,CGFLOAT_MAX)].height));
+                        height=MAX(RowMinimum,ceil([text sizeThatFits:CGSizeMake(available,CGFLOAT_MAX)].height));
                         UIView *label=[[UIView alloc] initWithFrame:CGRectMake(left+inset,y+h,available,height)];
                         label.tag=target;label.isAccessibilityElement=YES;label.accessibilityLabel=[self titleForKey:target]?:@"Untitled";
                         label.accessibilityTraits=UIAccessibilityTraitButton;
@@ -3970,9 +3973,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                         line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
                     }
-                    CGFloat center=large?8+body*.63:22;
+                    CGFloat center=large?RowPadding+body*.63:RowMinimum/2;
                     if(childCreator){
-                        childCreator.frame=CGRectMake(inset-24,center-22,30,44);
+                        childCreator.frame=CGRectMake(inset-24,center-RowMinimum/2,30,RowMinimum);
                         [controls addObject:childCreator];
                     }
                     if(number){
@@ -3984,11 +3987,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                     for(int slot=0;slot<3;slot++){
                         if(slot==0?number:slot==1?!locked:!todo)continue;
                         NSString *symbol=slot==2?(done?@"checkmark.square.fill":@"square"):slot==1?@"lock.fill":(flags&3)==3?@"chevron.right":paragraph?@"text.alignleft":@"circle.fill";
-                        UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:slot==2?21:slot?14:paragraph?12:8]]];
+                        UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:slot==2?21:slot?14:paragraph?12:DotSize]]];
                         icon.tintColor=slot?UIColor.secondaryLabelColor:dotInk;icon.center=CGPointMake(slot?step+11+(slot==2&&locked?26:0):step-dotInset,center);[child addSubview:icon];
                         if(slot){
                             UIButton *action=[UIButton buttonWithType:UIButtonTypeCustom];
-                            action.frame=CGRectMake(icon.center.x-(locked&&todo?13:18),center-22,locked&&todo?26:36,44);
+                            action.frame=CGRectMake(icon.center.x-(locked&&todo?13:18),center-RowMinimum/2,locked&&todo?26:36,RowMinimum);
                             action.enabled=locked || [self canComplete:target] || [self pendingMove];
                             if(!locked && [self pendingMove])action.accessibilityHint=@"Sync the move first";
                             action.accessibilityLabel=locked?@"Why is this locked?":[(done?@"Reopen in mirror: ":@"Complete in mirror: ") stringByAppendingString:[self titleForKey:target]?:@"Untitled"];
@@ -4088,12 +4091,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             [paper addSubview:hint];[lines addObject:hint];
         }
     }else if(!outlineQuery && !anchorKey && !local.locked && (!snapshotMode || anchor)){
-        UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,44);
+        UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,RowMinimum);
         [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12]] forState:UIControlStateNormal];
-        add.tintColor=Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
+        add.tintColor=TARGET_OS_MACCATALYST?dotInk:Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
         add.accessibilityIdentifier=@"outline-add";
         [add addAction:[UIAction actionWithHandler:^(UIAction *a){if(anchor)[owner insertAt:anchor place:place];else [owner addHere];}] forControlEvents:UIControlEventTouchUpInside];
-        [paper addSubview:add];[lines addObject:add];y+=44;
+        [paper addSubview:add];[lines addObject:add];y+=RowMinimum;
     }
     if(selectedBranches){
         weekStrip.userInteractionEnabled=NO;weekStrip.accessibilityElementsHidden=YES;
@@ -4973,7 +4976,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // Rebuilding every visible mirror on each key can leave UIKit applying
     // the first word's correction to the whole phrase at Return. Save and
     // restyle immediately; only other occurrences can wait for a typing gap.
-    if (paper && MAX(44,ceil([field sizeThatFits:CGSizeMake(field.bounds.size.width,CGFLOAT_MAX)].height))!=editorHeight) [self rebuildRows];
+    if (paper && MAX(RowMinimum,ceil([field sizeThatFits:CGSizeMake(field.bounds.size.width,CGFLOAT_MAX)].height))!=editorHeight) [self rebuildRows];
     if(paper && snapshotMode && !v.markedTextRange){
         [previewTimer invalidate];
         __weak Editor *owner=self;
@@ -5381,7 +5384,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // without a textViewDidChange. Move following rows out of its way.
     if(paper && !layingOut && editorHeight && field.bounds.size.width &&
        (changes.count || field.bounds.size.height!=editorHeight || selection) &&
-       MAX(44,ceil([field sizeThatFits:CGSizeMake(field.bounds.size.width,CGFLOAT_MAX)].height))!=editorHeight)
+       MAX(RowMinimum,ceil([field sizeThatFits:CGSizeMake(field.bounds.size.width,CGFLOAT_MAX)].height))!=editorHeight)
         [self rebuildRows];
     if (motion) [self advanceMarkers];
 }
