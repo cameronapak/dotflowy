@@ -75,6 +75,47 @@ async function run(engine) {
             el.querySelector(".rowText").dataset.value,
           ]),
         );
+    const allRows = () =>
+      tree.locator(".line").evaluateAll((lines) =>
+        lines.map((el) => {
+          const body = el.querySelector(".rowText");
+          return [+el.dataset.depth, body.dataset.value ?? body.textContent];
+        }),
+      );
+    const previews = () =>
+      tree.locator(".mirrorPreview [data-preview-slot]").evaluateAll((els) =>
+        els.map((el) => ({
+          slot: +el.dataset.previewSlot,
+          text:
+            el.querySelector("[role=textbox]")?.textContent ??
+            el.querySelector(".previewSource")?.textContent ??
+            "",
+          label:
+            el.querySelector("[role=textbox]")?.getAttribute("aria-label") ??
+            null,
+          editable: !!el.querySelector(
+            '[role=textbox][contenteditable="plaintext-only"]',
+          ),
+        })),
+      );
+    const activePlace = () =>
+      p.evaluate(() => {
+        const a = document.activeElement,
+          line = a?.closest?.(".line");
+        return {
+          label: a?.getAttribute?.("aria-label") ?? null,
+          preview: !!a?.closest?.(".mirrorPreview"),
+          slot:
+            a?.closest?.("[data-preview-slot]")?.dataset.previewSlot ?? null,
+          mirrorRow: line?.hasAttribute("data-mirror") ?? false,
+          rowId: line?.dataset.id ?? null,
+          readonly: a?.getAttribute?.("aria-readonly") ?? null,
+        };
+      });
+    const mirrorLine = (name) =>
+      tree
+        .locator(".line[data-mirror]")
+        .filter({ has: p.getByRole("textbox", { name }) });
     const json = async () => {
       await ready();
       await more("Export JSON…");
@@ -108,7 +149,8 @@ async function run(engine) {
           return r.toString().length;
         }
         return [
-          field.closest(".rowText")?.dataset.value,
+          field.parentNode?.dataset?.value ??
+            field.closest(".rowText")?.dataset.value,
           offset(s.anchorNode, s.anchorOffset),
           offset(s.focusNode, s.focusOffset),
         ];
@@ -173,22 +215,253 @@ async function run(engine) {
       await p.evaluate(() => matchMedia("(pointer: coarse)").matches),
       touch,
     );
+    const initialExpedition = await allRows();
+    assert.deepEqual(initialExpedition.slice(0, 4), [
+      [0, "Field notes 🌙"],
+      [1, "Check the weather on [[2026-01-15]]"],
+      [1, "Dust cover"],
+      [0, "Field notes 🌙"],
+    ]);
+    // Locked mirrors stay read-only: multiline paste must not change them.
+    const lockedMirror = tree.getByRole("textbox", {
+      name: /^Locked mirror 6,/,
+    });
+    await expect(lockedMirror).toHaveAttribute("aria-readonly", "true");
+    assert.equal(await lockedMirror.getAttribute("contenteditable"), null);
+    await press(lockedMirror);
+    await paste("Alpha\n  Beta");
+    assert.deepEqual(await allRows(), initialExpedition);
+    await expect(button("Undo")).toBeDisabled();
+
+    // Mirror root: descendants focus inside the preview; source siblings stay
+    // beside the source. Undo returns to the mirror row, Redo to the new sibling.
+    const mirror4Line = mirrorLine(/^Edit mirror 4,/);
     const mirror = tree.getByRole("textbox", { name: /^Edit mirror 4,/ });
     await select(mirror, 2);
-    await paste("- wrong\n- place");
-    await expect(p.locator("#status")).toContainText(/open the source/i);
-    await press(
-      button("Show mirror children", tree.locator(".line[aria-current=true]")),
+    await caret("Field notes 🌙", 2);
+    await paste("Alpha\n  Beta\nGamma");
+    const rootPasted = [
+      [0, "FiAlpha"],
+      [1, "Beta"],
+      [1, "Check the weather on [[2026-01-15]]"],
+      [1, "Dust cover"],
+      [0, "Gammaeld notes 🌙"],
+      [0, "FiAlpha"],
+    ];
+    assert.deepEqual((await allRows()).slice(0, 6), rootPasted);
+    await caret("Gammaeld notes 🌙", 5);
+    let place = await activePlace();
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, false, null],
     );
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 4,/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, true, null],
+    );
+    assert.deepEqual(await allRows(), initialExpedition);
+    await go("Redo");
+    await caret("Gammaeld notes 🌙", 5);
+    place = await activePlace();
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, false, null],
+    );
+    assert.deepEqual((await allRows()).slice(0, 6), rootPasted);
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+
+    // A single-bullet multiline paste changes only the shared text and keeps
+    // the mirror row's caret through Undo and Redo.
+    await select(mirror, 2);
+    await paste("- One\n\n");
+    await caret("FiOneeld notes 🌙", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 4,/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, true, null],
+    );
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 4,/);
+    assert.deepEqual(await allRows(), initialExpedition);
+    await go("Redo");
+    await caret("FiOneeld notes 🌙", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 4,/);
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+
+    // A nested-only paste at the mirror root opens and focuses the projected
+    // child, keeping that occurrence through Undo and Redo.
+    await select(mirror, 2);
+    await paste("Alpha\n  Beta");
+    const rootNested = [
+      [0, "FiAlpha"],
+      [1, "Betaeld notes 🌙"],
+      [1, "Check the weather on [[2026-01-15]]"],
+      [1, "Dust cover"],
+      [0, "FiAlpha"],
+    ];
+    assert.deepEqual((await allRows()).slice(0, 5), rootNested);
+    await caret("Betaeld notes 🌙", 4);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 1 of mirror 5$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "1"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Betaeld notes 🌙", "Check the weather on [[2026-01-15]]", "Dust cover"],
+    );
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit mirror 4,/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [false, true, null],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Check the weather on [[2026-01-15]]", "Dust cover"],
+    );
+    assert.deepEqual(await allRows(), initialExpedition);
+    await go("Redo");
+    await caret("Betaeld notes 🌙", 4);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 1 of mirror 5$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "1"],
+    );
+    assert.deepEqual((await allRows()).slice(0, 5), rootNested);
+    await go("Undo");
+    await caret("Field notes 🌙", 2);
+    await press(button("Hide mirror children", mirror4Line));
+    await expect(tree.locator(".mirrorPreview")).toHaveCount(0);
+
+    // Projected child: nested children and siblings land under its source
+    // parents; focus and selection stay on the preview occurrence.
+    await press(button("Show mirror children", mirror4Line));
     const child = tree.getByRole("textbox", {
       name: "Edit child 2 of mirror 4",
     });
     await select(child, 2);
-    await paste("one\ntwo");
-    await expect(button("Open this bullet in source")).toBeVisible();
-    await expect(child).toHaveText("Dust cover");
-    await expect(button("Undo")).toBeDisabled();
-    await go("Hide mirror children");
+    await caret("Dust cover", 2);
+    await paste("Alpha\n  Beta\nGamma");
+    const childPasted = [
+      [0, "Field notes 🌙"],
+      [1, "Check the weather on [[2026-01-15]]"],
+      [1, "DuAlpha"],
+      [2, "Beta"],
+      [1, "Gammast cover"],
+      [0, "Field notes 🌙"],
+    ];
+    assert.deepEqual((await allRows()).slice(0, 6), childPasted);
+    await caret("Gammast cover", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 4 of mirror 6$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "4"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      [
+        "Check the weather on [[2026-01-15]]",
+        "DuAlpha",
+        "Beta",
+        "Gammast cover",
+      ],
+    );
+    await go("Undo");
+    await caret("Dust cover", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 2 of mirror 4$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "2"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Check the weather on [[2026-01-15]]", "Dust cover"],
+    );
+    assert.deepEqual(await allRows(), initialExpedition);
+    await go("Redo");
+    await caret("Gammast cover", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 4 of mirror 6$/);
+    assert.deepEqual((await allRows()).slice(0, 6), childPasted);
+    await go("Undo");
+    await caret("Dust cover", 2);
+    await select(child, 2);
+    await paste("- One\n\n");
+    await caret("DuOnest cover", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 2 of mirror 4$/);
+    assert.deepEqual([place.preview, place.slot], [true, "2"]);
+    assert.deepEqual(await previews(), [
+      {
+        slot: 1,
+        text: "Check the weather on [[2026-01-15]]",
+        label: "Edit child 1 of mirror 4",
+        editable: true,
+      },
+      {
+        slot: 2,
+        text: "DuOnest cover",
+        label: "Edit child 2 of mirror 4",
+        editable: true,
+      },
+    ]);
+    await go("Undo");
+    await caret("Dust cover", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 2 of mirror 4$/);
+    assert.deepEqual([place.preview, place.slot], [true, "2"]);
+    assert.deepEqual(await allRows(), initialExpedition);
+    await go("Redo");
+    await caret("DuOnest cover", 5);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 2 of mirror 4$/);
+    assert.deepEqual([place.preview, place.slot], [true, "2"]);
+    await go("Undo");
+    await caret("Dust cover", 2);
+    await select(child, 2);
+    await paste("Alpha\n  Beta");
+    await caret("Betast cover", 4);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 3 of mirror 5$/);
+    assert.deepEqual(
+      [place.preview, place.mirrorRow, place.slot],
+      [true, true, "3"],
+    );
+    assert.deepEqual(
+      (await previews()).map((entry) => entry.text),
+      ["Check the weather on [[2026-01-15]]", "DuAlpha", "Betast cover"],
+    );
+    await go("Undo");
+    await caret("Dust cover", 2);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 2 of mirror 4$/);
+    assert.deepEqual([place.preview, place.slot], [true, "2"]);
+    await go("Redo");
+    await caret("Betast cover", 4);
+    place = await activePlace();
+    assert.match(place.label, /^Edit child 3 of mirror 5$/);
+    assert.deepEqual([place.preview, place.slot], [true, "3"]);
+    await go("Undo");
+    await caret("Dust cover", 2);
+    await press(button("Hide mirror children", mirror4Line));
+    await expect(tree.locator(".mirrorPreview")).toHaveCount(0);
 
     const original = "🌙 keep OLD tail";
     const base = {
@@ -441,6 +714,156 @@ async function run(engine) {
     await go("Redo");
     await caret("Visible", 7);
     await ready();
+
+    // Synthetic mirrors: unsafe nested projections and stale editors refuse
+    // without mutating; locked source, mirror and preview child stay read-only.
+    const mirrorFixture = [
+      {
+        ...base,
+        id: "src",
+        parentId: null,
+        prevSiblingId: null,
+        text: "Source",
+      },
+      {
+        ...base,
+        id: "nested",
+        parentId: "src",
+        prevSiblingId: null,
+        text: "Fallback nested",
+        mirrorOf: "target",
+      },
+      {
+        ...base,
+        id: "kid",
+        parentId: "src",
+        prevSiblingId: "nested",
+        text: "Kid",
+      },
+      {
+        ...base,
+        id: "outer",
+        parentId: null,
+        prevSiblingId: "src",
+        text: "Fallback outer",
+        mirrorOf: "src",
+      },
+      {
+        ...base,
+        id: "target",
+        parentId: null,
+        prevSiblingId: "outer",
+        text: "Target",
+      },
+      {
+        ...base,
+        id: "guard",
+        parentId: null,
+        prevSiblingId: "target",
+        text: "Guard",
+        locked: true,
+      },
+      {
+        ...base,
+        id: "guardKid",
+        parentId: "guard",
+        prevSiblingId: null,
+        text: "Guarded",
+      },
+      {
+        ...base,
+        id: "guardMirror",
+        parentId: null,
+        prevSiblingId: "guard",
+        text: "Fallback guard",
+        mirrorOf: "guard",
+      },
+    ];
+    const [mirrorChooser] = await Promise.all([
+      p.waitForEvent("filechooser"),
+      more("Open synthetic JSON…"),
+    ]);
+    await mirrorChooser.setFiles({
+      name: "Mirror.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(mirrorFixture)),
+    });
+    const previousUrl = p.url();
+    await go("Open as copy");
+    await p.waitForURL((url) => url.href !== previousUrl);
+    await ready();
+    await expect(tree.locator(".line")).toHaveCount(8);
+    const beforeMirror = await allRows();
+    const outerLine = mirrorLine(/^Edit mirror 4,/);
+    await press(button("Show mirror children", outerLine));
+    await expect(tree.locator(".mirrorPreview")).toHaveCount(1);
+    assert.deepEqual(
+      (await previews()).map((entry) => [
+        entry.slot,
+        entry.text,
+        entry.editable,
+      ]),
+      [
+        [1, "Target", true],
+        [2, "Kid", true],
+      ],
+    );
+    const nestedChild = tree.getByRole("textbox", {
+      name: "Edit child 1 of mirror 4",
+    });
+    await select(nestedChild, 2);
+    await paste("Alpha\n  Beta");
+    await expect(tree.locator(".mirrorGuard")).toContainText(
+      /Open the source to paste multiple lines/,
+    );
+    await expect(button("Open this bullet in source")).toBeVisible();
+    await expect(nestedChild).toHaveText("Target");
+    assert.deepEqual(await allRows(), beforeMirror);
+    await expect(button("Undo")).toBeDisabled();
+    const editableChild = tree.getByRole("textbox", {
+      name: "Edit child 2 of mirror 4",
+    });
+    await press(editableChild);
+    const staleHandle = await editableChild.elementHandle();
+    await press(button("Hide mirror children", outerLine));
+    await expect(tree.locator(".mirrorPreview")).toHaveCount(0);
+    await staleHandle.evaluate((el) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      const data = new DataTransfer();
+      data.setData("text/plain", "Alpha\n  Beta");
+      Object.defineProperty(event, "clipboardData", { value: data });
+      el.dispatchEvent(event);
+    });
+    assert.deepEqual(await allRows(), beforeMirror);
+    await expect(button("Undo")).toBeDisabled();
+    const lockedRow = tree.getByRole("textbox", {
+      name: /^Locked mirror 8,/,
+    });
+    await expect(lockedRow).toHaveAttribute("aria-readonly", "true");
+    assert.equal(await lockedRow.getAttribute("contenteditable"), null);
+    const lockedLine = mirrorLine(/^Locked mirror 8,/);
+    await press(lockedRow);
+    await paste("Alpha\n  Beta");
+    assert.deepEqual(await allRows(), beforeMirror);
+    await expect(button("Undo")).toBeDisabled();
+    await press(button("Show mirror children", lockedLine));
+    assert.deepEqual(
+      (await previews()).map((entry) => [entry.text, entry.editable]),
+      [["Guarded", false]],
+    );
+    const lockedChild = tree.getByRole("textbox", {
+      name: "Locked child 1 of mirror 8",
+    });
+    await expect(lockedChild).toHaveAttribute("aria-readonly", "true");
+    assert.equal(await lockedChild.getAttribute("contenteditable"), null);
+    await press(lockedChild);
+    await paste("Alpha\n  Beta");
+    assert.deepEqual(await allRows(), beforeMirror);
+    await expect(button("Undo")).toBeDisabled();
+    console.log(
+      name,
+      "mirror paste nesting, occurrences, Undo/Redo, unsafe/stale projection refusal and locks passed",
+    );
     assert.deepEqual(errors, []);
     console.log(
       name,

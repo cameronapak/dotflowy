@@ -5907,9 +5907,13 @@ export function snapshotEditor(w, book, host) {
       for (const key of paste.uuid.keys())
         if (byId.get(key)?.slot !== undefined) last = key;
       if (!last) notify("Pasted bullets are hidden in this view.", true);
-      const target = last ?? paste.pasteAnchor;
+      const target = last ?? paste.occurrence ?? paste.pasteAnchor;
       const end = read(byId.get(target)).text.length;
-      return show(target, { a: end, b: end });
+      return show(
+        target,
+        { a: end, b: end },
+        target === paste.occurrence ? paste.projected?.from : undefined,
+      );
     }
     if (outlineSearch && row.slot === undefined) {
       // Split and history can put the caret in a new nonmatching row. A
@@ -6306,28 +6310,52 @@ export function snapshotEditor(w, book, host) {
     );
     finishStructure(id, { a, b, direction }, removed, projected?.to);
   }
-  function pasteMarkdown(row, field, text, literal) {
+  function pasteMarkdown(row, field, text, literal, projection = null) {
     if (!localOutline() || storage.stale || !w.blood_ios_paste_markdown) {
       status.textContent =
         "Open an editable local copy to paste multiple lines. Nothing changed.";
       return;
     }
     const sel = getSelection(),
-      original = field.parentNode.dataset.value;
+      original = field.parentNode.dataset.value,
+      // Writes target shared content through its true source row, never the
+      // mirror occurrence or a projected preview path.
+      source =
+        w.blood_ios_mirror_source(
+          book,
+          projection ? projection.target.id : row.id,
+        ) || (projection ? projection.target.id : row.id),
+      content = projection ? projection.target : row,
+      policy = w.blood_ios_row_policy(book, row.id),
+      allowed = projection
+        ? projection.editable() &&
+          projection.instance === projection.target &&
+          mirrorSlot(row.id, projection.preview) === projection.slot &&
+          activeRow() === row
+        : byId.get(row.id) === row &&
+          (policy & 3) === 1 &&
+          ((policy & 4) !== 0) === (source !== row.id);
     if (
-      !movable(row) ||
+      !allowed ||
       activeRow() !== row ||
       !field.contains(sel.anchorNode) ||
       !field.contains(sel.focusNode) ||
       valueOf(field) !== original ||
-      read(row).text !== original
+      read(content).text !== original
     ) {
-      status.textContent =
-        "Select text in one editable bullet and try again. Nothing changed.";
+      if (projection)
+        projection.refuse(
+          projection.instance !== projection.target
+            ? "Open the source to paste multiple lines."
+            : "The preview changed. Select the bullet and try again.",
+        );
+      else
+        status.textContent =
+          "Select text in one editable bullet and try again. Nothing changed.";
       return;
     }
     const prior = rangeOf(field),
-      flags = (row === root ? 1 : 0) | (literal ? 2 : 0);
+      flags = (!projection && row === root ? 1 : 0) | (literal ? 2 : 0);
     // Blank separators need no IDs. Let Blood count the actual nodes, not
     // raw lines, but never allocate millions of UUIDs for blank separators.
     let candidates = 0;
@@ -6362,7 +6390,7 @@ export function snapshotEditor(w, book, host) {
       // One commit, never a sequence of Returns that could fail partway.
       key = w.blood_ios_paste_markdown(
         book,
-        row.id,
+        source,
         flags,
         buffer,
         text.length,
@@ -6401,13 +6429,59 @@ export function snapshotEditor(w, book, host) {
     if (toast.querySelector(".markdownNotice"))
       toastTimer = markdownNotice(toast, toastTimer, "");
     storage.save();
-    const uuid = indexInserted();
-    const paste = uuid.size
-      ? { pasteAnchor: row.id, tail: key, size: uuid.size, uuid, prior }
-      : null;
-    remember(paste ?? { id: key, source: key, direction: prior.direction });
-    calendarView?.edited(row.uuid, read(byId.get(row.id)).text);
-    finishStructure(key, { a, b, paste });
+    const uuid = indexInserted(),
+      mirror = !!projection || source !== row.id;
+    let from, to;
+    if (mirror) {
+      from = projection
+        ? { id: row.id, source, preview: Array.from(projection.preview) }
+        : { id: row.id, source };
+      if (uuid.size && key !== source) {
+        const path = pastedPreviewPath(
+          row.id,
+          projection ? projection.preview : [],
+          source,
+          key,
+        );
+        if (path.length) to = { id: row.id, source: key, preview: path };
+      }
+    }
+    const edited = byId.get(source) ?? row;
+    calendarView?.edited(edited.uuid, read(edited).text);
+    if (uuid.size) {
+      const paste = {
+        pasteAnchor: source,
+        tail: key,
+        size: uuid.size,
+        uuid,
+        prior,
+        occurrence: mirror ? from.id : row.id,
+      };
+      if (mirror) {
+        paste.projected = { from };
+        if (to) paste.projected.to = to;
+      }
+      remember(paste);
+      finishStructure(key, { a, b, paste }, undefined, to ?? null);
+    } else {
+      let hint;
+      if (mirror) {
+        hint = {
+          id: from.id,
+          source,
+          uuid: byId.get(from.id)?.uuid,
+          direction: prior.direction,
+        };
+        if (projection) hint.preview = projection.preview;
+      } else hint = { id: key, source: key, direction: prior.direction };
+      remember(hint);
+      finishStructure(
+        mirror ? from.id : key,
+        { a, b },
+        undefined,
+        mirror ? from : null,
+      );
+    }
   }
   function indexInserted() {
     // Existing children can separate new rows. Record only the physical IDs
@@ -6719,7 +6793,8 @@ export function snapshotEditor(w, book, host) {
       const location =
         match && (action === 9 ? next.projected?.from : next.projected?.to);
       const exact =
-        location?.source === source && location.preview.at(-1) === key;
+        location?.source === source &&
+        (!location.preview || location.preview.at(-1) === key);
       const paste = action === 10 && match && next.pasteAnchor ? next : null;
       finishStructure(
         key,
@@ -12001,6 +12076,42 @@ export function snapshotEditor(w, book, host) {
       256,
     );
   }
+  // Resolve a multiline paste's focus row through the preview it was edited
+  // from. `anchorPath` is the projected child's path (empty for a mirror's own
+  // row), `source` is its resolved content key and `focus` is Blood's returned
+  // key. Keep the active occurrence: new descendants focus their preview path;
+  // a source sibling outside the mirror has none.
+  function pastedPreviewPath(owner, anchorPath, source, focus) {
+    if (focus === source)
+      return anchorPath.length ? Array.from(anchorPath) : [];
+    const chainUnder = (rootId, id) => {
+      const chain = [];
+      let row = byId.get(id);
+      while (row && row.id !== rootId) {
+        chain.unshift(row.id);
+        row = row.parent;
+      }
+      return row?.id === rootId && chain.length ? chain : null;
+    };
+    const children = chainUnder(source, focus);
+    const path = children
+      ? [...(anchorPath.length ? anchorPath : []), ...children]
+      : null;
+    if (path) {
+      const slot = mirrorSlot(owner, path);
+      const resolved = slot ? mirrorPath(owner, slot, focus) : [];
+      return resolved.length ? Array.from(resolved) : [];
+    }
+    if (!anchorPath.length) return [];
+    const parentId = byId.get(source)?.parent?.id;
+    const chain = parentId && chainUnder(parentId, focus);
+    if (!chain) return [];
+    const root = chain[0],
+      slot = mirrorSlot(owner, anchorPath, root);
+    if (!slot) return [];
+    const resolved = mirrorPath(owner, slot, root);
+    return resolved.length ? [...resolved, ...chain.slice(1)] : [];
+  }
 
   // A preview belongs to its measured line, never the editable preorder.
   // Copy the five-word records before any title read can grow WASM memory.
@@ -12293,7 +12404,16 @@ export function snapshotEditor(w, book, host) {
           done,
           name,
           mirror: true,
-          projection: { preview, target, editable, complete, change, refuse },
+          projection: {
+            preview,
+            slot: index,
+            instance,
+            target,
+            editable,
+            complete,
+            change,
+            refuse,
+          },
         });
         previewText(body, target);
       } else {
@@ -13415,14 +13535,7 @@ export function snapshotEditor(w, book, host) {
           return;
         }
         if (!text.includes("\n") || !text.trim()) return replace(text);
-        if (projection)
-          return projection.refuse("Open the source to paste multiple lines.");
-        if (mirror) {
-          status.textContent =
-            "Open the source to paste multiple lines. Nothing changed.";
-          return;
-        }
-        pasteMarkdown(row, field, text, literal);
+        pasteMarkdown(row, field, text, literal, projection);
       };
     } else if (storage.ordered && !mirror) {
       field.onkeydown = (e) => {
