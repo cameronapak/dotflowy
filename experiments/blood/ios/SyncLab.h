@@ -846,7 +846,7 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
     ((UITableViewHeaderFooterView *)view).textLabel.textColor=DetailInk();
 }
 - (void)tableView:(UITableView *)t willDisplayFooterView:(UIView *)view forSection:(NSInteger)s {
-    ((UITableViewHeaderFooterView *)view).textLabel.textColor=DetailInk();
+    ((UITableViewHeaderFooterView *)view).textLabel.textColor=Palette(0x515151,0xc6c6c6);
 }
 - (void)sendSteps {if(!sending && [self orderedReview])[self sendChoice:nil];}
 - (void)viewWillAppear:(BOOL)animated {
@@ -1066,9 +1066,11 @@ static NSArray *LabDifferences(NSArray *earlier,NSArray *current,NSArray *sent,N
                 line.text=@"Remove from shared copy";
                 line.secondaryText=self.moveSummary;
             }else if(split){
-                line.text=self.steps.count==1?@"Split bullet":[NSString stringWithFormat:@"%lu. Split bullet",(unsigned long)number];
                 id parent=LabRow(self.input[@"nodes"],step[@"id"])[@"parentId"]?:NSNull.null;
-                line.secondaryText=[NSString stringWithFormat:@"“%@” and “%@” in %@",[step[@"leftText"] length]?step[@"leftText"]:@"Empty bullet",[step[@"text"] length]?step[@"text"]:@"Empty bullet",name(parent)];
+                NSString *left=[step[@"leftText"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                NSString *right=[step[@"text"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                line.text=[line.text stringByAppendingFormat:@" in %@",name(parent)];
+                line.secondaryText=[NSString stringWithFormat:@"• %@\n• %@",left.length?left:[step[@"leftText"] length]?@"Whitespace only":@"Empty bullet",right.length?right:[step[@"text"] length]?@"Whitespace only":@"Empty bullet"];
             }else if(step[@"sourceId"]){
                 line.text=self.steps.count==1?@"Create mirror":[NSString stringWithFormat:@"%lu. Create mirror",(unsigned long)number];
                 line.secondaryText=[NSString stringWithFormat:@"Mirror “%@” in %@",name(step[@"sourceId"]),name(step[@"parentId"])];

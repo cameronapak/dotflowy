@@ -6,6 +6,32 @@
   />
   <title>Friday night · Dotflowy Blood</title>
   <script>
+    // The offline install runs only on its dedicated loopback origin from the
+    // exact opt-in launch. Strip `offline` before editor modules read the URL;
+    // snapshot.js accepts only pilot, local and home for this route.
+    (() => {
+      const flags = ["offline", "pilot", "local", "home"];
+      const query = new URLSearchParams(location.search);
+      if (
+        location.origin !== "http://127.0.0.1:4768" ||
+        location.pathname !== "/" ||
+        !window.isSecureContext ||
+        window.top !== window ||
+        query.size !== flags.length ||
+        !flags.every((flag) => query.has(flag) && query.get(flag) === "")
+      )
+        return;
+      window.bloodOfflineLaunch = true;
+      const manifest = document.createElement("link");
+      manifest.rel = "manifest";
+      manifest.href = "/manifest.webmanifest";
+      document.head.append(manifest);
+      const launch = new URL(location.href);
+      launch.search = "?pilot&local&home";
+      history.replaceState(history.state, "", launch);
+    })();
+  </script>
+  <script>
     // Start watching before even the module graph or Wasm has loaded.
     const launchGuard = new AbortController();
     const cancelLaunch = () => launchGuard.abort();
@@ -826,6 +852,19 @@
       line-height: 16px;
       text-align: center;
     }
+    #offlineState {
+      flex-basis: 100%;
+      padding: 0 10px;
+      color: var(--muted-foreground);
+      font-size: 13px;
+      text-align: center;
+    }
+    #offlineState:empty {
+      display: none;
+    }
+    #offlineState[data-state="error"] {
+      color: var(--warning);
+    }
   </style>
   <link rel="stylesheet" href="modes.css" />
   <link rel="stylesheet" href="navigation.css" />
@@ -973,6 +1012,13 @@
       const messy = options.has("messy"),
         litany = options.has("litany");
       function seed() {
+        if (options.has("local") && options.has("home")) {
+          const id = new TextEncoder().encode(crypto.randomUUID());
+          new Uint8Array(w.memory.buffer, p, id.length).set(id);
+          const h = w.blood_ios_blank_outline(p, id.length, BigInt(Date.now()));
+          if (!h) throw Error("Could not create the local outline.");
+          return h;
+        }
         write(p, text);
         const h = w.blood_ios_book(p, text.length);
         if (litany) w.blood_ios_seed_litany(h);
@@ -991,6 +1037,11 @@
         const state = add(strip, "div", "Opening local outline…");
         state.id = "localState";
         state.role = "status";
+        if (window.bloodOfflineLaunch) {
+          const offlineState = add(strip, "div", "");
+          offlineState.id = "offlineState";
+          offlineState.role = "status";
+        }
         const copy = options.get("copy");
         if (copy !== null) {
           const original = new URL(location.href);
@@ -1003,12 +1054,15 @@
           const { openLocal, recoveryCenter } = await import("./local.js");
           const key = options.has("expedition")
             ? "expedition"
-            : `${litany ? "litany:" : ""}${messy ? "messy" : "plain"}:${scale}`;
+            : options.has("home")
+              ? "home"
+              : `${litany ? "litany:" : ""}${messy ? "messy" : "plain"}:${scale}`;
           storage = await openLocal(w, key, seed, state, out, write, copy);
           book = storage.book;
           button(strip, "Recovery Center", () =>
             recoveryCenter(storage, add, button),
           ).ariaHasPopup = "dialog";
+          if (window.bloodOfflineLaunch) prepareOffline();
         } catch (error) {
           state.dataset.state = "error";
           state.textContent = error.message;
@@ -4728,6 +4782,56 @@
         bar.hidden = false;
       }
       paint(true);
+    }
+    // The explicit offline launch installs the built shell in the background
+    // and reports its state. It never claims clients or reloads the page.
+    async function prepareOffline() {
+      const line = $("#offlineState");
+      if (!line) return;
+      const show = (state, text) => {
+        line.dataset.state = state;
+        line.textContent = text;
+      };
+      if (!navigator.serviceWorker) {
+        show("error", "Offline copy unavailable in this browser.");
+        return;
+      }
+      show("preparing", "Preparing offline copy…");
+      try {
+        const registration = await navigator.serviceWorker.register(
+          "/offline-worker.js",
+          {
+            scope: "/",
+            updateViaCache: "none",
+          },
+        );
+        if (!registration.active) {
+          const worker = registration.installing ?? registration.waiting;
+          if (!worker) throw new Error("Offline installation failed");
+          await new Promise((resolve, reject) => {
+            const check = () => {
+              if (worker.state === "activated") resolve();
+              else if (worker.state === "redundant")
+                reject(new Error("Offline installation failed"));
+              else return;
+              worker.removeEventListener("statechange", check);
+            };
+            worker.addEventListener("statechange", check);
+            check();
+          });
+        }
+        await navigator.serviceWorker.ready;
+        show(
+          "ready",
+          "Offline copy ready. Install from the browser menu to open it without a connection.",
+        );
+      } catch (error) {
+        const installed = await navigator.serviceWorker
+          .getRegistration("/")
+          .catch(() => null);
+        if (installed?.active) show("ready", "Offline copy ready.");
+        else show("error", "Offline copy unavailable. Reload to try again.");
+      }
     }
     if (
       location.origin === "http://127.0.0.1:4767" &&

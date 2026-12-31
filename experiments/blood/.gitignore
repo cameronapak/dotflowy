@@ -6,6 +6,11 @@
 /web/creators.js
 /web/Scribble.woff2
 /web/Redacted.woff2
+/web/offline-worker.js
+/web/icon.svg
+/web/icon-192.png
+/web/icon-512.png
+/web/icon-maskable-512.png
 # Interrupted lab runs can leave disposable sessions and SQLite files here.
 /sync/*-??????/
 /sync/run-*/

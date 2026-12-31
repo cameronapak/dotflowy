@@ -133,16 +133,13 @@ test("split: ordinary source only, lost reply replay, stale and locked conflicts
 
       const leafEnd = planSplit(
         base.nodes,
-        splitCommand({ sourceId: "child", leftText: "Alpha", text: " child" }),
+        splitCommand({ sourceId: "child", leftText: "Alpha child", text: "" }),
       );
       assert.deepEqual(
         leafEnd.ops.map((op) => op.op),
         ["insert", "update"],
       );
-      assert.equal(
-        byId(leafEnd.nodes).get(leafEnd.ops[0]!.value.id)?.text,
-        " child",
-      );
+      assert.equal(byId(leafEnd.nodes).get(leafEnd.ops[0]!.value.id)?.text, "");
 
       for (const overrides of [
         { sourceId: "task" },

@@ -68,8 +68,10 @@ const structural = (command) =>
   command.kind === "move" ||
   command.kind === "outdent" ||
   command.kind === "insert" ||
-  command.kind === "mirror";
+  command.kind === "mirror" ||
+  command.kind === "split";
 const moveCount = (count) => `${count} move${count === 1 ? "" : "s"}`;
+const splitCount = (count) => `${count} split${count === 1 ? "" : "s"}`;
 const mirrorCount = (count) => `${count} mirror${count === 1 ? "" : "s"}`;
 const textChanged = 1,
   locationChanged = 2,
@@ -332,6 +334,11 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
   }
   const canChangeStructure = () =>
     !!activeBase() && ordered.journal.steps.length < 128;
+  // Defined for every ordered lab copy so a direct call is false, not a
+  // TypeError, before a copy is linked. A sibling split is journaled only for
+  // an ordinary writable source.
+  if (ordered)
+    storage.canSplit = (id) => ordered.canSplit(id) && canChangeStructure();
   if (copy && ordered) {
     ordered.submittedMirror = (id) => {
       try {
@@ -715,6 +722,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
       (step) => step.beforeId !== undefined,
     ).length;
     const additions = steps.filter((step) => step.kind === "insert").length;
+    const splits = steps.filter((step) => step.kind === "split").length;
     const mirrors = steps.filter((step) => step.kind === "mirror").length;
     const completed = steps.some((step) => step.kind === "complete");
     const pending =
@@ -767,9 +775,10 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         ? "A bullet needs review. Newer edits won’t be sent."
         : "Sync unconfirmed. Newer edits won’t be retried.";
     else if (current?.note) message.textContent = "A bullet needs review.";
-    else if (positions || completed || additions || mirrors) {
+    else if (positions || splits || completed || additions || mirrors) {
       const edits = [
         positions && moveCount(positions),
+        splits && splitCount(splits),
         completed && "Completion",
         additions &&
           (additions === 1 ? "Quick add" : `${additions} Quick adds`),
@@ -1239,8 +1248,16 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         steps.filter((step) => step.kind === "complete").map((step) => step.id),
       );
       const changes = new Set(steps.filter(structural).map((step) => step.id));
+      // A split adds a new bullet and cuts its source's text here.
       const addedHere = new Set(
-        steps.filter((step) => step.kind === "insert").map((step) => step.id),
+        steps
+          .filter((step) => step.kind === "insert" || step.kind === "split")
+          .map((step) => step.id),
+      );
+      const splitHere = new Set(
+        steps
+          .filter((step) => step.kind === "split")
+          .map((step) => step.sourceId),
       );
       const positions = new Set(
         steps
@@ -1254,7 +1271,8 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
       function priority(id) {
         const one = a.get(id),
           two = b.get(id);
-        if (typed.has(id) && one?.text !== two?.text) return 2;
+        if ((typed.has(id) || splitHere.has(id)) && one?.text !== two?.text)
+          return 2;
         if (toggled.has(id) && one?.completed !== two?.completed) return 3;
         if (
           changes.has(id) &&
@@ -1390,10 +1408,13 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
         const pair = add(parent, "section");
         pair.className = "pair";
         const number = ++bullet;
-        const undoneAdd =
-          retry &&
-          !one &&
-          commands?.some((c) => c.kind === "insert" && c.id === id);
+        const undoneKind =
+          retry && !one
+            ? commands?.find(
+                (c) =>
+                  (c.kind === "insert" || c.kind === "split") && c.id === id,
+              )?.kind
+            : undefined;
         const badge = retry
           ? one
             ? localOnly
@@ -1419,7 +1440,9 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
                       : localEdit === 3
                         ? "Completion changed here"
                         : localEdit === 2
-                          ? "Edited here"
+                          ? splitHere.has(id) && !typed.has(id)
+                            ? "Split here"
+                            : "Edited here"
                           : localEdit && !positions.has(id)
                             ? "Moved here"
                             : "";
@@ -1477,11 +1500,13 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
           place: place(b, two, shifted && !shown, position),
           action: saved ? "Copy shared text" : null,
         });
-        if (undoneAdd)
+        if (undoneKind)
           add(
             parent,
             "p",
-            "Retry includes this Quick add even though you undid it here.",
+            undoneKind === "split"
+              ? "Retry includes this split even though you undid it here."
+              : "Retry includes this Quick add even though you undid it here.",
           ).className = "warning";
         if (draft && !two && saved)
           add(
@@ -3034,8 +3059,9 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
             (c) => c.kind === "complete",
           ).length;
           const additions = commands.filter((c) => c.kind === "insert").length;
+          const splits = commands.filter((c) => c.kind === "split").length;
           const mirrors = commands.filter((c) => c.kind === "mirror").length;
-          const orderedChanges = positions || completions || mirrors;
+          const orderedChanges = positions || completions || splits || mirrors;
           const name = (id) =>
             id === null
               ? "Home"
@@ -3054,6 +3080,7 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
               "h3",
               [
                 positions && moveCount(positions),
+                splits && splitCount(splits),
                 completions &&
                   `${completions} completion change${completions === 1 ? "" : "s"}`,
                 additions &&
@@ -3140,6 +3167,21 @@ export function installLab({ w, book, storage, add, button, more, busy }) {
                 step.append(" to the end of ");
                 add(step, "bdi", atMove(command.parentId));
                 prior.set(command.id, command);
+              } else if (command.kind === "split") {
+                step.append("Split ");
+                add(step, "bdi", atMove(command.sourceId));
+                for (const [separator, half] of [
+                  [" → ", command.leftText],
+                  [" then ", command.text],
+                ]) {
+                  step.append(separator);
+                  if (half.trim())
+                    add(step, "bdi", `“${conceal(half.trim())}”`);
+                  else
+                    add(step, "em", half ? "Whitespace only" : "Empty bullet");
+                }
+                prior.set(command.id, command);
+                prior.set(command.sourceId, { text: command.leftText });
               } else if (structural(command)) {
                 step.append(lift ? "Outdent " : "Move ");
                 add(step, "bdi", atMove(command.id));

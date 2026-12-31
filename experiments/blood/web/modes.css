@@ -1720,9 +1720,136 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   outline: 2px solid var(--link);
   outline-offset: -2px;
 }
+/* Format mode swaps the bar's edit actions for the seven format buttons
+   (ADR 0069), never both. Lit buttons invert on the pill so they read
+   without relying on a tint or shadow. */
+#editingBar .formatActions {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+#editingBar[data-mode="format"] > button {
+  display: none;
+}
+#editingBar[data-mode="format"] > .formatActions {
+  display: flex;
+}
+#editingBar .formatActions button:nth-child(2n + 3) {
+  margin-left: 0;
+}
+#editingBar .formatActions button:nth-child(2n + 3):before {
+  content: none;
+}
+#editingBar .formatDivider {
+  display: block;
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 2px;
+  background: var(--border);
+}
+#editingBar .formatActions button[aria-pressed="true"] {
+  background: var(--foreground);
+  color: var(--background);
+}
 @media (forced-colors: active) {
   #editingBar {
     outline: 1px solid CanvasText;
+  }
+  #editingBar .formatActions button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+/* Floating selection formatting, matching Dotflowy's capsule over a selection.
+   Fine pointers get compact 32px buttons; coarse pointers grow to 44px. */
+#formatBar {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin: 0;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--soft);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+#formatBar[hidden] {
+  display: none;
+}
+#formatBar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+}
+#formatBar button svg {
+  display: block;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+#formatBar button[aria-pressed="true"] {
+  background: var(--over);
+  color: var(--link);
+}
+#formatBar button:enabled:active {
+  background: var(--over);
+}
+#formatBar button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+#formatBar .formatDivider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+@media (pointer: coarse) {
+  #formatBar {
+    gap: 2px;
+    padding: 4px 5px;
+    border-radius: 16px;
+  }
+  #formatBar button {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+  #formatBar button svg {
+    width: 21px;
+    height: 21px;
+  }
+  #formatBar .formatDivider {
+    height: 24px;
+    margin: 0 2px;
+  }
+}
+@media (forced-colors: active) {
+  #formatBar {
+    outline: 1px solid CanvasText;
+  }
+  #formatBar button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 .snapshot main:has(:is(#snapshotSearch, #outlineFilter):not([hidden])) {

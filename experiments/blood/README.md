@@ -12,9 +12,13 @@ node experiments/blood/build.mjs
 python3 -m http.server 4666 --bind 127.0.0.1 --directory experiments/blood/web
 ```
 
-Open [the pilot](http://127.0.0.1:4666/?pilot) for a fresh outline or [Expedition](http://127.0.0.1:4666/?pilot&local&expedition) for a saved example. The bare root opens a single text field. In Expedition, edit Field notes through its mirror, move a child, undo the move and reload. The source and mirror should agree. Try **More → Recovery Center** to inspect older local copies.
+Open [Home](http://127.0.0.1:4666/?pilot&local&home) to start with an empty saved outline. Press Return to add a bullet, Tab to indent, or select text to format it. [The pilot](http://127.0.0.1:4666/?pilot) resets on reload. [Expedition](http://127.0.0.1:4666/?pilot&local&expedition) saves a separate example. The bare root opens a single text field. In Expedition, edit Field notes through its mirror, move a child, undo the move and reload. The source and mirror should agree. Try **More → Recovery Center** to inspect older local copies.
 
 `local` enables IndexedDB saves. Preferences can persist without it. Switching copies clears Undo. A `.dfo` backup includes Trash but omits file bytes. Use `.dfpack` to include available attachments. Keep the original files. Spoilers and Scribble change what you see, not who can read the underlying text.
+
+### Install an offline copy
+
+Serve the same directory on port **4768** instead of 4666. Open [offline setup](http://127.0.0.1:4768/?offline&pilot&local&home) in Chromium and wait for **Offline copy ready** before installing from the browser menu. The installed app opens Home. This port has its own browser storage, so edits on 4666 stay there. Close all windows on 4768 before reopening to use an updated build. Only the Home shell is available offline. External media, linked pages and the sync lab still need their servers.
 
 ## Run the native editor
 
@@ -66,21 +70,28 @@ node experiments/blood/tests/slash.cjs
 node experiments/blood/tests/daily.cjs
 node experiments/blood/tests/actions.cjs --range
 node experiments/blood/tests/actions.cjs --files
+node experiments/blood/tests/actions.cjs --home
+node experiments/blood/tests/actions.cjs --format
+node experiments/blood/tests/selection-format.cjs
+node experiments/blood/tests/offline.cjs
 ```
 
 The browser suites use local files in isolated profiles. They don't need the static server. They exercise keyboard editing, mirror protection, Daily routing, failed saves and selection across nested rows. For a different selection case, replace `--range` with `--trash`, `--groups`, `--locks` or `--steps`.
 
 ## Reproduce an interrupted sync
 
-The lab runs the repository's Worker fixture in Miniflare. It binds to loopback and rejects external Worker requests. Keep it private. The lab covers selected edits, moves, mirrors, Quick add and completion. Imported outlines never become linked accounts. A group of operations can commit a prefix before a failure.
+The lab runs the repository's Worker fixture in Miniflare. It binds to loopback and rejects external Worker requests. Keep it private. The lab covers selected edits, moves, mirrors, Quick add, sibling splits and completion. Imported outlines never become linked accounts. A group of operations can commit a prefix before a failure.
+
+To try a linked split, use Quick add to write `Bring lantern`. Put the caret after `Bring` and press Return. The new sibling keeps the leading space. Review both bullets before syncing. The lab accepts exact cuts in plain, editable bullets only. It refuses selections, cuts that rewrite Markdown, insertions above the source and insertions into an expanded list of children. Local Home keeps the full Return behavior.
 
 ```sh
 bun scripts/heavy-lane.ts sh experiments/blood/sync/run.sh
 lab="$PWD/experiments/blood/tests"
 bun scripts/heavy-lane.ts env TMPDIR="$lab" bun "$lab/check.ts" --peer-deletion chromium webkit
+bun scripts/heavy-lane.ts env TMPDIR="$lab" bun "$lab/check.ts" --split chromium webkit
 ```
 
-The test drops the first successful edit reply, keeps a newer local draft, and deletes the original through a second session. After a restart, retry sends only the earlier edit. **Keep deleted** leaves the shared copy at revision 4 and the draft in the previous local copy. Replace `--peer-deletion` with `--peer-removal` to test a removed mirror instead. Add `--capture` for screenshots under `tests/screens/`.
+`--split` checks Undo, Redo and interrupted sync after splitting a bullet with a following sibling. `--peer-deletion` drops the first successful edit reply, keeps a newer local draft, and deletes the original through a second session. After a restart, retry sends only the earlier edit. **Keep deleted** leaves the shared copy at revision 4 and the draft in the previous local copy. Replace `--peer-deletion` with `--peer-removal` to test a removed mirror instead. Add `--capture` for screenshots under `tests/screens/`.
 
 For the simulator, start `bun experiments/blood/sync/fault.mjs --peer-deletion --lose-choice` in a separate terminal. Launch the pilot with `-SyncLab YES` and open the shared test outline. Replace Check the weather with `Published wording`, sync once and dismiss the interrupted reply. Change it to `Private wording ||north gate||`, relaunch and retry. Copy the earlier edit before choosing **Keep deleted**. The lab drops that reply too. Relaunch, choose **Check again**, then compare the copies. Stop the lab with Ctrl+C. The next run creates a different account.
 

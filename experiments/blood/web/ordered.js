@@ -47,6 +47,7 @@ export function ordered(initial, read) {
         step.kind === "insert" ||
         step.kind === "mirror" ||
         step.kind === "complete" ||
+        step.kind === "split" ||
         (step.kind === "move" && isString(step.beforeId)),
     );
   const canComplete = (id) =>
@@ -58,6 +59,50 @@ export function ordered(initial, read) {
         row.mirrorOf === null &&
         !row.locked,
     );
+  // A sibling split appends one ordinary bullet after its source. Blood's wire
+  // marks lock coverage on every covered row, so check the ancestor chain as
+  // well as the row itself.
+  function splitSource(nodes, sourceId) {
+    const rows = preorder(nodes),
+      byId = new Map(rows.map((row) => [row.id, row]));
+    const covered = (row) => {
+      const seen = new Set();
+      for (let at = row; at;) {
+        if (seen.has(at.id)) return true;
+        seen.add(at.id);
+        if (at.locked) return true;
+        at = at.parentId === null ? undefined : byId.get(at.parentId);
+      }
+      return false;
+    };
+    const source = rows.find((row) => row.id === sourceId);
+    if (
+      !source ||
+      source.mirrorOf !== null ||
+      source.isTask ||
+      source.completed ||
+      source.kind !== null ||
+      covered(source)
+    )
+      return null;
+    const parent = source.parentId === null ? null : byId.get(source.parentId);
+    if (
+      source.parentId !== null &&
+      (!parent || parent.mirrorOf !== null || covered(parent))
+    )
+      return null;
+    const followers = rows.filter(
+      (row) =>
+        row.parentId === source.parentId && row.prevSiblingId === sourceId,
+    );
+    if (followers.length > 1) return null;
+    const follower = followers[0] ?? null;
+    if (follower && (follower.mirrorOf !== null || covered(follower)))
+      return null;
+    return { source, follower };
+  }
+  const canSplit = (id) =>
+    isString(id) && canExtend() && splitSource(previous, id) !== null;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // An outdent's destination is local history, never a picker argument.
   // `before` is private text history. Only beforeId designates a wire follower.
@@ -127,6 +172,58 @@ export function ordered(initial, read) {
     )
       throw Error("Unexpected insertion");
   }
+  // Blood appends the new row after the source's branch, relinks the old
+  // follower to it and cuts the source's text. The source and follower keep
+  // their timestamps; only the new row carries createdAt. A start split that
+  // inserts above the source, a first-child split, a task or a marked row do
+  // not match and must not become a sibling split step.
+  function verifySplit(nodes, step) {
+    const { id, sourceId, leftText, text, createdAt } = step;
+    const current = new Map(nodes.map((row) => [row.id, row]));
+    const found = splitSource(previous, sourceId),
+      child = current.get(id);
+    if (
+      step.kind !== "split" ||
+      !found ||
+      !isString(id) ||
+      !isString(leftText) ||
+      !isString(text) ||
+      leftText.length > 16384 ||
+      text.length > 16384 ||
+      /[\ud800-\udfff]/u.test(leftText) ||
+      /[\ud800-\udfff]/u.test(text) ||
+      found.source.text !== leftText + text ||
+      !Number.isSafeInteger(createdAt) ||
+      createdAt <= 0 ||
+      previous.some((row) => row.id === id) ||
+      nodes.length !== previous.length + 1 ||
+      !child ||
+      previous.some((row) => {
+        const expected =
+          row.id === sourceId
+            ? { ...row, text: leftText }
+            : row.id === found.follower?.id
+              ? { ...row, prevSiblingId: id }
+              : row;
+        return !same(expected, current.get(row.id));
+      }) ||
+      child.id !== id ||
+      child.parentId !== found.source.parentId ||
+      child.prevSiblingId !== sourceId ||
+      child.text !== text ||
+      child.createdAt !== createdAt ||
+      child.updatedAt !== createdAt ||
+      child.mirrorOf !== null ||
+      child.bookmarkedAt !== null ||
+      child.origin !== null ||
+      child.kind !== null ||
+      [child.isTask, child.completed, child.collapsed, child.locked].some(
+        (flag) => flag !== false,
+      )
+    )
+      throw Error("Unexpected split");
+    return child;
+  }
   function verifyCompletion(nodes, step) {
     const current = new Map(nodes.map((row) => [row.id, row]));
     if (
@@ -195,6 +292,7 @@ export function ordered(initial, read) {
         verifyCompletion(nodes, capture.step);
       else if (capture.step.kind === "move")
         verifyPosition(nodes, capture.step);
+      else if (capture.step.kind === "split") verifySplit(nodes, capture.step);
       else verifyInsert(nodes, capture.step);
       captures.push(capture);
       journal = { ...journal, steps: [...capture.prefix.steps, capture.step] };
@@ -287,6 +385,7 @@ export function ordered(initial, read) {
       return future.at(-1)?.step ?? null;
     },
     canComplete,
+    canSplit,
     complete(id, apply) {
       if (!canComplete(id)) return false;
       completing = {
@@ -307,6 +406,19 @@ export function ordered(initial, read) {
           throw Error("Unexpected insertion");
         const nodes = read();
         verifyInsert(nodes, step);
+        checkpoint(nodes, step);
+      } catch {
+        journal = { ...journal, invalid: true };
+      }
+    },
+    // Call after Blood's Return/Split and before the save that records it.
+    // `step` is the wire command; `physicalId` is the new row's wire ID.
+    split(step, physicalId) {
+      try {
+        if (!canExtend() || step?.kind !== "split" || physicalId !== step.id)
+          throw Error("Unexpected split");
+        const nodes = read();
+        verifySplit(nodes, step);
         checkpoint(nodes, step);
       } catch {
         journal = { ...journal, invalid: true };

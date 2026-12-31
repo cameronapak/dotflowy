@@ -25,6 +25,7 @@ const deltas = {
   textShared: 2,
   peerDeletion: 2,
   mixed: 7,
+  split: 5,
   position: 1,
   rival: 2,
   swaps: 5,
@@ -53,23 +54,25 @@ const journeys = process.argv.includes("--peer-deletion")
           ? ["bounded", "idle", "watch"]
           : process.argv.includes("--mixed")
             ? ["mixed"]
-            : process.argv.includes("--text-conflict")
-              ? ["textEarlier", "textShared"]
-              : process.argv.includes("--position")
-                ? ["gap", "position", "rival", "swaps"]
-                : process.argv.includes("--locate")
-                  ? ["locate"]
-                  : process.argv.includes("--completion")
-                    ? ["completion", "conflict"]
-                    : process.argv.includes("--multi")
-                      ? ["consecutive"]
-                      : process.argv.includes("--salvage")
-                        ? ["salvage"]
-                        : process.argv.includes("--recovery")
-                          ? ["insert", "salvage", "locate", "frozen"]
-                          : process.argv.includes("--regression")
-                            ? ["ordered", "displaced", "picker"]
-                            : Object.keys(deltas);
+            : process.argv.includes("--split")
+              ? ["split"]
+              : process.argv.includes("--text-conflict")
+                ? ["textEarlier", "textShared"]
+                : process.argv.includes("--position")
+                  ? ["gap", "position", "rival", "swaps"]
+                  : process.argv.includes("--locate")
+                    ? ["locate"]
+                    : process.argv.includes("--completion")
+                      ? ["completion", "conflict"]
+                      : process.argv.includes("--multi")
+                        ? ["consecutive"]
+                        : process.argv.includes("--salvage")
+                          ? ["salvage"]
+                          : process.argv.includes("--recovery")
+                            ? ["insert", "salvage", "locate", "frozen"]
+                            : process.argv.includes("--regression")
+                              ? ["ordered", "displaced", "picker"]
+                              : Object.keys(deltas);
 for (const engine of engines.length ? engines : ["chromium", "webkit"])
   for (const journey of journeys) {
     const dir = await mkdtemp(join(import.meta.dir, "fixture-"));
@@ -97,7 +100,9 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
                   ? 1
                   : journey === "completion" || journey === "mixed"
                     ? 4
-                    : 0;
+                    : journey === "split"
+                      ? 3
+                      : 0;
         const observe =
           (send: Transport): Transport =>
           async (path, init) => {
@@ -165,6 +170,7 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
           "mirror",
           "watch",
           "mixed",
+          "split",
           "completion",
           "position",
           "peerRemoval",
@@ -337,6 +343,7 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
             assert.equal(successful.length, after.seq - before.seq);
             const rows = new Map(before.nodes.map((row) => [row.id, row]));
             const batches = new Set();
+            let addedId: string | undefined;
             for (const [index, body] of successful.entries()) {
               const { ops, storedText, baseSeq, batchId, clientId } =
                 JSON.parse(body);
@@ -377,6 +384,81 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
                   });
                   rows.delete(id);
                   if (next) rows.set(next.id, next);
+                  continue;
+                }
+                if (journey === "split" && (index === 1 || index === 2)) {
+                  assert.equal(clientId, undefined);
+                  assert.equal(baseSeq, before.seq + index);
+                  assert(batchId && !batches.has(batchId));
+                  batches.add(batchId);
+                  const source = rows.get(addedId!);
+                  const follower = rows.get("01");
+                  assert(source && follower);
+                  if (index === 1) {
+                    // The Quick add moves before 01, which becomes its follower.
+                    assert.equal(ops[0].op, "update");
+                    assert.equal(addedId, [...rows.keys()].at(-1));
+                    assert.equal(source.text, "Trail map north");
+                    assert.equal(source.prevSiblingId, "01");
+                    assert(
+                      ![...rows.values()].some(
+                        (row) => row.prevSiblingId === addedId,
+                      ),
+                    );
+                    assert.deepEqual(ops, [
+                      {
+                        op: "update",
+                        value: {
+                          ...source,
+                          prevSiblingId: follower.prevSiblingId,
+                        },
+                      },
+                      {
+                        op: "update",
+                        value: { ...follower, prevSiblingId: addedId },
+                      },
+                    ]);
+                  } else {
+                    // The split inserts the right half, relinks 01 and cuts the source.
+                    assert.equal(ops.length, 3);
+                    assert.equal(ops[0].op, "insert");
+                    const half = ops[0].value;
+                    assert.equal(source.prevSiblingId, "10");
+                    assert.equal(follower.prevSiblingId, addedId);
+                    assert.equal(source.text, "Trail map north");
+                    assert(!rows.has(half.id));
+                    assert.equal(half.updatedAt, half.createdAt);
+                    assert(Number.isSafeInteger(half.createdAt));
+                    assert(half.createdAt > 0);
+                    assert.equal(half.text, "p north");
+                    assert.equal(half.parentId, source.parentId);
+                    assert.equal(half.prevSiblingId, source.id);
+                    assert.deepEqual(
+                      {
+                        ...half,
+                        id: addedId,
+                        prevSiblingId: addedId,
+                        createdAt: 0,
+                        updatedAt: 0,
+                      },
+                      {
+                        ...source,
+                        id: addedId,
+                        prevSiblingId: addedId,
+                        text: half.text,
+                        createdAt: 0,
+                        updatedAt: 0,
+                      },
+                    );
+                    assert.deepEqual(ops.slice(1), [
+                      {
+                        op: "update",
+                        value: { ...follower, prevSiblingId: half.id },
+                      },
+                      { op: "update", value: { ...source, text: "Trail ma" } },
+                    ]);
+                  }
+                  for (const op of ops) rows.set(op.value.id, op.value);
                   continue;
                 }
                 const mixedSwap: boolean =
@@ -457,8 +539,18 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
                     batches.add(batchId);
                     assert.equal(row.text, rows.get(row.mirrorOf)?.text);
                   }
+                  if (journey === "split" && index === 0) {
+                    assert.equal(clientId, undefined);
+                    assert.equal(baseSeq, before.seq + index);
+                    assert(batchId && !batches.has(batchId));
+                    batches.add(batchId);
+                    assert.equal(row.text, "Trail map north");
+                    assert.equal(row.parentId, "n_ab_12");
+                    assert.equal(row.prevSiblingId, "01");
+                  }
                 }
                 rows.set(row.id, row);
+                if (journey === "split" && index === 0) addedId = row.id;
               } else {
                 const { id, expectedText, changes } = storedText;
                 const current = rows.get(id);
@@ -467,6 +559,14 @@ for (const engine of engines.length ? engines : ["chromium", "webkit"])
                 assert.equal(current.mirrorOf, null);
                 if (journey === "peerDeletion")
                   assert.equal(changes.text, "Meet at dawn ||secret A||");
+                if (journey === "split") {
+                  assert.equal(expectedText, "p north");
+                  assert.deepEqual(Object.keys(changes).sort(), [
+                    "text",
+                    "updatedAt",
+                  ]);
+                  assert.equal(changes.text, "p north ridge");
+                }
                 rows.set(id, { ...current, ...changes });
               }
             }

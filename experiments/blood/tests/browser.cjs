@@ -26,6 +26,7 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
   const type = touch ? webkit : chromium;
   const position = [
     "mixed",
+    "split",
     "peerRemoval",
     "position",
     "rival",
@@ -2684,6 +2685,289 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
           console.log(
             engine,
             "mixed journal, Undo/Redo, interrupted prefix and identical retries passed",
+          );
+          return;
+        }
+        if (journey === "split") {
+          const draft = "Trail map north",
+            left = "Trail ma",
+            right = "p north",
+            rest = "p north ridge",
+            local = "p north ridge, detour";
+          const task = () =>
+            page.getByRole("checkbox", {
+              name: "Task source 2",
+              exact: true,
+            });
+          await box(1).focus();
+          await menu("Quick add");
+          await page.locator("#capture textarea").fill(draft);
+          await press("Done");
+          await expect(box(4)).toHaveValue(draft);
+          await saved();
+          const added = await key(4);
+          await swap(4, "Move up", added, one);
+          await expect(box(3)).toHaveValue(draft);
+          await expect(box(4)).toHaveValue(weather);
+          // Enter mid plain bullet: cut the source and relink its follower 01.
+          await box(3).focus();
+          await box(3).evaluate((el, at) => el.setSelectionRange(at, at), 8);
+          await page.keyboard.press("Enter");
+          await expect(box(3)).toHaveValue(left);
+          await expect(box(4)).toHaveValue(right);
+          await expect(box(5)).toHaveValue(weather);
+          await saved();
+          await box(4).fill(rest);
+          await saved();
+          await box(2).press("ControlOrMeta+Enter");
+          await expect(task()).toBeChecked();
+          await saved();
+          for (const action of ["Undo", "Redo"]) {
+            for (let i = 1; i <= 5; i++) {
+              const step = action === "Undo" ? 5 - i : i;
+              await press(action);
+              await expect(task()).toBeChecked({ checked: step === 5 });
+              await expect(box(2)).toHaveValue(pack);
+              if (step === 0) {
+                await expect(box(3)).toHaveValue(weather);
+                await expect(box(4)).toHaveCount(0);
+              } else if (step === 1) {
+                await expect(box(3)).toHaveValue(weather);
+                await expect(box(4)).toHaveValue(draft);
+              } else if (step === 2) {
+                await expect(box(3)).toHaveValue(draft);
+                await expect(box(4)).toHaveValue(weather);
+              } else {
+                await expect(box(3)).toHaveValue(left);
+                await expect(box(4)).toHaveValue(step === 3 ? right : rest);
+                await expect(box(5)).toHaveValue(weather);
+              }
+              await saved();
+            }
+            if (action === "Undo") await expect(notice).toBeHidden();
+          }
+          await expect(notice).toContainText(
+            /1 move.*1 split.*Completion.*Quick add.*text/,
+          );
+          await press("Review sync");
+          await dialog.locator(".moveSummary summary").click();
+          const summary = dialog.locator(".moveSummary");
+          await expect(summary.locator("h3")).toHaveText(
+            "1 move · 1 split · 1 completion change · 1 Quick add · 1 text edit",
+          );
+          await expect(summary.locator("li")).toHaveText([
+            `Add ${draft} to the end of Field notes 🌙`,
+            `New order: ${draft} then ${forecast}`,
+            `Split ${draft} → “${left}” then “${right}”`,
+            `Before${right}After${rest}`,
+            `Complete ${telescope}`,
+          ]);
+          await shot("split-review");
+          await press("Sync now");
+          await expect(dialog).toContainText("Couldn’t confirm sync");
+          const request = sent[1],
+            insert = request.commands[0],
+            piece = request.commands[2],
+            { id, createdAt } = insert,
+            parentId = insert.parentId;
+          assert.equal(parentId, "n_ab_12");
+          assert.deepEqual(request.commands, [
+            {
+              kind: "insert",
+              id,
+              createdAt,
+              parentId,
+              text: draft,
+            },
+            { kind: "move", id, to: parentId, before: "01" },
+            {
+              kind: "split",
+              id: piece.id,
+              sourceId: id,
+              leftText: left,
+              text: right,
+              createdAt: piece.createdAt,
+            },
+            { kind: "text", id: piece.id, text: rest },
+            { kind: "complete", id: "10", completed: true },
+          ]);
+          const plain = {
+            isTask: false,
+            completed: false,
+            collapsed: false,
+            bookmarkedAt: null,
+            locked: false,
+            mirrorOf: null,
+            origin: null,
+            kind: null,
+          };
+          const child = {
+            id,
+            createdAt,
+            updatedAt: createdAt,
+            parentId,
+            prevSiblingId: "10",
+            text: left,
+            ...plain,
+          };
+          const firstHalf = {
+            id: piece.id,
+            createdAt: piece.createdAt,
+            updatedAt: piece.createdAt,
+            parentId,
+            prevSiblingId: id,
+            text: right,
+            ...plain,
+          };
+          const prefix = [
+            ...original.map((n) =>
+              n.id === "01" ? { ...n, prevSiblingId: piece.id } : n,
+            ),
+            child,
+            firstHalf,
+          ];
+          assert.deepEqual(
+            byId((await peer({ action: "open" })).nodes),
+            byId(prefix),
+          );
+          await press("Close");
+          await expect(task()).toBeDisabled();
+          await absent(2, "Move down", "Quick add", "Reopen");
+          await press("Undo");
+          await expect(task()).not.toBeChecked();
+          await saved();
+          await press("Redo");
+          await expect(page.locator("body")).toContainText(
+            "can’t redo completion",
+          );
+          await press("Undo");
+          await expect(box(4)).toHaveValue(right);
+          await saved();
+          await box(4).fill(local);
+          await saved();
+          await relaunch();
+          await absent(3, "Move up", "Quick add", "Complete");
+          await press("Review retry");
+          const newer = dialog.locator(".localChanges");
+          const retry = dialog.getByRole("region", {
+            name: "Retry sends · may already have synced",
+            exact: true,
+          });
+          await expect(newer).toContainText(
+            "Newer edits stay in this copy. Undo can’t change the retry.",
+          );
+          await expect(newer).toContainText(
+            "Only on this device · won’t be sent",
+          );
+          await expect(newer).toContainText(local);
+          await expect(newer).toContainText(rest);
+          await expect(newer).toContainText("Not completed");
+          await expect(newer).toContainText("Completed");
+          await expect(newer).not.toContainText(draft);
+          await expect(retry).not.toContainText(local);
+          await expect(retry).toContainText(
+            /full original test outline.*locked notes and mirrors/i,
+          );
+          await expect(retry.locator(".moveSummary")).toContainText(
+            "Retry sequence · 5 changes",
+          );
+          await retry.locator("summary").click();
+          await expect(retry.locator("li")).toHaveText([
+            `Add ${draft} to the end of Field notes 🌙`,
+            `New order: ${draft} then ${forecast}`,
+            `Split ${draft} → “${left}” then “${right}”`,
+            `Before${right}After${rest}`,
+            `Complete ${telescope}`,
+          ]);
+          await shot("split-retry-steps");
+          loseReply = true;
+          await press("Retry same version");
+          await expect(dialog).toContainText("No reply");
+          assert.equal(answers[2].state, "ready");
+          assert.equal(bodies[2], bodies[1]);
+          await relaunch();
+          await press("Review retry");
+          await press("Retry same version");
+          await expect(dialog.locator("h2")).toHaveText("Earlier edits synced");
+          assert.equal(bodies[3], bodies[1]);
+          const pairOf = (name) =>
+            dialog
+              .locator(".pair>section")
+              .filter({ has: page.getByRole("region", { name }) });
+          const taskPair = pairOf(
+            /^Previous copy · Bullet \d+: Pack the telescope · Not completed$/,
+          );
+          await expect(
+            dialog.getByRole("region", {
+              name: /^Previous copy · Bullet \d+: Pack the telescope · Not completed$/,
+            }),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("region", {
+              name: /^Shared copy · Bullet \d+: Pack the telescope · Completed$/,
+            }),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("region", {
+              name: new RegExp(`^Previous copy · Bullet \\d+: ${local}$`),
+            }),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("region", {
+              name: new RegExp(`^Shared copy · Bullet \\d+: ${rest}$`),
+            }),
+          ).toBeVisible();
+          await expect(taskPair).toContainText("Completion not sent");
+          await expect(
+            pairOf(
+              /^Shared copy · Bullet \d+: Pack the telescope · Completed$/,
+            ),
+          ).toContainText("uncheck the task in the shared copy");
+          await expect(
+            pairOf(new RegExp(`^Previous copy · Bullet \\d+: ${local}$`)),
+          ).toContainText("Text not sent");
+          await expect(btn("Add as new bullet…")).toBeVisible();
+          await expect(btn("Add as new bullet…")).toHaveAccessibleDescription(
+            /second bullet.*original stays unchanged/i,
+          );
+          await btn("Add as new bullet…").scrollIntoViewIfNeeded();
+          await expect(btn("Add as new bullet…")).toBeInViewport({ ratio: 1 });
+          await shot("split-compared");
+          await next("Open shared copy");
+          await reload();
+          await expect(box(2)).toHaveValue(pack);
+          await expect(box(2)).toHaveAccessibleDescription("Completed");
+          await expect(box(3)).toHaveValue(left);
+          await expect(box(4)).toHaveValue(rest);
+          await expect(box(5)).toHaveValue(weather);
+          await expect(task()).toBeChecked();
+          const final = [
+            ...original.map((n) =>
+              n.id === "10"
+                ? { ...n, completed: true }
+                : n.id === "01"
+                  ? { ...n, prevSiblingId: piece.id }
+                  : n,
+            ),
+            child,
+            { ...firstHalf, text: rest },
+          ];
+          assert.deepEqual(byId(request.nodes), byId(final));
+          const committed = (await peer({ action: "open" })).nodes;
+          assert.deepEqual(
+            byId(committed),
+            byId(
+              final.map((n) =>
+                n.id === piece.id
+                  ? { ...n, updatedAt: node(committed, piece.id).updatedAt }
+                  : n,
+              ),
+            ),
+          );
+          assert.deepEqual(errors, []);
+          console.log(
+            engine,
+            "split mid bullet, Undo/Redo, interrupted prefix and lost reply passed",
           );
           return;
         }

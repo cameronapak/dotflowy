@@ -114,9 +114,13 @@ export function snapshotEditor(w, book, host) {
     activate,
   } = host;
   const controls = !storage.readonly && !storage.ordered && !labCopy();
+  const homeOutline =
+    storage.key === "home" || storage.key.startsWith("home:copy:");
+  const expedition = storage.key === "expedition";
+  const sample = expedition || storage.key.startsWith("expedition:copy:");
   const portableMarks =
     controls &&
-    (!!storage.copy || storage.key === "expedition") &&
+    (!!storage.copy || expedition || homeOutline) &&
     !new URLSearchParams(location.search).has("sync");
   const rows = [],
     visible = [],
@@ -229,9 +233,14 @@ export function snapshotEditor(w, book, host) {
 
   const $ = (s) => document.querySelector(s);
   document.body.classList.add("navigator", "snapshot");
-  const expedition = storage.key === "expedition";
+  const homeTitle =
+    storage.key === "home"
+      ? "Home"
+      : expedition
+        ? "Expedition"
+        : "Synthetic snapshot";
   document.title =
-    (expedition ? "Expedition" : "Local snapshot") + " · Dotflowy Blood";
+    (storage.copy ? "Local snapshot" : homeTitle) + " · Dotflowy Blood";
   // Unlike the single-note pilot, only explicit Embed rows can offer a player.
   // Restore Scribble before any local pixels can be painted.
   const modes = $("#modes");
@@ -301,7 +310,7 @@ export function snapshotEditor(w, book, host) {
   trail.hidden = true;
   const back = button(trail, "Back", () => goBack());
   const homeButton = button(trail, "Home", () => goBack(true));
-  $("h1").textContent = expedition ? "Expedition" : "Synthetic snapshot";
+  $("h1").textContent = homeTitle;
   $("details").remove();
   const hint = add(
     $("main"),
@@ -403,8 +412,7 @@ export function snapshotEditor(w, book, host) {
   const commands = new WeakMap();
   const bulletActions = controls && add(more, "section");
   const labActions = storage.ordered && add(more, "section");
-  const positionLocal = () =>
-    localOutline() && storage.key.startsWith("expedition");
+  const positionLocal = () => localOutline() && (homeOutline || sample);
   const hasMedia = !!(
     w.blood_ios_display &&
     w.blood_ios_embed &&
@@ -2904,18 +2912,17 @@ export function snapshotEditor(w, book, host) {
       )
         params.delete(id);
     }
-    const sample =
-      storage.key === "expedition" ||
-      storage.key.startsWith("expedition:copy:");
     return (
       controls &&
-      (storage.copy || sample) &&
+      (storage.copy || sample || homeOutline) &&
       storage.book === book &&
       storage.textOnly &&
       (!tree.hidden || (allowEmptyDate && emptyDay)) &&
       !location.hash &&
-      params.size === 2 + Number(sample) + Number(!!storage.copy) &&
+      params.size ===
+        2 + Number(sample || homeOutline) + Number(!!storage.copy) &&
       params.has("expedition") === sample &&
+      params.has("home") === homeOutline &&
       params.has("pilot") &&
       params.has("local") &&
       params.get("copy") === storage.copy &&
@@ -4125,6 +4132,7 @@ export function snapshotEditor(w, book, host) {
       (!root || root.end > root.index + 1);
     hint.hidden =
       allHidden ||
+      (homeOutline && controls && !storage.readonly) ||
       !!outlineSearch ||
       ((!!root || !!emptyDay) && !storage.readonly);
     noMatches.hidden =
@@ -5991,7 +5999,21 @@ export function snapshotEditor(w, book, host) {
   function structure(row, action, field, commit = true, projection) {
     if (composing || byId.get(row.id) !== row || $("dialog[open]")) return;
     const lift = !controls && storage.ordered && action === 5 && !projection;
-    if (!controls) {
+    const split = !controls && storage.ordered && action === 13 && !projection;
+    const sourceId = split && physical(row.id);
+    if (split) {
+      if (
+        !field?.isConnected ||
+        activeRow() !== row ||
+        row === root ||
+        outlineSearch ||
+        !storage.canSplit(sourceId)
+      ) {
+        status.textContent =
+          "Can’t split here. Open an editable bullet or review sync.";
+        return;
+      }
+    } else if (!controls) {
       // Only an exact middle splice in a linked lab copy. The parent's
       // follower may be a mirror; the lifted branch may not be.
       const parent = row.parent,
@@ -6037,7 +6059,7 @@ export function snapshotEditor(w, book, host) {
         return;
       }
     }
-    if (!lift && action !== 2 && !movable(row)) {
+    if (!lift && !split && action !== 2 && !movable(row)) {
       status.textContent =
         "Open the source to change the outline. Nothing changed.";
       return;
@@ -6064,7 +6086,7 @@ export function snapshotEditor(w, book, host) {
       0,
       0,
     ]);
-    let id, uuid;
+    let id, uuid, createdAt;
     if (nesting) {
       const boundary = projection?.boundary ?? root?.id ?? 0;
       const nest = () =>
@@ -6088,16 +6110,10 @@ export function snapshotEditor(w, book, host) {
         : w.blood_ios_erase_start(book, row.id, ptr + 32768, 4);
     else {
       uuid = crypto.randomUUID();
+      createdAt = Date.now();
       const bytes = new TextEncoder().encode(uuid);
       new Uint8Array(w.memory.buffer, ptr, bytes.length).set(bytes);
-      const args = [
-        book,
-        row.id,
-        action,
-        ptr,
-        bytes.length,
-        BigInt(Date.now()),
-      ];
+      const args = [book, row.id, action, ptr, bytes.length, BigInt(createdAt)];
       // An occurrence-only insertion keeps the field solely for Undo's caret.
       id =
         field && action !== 2
@@ -6116,6 +6132,20 @@ export function snapshotEditor(w, book, host) {
       return;
     }
     const [, , a, b] = pos();
+    if (split) {
+      const value = valueOf(field);
+      storage.ordered.split(
+        {
+          kind: "split",
+          id: uuid,
+          sourceId,
+          leftText: value.slice(0, prior.a),
+          text: value.slice(prior.a),
+          createdAt,
+        },
+        physical(id),
+      );
+    }
     storage.save(); // Reset the overlay base before the first keystroke.
     // Return and Backspace may only change a marker. Only a real insert or
     // removal carries a transport UUID through structural history.
@@ -6294,7 +6324,7 @@ export function snapshotEditor(w, book, host) {
     )
       return;
     const step = action === 10 && storage.ordered?.redoesStep;
-    const insert = (step?.kind === "insert" || step?.kind === "mirror") && step;
+    const insert = ["insert", "mirror", "split"].includes(step?.kind) && step;
     if (step) {
       // Focus hints can age out before the underlying Blood transition. A
       // frozen retry, retired copy or newer IDB head must never regain a row.
@@ -6303,11 +6333,13 @@ export function snapshotEditor(w, book, host) {
         label =
           step.kind === "mirror"
             ? "the mirror"
-            : insert
-              ? "Quick add"
-              : position
-                ? "the move"
-                : "completion";
+            : step.kind === "split"
+              ? "the split"
+              : insert
+                ? "Quick add"
+                : position
+                  ? "the move"
+                  : "completion";
       try {
         await storage.checkRevision(revision);
       } catch {
@@ -6317,7 +6349,11 @@ export function snapshotEditor(w, book, host) {
       const source = position && rows.find((r) => physical(r.id) === step.id);
       const anchor = source && adjacent(source, false);
       const canInsert =
-        step.kind === "mirror" ? storage.canMirror : storage.canInsert;
+        step.kind === "mirror"
+          ? storage.canMirror
+          : step.kind === "split"
+            ? () => storage.canSplit(step.sourceId)
+            : storage.canInsert;
       if (
         composing ||
         $("dialog[open]") ||
@@ -9872,7 +9908,7 @@ export function snapshotEditor(w, book, host) {
       w.blood_ios_actions &&
       w.blood_ios_action_title &&
       localOutline(true) &&
-      (expedition || storage.key.startsWith("expedition:copy:"));
+      (homeOutline || sample);
     const opening = storage.edits,
       view = root;
     const pageIntent = { dialog, id: currentPage(), revision: opening },
@@ -12387,7 +12423,10 @@ export function snapshotEditor(w, book, host) {
       field.className = "reading";
       field.role = "textbox";
       field.ariaMultiLine = "true";
-      field.ariaPlaceholder = "Untitled";
+      field.ariaPlaceholder =
+        homeOutline && !root && count === 1
+          ? "Start typing or press / for commands"
+          : "Untitled";
       field.spellcheck = true;
     } else {
       field.rows = 1;
@@ -12493,6 +12532,7 @@ export function snapshotEditor(w, book, host) {
         original.slice(0, at) + replacement + original.slice(at + length),
         next,
       );
+      return next;
     }
     function editLink(range, slashValid) {
       if (!live() || composing || $("dialog[open]")) return;
@@ -12944,6 +12984,27 @@ export function snapshotEditor(w, book, host) {
             suggest(field, subject, commit);
           }),
         displayAs: hasMedia && !projection ? displayAs : undefined,
+        // The selection-format toolbar drives the same Blood edit as the
+        // keymap. Keep selection endpoints explicit: an assistive click moves
+        // focus to its button before this runs. Return the wrapped interior
+        // range so the caller can paint its state and restore the field.
+        applyFormat: (action, range) => {
+          if (
+            !live() ||
+            composing ||
+            storage.stale ||
+            !range ||
+            !(range.a < range.b) ||
+            range.b > body.dataset.value.length
+          )
+            return null;
+          if (document.activeElement !== field)
+            field.focus({ preventScroll: true });
+          const next = format(action, range);
+          if (!next && live()) place(field, range);
+          return next ?? null;
+        },
+        editLink: (range) => editLink(range),
         turnInto:
           !projection &&
           rowKind !== 5 &&
@@ -13174,6 +13235,7 @@ export function snapshotEditor(w, book, host) {
           e.key === "Shift"
         )
           return;
+        if (e.key === "Enter" && !e.shiftKey) return structuralKey(e, 13);
         if (
           e.key === "Tab" &&
           e.shiftKey &&
@@ -13228,6 +13290,13 @@ export function snapshotEditor(w, book, host) {
       )
         return;
       before = selection();
+      if (
+        !controls &&
+        storage.ordered &&
+        !mirror &&
+        e.inputType === "insertParagraph"
+      )
+        return structuralKey(e, 13);
       if (controls) {
         if (
           e.inputType === "insertText" &&
@@ -13391,8 +13460,130 @@ export function snapshotEditor(w, book, host) {
       rect.bottom > bottom ? rect.bottom - bottom : Math.min(0, rect.top - top);
     if (Math.abs(delta) >= 1) main.scrollBy(0, delta);
   }
+  // Both formatting surfaces (the fine-pointer capsule and the coarse editing
+  // bar's format mode) render the same buttons and drive the same Blood
+  // `blood_ios_format` rule. Keep their glyphs, metadata, selection read,
+  // active state and action path together.
+  const formatGlyphs = {
+    bold: '<path d="M5 6C5 4.58579 5 3.87868 5.43934 3.43934C5.87868 3 6.58579 3 8 3H12.5789C15.0206 3 17 5.01472 17 7.5C17 9.98528 15.0206 12 12.5789 12H5V6Z"/><path d="M12.4286 12H13.6667C16.0599 12 18 14.0147 18 16.5C18 18.9853 16.0599 21 13.6667 21H8C6.58579 21 5.87868 21 5.43934 20.5607C5 20.1213 5 19.4142 5 18V12"/>',
+    italic: '<path d="M12 4H19"/><path d="M8 20L16 4"/><path d="M5 20H12"/>',
+    strike:
+      '<path d="M4 12H20"/><path d="M17.5 7.66667C17.5 5.08934 15.0376 3 12 3C8.96243 3 6.5 5.08934 6.5 7.66667C6.5 8.15279 6.55336 8.59783 6.6668 9M6 16.3333C6 18.9107 8.68629 21 12 21C15.3137 21 18 19.6667 18 16.3333C18 13.9404 16.9693 12.5782 14.9079 12"/>',
+    underline:
+      '<path d="M5.5 3V11.5C5.5 15.0899 8.41015 18 12 18C15.5899 18 18.5 15.0899 18.5 11.5V3"/><path d="M3 21H21"/>',
+    highlight:
+      '<path d="M6.6777 16.2071L8.79289 18.3223M6.6777 16.2071L2.5 20.5H6.5L8.79289 18.3223M6.6777 16.2071C6.28717 15.8166 6.29534 15.1872 6.63537 14.752C7.42742 13.7383 7.71531 12.8216 7.79924 12.1382C7.89158 11.3863 8.07366 10.5734 8.60933 10.0377L9.50122 9.14828M8.79289 18.3223C9.18342 18.7128 9.81278 18.7047 10.248 18.3646C11.2617 17.5726 12.1784 17.2847 12.8618 17.2008C13.6137 17.1084 14.4266 16.9263 14.9623 16.3907L15.8517 15.4988M15.8517 15.4988L9.50122 9.14828M15.8517 15.4988C16.2422 15.8893 16.8754 15.8893 17.2659 15.4988L21.5 11.2647M9.50122 9.14828C9.1107 8.75776 9.1107 8.12459 9.50122 7.73407L13.7353 3.5"/>',
+    spoiler:
+      '<path d="M19.439 15.439C20.3636 14.5212 21.0775 13.6091 21.544 12.955C21.848 12.5287 22 12.3155 22 12C22 11.6845 21.848 11.4713 21.544 11.045C20.1779 9.12944 16.6892 5 12 5C11.0922 5 10.2294 5.15476 9.41827 5.41827M6.74742 6.74742C4.73118 8.1072 3.24215 9.94266 2.45604 11.045C2.15201 11.4713 2 11.6845 2 12C2 12.3155 2.15201 12.5287 2.45604 12.955C3.8221 14.8706 7.31078 19 12 19C13.9908 19 15.7651 18.2557 17.2526 17.2526"/><path d="M9.85786 10C9.32783 10.53 9 11.2623 9 12.0711C9 13.6887 10.3113 15 11.9289 15C12.7377 15 13.47 14.6722 14 14.1421"/><path d="M3 3L21 21"/>',
+    link: '<path d="M9.14339 10.691L9.35031 10.4841C11.329 8.50532 14.5372 8.50532 16.5159 10.4841C18.4947 12.4628 18.4947 15.671 16.5159 17.6497L13.6497 20.5159C11.671 22.4947 8.46279 22.4947 6.48405 20.5159C4.50532 18.5372 4.50532 15.329 6.48405 13.3503L6.9484 12.886"/><path d="M17.0516 11.114L17.5159 10.6497C19.4947 8.67095 19.4947 5.46279 17.5159 3.48405C15.5372 1.50532 12.329 1.50532 10.3503 3.48405L7.48405 6.35031C5.50532 8.32904 5.50532 11.5372 7.48405 13.5159C9.46279 15.4947 12.671 15.4947 14.6497 13.5159L14.8566 13.309"/>',
+  };
+  const formatSpecs = [
+    ["bold", "Bold", "0", "Control+b Meta+b"],
+    ["italic", "Italic", "1", "Control+i Meta+i"],
+    ["strike", "Strikethrough", "2", "Control+Shift+x Meta+Shift+x"],
+    ["underline", "Underline", "3", "Control+u Meta+u"],
+    ["highlight", "Highlight", "4", "Control+Shift+h Meta+Shift+h"],
+    ["spoiler", "Spoiler", "5", "Control+Shift+s Meta+Shift+s"],
+    ["link", "Link", "link", "Control+k Meta+k"],
+  ];
+  const atomAt = (node) =>
+    (node.nodeType === 1 ? node : node.parentElement)?.closest(
+      '[contenteditable="false"]',
+    ) ?? null;
+  function buildFormatButtons(container) {
+    const items = formatSpecs.map(([key, label, action, keys], index) => {
+      if (index === 4) {
+        const divider = add(container, "span");
+        divider.className = "formatDivider";
+        divider.setAttribute("aria-hidden", "true");
+      }
+      const item = add(container, "button");
+      item.type = "button";
+      item.dataset.action = action;
+      item.ariaLabel = item.title = label;
+      item.ariaKeyShortcuts = keys;
+      item.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24">${formatGlyphs[key]}</svg>`;
+      if (action !== "link") item.setAttribute("aria-pressed", "false");
+      return item;
+    });
+    return items.filter((item) => item.dataset.action !== "link");
+  }
+  function selectionFormatTarget(editor) {
+    if (
+      !w.blood_ios_active ||
+      !localOutline() ||
+      composing ||
+      storage.stale ||
+      $("dialog[open]")
+    )
+      return null;
+    const sel = getSelection();
+    if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) return null;
+    const dom = sel.getRangeAt(0);
+    const editable = (node) =>
+      (node.nodeType === 1 ? node : node.parentElement)?.closest(
+        '[contenteditable="plaintext-only"]',
+      ) ?? null;
+    const field = editable(dom.startContainer);
+    if (
+      !field ||
+      !field.isConnected ||
+      field !== editable(dom.endContainer) ||
+      !tree.contains(field) ||
+      (editor && editor.field !== field)
+    )
+      return null;
+    const body = field.parentNode;
+    if (
+      !body ||
+      body.dataset.value === undefined ||
+      valueOf(field) !== body.dataset.value
+    )
+      return null;
+    const api = commands.get(field.closest(".inlineChildren>div,.line"));
+    if (!api || api.field !== field || !api.applyFormat) return null;
+    // A lone folded chip has nothing to wrap (Dotflowy's getSelectedAtom).
+    if (atomAt(dom.startContainer) || atomAt(dom.endContainer)) return null;
+    if (
+      dom.startContainer === dom.endContainer &&
+      dom.endOffset === dom.startOffset + 1
+    ) {
+      const child = dom.startContainer.childNodes[dom.startOffset];
+      if (child?.nodeType === 1 && child.contentEditable === "false")
+        return null;
+    }
+    // Read the live DOM selection even while keyboard focus sits on a format
+    // button. A cached range can lag behind Undo/Redo until the next frame.
+    const range = rangeOf(field, true);
+    if (!(range.a < range.b) || range.b > body.dataset.value.length)
+      return null;
+    writeSource(body.dataset.value);
+    const active = w.blood_ios_active(
+      ptr,
+      body.dataset.value.length,
+      range.a,
+      range.b,
+    );
+    return { api, field, range, active };
+  }
+  function paintFormatButtons(toggles, active) {
+    for (const item of toggles) {
+      const bit = 1 << Number(item.dataset.action);
+      item.setAttribute("aria-pressed", String((active & bit) !== 0));
+    }
+  }
+  function applyFormatButton(item, target) {
+    const { api, range } = target;
+    if (item.dataset.action === "link") {
+      api.editLink(range);
+      return null;
+    }
+    return api.applyFormat(Number(item.dataset.action), range);
+  }
   if (localOutline() && matchMedia("(pointer:coarse)").matches)
     installEditingBar();
+  if (controls && w.blood_ios_format && w.blood_ios_active)
+    installSelectionFormat();
   function installEditingBar() {
     const bar = add(document.body, "div");
     bar.id = "editingBar";
@@ -13419,18 +13610,31 @@ export function snapshotEditor(w, book, host) {
       "Dismiss keyboard",
       "M7 7H8M11.5 7H12.5M16 7H17M7 12H17M8 19L12 22L16 19M7 3H17Q22 3 22 8V11Q22 16 17 16H7Q2 16 2 11V8Q2 3 7 3Z",
     );
-    let frame, press;
-    function current() {
+    // Format mode swaps these in for the edit actions on a text selection
+    // (ADR 0069). Coarse pointers never install the floating desktop bar, so
+    // the single bar above the keyboard changes modes instead of stacking.
+    bar.dataset.mode = "edit";
+    let barMode = "edit";
+    const formatActions = add(bar, "div");
+    formatActions.className = "formatActions";
+    const formatToggles = buildFormatButtons(formatActions);
+    let frame,
+      press,
+      heldFormat = null,
+      formatTarget = null;
+    function keyboardUp() {
       const v = visualViewport;
       // iOS may shrink innerHeight as well as pan the visual viewport.
       // Pinch zoom and browser chrome alone don't indicate a keyboard.
-      if (
+      return !(
         v &&
         Math.max(innerHeight, document.documentElement.clientHeight) -
           v.height * v.scale <=
           100
-      )
-        return;
+      );
+    }
+    function current() {
+      if (!keyboardUp()) return;
       const field = document.activeElement;
       if (
         !tree.contains(field) ||
@@ -13452,27 +13656,7 @@ export function snapshotEditor(w, book, host) {
       )
         return editor;
     }
-    function update() {
-      frame = 0;
-      const editor = current();
-      if (!editor) {
-        press = null;
-        if (!bar.hidden) {
-          bar.hidden = true;
-          placeHistory();
-          document.body.style.removeProperty("--editing-height");
-          document.body.style.removeProperty("--editing-top");
-          // Restoring the header and footer can move the caret without a
-          // scroll event. Anchor suggestions to the new row in this frame.
-          if (menu) positionChoices(true);
-        }
-        return;
-      }
-      if (bar.hidden) {
-        // Move, don't clone: a single pair owns history and its disabled state.
-        complete.before(undo, redo);
-        bar.hidden = false;
-      }
+    function setEditingViewport() {
       const v = visualViewport;
       document.body.style.setProperty(
         "--editing-height",
@@ -13482,6 +13666,83 @@ export function snapshotEditor(w, book, host) {
         "--editing-top",
         (v?.offsetTop ?? 0) + "px",
       );
+    }
+    function update() {
+      frame = 0;
+      const editor = current();
+      const barFocused = bar.contains(document.activeElement);
+      if (!editor) {
+        // Keyboard focus on a format button is not an editing target, but the
+        // bar keeps its saved selection and mode alive while the keyboard is up.
+        if (
+          barFocused &&
+          formatTarget &&
+          !bar.hidden &&
+          keyboardUp() &&
+          !composing &&
+          !menu &&
+          !document.hidden &&
+          document.hasFocus() &&
+          !storage.stale &&
+          !$("dialog[open]") &&
+          localOutline()
+        ) {
+          const fresh = selectionFormatTarget();
+          if (fresh) {
+            formatTarget = fresh;
+            paintFormatButtons(formatToggles, fresh.active);
+          }
+          setEditingViewport();
+          return;
+        }
+        press = null;
+        heldFormat = null;
+        formatTarget = null;
+        if (!bar.hidden) {
+          bar.hidden = true;
+          placeHistory();
+          document.body.style.removeProperty("--editing-height");
+          document.body.style.removeProperty("--editing-top");
+          // Restoring the header and footer can move the caret without a
+          // scroll event. Anchor suggestions to the new row in this frame.
+          if (menu) positionChoices(true);
+        }
+        barMode = "edit";
+        bar.dataset.mode = "edit";
+        bar.ariaLabel = "Outline editing";
+        return;
+      }
+      const live = selectionFormatTarget(editor);
+      const held = press?.format ? press.target : heldFormat;
+      const next = live ?? held ?? (barFocused ? formatTarget : null);
+      if (live || held) formatTarget = live ?? held;
+      else if (!barFocused) formatTarget = null;
+      const formatting = !!next;
+      if (bar.hidden) {
+        bar.hidden = false;
+        barMode = "edit";
+        bar.dataset.mode = "edit";
+        bar.ariaLabel = "Outline editing";
+        // Move, don't clone: a single pair owns history and its disabled state.
+        if (!formatting) complete.before(undo, redo);
+      }
+      setEditingViewport();
+      if (formatting) {
+        if (barMode !== "format") {
+          barMode = "format";
+          bar.dataset.mode = "format";
+          bar.ariaLabel = "Format selection";
+          placeHistory();
+        }
+        paintFormatButtons(formatToggles, next.active);
+        return;
+      }
+      if (barMode !== "edit") {
+        barMode = "edit";
+        bar.dataset.mode = "edit";
+        bar.ariaLabel = "Outline editing";
+        complete.before(undo, redo);
+      }
       const sel = getSelection(),
         { field } = editor;
       const inside =
@@ -13530,16 +13791,45 @@ export function snapshotEditor(w, book, host) {
         editor.nest(item === indent ? 4 : 5, true);
       schedule();
     }
+    function runFormat(item, target) {
+      if (!target || item.disabled || bar.hidden) return;
+      if (!localOutline() || composing || storage.stale || $("dialog[open]"))
+        return;
+      const { field, range } = target;
+      if (document.activeElement !== field)
+        field.focus({ preventScroll: true });
+      place(field, range);
+      const next = applyFormatButton(item, target);
+      if (next) formatTarget = { ...target, range: next };
+      schedule();
+    }
     // Keep DOM focus through the gesture. WebKit can collapse a backward
     // selection during a tap. Never restore it to a remounted occurrence.
     bar.onpointerdown = (e) => {
       e.preventDefault();
       press = null;
-      const item = e.target.closest("button"),
-        editor = current(),
+      const item = e.target.closest("button");
+      if (!e.isPrimary || e.button !== 0 || !item || item.disabled) return;
+      const revision = storage.edits;
+      if (item.closest(".formatActions")) {
+        const live = selectionFormatTarget(current());
+        if (!live) return;
+        formatTarget = live;
+        heldFormat = live;
+        press = {
+          item,
+          format: true,
+          target: live,
+          x: e.clientX,
+          y: e.clientY,
+          id: e.pointerId,
+          revision,
+        };
+        return;
+      }
+      const editor = current(),
         sel = getSelection();
       if (!editor) return schedule();
-      if (!e.isPrimary || e.button !== 0 || !item || item.disabled) return;
       const range =
         editor.field.contains(sel.anchorNode) &&
         editor.field.contains(sel.focusNode) &&
@@ -13552,19 +13842,40 @@ export function snapshotEditor(w, book, host) {
           x: e.clientX,
           y: e.clientY,
           id: e.pointerId,
-          revision: storage.edits,
+          revision,
         };
     };
     bar.onpointercancel = () => {
       press = null;
+      heldFormat = null;
     };
     bar.onpointermove = (e) => {
       if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10)
         press = null;
     };
+    const releaseFormat = () => {
+      if (!heldFormat) return;
+      heldFormat = null;
+      schedule();
+    };
+    window.addEventListener("pointerup", releaseFormat);
+    window.addEventListener("pointercancel", releaseFormat);
     bar.onpointerup = (e) => {
       const tap = press;
       press = null;
+      if (tap?.format) {
+        heldFormat = null;
+        if (
+          tap.id !== e.pointerId ||
+          tap.item !== e.target.closest("button") ||
+          tap.revision !== storage.edits ||
+          tap.item.disabled ||
+          Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10
+        )
+          return schedule();
+        runFormat(tap.item, tap.target);
+        return;
+      }
       if (
         !tap ||
         tap.id !== e.pointerId ||
@@ -13590,10 +13901,220 @@ export function snapshotEditor(w, book, host) {
       (e) => {
         e.stopPropagation();
         const item = e.target.closest("button");
-        if (!e.detail && item) run(item, current()); // Assistive activation without a pointer.
+        if (e.detail || !item) return;
+        if (item.closest(".formatActions")) {
+          // Keyboard Enter/Space or assistive activation on a format button.
+          const saved = selectionFormatTarget() ?? formatTarget;
+          if (saved) runFormat(item, saved);
+        } else run(item, current()); // Assistive activation without a pointer.
       },
       true,
     );
+  }
+  // Dotflowy's selection-format toolbar: a floating capsule over a non-collapsed
+  // selection inside one editable bullet or title. Every button drives the same
+  // Blood `blood_ios_format` rule as the Mod+B/I/U/X/H/S/K keymap, so wrapping,
+  // mirrors, protection and Undo stay identical. A pointer press keeps focus in
+  // the field and the selection alive; a keyboard or assistive activation
+  // returns focus to the field and selects the wrapped interior again.
+  function installSelectionFormat() {
+    // ADR 0069 / ADR 0036: the floating capsule is fine-pointer only. Coarse
+    // pointers format from the editing bar's format mode, never both bars.
+    if (!matchMedia("(pointer: fine)").matches) return;
+    const bar = add(document.body, "div");
+    bar.id = "formatBar";
+    bar.hidden = true;
+    bar.role = "toolbar";
+    bar.ariaLabel = "Format selection";
+    const toggles = buildFormatButtons(bar);
+    let target = null,
+      press = null,
+      frame = 0,
+      dragging = false;
+    function hide() {
+      if (!bar.hidden) bar.hidden = true;
+      bar.style.visibility = "";
+      target = null;
+    }
+    function placeBar() {
+      if (!target || bar.hidden) return;
+      const sel = getSelection();
+      if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) return hide();
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) return hide();
+      const view = visualViewport;
+      // Clear the padding on a short row, but follow the selected line in a
+      // wrapped bullet, which may be taller than the viewport.
+      const row = target.field.closest(".line")?.getBoundingClientRect();
+      const anchorTop =
+        row && rect.top - row.top < rect.height
+          ? Math.min(rect.top, row.top)
+          : rect.top;
+      const anchorBottom =
+        row && row.bottom - rect.bottom < rect.height
+          ? Math.max(rect.bottom, row.bottom)
+          : rect.bottom;
+      const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
+      const left = (view?.offsetLeft ?? 0) + 8,
+        top = Math.max((view?.offsetTop ?? 0) + 8, headerBottom + 8),
+        right = (view?.offsetLeft ?? 0) + (view?.width ?? innerWidth) - 8,
+        bottom = (view?.offsetTop ?? 0) + (view?.height ?? innerHeight) - 8;
+      if (
+        rect.bottom < top ||
+        rect.top > bottom ||
+        rect.right < left ||
+        rect.left > right
+      )
+        return hide();
+      const box = bar.getBoundingClientRect(),
+        gap = 8;
+      const center = Math.max(
+        left + box.width / 2,
+        Math.min(rect.left + rect.width / 2, right - box.width / 2),
+      );
+      const above = anchorTop - box.height - gap >= top;
+      const y = above
+        ? anchorTop - gap
+        : Math.min(anchorBottom + gap, bottom - box.height);
+      bar.style.left = `${Math.round(center)}px`;
+      bar.style.top = `${Math.round(y)}px`;
+      bar.style.transform = `translate(-50%, ${above ? "-100%" : "0"})`;
+    }
+    function show(next) {
+      const opening = bar.hidden;
+      if (opening) {
+        bar.style.visibility = "hidden";
+        bar.hidden = false;
+      }
+      paintFormatButtons(toggles, next.active);
+      placeBar();
+      if (opening) bar.style.visibility = "";
+    }
+    function update() {
+      if (dragging) return hide();
+      const next = selectionFormatTarget();
+      if (!next) {
+        // Keep the bar alive while keyboard or assistive focus sits on one of
+        // its buttons, then act on the saved selection.
+        if (bar.contains(document.activeElement) && target) return;
+        return hide();
+      }
+      target = next;
+      show(next);
+    }
+    function schedule() {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          update();
+        });
+    }
+    function run(item, current) {
+      press = null;
+      if (!current || item.disabled) return;
+      if (!localOutline() || composing || storage.stale || $("dialog[open]"))
+        return;
+      const next = applyFormatButton(item, current);
+      if (next) target = { ...current, range: next };
+      schedule();
+    }
+    bar.onpointerdown = (e) => {
+      // Keep focus and the text selection across the press, like Dotflowy's
+      // ToolbarButton. Touch runs from the pointerup below; touch WebKit can
+      // omit click after a canceled pointerdown.
+      e.preventDefault();
+      press = null;
+      if (!e.isPrimary || e.button !== 0 || !target) return;
+      const item = e.target.closest("button");
+      if (!item || item.disabled) return;
+      press = {
+        item,
+        target,
+        x: e.clientX,
+        y: e.clientY,
+        id: e.pointerId,
+        revision: storage.edits,
+      };
+    };
+    bar.onpointercancel = () => {
+      press = null;
+    };
+    bar.onpointermove = (e) => {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10)
+        press = null;
+    };
+    bar.onpointerup = (e) => {
+      const tap = press;
+      press = null;
+      if (
+        !tap ||
+        e.pointerId !== tap.id ||
+        e.target.closest("button") !== tap.item ||
+        tap.revision !== storage.edits ||
+        Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10
+      )
+        return schedule();
+      run(tap.item, tap.target);
+    };
+    bar.addEventListener(
+      "touchend",
+      (e) => {
+        if (e.cancelable) e.preventDefault();
+      },
+      { passive: false },
+    );
+    bar.addEventListener(
+      "click",
+      (e) => {
+        e.stopPropagation();
+        const item = e.target.closest("button");
+        // Keyboard Enter/Space and assistive activation have no pointer detail.
+        if (!e.detail && item && target) run(item, target);
+      },
+      true,
+    );
+    document.addEventListener("selectionchange", schedule);
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        // Hide while a mouse drag is still selecting; drop the flag on release.
+        if (
+          e.pointerType === "mouse" &&
+          e.isPrimary &&
+          !bar.contains(e.target)
+        ) {
+          dragging = true;
+          hide();
+        }
+      },
+      true,
+    );
+    document.addEventListener(
+      "pointerup",
+      () => {
+        if (dragging) {
+          dragging = false;
+          schedule();
+        }
+      },
+      true,
+    );
+    document.addEventListener(
+      "pointercancel",
+      () => {
+        if (dragging) {
+          dragging = false;
+          schedule();
+        }
+      },
+      true,
+    );
+    for (const type of ["focusin", "focusout"])
+      document.addEventListener(type, schedule);
+    window.addEventListener("resize", schedule);
+    visualViewport?.addEventListener("resize", schedule);
+    visualViewport?.addEventListener("scroll", schedule);
+    main.addEventListener("scroll", schedule, { passive: true });
   }
   // Wait for the host's initial row window. Zoom without focusing the
   // writing line, so opening an empty date never summons the keyboard.

@@ -54,7 +54,7 @@ export function showWeekStrip() {
   }
 }
 
-// The pilot's two Home URLs select a book, not a destination. Everything
+// The pilot's Home URLs select a book, not a destination. Everything
 // else, including a restored copy, a lab or a link restriction, wins.
 export function startOnToday(storage, guard) {
   const entry = performance.getEntriesByType("navigation")[0];
@@ -65,7 +65,7 @@ export function startOnToday(storage, guard) {
     history.state !== null ||
     entry?.type !== "navigate" ||
     entry.name !== location.href ||
-    !["/?pilot&local", "/?pilot&local&expedition"].some(
+    !["/?pilot&local", "/?pilot&local&expedition", "/?pilot&local&home"].some(
       (home) => location.href === location.origin + home,
     ) ||
     !plugins.daily ||

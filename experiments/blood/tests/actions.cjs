@@ -437,6 +437,42 @@ async function check(engine) {
               ),
         });
     };
+    if (process.argv.includes("--home")) {
+      const home = origin + "/?pilot&local&home";
+      const saved = () =>
+        expect(p.locator("#localState")).toHaveAttribute("data-state", "saved");
+      await p.goto(home);
+      await saved();
+      const fields = p.locator("#tree").getByRole("textbox");
+      await expect(fields).toHaveCount(1);
+      await expect(fields.first()).toHaveText("");
+      await shot("home-empty");
+      await fields.first().fill("Saturday plans");
+      await fields.first().press("End");
+      await fields.first().press("Enter");
+      await expect(fields).toHaveCount(2);
+      await fields.last().fill("Pack the camera");
+      await fields.last().press("Tab");
+      await saved();
+      await expect(fields).toHaveText(["Saturday plans", "Pack the camera"]);
+      await shot("home-edited");
+      await p.goto(url);
+      await expect(dust).toBeVisible();
+      await p.goto(home);
+      await saved();
+      await expect(fields).toHaveText(["Saturday plans", "Pack the camera"]);
+      await expect(p.locator('.line[data-depth="1"]')).toHaveText(
+        /Pack the camera/,
+      );
+      await open();
+      await expect(button("Actions", find)).toBeVisible();
+      expect(errors).toEqual([]);
+      console.log(
+        name,
+        "blank Home, Return, local persistence and sample isolation passed",
+      );
+      return;
+    }
     await p.goto(url);
     await expect(dust).toBeVisible();
     expect(
@@ -2390,6 +2426,62 @@ async function check(engine) {
           await ready();
           await expect(row(packId)).toHaveAttribute("data-marker", "paragraph");
           await expect(row(packId).locator(".taskCheck")).toHaveCount(0);
+          // Floating selection formatting: Bold keeps the selection through
+          // Undo, Link cancel restores it, and touch gets 44px hit targets.
+          const bar = p.getByRole("toolbar", { name: "Format selection" }),
+            selected = () => p.evaluate(() => String(getSelection()));
+          await press(torch);
+          if (touch)
+            await p.evaluate(() => {
+              Object.defineProperty(visualViewport, "height", {
+                configurable: true,
+                value: 422,
+              });
+              visualViewport.dispatchEvent(new Event("resize"));
+            });
+          await p.keyboard.press("ControlOrMeta+a");
+          await expect(bar).toBeVisible();
+          expect(await selected()).toBe("Red torch");
+          if (touch) {
+            const boxes = await bar.getByRole("button").evaluateAll((els) =>
+              els.map((el) => {
+                const box = el.getBoundingClientRect();
+                return [box.width, box.height];
+              }),
+            );
+            expect(boxes).toHaveLength(7);
+            expect(boxes.every(([w, h]) => w >= 44 && h >= 44)).toBe(true);
+          }
+          await shot("selection-format");
+          await press(button("Bold", bar));
+          await expect(torch).toHaveText("**Red torch**");
+          await expect(button("Bold", bar)).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
+          expect(await selected()).toBe("Red torch");
+          await ready();
+          await press(button("Undo"));
+          await expect(torch).toHaveText("Red torch");
+          await expect(button("Bold", bar)).toHaveAttribute(
+            "aria-pressed",
+            "false",
+          );
+          expect(await selected()).toBe("Red torch");
+          await press(button("Link", bar));
+          await expect(p.locator("#url")).toBeVisible();
+          await expect(p.locator("#label")).toHaveValue("Red torch");
+          await press(p.locator("#cancel"));
+          await expect(bar).toBeVisible();
+          await expect(torch).toHaveText("Red torch");
+          expect(await selected()).toBe("Red torch");
+          await p.evaluate(() => getSelection().collapseToEnd());
+          await expect(bar).toBeHidden();
+          if (touch)
+            await p.evaluate(() => {
+              delete visualViewport.height;
+              visualViewport.dispatchEvent(new Event("resize"));
+            });
           await start(torch);
           await press(check("Night hike"));
           await press(turn);
