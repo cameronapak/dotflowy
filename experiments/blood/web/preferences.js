@@ -58,13 +58,18 @@ export function showWeekStrip() {
 // else, including a restored copy, a lab or a link restriction, wins.
 export function startOnToday(storage, guard) {
   const entry = performance.getEntriesByType("navigation")[0];
+  // index.html normalizes a bare launch before the modules load. Navigation
+  // timing still records the original URL, even after replaceState.
+  const bareHome =
+    entry?.name === location.origin + "/" &&
+    location.href === location.origin + "/?pilot&local&home";
   if (
     guard.aborted ||
     document.wasDiscarded ||
     document.hidden ||
     history.state !== null ||
     entry?.type !== "navigate" ||
-    entry.name !== location.href ||
+    (!bareHome && entry.name !== location.href) ||
     !["/?pilot&local", "/?pilot&local&expedition", "/?pilot&local&home"].some(
       (home) => location.href === location.origin + home,
     ) ||

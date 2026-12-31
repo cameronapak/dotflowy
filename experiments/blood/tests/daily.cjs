@@ -355,6 +355,17 @@ async function check(engine) {
       expect(await p.evaluate(() => history.length - probe.history)).toBe(0);
       await unchanged(total);
       await shot(kind + "-launch");
+      if (snapshot) {
+        await launch(origin + "/");
+        await empty();
+        await expect(entry).not.toBeFocused();
+        const homeTotal = await tree.getAttribute("data-total");
+        await launch(origin + "/");
+        await empty();
+        await unchanged(homeTotal);
+        await launch(url);
+        await empty();
+      }
       await show();
       await press(daily);
       await expect(options).toBeDisabled();
