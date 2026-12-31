@@ -3757,7 +3757,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         BOOL disclosure=projected || (!outlineQuery && branch && (!labCopy || d[2]));
         BOOL reserve=disclosure;
         if(openBranches && !((const uint32_t *)openBranches.bytes)[i]){disclosure=NO;branch=NO;projected=0;}
-        BOOL task=(policy&8)!=0 && !selectedBranches;
+        // Keep the task column during selection. Removing it can unwrap a
+        // line and move every following bullet under the next touch.
+        BOOL task=(policy&8)!=0;
         NSUInteger depth=key==rootKey?0:d[1]-(rootKey?1:0);
         CGFloat x=key==rootKey?12:start+MIN(levels,depth)*step;
         CGFloat bulletX=x;
@@ -3880,7 +3882,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             }] forControlEvents:UIControlEventTouchUpInside];
             [paper addSubview:lock];[lines addObject:lock];
         }
-        if(task){
+        if(task && !selectedBranches){
             UIButton *box=[UIButton buttonWithType:UIButtonTypeSystem];
             box.frame=CGRectMake(controlEnd-31,firstLine,36,RowMinimum);
             if(i<mutedUntil)box.alpha=.65;
