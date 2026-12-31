@@ -742,8 +742,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         [bar.trailingAnchor constraintEqualToAnchor:capsule.trailingAnchor constant:-5],
         [bar.centerYAnchor constraintEqualToAnchor:capsule.centerYAnchor],
         [bar.heightAnchor constraintEqualToConstant:44]]];
-    NSArray *icons = @[@"bold",@"italic",@"strikethrough",@"underline",@"highlighter",@"eye.slash",@"link",@"arrow.uturn.backward",@"arrow.uturn.forward",@"decrease.indent",@"increase.indent",@"checkmark.circle",@"keyboard.chevron.compact.down",@"slash.circle"];
-    NSArray *labels = @[@"Bold",@"Italic",@"Strikethrough",@"Underline",@"Highlight",@"Spoiler",@"Link",@"Undo",@"Redo",@"Outdent",@"Indent",@"Complete",@"Done",@"Command menu"];
+    NSArray *icons = @[@"bold",@"italic",@"strikethrough",@"underline",@"highlighter",@"eye.slash",@"link",@"arrow.uturn.backward",@"arrow.uturn.forward",@"decrease.indent",@"increase.indent",@"checkmark.circle",@"keyboard.chevron.compact.down",@"slash.circle",@"checklist"];
+    NSArray *labels = @[@"Bold",@"Italic",@"Strikethrough",@"Underline",@"Highlight",@"Spoiler",@"Link",@"Undo",@"Redo",@"Outdent",@"Indent",@"Complete",@"Done",@"Command menu",@"Select bullets"];
     for (NSInteger i=0; i<icons.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = i;
@@ -754,7 +754,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             button.titleLabel.font=[UIFont systemFontOfSize:22 weight:UIFontWeightRegular];
         }else [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightLight]] forState:UIControlStateNormal];
         [button addTarget:self action:@selector(command:) forControlEvents:UIControlEventTouchUpInside];
-        if(i==13)[bar insertArrangedSubview:button atIndex:12];else [bar addArrangedSubview:button];
+        if(i>12)[bar insertArrangedSubview:button atIndex:i-1];else [bar addArrangedSubview:button];
     }
     divider = [UIView new];
     divider.userInteractionEnabled = NO;
@@ -974,7 +974,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     (moved?moveEdge:statusEdge).active=YES;
     queryTop.constant=timerButton.hidden?55:105;
     CGFloat filterHeight=queryHeight.constant+(!showHidden.hidden && showHidden.superview==queryBar?44:0);
-    pageTop.constant=((compactSelection || (!copy && !selectedBranches)) && (saveStatus.hidden||floating)?61:105)+(timerButton.hidden?0:50)+(outlineQuery?filterHeight+6:0);
+    pageTop.constant=(!copy && (saveStatus.hidden||floating)?61:105)+(timerButton.hidden?0:50)+(outlineQuery?filterHeight+6:0);
     (floating?statusBottom:statusTop).active=YES;
     UIButtonConfiguration *config=UIButtonConfiguration.plainButtonConfiguration;
     if(floating){
@@ -1569,9 +1569,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         [selectionTools addArrangedSubview:done];
         selectionHint=[UILabel new];selectionHint.hidden=YES;selectionHint.textColor=DetailInk();
         selectionHint.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];selectionHint.adjustsFontForContentSizeCategory=YES;
-        selectionHint.numberOfLines=2;selectionHint.translatesAutoresizingMaskIntoConstraints=NO;
-        [self.view addSubview:selectionHint];
-        [NSLayoutConstraint activateConstraints:@[[selectionHint.leadingAnchor constraintEqualToAnchor:selectionTools.leadingAnchor],[selectionHint.trailingAnchor constraintEqualToAnchor:selectionTools.trailingAnchor],[selectionHint.bottomAnchor constraintEqualToAnchor:paper.topAnchor],[selectionHint.heightAnchor constraintEqualToConstant:44]]];
+        selectionHint.numberOfLines=2;selectionHint.textAlignment=NSTextAlignmentCenter;
+        // Keep the selected bullet in place as the keyboard dismisses.
+        [selectionDock insertArrangedSubview:selectionHint atIndex:0];
         return;
     }
     [selectionTools addArrangedSubview:SheetAction(@"Move bullets",@"folder",NO,^{[owner pickDestinationForMirror:0];})];
@@ -4468,12 +4468,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             }
         }
     }
-    NSUInteger previousCount=rowIndex.length/16;
     if((op==9 || op==10) && snapshotMode)[self loadPaste:key selection:selection undone:op==9];
     else [self loadRow:key selection:selection];
     if(op==1||op==7||op==12) [field becomeFirstResponder];
     [self revealCaret];
-    if(nesting || ((op==9||op==10) && rowIndex.length/16>previousCount))[self highlightRow];
+    if(nesting)[self highlightRow];
     if(localHistory && !local.unsaved){
         uint32_t removedAfter=blood_ios_trash_count(bookHandle);
         if(removedAfter==removedBefore)return;
@@ -5361,12 +5360,15 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     BOOL nesting=snapshotMode&&!labCopy;
     BOOL linked=labCopy && !outlineQuery && !activeMirror && activeRow;
     BOOL canCheck=labCopy && activeRow && [self canComplete:activeRow];
+    BOOL select=!selection && !activeMirror && activeRow && activeRow!=rootKey && [self canSelectBranches];
     barWidth.constant = selection ? 362 : outlineQuery ? (labCopy && !canCheck?164:212) : nesting ? 306 : labCopy ? (canCheck?306:258) : 164;
     if(nesting && !selection && !activeMirror && field.editable)barWidth.constant+=46;
+    if(select)barWidth.constant+=46;
     divider.hidden = !selection;
     for (UIButton *b in bar.arrangedSubviews) {
         b.hidden = b.tag < 7 ? !selection : b.tag != 12 && (selection || (b.tag>=9 && !nesting));
         if(b.tag==13)b.hidden=selection || !nesting || activeMirror || !field.editable;
+        if(b.tag==14)b.hidden=!select;
         if(b.tag==11)b.enabled=activeRow!=0;
         if((b.tag==9 || b.tag==10) && labCopy){
             BOOL pending=linked && [self pendingMove];
@@ -6386,6 +6388,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
 - (void)command:(UIButton *)b {
     if (field.markedTextRange) return;
     switch (b.tag) {
+        case 14: [self selectFromCaret];return;
         case 13: {
             NSRange caret=field.selectedRange;
             if(!field.editable || caret.length || caret.location>field.text.length || local.unsaved)return;

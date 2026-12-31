@@ -469,12 +469,12 @@
 }
 - (void)highlightFrame:(CGRect)frame {
     [rowFlash removeFromSuperview];
-    UIView *flash=[[UIView alloc] initWithFrame:CGRectInset(frame,-4,0)];
+    if(UIAccessibilityIsReduceMotionEnabled())return;
+    UIView *flash=[[UIView alloc] initWithFrame:CGRectMake(8,frame.origin.y,MAX(0,paper.bounds.size.width-16),frame.size.height)];
     rowFlash=flash;
-    flash.userInteractionEnabled=NO;flash.layer.cornerRadius=9;flash.backgroundColor=[AccentInk() colorWithAlphaComponent:.20];
-    [paper insertSubview:flash belowSubview:field];
-    BOOL still=UIAccessibilityIsReduceMotionEnabled();
-    [UIView animateWithDuration:still?0:.45 delay:.95 options:UIViewAnimationOptionAllowUserInteraction animations:^{flash.alpha=0;} completion:^(BOOL done){[flash removeFromSuperview];}];
+    flash.userInteractionEnabled=NO;flash.layer.cornerRadius=9;flash.backgroundColor=UIColor.quaternarySystemFillColor;
+    [paper insertSubview:flash atIndex:0];
+    [UIView animateWithDuration:.9 delay:0 options:UIViewAnimationOptionAllowUserInteraction|UIViewAnimationOptionCurveEaseOut animations:^{flash.alpha=0;} completion:^(BOOL done){[flash removeFromSuperview];}];
 }
 - (void)animatePage:(CGFloat)direction {
     if(!UIAccessibilityIsReduceMotionEnabled()){
