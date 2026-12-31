@@ -228,8 +228,11 @@
 - (void)chooseAttachmentReplacing:(NSRange)range {
     [field resignFirstResponder];[self storeRow];
     if(!local || local.locked || local.unsaved || labCopy || field.markedTextRange || !field.editable)return;
+    if(NSMaxRange(range)>storedText.length || ![field.text isEqual:storedText])return;
     NSMutableOrderedSet *types=[NSMutableOrderedSet orderedSet];
-    NSString *extensions=range.length?@"jpg jpeg png webp gif":@"jpg jpeg png webp gif pdf doc docx odt rtf pages xls xlsx ods numbers csv tsv ppt pptx odp key txt md epub zip 7z rar tar gz tgz bz2 xz mp3 m4a aac ogg wav flac opus mp4 m4v mov webm avi mkv gpx heic heif json yaml yml xml opml ics vcf";
+    NSString *pictures=@"jpg jpeg png webp gif";
+    NSString *files=@"pdf doc docx odt rtf pages xls xlsx ods numbers csv tsv ppt pptx odp key txt md epub zip 7z rar tar gz tgz bz2 xz mp3 m4a aac ogg wav flac opus mp4 m4v mov webm avi mkv gpx heic heif json yaml yml xml opml ics vcf";
+    NSString *extensions=range.length?([storedText characterAtIndex:range.location]=='!'?pictures:files):[NSString stringWithFormat:@"%@ %@",pictures,files];
     for(NSString *ext in [extensions componentsSeparatedByString:@" "]){
         UTType *type=[UTType typeWithFilenameExtension:ext];if(type)[types addObject:type];
     }
@@ -275,8 +278,9 @@
     uint32_t plan[3];uint16_t check[768];
     if(attachmentRange.length){
         NSData *old=[storedText dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
-        if(!picture || blood_ios_intent(old.bytes,storedText.length,attachmentRange.location,NSMaxRange(attachmentRange),14,token,count,check,768,plan,3,disabledPlugins)!=14){
-            failure(@"Choose a replacement PNG, JPEG, GIF or WebP image.",NO);return;
+        uint32_t request=[storedText characterAtIndex:attachmentRange.location]=='!'?14:15;
+        if(blood_ios_intent(old.bytes,storedText.length,attachmentRange.location,NSMaxRange(attachmentRange),request,token,count,check,768,plan,3,disabledPlugins)!=request){
+            failure(request==14?@"Choose a replacement PNG, JPEG, GIF or WebP image.":@"Choose a replacement document, such as a PDF or text file.",NO);return;
         }
         count=plan[2];
     }
@@ -299,7 +303,7 @@
     local.pendingFiles=nil;
     if(!saved){failure(@"Nothing was added. Check available storage. This copy can hold up to 250 MB of files.",YES);return;}
     [self indexRows];[self loadRow:activeRow selection:after];[self showActiveRow];
-    [self showReceipt:attachmentRange.length?@"Image replaced":picture?@"Image attached locally":@"File attached locally" key:nil action:Attached];
+    [self showReceipt:attachmentRange.length?(picture?@"Image replaced":@"File replaced"):picture?@"Image attached locally":@"File attached locally" key:nil action:Attached];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url=urls.firstObject;

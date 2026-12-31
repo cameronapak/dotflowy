@@ -282,6 +282,7 @@ static UIFont *ReadingFont(void){
 @property(nonatomic) uint32_t linkedRow;
 @property(nonatomic) uint32_t task;
 @property(nonatomic) BOOL noteLink;
+@property(nonatomic) BOOL fileRow;
 @property(nonatomic) CGFloat reservedWidth;
 @property(nonatomic,strong) UILongPressGestureRecognizer *hold;
 @end
@@ -292,6 +293,7 @@ static UIFont *ReadingFont(void){
 }
 - (void)placeAt:(CGRect)rect offset:(CGFloat)offset {
     CGFloat h=self.tag>=30?MAX(22,ceil(self.titleLabel.font.lineHeight)+3):22;
+    if(self.fileRow)h=MAX(44,h);
     if(self.tag==10)h=MAX(22,MIN(44,ceil(rect.size.height)+4));
     CGFloat y=CGRectGetMidY(rect)-h/2;
     if(self.noteLink)y+=round(self.titleLabel.font.pointSize/10);
@@ -1369,19 +1371,40 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     calendarButton=SheetAction(@"Today",@"calendar",NO,^{[owner calendarShortcut];});
     for(NSString *event in @[NSCalendarDayChangedNotification,UIApplicationDidBecomeActiveNotification,NSSystemTimeZoneDidChangeNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(calendarChanged:) name:event object:nil];
-    [tools addArrangedSubview:calendarButton];
+    UIStackView *actions=[UIStackView new];
+    [actions addArrangedSubview:calendarButton];
     [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class,UITraitAccessibilityContrast.class] withHandler:^(__kindof Editor *editor,UITraitCollection *previousTraits){
         [editor readingSizeChanged];
     }];
-    [tools addArrangedSubview:findButton=SheetAction(@"Find",@"magnifyingglass",NO,^{[owner openFind];})];
+    [actions addArrangedSubview:findButton=SheetAction(@"Find",@"magnifyingglass",NO,^{[owner openFind];})];
     if((!labCopy || ([NSUserDefaults.standardUserDefaults boolForKey:@"SyncLab"] && [NSUserDefaults.standardUserDefaults stringForKey:[local.name stringByAppendingString:@".labBase"]])) && !local.locked)
-        [tools addArrangedSubview:labCapture=SheetAction(@"Quick add",@"square.and.pencil",NO,^{[owner capture];})];
+        [actions addArrangedSubview:labCapture=SheetAction(@"Quick add",@"square.and.pencil",NO,^{[owner capture];})];
     UIButton *list = moreButton=SheetAction(@"More",@"ellipsis",NO,^{});
     list.showsMenuAsPrimaryAction = YES;
     list.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^finish)(NSArray<UIMenuElement *> *)){
         finish([owner outlineActions:0] ?: @[]);
     }]]];
-    [tools addArrangedSubview:list];
+    [actions addArrangedSubview:list];
+    for(UIButton *button in actions.arrangedSubviews){
+        UIButtonConfiguration *plain=UIButtonConfiguration.plainButtonConfiguration;
+        plain.image=button.configuration.image;
+        plain.contentInsets=NSDirectionalEdgeInsetsZero;
+        plain.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
+        plain.baseForegroundColor=UIColor.labelColor;
+        button.configuration=plain;
+    }
+    UIVisualEffect *material=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+    if(@available(iOS 26,*))material=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+    UIVisualEffectView *group=[[UIVisualEffectView alloc] initWithEffect:material];
+    if(@available(iOS 26,*))group.cornerConfiguration=[UICornerConfiguration capsuleConfiguration];
+    else {group.layer.cornerRadius=22;group.clipsToBounds=YES;}
+    [tools addArrangedSubview:group];
+    actions.translatesAutoresizingMaskIntoConstraints=NO;
+    [group.contentView addSubview:actions];
+    [NSLayoutConstraint activateConstraints:@[[actions.topAnchor constraintEqualToAnchor:group.contentView.topAnchor],
+        [actions.bottomAnchor constraintEqualToAnchor:group.contentView.bottomAnchor],
+        [actions.leadingAnchor constraintEqualToAnchor:group.contentView.leadingAnchor constant:4],
+        [actions.trailingAnchor constraintEqualToAnchor:group.contentView.trailingAnchor constant:-4]]];
     pageTools=tools;
     backGesture=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(swipeBack:)];
     backGesture.delegate=self; backGesture.maximumNumberOfTouches=1;
@@ -1462,9 +1485,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         return;
     }
     [selectionTools addArrangedSubview:SheetAction(@"Move bullets",@"folder",NO,^{[owner pickDestinationForMirror:0];})];
-    NSArray *actions=@[@"Copy bullets",@"Cut bullets",@"Paste over bullets",@"Delete bullets",@"Cancel selection"];
+    NSArray *selectionActions=@[@"Copy bullets",@"Cut bullets",@"Paste over bullets",@"Delete bullets",@"Cancel selection"];
     NSArray *icons=@[@"doc.on.doc",@"scissors",@"doc.on.clipboard",@"trash",@"xmark"];
-    for (int i=0;i<5;i++) [selectionTools addArrangedSubview:SheetAction(actions[i],icons[i],NO,^{[owner selectionAction:i];})];
+    for (int i=0;i<5;i++) [selectionTools addArrangedSubview:SheetAction(selectionActions[i],icons[i],NO,^{[owner selectionAction:i];})];
 }
 #import "Navigation.h"
 #import "Transfer.h"
@@ -2736,13 +2759,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     __weak Editor *owner=self;
     NSMutableArray *settings=[NSMutableArray arrayWithObject:[UIAction actionWithTitle:@"Plugins" image:[UIImage systemImageNamed:@"puzzlepiece.extension"] identifier:nil handler:^(UIAction *a){[owner pluginSettings];}]];
     [settings addObjectsFromArray:[self appearanceMenus]];
+    UIAction *guides=[UIAction actionWithTitle:@"Show indent guides" image:[UIImage systemImageNamed:@"list.bullet.indent"] identifier:nil handler:^(UIAction *a){
+        [NSUserDefaults.standardUserDefaults setBool:a.state==UIMenuElementStateOn forKey:@"HideIndentGuides"];
+        [owner rebuildRows];
+    }];
+    guides.state=[NSUserDefaults.standardUserDefaults boolForKey:@"HideIndentGuides"]?UIMenuElementStateOff:UIMenuElementStateOn;
+    [settings addObject:guides];
     if(snapshotMode){
-        UIAction *guides=[UIAction actionWithTitle:@"Show indent guides" image:[UIImage systemImageNamed:@"list.bullet.indent"] identifier:nil handler:^(UIAction *a){
-            [NSUserDefaults.standardUserDefaults setBool:a.state==UIMenuElementStateOn forKey:@"HideIndentGuides"];
-            [owner rebuildRows];
-        }];
-        guides.state=[NSUserDefaults.standardUserDefaults boolForKey:@"HideIndentGuides"]?UIMenuElementStateOff:UIMenuElementStateOn;
-        [settings addObject:guides];
         UIAction *icons=[UIAction actionWithTitle:@"Show AI app icons" image:[UIImage systemImageNamed:@"sparkles"] identifier:nil handler:^(UIAction *a){
             [NSUserDefaults.standardUserDefaults setBool:a.state==UIMenuElementStateOn forKey:@"HideAIIcons"];
             [owner rebuildRows];
@@ -3528,7 +3551,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     // at large reading sizes. Deeper levels still get a numeric depth marker.
     CGFloat textAndControls=MAX(240,MIN(width-start-40,body*4+140));
     NSUInteger levels=snapshotMode?MIN(6,MAX(0,floor((width-textAndControls-start)/step))):6;
-    BOOL guides=snapshotMode && ![NSUserDefaults.standardUserDefaults boolForKey:@"HideIndentGuides"];
+    BOOL guides=![NSUserDefaults.standardUserDefaults boolForKey:@"HideIndentGuides"];
     NSRange lit=NSMakeRange(0,0);
     for (uint32_t i=scope[0];!emptyDay && i<scope[1];) {
         uint32_t key=idx[4*i];
@@ -5240,6 +5263,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             LinkPencil *chip = chips[visible++];
             chip.alpha=1;
             chip.noteLink=kind==2;
+            chip.fileRow=kind==1 && (!i || [field.text characterAtIndex:i-1]=='\n') && (j==n || [field.text characterAtIndex:j]=='\n');
+            if(chip.fileRow){
+                // Only a file on its own line can grow without covering adjacent text.
+                NSMutableParagraphStyle *row=[attrs[NSParagraphStyleAttributeName] mutableCopy];
+                row.minimumLineHeight=row.maximumLineHeight=MAX(50,row.minimumLineHeight);
+                attrs[NSParagraphStyleAttributeName]=row;
+            }
             chip.linkedRow=0;
             chip.task=0;
             chip.accessibilityValue=nil;
@@ -5261,15 +5291,16 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 chip.destination = NSMakeRange(i,j-i);
                 NSString *source = [field.text substringWithRange:chip.destination];
                 NSString *name = source;
+                BOOL missing=NO;
                 if (kind<2) {
                     NSUInteger start = kind ? 1 : 2;
                     NSString *label = [source substringWithRange:NSMakeRange(start,[source rangeOfString:@"]"].location-start)];
                     NSString *identifier=AttachmentID(source);
                     BOOL sample=!self->snapshotMode && [identifier isEqual:@"12345678-1234-1234-1234-123456789012.png"];
-                    BOOL missing=!sample && ![self->local hasAttachment:identifier];
+                    missing=!sample && ![self->local hasAttachment:identifier];
                     NSString *type=kind?@"File":@"Image";
                     name=label.length?[NSString stringWithFormat:@"%@ · %@",type,label]:type;
-                    if(missing)name=[@"Missing · " stringByAppendingString:name];
+                    if(missing)name=label.length?[NSString stringWithFormat:@"Missing %@ · %@",type.lowercaseString,label]:[NSString stringWithFormat:@"Missing %@",type.lowercaseString];
                 } else if (kind==2) {
                     uint32_t target=[self linkedKey:[source substringWithRange:NSMakeRange(2,source.length-4)]];
                     chip.linkedRow=target;
@@ -5310,9 +5341,20 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 chip.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
                 [chip setTitleColor:kind==2?Palette(0x494949,0xbbbbbb):AccentInk() forState:UIControlStateNormal];
                 chip.backgroundColor = kind>=6 ? UIColor.clearColor : kind==2?Palette(0xeaeaea,0x343434):Palette(0xd1e2f9,0x1f2c3d);
+                if(missing){
+                    [chip setTitleColor:Palette(0x824308,0xffcf94) forState:UIControlStateNormal];
+                    chip.backgroundColor=Palette(0xf8e8d3,0x463320);
+                    chip.accessibilityHint=@"Show attachment options";
+                }
+                if(chip.fileRow){
+                    chip.tintColor=chip.currentTitleColor;
+                    [chip setImage:[UIImage systemImageNamed:missing?@"exclamationmark.triangle":@"doc" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15]] forState:UIControlStateNormal];
+                    [chip setTitle:[@" " stringByAppendingString:name] forState:UIControlStateNormal];
+                }
                 chip.accessibilityLabel = kind>=6 ? (kind==6 ? @"Mark complete" : @"Mark incomplete") : name;
                 CGFloat limit=size>24?MAX(100,field.bounds.size.width-20):220;
-                chip.reservedWidth = MIN(limit,ceil([name sizeWithAttributes:@{NSFontAttributeName:chip.titleLabel.font}].width)+14);
+                if(chip.fileRow)limit=MAX(44,field.bounds.size.width-18);
+                chip.reservedWidth = MIN(limit,ceil([chip.currentTitle sizeWithAttributes:@{NSFontAttributeName:chip.titleLabel.font}].width)+chip.currentImage.size.width+(chip.fileRow?24:14));
                 if(kind==0 && self->paper && !self->scribble && !field.isFirstResponder){chip.reservedWidth=2;chip.alpha=0;}
                 if (kind==2) {
                     BOOL live=chip.linkedRow!=0;
@@ -5879,6 +5921,15 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         detail.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
         detail.textAlignment = NSTextAlignmentCenter;
         UIButton *remove = ImageAction(@"Remove from note",@"minus.circle",^{ change(5,@""); });
+        UIButton *replaceButton=nil;
+        if(field.editable && local && !labCopy && !local.locked && !local.unsaved && !scribble && !previewImage){
+            replaceButton=SheetAction(picture?@"Choose image…":@"Replace file…",nil,YES,^{
+                [panel dismissViewControllerAnimated:YES completion:^{
+                    Editor *e=owner;
+                    if(e && e->activeRow==selectedRow && [snapshot isEqual:e->field.text])[e chooseAttachmentReplacing:r];
+                }];
+            });
+        }
         if(file){
             uint32_t gates=disabledPlugins;
             NSString *(^part)(uint32_t,NSString *)=^NSString *(uint32_t request,NSString *draft){
@@ -5913,6 +5964,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 CGFloat fit=openFile?398:338;
                 sheet.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"file" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> ctx){return MIN(fit,ctx.maximumDetentValue);}]];
             }
+            else if(replaceButton){
+                detail.text=@"This file is missing. Choose a file up to 10 MB to replace it in this note and its mirrors.";
+                [stack addArrangedSubview:replaceButton];
+                sheet.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"replace" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> ctx){return MIN(350,ctx.maximumDetentValue);}]];
+            }
             UITextField *name=[UITextField new];
             name.text=base;name.placeholder=@"File name";name.accessibilityLabel=@"File name";
             name.accessibilityHint=[@"Rename without changing the extension " stringByAppendingString:suffix];
@@ -5927,11 +5983,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             [stack addArrangedSubview:line];line.hidden=YES;
             __weak UITextField *input=name;
             UIButton *save=SheetAction(@"Save name",@"checkmark",YES,^{if(!input.markedTextRange)change(10,input.text);});
-            [header addArrangedSubview:save];save.enabled=NO;save.hidden=YES;
+            [header addArrangedSubview:save];save.enabled=NO;save.alpha=0;
             BOOL shared=activeMirror || (snapshotMode && blood_ios_occurrences(bookHandle,activeRow)>1);
-            UIButton *rename=SheetAction(@"Rename",nil,NO,^{
-                openFile.hidden=share.hidden=YES;
-                heading.text=@"Rename file";remove.hidden=YES;save.hidden=NO;line.hidden=NO;
+            UIButton *rename=ImageAction(@"Rename",@"pencil",^{
+                openFile.hidden=share.hidden=replaceButton.hidden=YES;
+                heading.text=@"Rename file";remove.hidden=YES;save.alpha=1;line.hidden=NO;
                 detail.text=shared?@"Changes the name in this note and its mirrors. Other copies keep their names.":@"Changes the name in this note only. Other copies keep their names.";
                 [input becomeFirstResponder];[input selectAll:nil];
             });
@@ -5963,7 +6019,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             if(image && !trailImage)detail.text=[detail.text stringByAppendingString:@"\nOn this device. You can include it in a backup."];
             __weak UIStackView *controls=stack;
             if(!image){
-                BOOL replace=field.editable && local && !labCopy && !local.locked;
+                BOOL replace=replaceButton!=nil;
                 NSUInteger ordinal=1;
                 for(UIView *v in field.subviews)if([v isKindOfClass:LinkPencil.class] && !v.hidden){
                     NSRange prior=((LinkPencil *)v).destination;
@@ -5973,12 +6029,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 if(replace)detail.text=[NSString stringWithFormat:@"%@Choose a picture up to 10 MB. This replaces it in the note and its mirrors.",alt.length?[alt stringByAppendingString:@"\n"]:@""];
                 CGFloat fit=replace?(alt.length?352:326):210;
                 sheet.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"missing" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> ctx){return MIN(fit,ctx.maximumDetentValue);}]];
-                if(replace)[stack addArrangedSubview:SheetAction(@"Choose image…",nil,YES,^{
-                    [panel dismissViewControllerAnimated:YES completion:^{
-                        Editor *e=owner;
-                        if(e && e->activeRow==selectedRow && [snapshot isEqual:e->field.text])[e chooseAttachmentReplacing:r];
-                    }];
-                })];
+                if(replace)[stack addArrangedSubview:replaceButton];
             } else if(field.editable){
                 [stack addArrangedSubview:ImageAction(@"Resize",@"arrow.up.left.and.arrow.down.right",^{
                     heading.text=@"Resize image";

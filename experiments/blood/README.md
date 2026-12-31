@@ -28,6 +28,14 @@ xcrun simctl launch --terminate-running-process booted dev.dotflowy.bloodnote -P
 
 Use **More → Import & export → Open backup** to open `web/Expedition.dfo` from Files. For a large multilingual sample, launch with `-Scale 10000 -Messy YES`. These samples use separate SQLite stores. A local copy can survive a relaunch, but a simulator reset can erase it. This build doesn't target physical devices.
 
+## Replace a missing file
+
+1. In the simulator's local pilot, tap **Missing file · Map.pdf**. Choose **Replace file** and select a nonempty test document up to 10 MB in Files.
+2. Check that the new name appears in the same position. Tap **Undo** to restore the original reference.
+3. Replace the file again and relaunch the same local pilot. Tap the new name, then **Open file** to check the contents of a text file or PDF.
+
+Replacing a file changes that note and its mirrors. Other notes that reference the old file keep their original references. To transfer the replacement bytes, export a `.dfpack` backup.
+
 ## Check the shared rules and hosts
 
 `model/` parses text and defines rows. `desktop/` owns the editing operations, identity, history and validation for both hosts. The browser loads that package as WebAssembly. The simulator build adds `ios/surface.blood` and Blood UI to a temporary copy, then links the same editing operations into UIKit. UIKit owns the text view, keyboard, menus and accessibility. The browser uses the DOM. Rebuild both after changing a shared rule.

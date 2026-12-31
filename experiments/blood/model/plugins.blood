@@ -233,6 +233,12 @@ pub fn plan_token(text: [u16], start: u32, end: u32, request: u32, arg: [u16], m
             action = 8
             count = arg.len()
         }
+    } else if kind == FILE && request == 15 {
+        // A replacement carries the new file's name, storage key and byte count.
+        if arg.len() > out.len() || !attachment_at(arg,0,"[") || attachment_end(arg,0) != arg.len() { return 0 }
+        for i in 0..arg.len() { out[i] = arg[i] }
+        count = arg.len()
+        action = 15
     } else if kind == IMAGE && request == 14 {
         // A fresh image_markdown supplies the key and natural dimensions.
         // Preserve the original description and display size, never its pixels.
@@ -355,6 +361,21 @@ pub fn plan_token(text: [u16], start: u32, end: u32, request: u32, arg: [u16], m
     info[1] = end-start
     info[2] = count.to_u32()
     action
+}
+
+test "replace only the selected file with one complete document reference" {
+    let file = "[Map.pdf](files/12345678-1234-1234-1234-123456789012.pdf \"42\")"
+    let text = std.utf16.utf8_to_utf16("$file$file `$file`")
+    let n = file.len().to_u32()
+    let next = std.utf16.utf8_to_utf16("[Route.txt](files/01234567-89ab-cdef-0123-456789abcdef.txt \"19\")")
+    let image = std.utf16.utf8_to_utf16("![](images/01234567-89ab-cdef-0123-456789abcdef.png)")
+    let out = Vec.filled<u16>(128,0)
+    let info = [0u32,0,0]
+    assert plan_token(text[..],n,n*2,15,next[..],mut out[..],mut info[..],0) == 15
+    assert info[0] == n && info[1] == n && out[..info[2].to_u64()] == next[..]
+    assert plan_token(text[..],n,n*2,15,image[..],mut out[..],mut info[..],0) == 0
+    assert plan_token(text[..],n,n*2,15,next[..next.len()-1],mut out[..],mut info[..],0) == 0
+    assert plan_token(text[..],n*2+2,n*3+2,15,next[..],mut out[..],mut info[..],0) == 0
 }
 
 test "replacing an absent image keeps its description and width but uses the new dimensions" {
