@@ -456,6 +456,13 @@ async function check(engine) {
       await saved();
       await expect(fields).toHaveText(["Saturday plans", "Pack the camera"]);
       await shot("home-edited");
+      const undo = await button("Undo").boundingBox();
+      for (let i = 0; i < 2; i++)
+        await p.mouse.click(undo.x + undo.width / 2, undo.y + undo.height / 2);
+      await expect(fields.last()).toHaveText("");
+      await press(button("Redo"));
+      await press(button("Redo"));
+      await saved();
       await p.goto(url);
       await expect(dust).toBeVisible();
       await p.goto(home);
@@ -464,6 +471,19 @@ async function check(engine) {
       await expect(p.locator('.line[data-depth="1"]')).toHaveText(
         /Pack the camera/,
       );
+      await press(button("More"));
+      await press(button("Bookmarks", dialog("More")));
+      await press(button("Done", dialog("Bookmarks")));
+      if (!touch) {
+        await fields.first().click();
+        await fields.last().hover();
+        await button("Bullet actions").last().click();
+        await press(button("Turn into", dialog("Bullet actions")));
+        await press(button("To-do", dialog("Turn into")));
+        await expect(
+          p.locator('.line[data-depth="1"] .taskCheck'),
+        ).toBeVisible();
+      }
       await open();
       await expect(button("Actions", find)).toBeVisible();
       expect(errors).toEqual([]);

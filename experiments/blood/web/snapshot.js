@@ -116,6 +116,8 @@ export function snapshotEditor(w, book, host) {
   const controls = !storage.readonly && !storage.ordered && !labCopy();
   const homeOutline =
     storage.key === "home" || storage.key.startsWith("home:copy:");
+  const home = storage.key === "home" && controls;
+  const touch = matchMedia("(pointer: coarse)");
   const expedition = storage.key === "expedition";
   const sample = expedition || storage.key.startsWith("expedition:copy:");
   const portableMarks =
@@ -166,7 +168,7 @@ export function snapshotEditor(w, book, host) {
         end: data[index * 4 + 3],
         done: !!data[count * 4 + index],
         ordinal: data[count * 5 + index],
-        height: old?.height ?? 45,
+        height: old?.height ?? (touch.matches ? 44 : 36),
       };
       if (old?.uuid) row.uuid = old.uuid;
       else if (!old && created)
@@ -233,6 +235,7 @@ export function snapshotEditor(w, book, host) {
 
   const $ = (s) => document.querySelector(s);
   document.body.classList.add("navigator", "snapshot");
+  document.body.classList.toggle("savedHome", home);
   const homeTitle =
     storage.key === "home"
       ? "Home"
@@ -311,6 +314,7 @@ export function snapshotEditor(w, book, host) {
   const back = button(trail, "Back", () => goBack());
   const homeButton = button(trail, "Home", () => goBack(true));
   $("h1").textContent = homeTitle;
+  if (home) mode.hidden = $("h1").hidden = true;
   $("details").remove();
   const hint = add(
     $("main"),
@@ -2379,12 +2383,24 @@ export function snapshotEditor(w, book, host) {
     }
   }
   if (controls) {
-    const marks = button(actions, "", () => openBookmarks(marks), "Bookmarks");
+    const marks = button(
+      home ? more : actions,
+      "",
+      () => {
+        if (home) more.close();
+        openBookmarks(home ? open : marks);
+      },
+      "Bookmarks",
+    );
     marks.title = "Bookmarks";
     marks.ariaHasPopup = "dialog";
     // Same Hugeicons bookmark as the ordinary local outline.
     marks.innerHTML =
       '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17.98V9.71C4 6.07 4 4.26 5.17 3.13S8.23 2 12 2S17.66 2 18.83 3.13S20 6.07 20 9.71V17.98C20 20.29 20 21.44 19.23 21.85C17.73 22.65 14.92 19.99 13.59 19.18C12.82 18.72 12.43 18.48 12 18.48S11.18 18.72 10.41 19.18C9.08 19.99 6.27 22.65 4.77 21.85C4 21.44 4 20.29 4 17.98Z"/></svg>';
+    if (home) {
+      add(marks, "span", "Bookmarks");
+      more.prepend(marks);
+    }
   }
   const find =
     controls && w.blood_ios_find && button(actions, "", null, "Find");
@@ -2400,6 +2416,11 @@ export function snapshotEditor(w, book, host) {
     if (!event.detail) priorEditor = null;
     showActions();
   });
+  if (home) {
+    open.title = "More";
+    open.textContent = "";
+    add(more, "small", "Saved on this device only");
+  }
   function showActions(point) {
     if (composing || $("dialog[open]")) return;
     more.toggleAttribute("data-bullet", !!point);
@@ -3802,10 +3823,11 @@ export function snapshotEditor(w, book, host) {
     return dialog;
   }
 
-  const append = controls && button(main, "+ Add bullet", () => {});
+  const append = controls && button(main, "", () => {});
   if (append) {
     append.id = "snapshotAppend";
     append.ariaLabel = "Add bullet";
+    append.title = "Add bullet";
     tree.after(append);
   }
   const destination = add(main, "div");
@@ -3947,6 +3969,8 @@ export function snapshotEditor(w, book, host) {
     flagsPtr,
     (id) => byId.has(id) && title(byId.get(id)),
   );
+  if (append) picker.icon(append, "add");
+  if (home) picker.icon(open, "more");
   const backlinkBar = document.createElement("div");
   backlinkBar.id = "backlinkBar";
   const backlinkButton = button(backlinkBar, "", () => openBacklinks());
@@ -4363,12 +4387,12 @@ export function snapshotEditor(w, book, host) {
     emptyDay = id < 0 && !root ? -id : 0;
     tree.hidden = !!emptyDay;
     tree.dataset.root = root?.id ?? 0;
-    $("h1").hidden = !!root || !!emptyDay;
+    $("h1").hidden = home || !!root || !!emptyDay;
     // Show can visit a mirror at Home from a zoomed branch. Keep Back in
     // place there, just as when visiting a folded destination.
     trail.hidden =
       !root && !emptyDay && (!visits.length || !!visits.at(-1).links);
-    mode.hidden = !trail.hidden;
+    mode.hidden = home || !trail.hidden;
     homeButton.hidden = !root && !emptyDay;
     refreshBacklinks();
     project();
@@ -12262,6 +12286,24 @@ export function snapshotEditor(w, book, host) {
     bullet.className = "bullet";
     bullet.title = "Zoom in";
     bullet.onmousedown = (e) => e.preventDefault();
+    if (controls && !touch.matches) {
+      const menu = button(
+        el,
+        "",
+        () => {
+          if (byId.get(id)?.line !== el) return;
+          if (activeRow() !== row || activePreview)
+            menu.focus({ preventScroll: true });
+          if (activeRow() === row) showActions(menu.getBoundingClientRect());
+        },
+        "Bullet actions",
+      );
+      picker.icon(menu, "more");
+      menu.className = "rowMenu";
+      menu.ariaHasPopup = "dialog";
+      menu.ariaKeyShortcuts = "Control+Shift+. Meta+Shift+.";
+      menu.title = "Bullet actions";
+    }
     let toggle;
     const labSource =
       storage.ordered && (policy & 7) === 1 && (rowKind === 1 || rowKind === 2);

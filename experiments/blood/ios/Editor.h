@@ -3604,7 +3604,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     const uint32_t *idx=rowIndex.bytes;
     const uint32_t *completed=completedRows.bytes;
     uint32_t mutedUntil=0;
-    CGFloat step=snapshotMode?(large?20:26):(large?12:18),start=large?36:41;
+    CGFloat step=large?20:24,start=large?36:41;
+    // End the 44pt zoom target at the first glyph, including TextKit padding.
+    CGFloat dotInset=22-field.textContainerInset.left-field.textContainer.lineFragmentPadding;
+    UIColor *dotInk=UIAccessibilityDarkerSystemColorsEnabled()?UIColor.labelColor:Palette(0x565656,0xb5b5b5);
     // Reserve more than a word of text beside creator, mirror and fold controls
     // at large reading sizes. Deeper levels still get a numeric depth marker.
     CGFloat textAndControls=MAX(240,MIN(width-start-40,body*4+140));
@@ -3691,7 +3694,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         h+=[self mediaBelow:rowText key:key mirror:0 slot:0 at:CGPointMake(x,y+h) locked:(policy&2)!=0];
         if(guides)for(NSUInteger ancestor=0;ancestor<MIN(levels,depth);ancestor++){
-            UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-16,y,1,h)];
+            UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset,y,1,h)];
             line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
             line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
         }
@@ -3717,7 +3720,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         CGFloat firstSize=rowText.pageTitle && !(day>=10000000 && day<100000000)?body*1.4:body;
         CGFloat firstLine=y+(large?MAX(0,8+firstSize*.63-22):0);
-        dot.frame=CGRectMake(MAX(0,bulletX-38),firstLine,44,44); dot.tintColor=ordinal?DetailInk():UIColor.secondaryLabelColor;
+        dot.frame=CGRectMake(MAX(0,bulletX-dotInset-22),firstLine,44,44); dot.tintColor=ordinal?DetailInk():dotInk;
+        if(!ordinal && !(policy&4) && field.isFirstResponder && rowText!=field && !UIAccessibilityDarkerSystemColorsEnabled())dot.tintColor=[dotInk colorWithAlphaComponent:.45];
         if(!ordinal && !focused && i<mutedUntil)dot.alpha=.6;
         if(focused){
             [dot setTitle:nil forState:UIControlStateNormal];
@@ -3789,7 +3793,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(disclosure){
             UIButton *fold=[UIButton buttonWithType:UIButtonTypeSystem];fold.tintColor=UIColor.secondaryLabelColor;
             fold.frame=CGRectMake(width-(large?44:51),firstLine,44,44);fold.accessibilityLabel=[(d[2]?@"Expand ":@"Collapse ") stringByAppendingString:[dot.accessibilityLabel substringFromIndex:5]];
-            [fold setImage:[UIImage systemImageNamed:d[2]?@"chevron.right":@"chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
+            [fold setImage:[UIImage systemImageNamed:d[2]?@"chevron.right":@"chevron.up" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
             if(projected){
                 fold.accessibilityLabel=[(expanded?@"Hide mirror contents of ":@"Show mirror contents of ") stringByAppendingString:name];
                 [fold setImage:[UIImage systemImageNamed:expanded?@"chevron.down":@"chevron.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
@@ -3927,7 +3931,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                     }
                     height+=[self mediaBelow:childText key:target mirror:key slot:j at:CGPointMake(left+inset,y+h+height) locked:locked];
                     if(guides)for(uint32_t level=0;level<MIN(3,children[j*5+3]);level++){
-                        UIView *line=[[UIView alloc] initWithFrame:CGRectMake(bulletX+step*(level+1)-16,y+h,1,height)];
+                        UIView *line=[[UIView alloc] initWithFrame:CGRectMake(bulletX+step*(level+1)-dotInset,y+h,1,height)];
                         line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                         line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
                     }
@@ -3946,7 +3950,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                         if(slot==0?number:slot==1?!locked:!todo)continue;
                         NSString *symbol=slot==2?(done?@"checkmark.square.fill":@"square"):slot==1?@"lock.fill":(flags&3)==3?@"chevron.right":paragraph?@"text.alignleft":@"circle.fill";
                         UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:slot==2?21:slot?14:paragraph?12:8]]];
-                        icon.tintColor=UIColor.secondaryLabelColor;icon.center=CGPointMake(slot?step+11+(slot==2&&locked?26:0):step-16,center);[child addSubview:icon];
+                        icon.tintColor=slot?UIColor.secondaryLabelColor:dotInk;icon.center=CGPointMake(slot?step+11+(slot==2&&locked?26:0):step-dotInset,center);[child addSubview:icon];
                         if(slot){
                             UIButton *action=[UIButton buttonWithType:UIButtonTypeCustom];
                             action.frame=CGRectMake(icon.center.x-(locked&&todo?13:18),center-22,locked&&todo?26:36,44);
@@ -3971,11 +3975,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
                 h+=height;
             }
             if(guides)for(NSUInteger ancestor=0;ancestor<MIN(levels,depth);ancestor++){
-                UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-16,top,1,y+h-top)];
+                UIView *line=[[UIView alloc] initWithFrame:CGRectMake(start+step*ancestor-dotInset,top,1,y+h-top)];
                 line.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:UIAccessibilityDarkerSystemColorsEnabled()?.34:.12];
                 line.userInteractionEnabled=NO;[paper addSubview:line];[lines addObject:line];
             }
-            UIView *guide=[[UIView alloc] initWithFrame:CGRectMake(bulletX-16,top,2,y+h-top)];
+            UIView *guide=[[UIView alloc] initWithFrame:CGRectMake(bulletX-dotInset,top,2,y+h-top)];
             guide.backgroundColor=[AccentInk() colorWithAlphaComponent:activeMirror==key && field.isFirstResponder?1:.5];guide.userInteractionEnabled=NO;
             [paper addSubview:guide];[lines addObject:guide];
         }
@@ -4030,9 +4034,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(!activeRow && day && !outlineQuery){
         UIFont *font=ReadingFont();
         lit=NSMakeRange(lines.count,1);
-        UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(21,y+MAX(22,8+font.lineHeight/2)-4,8,8)];dot.layer.cornerRadius=4;dot.backgroundColor=UIColor.secondaryLabelColor;
+        UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(start-dotInset-4,y+MAX(22,8+font.lineHeight/2)-4,8,8)];dot.layer.cornerRadius=4;dot.backgroundColor=dotInk;
         [paper addSubview:dot];[lines addObject:dot];field.gutter.hidden=YES;
-        y+=[self layoutEditorAt:CGPointMake(41,y) width:width-59 completed:NO muted:NO places:0];
+        y+=[self layoutEditorAt:CGPointMake(start,y) width:width-start-18 completed:NO muted:NO places:0];
         field.accessibilityLabel=emptyDay?@"First bullet":@"New bullet";
         field.accessibilityHint=nil;
         if(!field.text.length && !field.isFirstResponder){
@@ -4047,7 +4051,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             [paper addSubview:hint];[lines addObject:hint];
         }
     }else if(!outlineQuery && !anchorKey && !local.locked && (!snapshotMode || anchor)){
-        UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(3,y,44,44);
+        UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,44);
         [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16]] forState:UIControlStateNormal];
         add.tintColor=UIColor.secondaryLabelColor;add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
         [add addAction:[UIAction actionWithHandler:^(UIAction *a){if(anchor)[owner insertAt:anchor place:place];else [owner addHere];}] forControlEvents:UIControlEventTouchUpInside];

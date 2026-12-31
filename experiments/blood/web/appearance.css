@@ -119,7 +119,6 @@ main > article #note,
 #tree {
   --reading-pad: calc(20px - var(--reading-line-box) / 2);
 }
-.snapshot #tree,
 #emptyDay {
   --reading-pad: calc(22px - var(--reading-line-box) / 2);
 }
@@ -127,6 +126,9 @@ main > article #note,
   .navigator #tree {
     --reading-pad: calc(22px - var(--reading-line-box) / 2);
   }
+}
+.snapshot.navigator #tree {
+  --reading-pad: calc((var(--row-size) - var(--reading-line-box)) / 2);
 }
 #tree .line:not([data-title], .pageTitle) > .rowText:not([data-value]),
 .snapshot

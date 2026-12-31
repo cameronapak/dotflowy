@@ -1692,7 +1692,9 @@
         if (entry.target === main) continue;
         const row = byId.get(Number(entry.target.dataset.id));
         if (row?.line !== entry.target) continue;
-        const height = entry.contentRect.height + 1;
+        const height =
+          entry.contentRect.height +
+          (document.body.classList.contains("snapshot") ? 0 : 1);
         if (height === row.height) continue;
         if (row.top + row.height <= anchor) delta += height - row.height;
         row.height = height;

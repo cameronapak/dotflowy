@@ -2531,13 +2531,140 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   display: grid;
   align-items: center;
 }
-.snapshot #tree .line {
-  --gutter: 44px;
-  min-height: 44px;
+.snapshot.navigator {
+  --step: 24px;
+  --row-size: 36px;
+  --dot-size: 7px;
+  --gutter: 28px;
 }
-.snapshot #tree .line:focus-within {
-  background: var(--quiet);
-  box-shadow: inset 0 0 0 var(--ring, 1px) var(--link-edge);
+.snapshot.navigator main {
+  max-width: 724px;
+}
+.savedHome #actions:not(:has(.snapshotHistory:enabled)) .snapshotHistory,
+.savedHome #actions .snapshotHistory span {
+  display: none;
+}
+.savedHome #actions .snapshotHistory svg {
+  display: block;
+}
+.snapshot #tree .line > .rowMenu {
+  position: absolute;
+  right: 0;
+  min-width: 28px;
+  width: 28px;
+  height: var(--row-size);
+  min-height: var(--row-size);
+  padding: 0;
+  color: var(--detail);
+  font-size: 18px;
+}
+.snapshot #tree .line:not(:hover, :focus-within) > .rowMenu {
+  visibility: hidden;
+}
+.snapshot #tree .line:has(> .rowMenu) {
+  padding-right: 30px;
+}
+[data-indent-guides]
+  .snapshot.navigator
+  #tree
+  .line:not([data-depth="0"])::before {
+  bottom: 0;
+  left: calc(var(--gutter) / 2 - 1px);
+}
+@media (min-width: 768px) and (pointer: fine) {
+  .snapshot #tree .line > .branch {
+    translate: 2px 0;
+  }
+  [data-indent-guides]
+    .snapshot.navigator
+    #tree
+    .line:not([data-depth="0"]):is(
+      :hover,
+      :focus-within,
+      :has(> .branch[aria-expanded="false"])
+    ):has(> .branch:not([hidden]))::before {
+    mask:
+      linear-gradient(black 10px, transparent 10px 26px, black 26px) right top /
+        var(--step) 100% no-repeat,
+      linear-gradient(black 0 0) left top / calc(100% - var(--step)) 100%
+        no-repeat;
+  }
+}
+@media (max-width: 767px) {
+  .snapshot #tree .line > .rowMenu {
+    display: none;
+  }
+  .snapshot #tree .line:has(> .rowMenu) {
+    padding-right: 0;
+  }
+}
+@media (pointer: fine) {
+  .snapshot.savedHome main > header {
+    padding-top: calc(12px + env(safe-area-inset-top));
+  }
+  .savedHome #today:after {
+    top: 18px;
+    font-size: 8px;
+  }
+  .snapshot.savedHome #actions button:not([hidden]) {
+    min-width: 37px;
+    height: 40px;
+    padding: 0;
+  }
+  .savedHome #actions button svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+.savedHome #tree[data-root="0"] {
+  padding-top: 28px;
+}
+.snapshot.navigator #tree .line {
+  --gutter: 28px;
+  min-height: var(--row-size);
+}
+.snapshot.navigator #tree .line > .rowText {
+  min-height: var(--row-size);
+}
+.snapshot
+  #tree:focus-within
+  .line:not(
+    :focus-within,
+    :hover,
+    [data-direct],
+    [data-mirror],
+    [data-marker]
+  ):after {
+  background: color-mix(in srgb, var(--detail) 45%, transparent);
+}
+@media (pointer: coarse) {
+  .snapshot.navigator {
+    --row-size: 44px;
+    --dot-size: 9px;
+    --gutter: 36px;
+  }
+  .snapshot.navigator #tree .line {
+    --gutter: 36px;
+  }
+  .snapshot.navigator .rowWindow {
+    margin-inline: 2px 8px;
+  }
+  .snapshot
+    #tree
+    .line:not(:has(> .branch:not([hidden]), > .mirrorToggle:not([hidden]))) {
+    padding-right: 44px;
+  }
+  .savedHome #tree[data-root="0"] {
+    padding-top: 16px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .snapshot
+    #tree
+    .line:not(:hover, :focus-within)
+    > .branch[aria-expanded="true"] {
+    opacity: 0;
+  }
 }
 .snapshot #tree .line[data-locked]:focus-within,
 .snapshot #tree .line:has([aria-readonly="true"]:focus) {
@@ -2586,11 +2713,12 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   content: "";
   order: -1;
   flex: none;
-  width: 7px;
-  height: 7px;
-  margin: 18px calc((var(--gutter) - 7px)/2) 0;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  margin: calc((var(--row-size) - var(--dot-size))/2)
+    calc((var(--gutter) - var(--dot-size))/2) 0;
   border-radius: 50%;
-  background: var(--muted-foreground);
+  background: var(--detail);
 }
 .snapshot #tree .line[data-mirror]:focus-within {
   --ring: 2px;
@@ -2617,7 +2745,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 .snapshot #tree .line button {
   flex: none;
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--row-size);
   padding-inline: 9px;
   font-size: 14px;
   color: var(--link);
@@ -2633,12 +2761,18 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   position: absolute;
   left: var(--indent);
   width: var(--gutter);
+  min-width: var(--gutter);
+  padding: 0;
   cursor: zoom-in;
+}
+.snapshot #tree .line > :is(.bullet, .branch, .taskCheck) {
+  height: var(--row-size);
+  min-height: var(--row-size);
 }
 .snapshot #tree .line[data-marker]:after {
   width: 26px;
   height: 26px;
-  margin: 9px calc((var(--gutter) - 26px)/2) 0;
+  margin: calc((var(--row-size) - 26px)/2) calc((var(--gutter) - 26px)/2) 0;
   background: transparent;
   outline: none;
   box-shadow: none;
@@ -2684,15 +2818,18 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   font-weight: 600;
 }
 .snapshot #tree .line > .taskCheck {
-  width: 44px;
-  height: 44px;
-  margin: 0 -6px;
+  min-width: 24px;
+  width: 24px;
+  padding: 2px 6px 0 2px;
+  margin: 0 0 0 -2px;
+  background: transparent;
 }
 .snapshot #tree .line .taskCheck:after {
-  width: 18px;
-  height: 18px;
-  border-width: 1.5px;
-  line-height: 18px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-width: 1px;
+  line-height: 14px;
   text-align: center;
 }
 .snapshot #tree .line > .completion:not(.taskCheck) {
@@ -2701,13 +2838,30 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   color: var(--muted-foreground);
   position: relative;
 }
-.snapshot #snapshotAppend {
-  margin-top: 5px;
-  height: 44px;
+.snapshot #snapshotAppend:not([hidden]) {
+  display: grid;
+  place-items: center;
+  width: var(--gutter);
+  height: var(--row-size);
   border-radius: 12px;
-  padding: 0 15px;
-  color: var(--link);
-  font-size: 15px;
+  padding: 0;
+  color: var(--detail);
+}
+.snapshot #snapshotAppend svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+@media (pointer: coarse) {
+  .snapshot #snapshotAppend:not([hidden]) {
+    width: 44px;
+    margin-left: -6px;
+  }
+  .snapshot #snapshotAppend svg {
+    translate: 0 -6px;
+  }
 }
 .snapshot #snapshotAppend:is(:hover, :focus-visible) {
   background: var(--hover);
@@ -2760,22 +2914,31 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 }
 .snapshot #tree .branch:before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
 .snapshot #tree .branch[aria-expanded="true"]:before {
-  transform: rotate(45deg);
+  transform: translateY(-1px) rotate(45deg);
 }
 @media (pointer: coarse), (max-width: 767px) {
+  .snapshot #tree .branch[aria-expanded="true"]:before {
+    transform: translateY(1px) rotate(225deg);
+  }
   .snapshot #tree .line > .branch {
     position: static;
     order: 2;
     width: 44px;
     transform: none;
+    color: var(--muted-foreground);
     margin-right: -8px;
+  }
+}
+@media (pointer: coarse) {
+  .snapshot #tree .line > .branch {
+    translate: 10px 0;
   }
 }
 /* A sticky touch hover would highlight the row we just left. */
@@ -2791,7 +2954,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   justify-content: center;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
+  min-height: var(--row-size);
   padding-inline: 5px;
   color: var(--muted-foreground);
 }
@@ -2853,9 +3016,9 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 }
 .snapshot .mirrorPreview {
   order: 3;
-  flex: 0 0 calc(100% - 22px);
+  flex: 0 0 calc(100% - var(--gutter) / 2);
   min-width: 0;
-  margin: 0 0 6px 22px;
+  margin: 0 0 6px calc(var(--gutter) / 2);
   padding-left: 6px;
   border-left: 1px solid var(--link-edge);
 }
@@ -2869,7 +3032,6 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   display: flex;
   align-items: flex-start;
   position: relative;
-  --step: 16px;
   --indent: calc(var(--preview-depth) * var(--step));
   padding-left: var(--indent);
 }
@@ -3059,7 +3221,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 .snapshot .rowText[data-value] .reading {
   grid-area: 1/1;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--row-size);
   padding: 9px 0;
   box-sizing: border-box;
   white-space: pre-wrap;
