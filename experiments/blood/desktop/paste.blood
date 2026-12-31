@@ -8,7 +8,7 @@ priv fn unpaste(mut doc: WireOutline, additions: [AccountInsert]) {
     while i != 0 {
         i -= 1
         let add = additions[i]
-        if add.mirror != WIRE_NULL { doc.rows[add.mirror].occurrences -= 1 }
+        if add.mirror < doc.rows.len()-additions.len() { doc.rows[add.mirror].occurrences -= 1 }
         if add.follower != WIRE_NULL { doc.rows[add.follower].prev.current = add.prev }
         let _ = doc.by_id.remove(add.id)
         doc.size = add.before
@@ -28,6 +28,11 @@ priv fn exchange_paste(mut doc: WireOutline, mut rows: Vec<outline.Row>, mut pat
                 unpaste(mut doc,patch.pasted[..i])
                 return false
             }
+        }
+        // Count batch-local mirrors only after all forward targets exist.
+        let first = doc.rows.len()-patch.pasted.len()
+        for add in patch.pasted {
+            if add.mirror != WIRE_NULL && add.mirror >= first { doc.rows[add.mirror].occurrences += 1 }
         }
     } else {
         if doc.rows.len() < doc.preorder.len()+patch.count { return false }

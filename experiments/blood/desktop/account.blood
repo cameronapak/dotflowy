@@ -1023,11 +1023,19 @@ priv fn account_add_wire(mut doc: WireOutline, mut rows: Vec<outline.Row>, add: 
             parent:WireRef { current:add.parent }, prev:WireRef { current:add.prev },
             created_at:add.stamp.to_f64(), updated_at:add.stamp.to_f64() }
         if add.mirror != WIRE_NULL {
-            let content = doc.rows[add.mirror]
             node.source = add.mirror
             node.occurrences = 0
-            node.mirror_of = .Some(content.id.clone())
-            node.text = rows[content.live].text.clone()
+            if add.mirror >= n-offset {
+                // An imported source can come later, or have a slot but no live row yet.
+                let slot = add.mirror-(n-offset)
+                if slot >= patch.pasted.len() || patch.pasted[slot].mirror != WIRE_NULL { return false }
+                node.mirror_of = .Some(patch.pasted[slot].id.clone())
+                node.text = patch.saved[slot].text.clone()
+            } else {
+                let content = doc.rows[add.mirror]
+                node.mirror_of = .Some(content.id.clone())
+                node.text = rows[content.live].text.clone()
+            }
         }
         let size = doc.size
         if add.source != WIRE_NULL {
@@ -1044,7 +1052,7 @@ priv fn account_add_wire(mut doc: WireOutline, mut rows: Vec<outline.Row>, add: 
         if size > account_limit(doc,if daily == 0 { 0 } else { 1 }) { return false }
         doc.size = size
         if daily != 0 { doc.daily.insert(daily,n) }
-        if add.mirror != WIRE_NULL { doc.rows[add.mirror].occurrences += 1 }
+        if add.mirror < n-offset { doc.rows[add.mirror].occurrences += 1 }
         if add.follower != WIRE_NULL { doc.rows[add.follower].prev.current = n }
         doc.by_id.insert(add.id.clone(),n)
         doc.rows.push(move node)
