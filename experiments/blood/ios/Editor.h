@@ -541,7 +541,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     };
     chips = [NSMutableArray array];
     field.backgroundColor = UIColor.clearColor;
-    field.tintColor = [UIColor colorWithRed:.36 green:.65 blue:1 alpha:1];
+    field.tintColor = AccentInk();
     field.accessibilityLabel = @"Bullet";
     UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(restoreWord:)];
     doubleTap.numberOfTapsRequired = 2;
@@ -3635,8 +3635,10 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     const uint32_t *completed=completedRows.bytes;
     uint32_t mutedUntil=0;
     CGFloat step=large?20:24,start=large?36:41;
-    // End the 44pt zoom target at the first glyph, including TextKit padding.
-    CGFloat dotInset=22-field.textContainerInset.left-field.textContainer.lineFragmentPadding;
+    // Keep the zoom target clear of the first glyph, but center the ink
+    // on the same 18pt gutter as the touch outline.
+    CGFloat inkOffset=4;
+    CGFloat dotInset=22-inkOffset-field.textContainerInset.left-field.textContainer.lineFragmentPadding;
     UIColor *dotInk=UIAccessibilityDarkerSystemColorsEnabled()?UIColor.labelColor:Palette(0x565656,0xb5b5b5);
     // Reserve more than a word of text beside creator, mirror and fold controls
     // at large reading sizes. Deeper levels still get a numeric depth marker.
@@ -3736,27 +3738,28 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(ordinal && !focused){
             UIButtonConfiguration *style=UIButtonConfiguration.plainButtonConfiguration;
             style.attributedTitle=[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%u.",ordinal] attributes:@{NSFontAttributeName:[UIFont monospacedDigitSystemFontOfSize:MIN(19,body*.84) weight:UIFontWeightMedium]}];
-            style.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,15);
+            style.contentInsets=NSDirectionalEdgeInsetsMake(0,0,0,15-inkOffset);
             dot.configuration=style;
             dot.titleLabel.adjustsFontSizeToFitWidth=YES;
             dot.contentHorizontalAlignment=UIControlContentHorizontalAlignmentTrailing;
         }else{
             BOOL paragraph=snapshotMode&&blood_ios_kind(bookHandle,key)==3;
-            NSString *symbol=paragraph?@"text.alignleft":(policy&4)?@"circle":@"circle.fill";
-            [dot setImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:paragraph?12:7 weight:UIFontWeightSemibold]] forState:UIControlStateNormal];
+            NSString *symbol=focused?@"timer":paragraph?@"text.alignleft":(policy&4)?@"circle":@"circle.fill";
+            UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:focused?15:paragraph?12:8 weight:UIImageSymbolWeightSemibold]];
+            UIImageView *icon=[[UIImageView alloc] initWithImage:image];
+            icon.center=CGPointMake(22+inkOffset,22);
+            [dot addSubview:icon];
         }
         if(branch && d[2]){
-            UIView *halo=[[UIView alloc] initWithFrame:CGRectMake(14,14,16,16)];halo.layer.cornerRadius=8;
+            UIView *halo=[[UIView alloc] initWithFrame:CGRectMake(14+inkOffset,14,16,16)];halo.layer.cornerRadius=8;
             halo.backgroundColor=[UIColor.labelColor colorWithAlphaComponent:.1];halo.userInteractionEnabled=NO;[dot insertSubview:halo atIndex:0];
         }
         CGFloat firstSize=rowText.pageTitle && !(day>=10000000 && day<100000000)?body*1.4:body;
         CGFloat firstLine=y+(large?MAX(0,8+firstSize*.63-22):0);
-        dot.frame=CGRectMake(MAX(0,bulletX-dotInset-22),firstLine,44,44); dot.tintColor=ordinal?DetailInk():dotInk;
+        dot.frame=CGRectMake(MAX(0,bulletX-dotInset-inkOffset-22),firstLine,44,44); dot.tintColor=ordinal?DetailInk():dotInk;
         if(!ordinal && !(policy&4) && field.isFirstResponder && rowText!=field && !UIAccessibilityDarkerSystemColorsEnabled())dot.tintColor=[dotInk colorWithAlphaComponent:.45];
         if(!ordinal && !focused && i<mutedUntil)dot.alpha=.6;
         if(focused){
-            [dot setTitle:nil forState:UIControlStateNormal];
-            [dot setImage:[UIImage systemImageNamed:@"timer" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
             dot.tintColor=AccentInk();
             dot.accessibilityValue=@"Focus session";
         }
@@ -4086,7 +4089,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
     }else if(!outlineQuery && !anchorKey && !local.locked && (!snapshotMode || anchor)){
         UIButton *add=[UIButton buttonWithType:UIButtonTypeSystem];add.frame=CGRectMake(start-dotInset-22,y,44,44);
-        [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16]] forState:UIControlStateNormal];
+        [add setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12]] forState:UIControlStateNormal];
         add.tintColor=Palette(blood_ios_ink(0,true),blood_ios_ink(0,false));add.accessibilityLabel=anchor&&rootKey?@"Add child":@"Add bullet here";
         add.accessibilityIdentifier=@"outline-add";
         [add addAction:[UIAction actionWithHandler:^(UIAction *a){if(anchor)[owner insertAt:anchor place:place];else [owner addHere];}] forControlEvents:UIControlEventTouchUpInside];
@@ -4657,6 +4660,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     field.selectedRange=NSMakeRange(field.text.length,0);
     [field becomeFirstResponder];[self revealCaret];
 }
+- (BOOL)atVisualEdge:(BOOL)up {
+    if(field.selectedRange.length || !field.selectedTextRange)return NO;
+    CGRect caret=[field caretRectForPosition:field.selectedTextRange.start];
+    CGRect edge=[field caretRectForPosition:up?field.beginningOfDocument:field.endOfDocument];
+    return !CGRectIsEmpty(caret) && !CGRectIsEmpty(edge) && fabs(CGRectGetMidY(caret)-CGRectGetMidY(edge))<=caret.size.height/2;
+}
 - (NSArray<UIKeyCommand *> *)keyCommands {
     NSMutableArray *keys = [NSMutableArray array];
     if(selectedBranches){
@@ -4701,12 +4710,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
             for(NSString *input in @[@"a",UIKeyInputUpArrow,UIKeyInputDownArrow]){
                 BOOL all=[input isEqual:@"a"];
                 if(all && !full)continue;
-                if(!all){
-                    if(field.selectedRange.length || !field.selectedTextRange)continue;
-                    UITextPosition *limit=[input isEqual:UIKeyInputUpArrow]?field.beginningOfDocument:field.endOfDocument;
-                    CGRect caret=[field caretRectForPosition:field.selectedTextRange.start],edge=[field caretRectForPosition:limit];
-                    if(CGRectIsEmpty(caret) || CGRectIsEmpty(edge) || fabs(CGRectGetMidY(caret)-CGRectGetMidY(edge))>caret.size.height/2)continue;
-                }
+                if(!all && ![self atVisualEdge:[input isEqual:UIKeyInputUpArrow]])continue;
                 UIKeyCommand *cmd=[UIKeyCommand keyCommandWithInput:input modifierFlags:all?UIKeyModifierCommand:UIKeyModifierShift action:@selector(selectFromCaret)];
                 cmd.discoverabilityTitle=@"Select this bullet";cmd.wantsPriorityOverSystemBehavior=YES;[keys addObject:cmd];
             }
@@ -4744,8 +4748,17 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         NSMutableArray *inputs=[NSMutableArray arrayWithObject:@"z"];
         [inputs addObject:@"\t"];
-        if (!NSMaxRange(field.selectedRange)) [inputs addObjectsFromArray:@[UIKeyInputLeftArrow,UIKeyInputUpArrow]];
-        if (field.selectedRange.location==field.text.length) [inputs addObjectsFromArray:@[UIKeyInputRightArrow,UIKeyInputDownArrow]];
+        if(snapshotMode && !labCopy && !activeMirror && activeRow!=rootKey && !outlineQuery){
+            for(NSString *arrow in @[UIKeyInputUpArrow,UIKeyInputDownArrow]){
+                UIKeyCommand *cmd=[UIKeyCommand keyCommandWithInput:arrow modifierFlags:UIKeyModifierCommand action:@selector(rowKey:)];
+                cmd.wantsPriorityOverSystemBehavior=YES;
+                [keys addObject:cmd];
+            }
+        }
+        if (!NSMaxRange(field.selectedRange)) [inputs addObject:UIKeyInputLeftArrow];
+        if (field.selectedRange.location==field.text.length) [inputs addObject:UIKeyInputRightArrow];
+        if ([self atVisualEdge:YES]) [inputs addObject:UIKeyInputUpArrow];
+        if ([self atVisualEdge:NO]) [inputs addObject:UIKeyInputDownArrow];
         for (NSString *input in inputs) {
             BOOL undo=[input isEqual:@"z"];
             for (int shift=0;shift<((undo||[input isEqual:@"\t"])?2:1);shift++) {
@@ -4785,6 +4798,19 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if ([cmd.input isEqual:@"z"]) { [self change:shift?10:9]; return; }
     if ([cmd.input isEqual:@"\t"]) { [self change:shift?5:4]; return; }
     BOOL back=[cmd.input isEqual:UIKeyInputLeftArrow]||[cmd.input isEqual:UIKeyInputUpArrow];
+    BOOL vertical=[cmd.input isEqual:UIKeyInputUpArrow]||[cmd.input isEqual:UIKeyInputDownArrow];
+    if(vertical && (cmd.modifierFlags&UIKeyModifierCommand)){
+        if(!mask && field.isFirstResponder && [self outlineCommands:1u<<(back?21:22)])
+            [self toggleRow:activeRow operation:2];
+        return;
+    }
+    BOOL keepColumn=vertical && field.text.length;
+    CGFloat column=0;
+    if(keepColumn){
+        if(![self atVisualEdge:back])return;
+        CGRect caret=[field caretRectForPosition:field.selectedTextRange.start];
+        column=CGRectGetMidX([field convertRect:caret toView:paper]);
+    }
     NSInteger index=[visibleKeys indexOfObject:@(activeMirror?:activeRow)];
     if (index==NSNotFound) return;
     if(back && !activeMirror)index--;
@@ -4797,7 +4823,12 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     else if(back)[self visitRow:anchor];
     else if(index+1<visibleKeys.count)[self visitRow:visibleKeys[index+1].unsignedIntValue];
     else return;
-    if (back) field.selectedRange=NSMakeRange(field.text.length,0);
+    if(keepColumn && field.editable){
+        CGRect edge=[field caretRectForPosition:back?field.endOfDocument:field.beginningOfDocument];
+        CGFloat x=[field convertPoint:CGPointMake(column,0) fromView:paper].x;
+        UITextPosition *position=[field closestPositionToPoint:CGPointMake(x,CGRectGetMidY(edge))];
+        if(position)field.selectedTextRange=[field textRangeFromPosition:position toPosition:position];
+    }else if (back) field.selectedRange=NSMakeRange(field.text.length,0);
     [self revealCaret];
 }
 - (void)shortcut:(UIKeyCommand *)cmd {

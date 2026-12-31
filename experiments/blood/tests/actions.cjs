@@ -451,6 +451,10 @@ async function check(engine) {
       await fields.first().press("End");
       await fields.first().press("Enter");
       await expect(fields).toHaveCount(2);
+      await p.keyboard.press("ArrowUp");
+      await expect(fields.first()).toBeFocused();
+      await p.keyboard.press("ArrowRight");
+      await expect(fields.last()).toBeFocused();
       await fields.last().fill("Pack the camera");
       await fields.last().press("Tab");
       await saved();
@@ -474,6 +478,29 @@ async function check(engine) {
       await press(button("More"));
       await press(button("Bookmarks", dialog("More")));
       await press(button("Done", dialog("Bookmarks")));
+      await fields.first().evaluate((field) => {
+        field.focus();
+        getSelection().selectAllChildren(field);
+        getSelection().collapseToEnd();
+      });
+      await p.keyboard.press("ArrowRight");
+      await expect(fields.last()).toBeFocused();
+      await p.keyboard.press("ArrowLeft");
+      await expect(fields.first()).toBeFocused();
+      for (let i = 0; i < 6; i++) await p.keyboard.press("ArrowLeft");
+      const column = () =>
+        p.evaluate(
+          () => getSelection().getRangeAt(0).getBoundingClientRect().left,
+        );
+      const x = await column();
+      await p.keyboard.press("ArrowUp");
+      expect(await column()).toBe(x);
+      await p.keyboard.press("ArrowDown");
+      await expect(fields.last()).toBeFocused();
+      expect(Math.abs((await column()) - x)).toBeLessThan(8);
+      await p.keyboard.press("ArrowUp");
+      await expect(fields.first()).toBeFocused();
+      expect(Math.abs((await column()) - x)).toBeLessThan(8);
       if (!touch) {
         await fields.first().click();
         await fields.last().hover();
@@ -717,6 +744,15 @@ async function check(engine) {
           await keypress("Shift+ArrowDown", check(/Field notes.*Mirror/), 1);
           await escape(live);
           await press(button("Show mirror children").first());
+          const firstChild = p
+            .getByRole("group", { name: "Mirror children" })
+            .getByRole("textbox")
+            .first();
+          await caret(firstChild, 0);
+          await p.keyboard.press("ArrowLeft");
+          await expect(live).toBeFocused();
+          await p.keyboard.press("ArrowRight");
+          await expect(firstChild).toBeFocused();
           await nativeKeys(
             p
               .getByRole("group", { name: "Mirror children" })
@@ -724,6 +760,11 @@ async function check(engine) {
               .filter({ hasText: "Dust cover" }),
           );
           await press(button("Hide mirror children"));
+          await caret(live, 2);
+          await p.keyboard.press("ArrowDown");
+          await expect(archive).toBeFocused();
+          await p.keyboard.press("ArrowUp");
+          await expect(live).toBeFocused();
           await caret(clean, 2);
           await keypress("Shift+ArrowDown", child, 1);
           await check("Dust cover").click({ modifiers: ["Shift"] });
@@ -853,6 +894,9 @@ async function check(engine) {
           await text.fill(wrapped);
           await ready();
           for (const direction of ["Up", "Down"]) {
+            await caret(text, 300);
+            await p.keyboard.press("Arrow" + direction);
+            await expect(text).toBeFocused();
             await caret(text, 300);
             await p.keyboard.press("Shift+Arrow" + direction);
             await expect(text).toBeFocused();

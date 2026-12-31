@@ -757,6 +757,74 @@ export function snapshotEditor(w, book, host) {
       if (event.key === "ArrowDown") return 2;
     }
   }
+  // The editing host includes touch padding above and below its text.
+  function edgeColumn(field, up) {
+    // null enters at the neighbor's edge; undefined keeps native line motion.
+    if (!field.textContent) return null;
+    const caret = getSelection().getRangeAt(0);
+    const box = field.getBoundingClientRect(),
+      style = getComputedStyle(field);
+    const top = box.top + parseFloat(style.paddingTop),
+      bottom = box.bottom - parseFloat(style.paddingBottom);
+    let rect = caret.getBoundingClientRect();
+    if (!rect.height) rect = caret.getClientRects()[0];
+    if (rect?.height) {
+      if ((up ? rect.top - top : bottom - rect.bottom) < rect.height / 2)
+        return rect.left;
+    } else return null;
+  }
+  function walkRows(event, row, field) {
+    const sel = getSelection();
+    if (visible[row.slot] !== row || field !== document.activeElement) return;
+    const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+    let x;
+    if (field.isContentEditable) {
+      if (!sel.isCollapsed || !field.contains(sel.focusNode)) return;
+      if (vertical) {
+        x = edgeColumn(field, back);
+        if (x === undefined) return;
+      } else if (rangeOf(field).a !== (back ? 0 : field.textContent.length))
+        return;
+    }
+    event.preventDefault();
+    // An expanded mirror has several physical editors under one visible key.
+    const editors = [...row.line.querySelectorAll('[role="textbox"]')];
+    const step = back ? -1 : 1;
+    let next = editors[editors.indexOf(field) + step];
+    if (!next) {
+      const neighbor = visible[row.slot + step];
+      if (!neighbor) return;
+      activate(neighbor.id);
+      next = [...neighbor.line.querySelectorAll('[role="textbox"]')].at(
+        back ? -1 : 0,
+      );
+    }
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (!next.isContentEditable)
+      return next.scrollIntoView({ block: "nearest" });
+    const offset = back ? next.textContent.length : 0;
+    place(next, { a: offset, b: offset });
+    revealCaret(next, sel);
+    if (x == null) return;
+    const box = next.getBoundingClientRect(),
+      style = getComputedStyle(next);
+    const half = parseFloat(style.lineHeight) / 2;
+    const y = back
+      ? box.bottom - parseFloat(style.paddingBottom) - half
+      : box.top + parseFloat(style.paddingTop) + half;
+    const column = Math.max(box.left + 1, Math.min(x, box.right - 1));
+    const hit = document.caretPositionFromPoint?.(column, y);
+    const range = hit ? null : document.caretRangeFromPoint?.(column, y);
+    const node = hit?.offsetNode ?? range?.startContainer;
+    if (
+      node &&
+      next.contains(node) &&
+      !node.parentElement?.closest('[contenteditable="false"]')
+    )
+      sel.collapse(node, hit?.offset ?? range.startOffset);
+  }
   function enterSelection(event, row, field) {
     const action = selectionKey(event);
     if (
@@ -788,29 +856,11 @@ export function snapshotEditor(w, book, host) {
         }
         return;
       }
-    } else {
-      // Leave native text extension alone. Unlike use-bullet-keymap's span,
-      // this editing host includes touch padding above and below its lines.
-      if (!sel.isCollapsed) return;
-      const caret = sel.getRangeAt(0),
-        box = field.getBoundingClientRect(),
-        style = getComputedStyle(field);
-      const top = box.top + parseFloat(style.paddingTop),
-        bottom = box.bottom - parseFloat(style.paddingBottom);
-      let rect = caret.getBoundingClientRect();
-      if (!rect.height) rect = caret.getClientRects()[0];
-      if (rect?.height) {
-        if (
-          (action === 1 ? rect.top - top : bottom - rect.bottom) >=
-          rect.height / 2
-        )
-          return;
-      } else if (
-        field.textContent &&
-        bottom - top > parseFloat(style.lineHeight) + 1
-      )
-        return;
-    }
+    } else if (
+      !sel.isCollapsed ||
+      edgeColumn(field, action === 1) === undefined
+    )
+      return;
     const current = selectionSnapshot(row, storage.edits);
     event.preventDefault();
     event.stopPropagation();
@@ -11868,11 +11918,20 @@ export function snapshotEditor(w, book, host) {
         e.keyCode === 229 ||
         e.altKey ||
         e.shiftKey ||
-        !(e.metaKey || e.ctrlKey) ||
-        !e.target.matches("textarea,[role=textbox]") ||
-        e.target.closest(".rowText")?.parentNode !== el
+        !e.target.matches("textarea,[role=textbox]")
       )
         return;
+      if (!e.metaKey && !e.ctrlKey) {
+        if (
+          controls &&
+          !e.defaultPrevented &&
+          e.key.startsWith("Arrow") &&
+          row.line === el
+        )
+          walkRows(e, row, e.target);
+        return;
+      }
+      if (e.target.closest(".rowText")?.parentNode !== el) return;
       const key = e.key.toLowerCase();
       if (key === "enter" || key === "d") {
         e.preventDefault();
