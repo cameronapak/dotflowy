@@ -2220,9 +2220,27 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         return refuse([hint stringByAppendingString:@" Nothing pasted."],nil);
     }
     [self clearReceipt];[self saveOutline];
-    [self loadRow:focus selection:NSMakeRange(pos[2],0)];
+    [self loadPaste:focus anchor:row selection:NSMakeRange(pos[2],0)];
     [field becomeFirstResponder];[self revealCaret];
     return YES;
+}
+- (void)loadPaste:(uint32_t)tail anchor:(uint32_t)anchor selection:(NSRange)selection {
+    // Paste allocates consecutive physical keys ending at the tail, even
+    // when the original children separate the inserts in display order.
+    NSUInteger previousCount=rowIndex.length/16;
+    [self indexRowsKeeping:anchor];
+    NSUInteger added=rowIndex.length/16-previousCount;
+    [self leaveZoomIfOutside:tail];
+    if(!added || [visibleKeys containsObject:@(tail)]){
+        [self loadRow:tail selection:selection];return;
+    }
+    uint32_t last=0;
+    for(NSNumber *item in visibleKeys.reverseObjectEnumerator){
+        uint32_t key=item.unsignedIntValue;
+        if(key<=tail && tail-key<added){last=key;break;}
+    }
+    [self loadRow:last?:anchor selection:NSMakeRange(NSNotFound,0)];
+    if(!last && !local.unsaved)[self showReceipt:@"Pasted bullets are hidden in this view." key:nil action:ViewNotice];
 }
 - (NSDictionary *)titles {
     NSMutableDictionary *names = [@{@0:@"Home"} mutableCopy];
@@ -4274,6 +4292,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if([self pendingDayText])return;
     BOOL weekChange=(op==9 || op==10) && (blood_ios_week_history(bookHandle)&(1<<(op-9)));
     BOOL restoringMove=op==10 && snapshotMode && blood_ios_redoes_move(bookHandle);
+    uint32_t pasteAnchor=op==10 && snapshotMode?blood_ios_redo_paste_anchor(bookHandle):0;
     BOOL localHistory=snapshotMode&&!labCopy&&(op==9||op==10)&&!blood_ios_join_history(bookHandle,op);
     uint32_t removedBefore=localHistory?blood_ios_trash_count(bookHandle):0;
     uint32_t routeDay=emptyDay?:((op==9||op==10) && rootKey && !(disabledPlugins&DailyOff)?blood_ios_day_key(bookHandle,rootKey):0);
@@ -4431,7 +4450,8 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
     }
     NSUInteger previousCount=rowIndex.length/16;
-    [self loadRow:key selection:selection];
+    if(pasteAnchor)[self loadPaste:key anchor:pasteAnchor selection:selection];
+    else [self loadRow:key selection:selection];
     if(op==1||op==7||op==12) [field becomeFirstResponder];
     [self revealCaret];
     if(nesting || ((op==9||op==10) && rowIndex.length/16>previousCount))[self highlightRow];
@@ -4493,6 +4513,11 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     activeMirror=mirror;mirrorSlot=slot;
     [self loadRow:target selection:NSMakeRange(0,0)];
 }
+- (void)leaveZoomIfOutside:(uint32_t)target {
+    if(!rootKey || [visibleKeys containsObject:@(target)])return;
+    uint32_t row[4];
+    if(blood_ios_scope(bookHandle,target,row,4) && (row[0]<scope[0]||row[0]>=scope[1])){rootKey=0;outlineQuery=nil;[self indexRows];}
+}
 - (void)loadRow:(uint32_t)target selection:(NSRange)selection {
     if(emptyDay || [self pendingDayText])return;
     if(target!=returningRow)returningRow=0;
@@ -4508,10 +4533,7 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
         else {activeMirror=0;mirrorPath=nil;}
     }
-    if(!activeMirror && rootKey && ![visibleKeys containsObject:@(target)]){
-        uint32_t row[4];
-        if(blood_ios_scope(bookHandle,target,row,4) && (row[0]<scope[0]||row[0]>=scope[1])){rootKey=0;outlineQuery=nil;[self indexRows];}
-    }
+    if(!activeMirror)[self leaveZoomIfOutside:target];
     if(projection && !activeMirror && ![visibleKeys containsObject:@(target)]){
         target=visibleKeys.firstObject.unsignedIntValue;selection=NSMakeRange(0,0);
     }

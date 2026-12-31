@@ -5888,7 +5888,7 @@ export function snapshotEditor(w, book, host) {
   }
   function show(
     id,
-    { a, b, direction, edit = true, found = false, literal } = {},
+    { a, b, direction, edit = true, found = false, literal, paste } = {},
     hint,
   ) {
     if (composing) return;
@@ -5900,6 +5900,17 @@ export function snapshotEditor(w, book, host) {
       view = byId.get(visits.pop()?.root);
     }
     if (view !== root || emptyDay) scope(view?.id);
+    // Redo can leave a zoom. Resolve the paste in the destination view
+    // before a normal navigation jump temporarily reveals folded ancestors.
+    if (paste && row.slot === undefined) {
+      let last;
+      for (const key of paste.uuid.keys())
+        if (byId.get(key)?.slot !== undefined) last = key;
+      if (!last) notify("Pasted bullets are hidden in this view.", true);
+      const target = last ?? paste.pasteAnchor;
+      const end = read(byId.get(target)).text.length;
+      return show(target, { a: end, b: end });
+    }
     if (outlineSearch && row.slot === undefined) {
       // Split and history can put the caret in a new nonmatching row. A
       // navigation jump, in contrast, should reveal its real destination.
@@ -6051,23 +6062,6 @@ export function snapshotEditor(w, book, host) {
       calendarView?.render();
     }
     refresh();
-    // A paste shouldn't unfold a branch or clear a search just to reach its
-    // tail. Prefer the last visible insert, then the original editing row.
-    const paste = selection?.paste,
-      tail = paste && byId.get(key);
-    if (
-      tail &&
-      tail.slot === undefined &&
-      (!root || (root.index <= tail.index && tail.index < root.end))
-    ) {
-      let last;
-      for (const id of paste.uuid.keys())
-        if (byId.get(id)?.slot !== undefined) last = id;
-      if (!last) status.textContent = "Pasted bullets are hidden in this view.";
-      key = last ?? paste.pasteAnchor;
-      const end = read(byId.get(key)).text.length;
-      selection = { a: end, b: end };
-    }
     if (location) show(location.id, selection, location);
     else if (selection) show(key, selection);
     else if (byId.get(key)?.slot !== undefined) activate(key);

@@ -19,6 +19,7 @@ test "pasting into a folded branch rolls back both gaps and preserves Redo on re
     let expected = "- AQ\n  - [x] Child\n  - Old\n- R\n- SB\n- Next"
     assert copy_markdown(h,0,mut out[..]).to_u64() == expected.len() && std.bytes.eq(out[..expected.len()],expected)
     assert edit(h,0,9,[],mut p[..]) == key && p[2] == 1 && p[3] == 2
+    assert redo_paste_anchor(h) == key
     assert paste_markdown(h,key,0,src[..],"$x$y$x",42,mut p[..]) == 0
     assert physical_key(h,x) == 0 && physical_key(h,y) == 0 && history(h) == 2
     assert to_json(h,mut out[..]).to_u64() == json.len() && std.bytes.eq(out[..json.len()],json)

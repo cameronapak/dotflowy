@@ -51,6 +51,20 @@ priv fn paste_marker(line: MdNode) -> WireMarker {
     WireMarker { kind, task:line.task }
 }
 
+// Redo may run after focus moved. Only a Markdown paste has a text anchor
+// followed by new non-mirror rows. The host resolves visibility in this view.
+@export("blood_ios_redo_paste_anchor")
+pub fn redo_paste_anchor(h: u64) -> u32 {
+    let .Some(book) = std.hot.try_box_take<Notebook>(h) else { return 0 }
+    defer std.hot.box_put(h,move book)
+    if book.cursor >= book.steps.len() { return 0 }
+    let step = book.steps[book.cursor]
+    for patch in step.patches {
+        if !patch.pasted.is_empty() && patch.pasted[0].mirror == WIRE_NULL { return step.before.id }
+    }
+    0
+}
+
 // flags: bit 0 is a zoomed title, bit 1 is Paste without formatting.
 // The host supplies one UUID per possible new line. Blank separators use none.
 // On refusal pos[2] reports the reason, without moving the selection:
@@ -100,12 +114,6 @@ pub fn paste_markdown(h: u64, key: u32, flags: u32, input: [u16], ids: [u8], sta
     if (flags & 1) != 0 {
         for i in split..lines.len() { lines[i].depth += 1 }
         split = lines.len()
-    }
-    if split > 1 && anchor.folded {
-        let fold = capture(book.tree,at,at+1,1)
-        fold.saved[0] = patches[0].saved[0].clone()
-        fold.saved[0].folded = false
-        patches.push(move fold)
     }
     for side in 0..2 {
         let children = side == 0

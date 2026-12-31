@@ -289,6 +289,42 @@ async function run(engine) {
       "mirrors, IME, one trailing newline, blank lines and atomic refusal passed",
     );
 
+    await go("Collapse");
+    await select(first, 11, 8);
+    await paste("Alpha\n  Beta");
+    for (const action of ["paste", "redo"]) {
+      if (action === "redo") {
+        await go("Zoom in: Later");
+        await expect(warning).toBeHidden();
+        await go("Redo");
+      }
+      assert.deepEqual(await rows(), [
+        [0, "🌙 keep Alpha"],
+        [0, "Later"],
+      ]);
+      await caret("🌙 keep Alpha", 13);
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText(/hidden in this view/i);
+      await go("Undo");
+      await caret(original, 11, 8);
+    }
+    await paste("Alpha\n  Beta\nGamma");
+    assert.deepEqual(await rows(), [
+      [0, "🌙 keep Alpha"],
+      [0, "Gamma tail"],
+      [0, "Later"],
+    ]);
+    await caret("Gamma tail", 5);
+    await expect(warning).toBeHidden();
+    await go("Expand");
+    assert.deepEqual((await rows()).slice(1, 3), [
+      [1, "Beta"],
+      [1, "Existing"],
+    ]);
+    await go("Undo"); // Expand
+    await go("Undo"); // Paste
+    await go("Undo"); // Collapse
+    await select(first, 11, 8);
     await paste("- A\r\n  - [x] First\r\n\r\n- B\r  1. Last🌲\n");
     const expected = [
       [0, "🌙 keep A"],
