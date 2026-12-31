@@ -86,7 +86,7 @@ In a fresh test outline, select Check the weather and press Tab or choose Indent
 
 To try a linked split, use Quick add to write `Bring lantern`. Put the caret after `Bring` and press Return. The new sibling keeps the leading space. Press Tab immediately or after typing to nest it under `Bring` without syncing first. Undo returns it to the same level and keeps what you typed.
 
-Press Return at the end of an expanded parent to add a blank first child. Backspace immediately removes that blank and returns to the parent. The lab accepts exact cuts in plain, editable bullets only. It refuses selections, cuts that rewrite Markdown and insertions above the source. Local Home keeps the full Return behavior.
+Press Return at the end of an expanded parent to add a blank first child. A paragraph creates a paragraph, and an open task creates an unchecked task. Press Backspace immediately to remove the blank and return to the parent. Mid-line splits in the lab still require a plain, editable bullet. The lab refuses selections, cuts that rewrite Markdown and insertions above the source. Local Home keeps the full Return behavior.
 
 ```sh
 bun scripts/heavy-lane.ts sh experiments/blood/sync/run.sh

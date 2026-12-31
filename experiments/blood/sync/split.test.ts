@@ -348,6 +348,21 @@ test("split: linked Return at an expanded plain parent inserts a first child", (
   assert.deepEqual(after.get("b"), before.get("b"));
   assert.equal(planned.nodes.length, seed.length + 1);
 
+  for (const marker of [
+    { kind: null, isTask: true },
+    { kind: "paragraph", isTask: false },
+    { kind: "paragraph", isTask: true },
+  ] as const) {
+    const marked = seed.map((n) => (n.id === "a" ? { ...n, ...marker } : n));
+    const result = planSplit(marked, command);
+    assert.deepEqual(byId(result.nodes).get(command.id), {
+      ...added,
+      kind: marker.kind,
+      isTask: marker.kind === null,
+    });
+    assert.throws(() => planSplit(marked, siblingCommand));
+  }
+
   // Blood's Return makes a first child at this text seam when firstChild is
   // omitted, and a sibling when the source has no old head. Neither shape may
   // be reinterpreted as the other.
@@ -429,7 +444,7 @@ test("split: first child survives a lost reply, stale head edits and a locked he
       };
       await live("POST", {
         nodes: [
-          row("parent", null, null, "Parent line"),
+          row("parent", null, null, "Parent line", { isTask: true }),
           row("head", "parent", null, "Old head"),
           row("tail", "parent", "head", "Tail"),
           row("after", null, "parent", "Next sibling"),
@@ -489,6 +504,8 @@ test("split: first child survives a lost reply, stale head edits and a locked he
       assert(added);
       assert.equal(added.parentId, "parent");
       assert.equal(added.prevSiblingId, null);
+      assert.equal(added.isTask, true);
+      assert.equal(added.completed, false);
       assert.equal(added.text, "");
       assert.equal(added.createdAt, command.createdAt);
       assert.equal(added.updatedAt, command.createdAt);

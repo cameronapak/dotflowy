@@ -2699,6 +2699,19 @@ const byId = (list) => new Map(list.map((n) => [n.id, n]));
               name: "Task source 2",
               exact: true,
             });
+          // Field notes is a paragraph with a task as its first child.
+          await box(1).focus();
+          await box(1).evaluate((el) =>
+            el.setSelectionRange(el.value.length, el.value.length),
+          );
+          await page.keyboard.press("Enter");
+          await expect(box(2)).toBeFocused();
+          await expect(box(2)).toHaveValue("");
+          await saved();
+          await box(2).press("Backspace");
+          await expect(box(1)).toBeFocused();
+          await expect(task()).toBeVisible();
+          await saved();
           await box(1).focus();
           await menu("Quick add");
           await page.locator("#capture textarea").fill(draft);

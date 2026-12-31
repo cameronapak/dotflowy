@@ -81,9 +81,8 @@ export function ordered(initial, read) {
     if (
       !source ||
       source.mirrorOf !== null ||
-      source.isTask ||
       source.completed ||
-      source.kind !== null ||
+      (source.kind !== null && source.kind !== "paragraph") ||
       covered(source)
     )
       return null;
@@ -101,6 +100,7 @@ export function ordered(initial, read) {
     const base = splitBase(nodes, sourceId);
     if (!base) return null;
     const { rows, source, covered } = base;
+    if (source.isTask || source.kind !== null) return null;
     const followers = rows.filter(
       (row) =>
         row.parentId === source.parentId && row.prevSiblingId === sourceId,
@@ -111,7 +111,7 @@ export function ordered(initial, read) {
       return null;
     return { source, follower };
   }
-  // A first-child split needs an expanded plain parent and a writable old
+  // A first-child split needs an expanded parent and a writable old
   // first child to relink. Its siblings are untouched.
   function firstChildSource(nodes, sourceId) {
     const base = splitBase(nodes, sourceId);
@@ -274,8 +274,9 @@ export function ordered(initial, read) {
       child.mirrorOf !== null ||
       child.bookmarkedAt !== null ||
       child.origin !== null ||
-      child.kind !== null ||
-      [child.isTask, child.completed, child.collapsed, child.locked].some(
+      child.kind !== found.source.kind ||
+      child.isTask !== (found.source.kind === null && found.source.isTask) ||
+      [child.completed, child.collapsed, child.locked].some(
         (flag) => flag !== false,
       )
     )

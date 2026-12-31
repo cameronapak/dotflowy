@@ -1316,7 +1316,7 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     // The sync journal can replay only an exact cut or an empty first child. A
     // refused cut must leave the live book and its Undo stack untouched.
     let linked = place == 13
-    if linked && (pos[0] != pos[1] || anchor.marker.kind != .Unset || anchor.marker.task ||
+    if linked && (pos[0] != pos[1] || (anchor.marker.kind != .Unset && anchor.marker.kind != .Paragraph) ||
         rows[i].done || rows[i].daily != 0 || rows[i].text == "> ") { return 0 }
     if place == 7 && (rows[i].text == "> " || (rows[i].text.is_empty() && anchor.marker.kind is .Numbered)) {
         if doc.by_id.contains(id) { return 0 }
@@ -1336,6 +1336,7 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
         parts = move plan
     }
     let first = place == 12 || (parts.at_end && stop > i+1 && !rows[i].folded && anchor.marker.kind != .Numbered)
+    if linked && !first && (anchor.marker.kind != .Unset || anchor.marker.task) { return 0 }
     let child = place == 3 || first
     let at = if parts.above { i } else if first { i+1 } else { stop }
     let depth = rows[i].depth + (if child { 1u64 } else { 0u64 })
@@ -1354,7 +1355,7 @@ priv fn account_insert(mut book: Notebook, key: u32, place: u32, move id: str, s
     // A zoomed Return, unlike explicit Add Child, preserves the view's fold.
     let unfold = place == 3 && rows[i].folded
     let changed = if split && rows[i].text != parts.kept { source } else { WIRE_NULL }
-    let marker = if place == 7 { anchor.marker } else { WireMarker {} }
+    let marker = if place == 7 || linked { anchor.marker } else { WireMarker {} }
     if marker.kind != .Unset { marker.task = false }
     let add = AccountInsert { id:move id, stamp, marker, parent, prev, follower, unfold, before:doc.size, source:changed }
     let fresh = ACCOUNT_FIRST+n

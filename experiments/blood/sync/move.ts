@@ -16,9 +16,9 @@ import { validateLockedWrite } from "../../../worker/lock-policy";
 import {
   planOfflineAction,
   recognizeDisconnectedMove,
-  type OfflineAction,
 } from "../../../worker/offline-action";
 import {
+  planAddNode,
   planDeleteNode,
   planMirrorNode,
   planUpdateNode,
@@ -466,7 +466,7 @@ export function quickAdd(nodes: readonly Node[], command: typeof Insert.Type) {
 
 // A sibling split is the exact insert-after-source, optional follower relink
 // and left-text update that Dotflowy's offline split action produces. Linked
-// Return at the end of an expanded plain parent instead inserts a first child:
+// Return at the end of an expanded parent instead inserts a first child:
 // the source stays unchanged and the old head is relinked. Both shapes use the
 // Worker's exact plan and compare Blood's entire export.
 export function split(nodes: readonly Node[], command: typeof Split.Type) {
@@ -481,9 +481,9 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
     tree.byId.size !== nodes.length ||
     tree.byId.has(id) ||
     source.mirrorOf !== null ||
-    source.isTask ||
+    (!firstChild && source.isTask) ||
     source.completed ||
-    source.kind !== null ||
+    (source.kind !== null && !(firstChild && source.kind === "paragraph")) ||
     isNodeLocked(tree, sourceId) ||
     source.text !== leftText + text ||
     /[\ud800-\udfff]/u.test(leftText) ||
@@ -494,7 +494,7 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
   )
     throw new Error("Invalid split source");
   let follower: Node | undefined;
-  let action: OfflineAction;
+  let ops;
   if (firstChild) {
     if (text !== "" || source.collapsed)
       throw new Error("Invalid first-child split");
@@ -509,13 +509,17 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
     )
       throw new Error("Invalid first-child split");
     follower = head;
-    action = {
-      kind: "create",
-      nodeId: id,
+    const plan = planAddNode(tree, {
+      id,
       parentId: sourceId,
       text: "",
-      slot: { prevSiblingId: null, followerId: head.id },
-    };
+      position: "first",
+      isTask: source.isTask,
+      kind: source.kind,
+      timestamp: createdAt,
+    });
+    if (!("ops" in plan)) throw new Error("Invalid first-child split");
+    ops = plan.ops;
   } else {
     const followers = childrenOf(tree, parentId).filter(
       (row) => row.prevSiblingId === sourceId,
@@ -528,17 +532,20 @@ export function split(nodes: readonly Node[], command: typeof Split.Type) {
       (follower.mirrorOf !== null || isNodeLocked(tree, follower.id))
     )
       throw new Error("Invalid split follower");
-    action = {
-      kind: "split",
-      nodeId: id,
-      sourceId,
-      parentId,
-      followerId: follower?.id ?? null,
-      leftText,
-      text,
-    };
+    ops = planOfflineAction(
+      nodes,
+      {
+        kind: "split",
+        nodeId: id,
+        sourceId,
+        parentId,
+        followerId: follower?.id ?? null,
+        leftText,
+        text,
+      },
+      createdAt,
+    );
   }
-  const ops = planOfflineAction(nodes, action, createdAt);
   if (!ops) throw new Error("Unsupported split");
   const expected = new Map(nodes.map((row) => [row.id, row]));
   for (const op of ops) {

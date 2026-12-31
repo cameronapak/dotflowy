@@ -118,10 +118,11 @@ static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
        [stamp longLongValue]<=0 || [stamp doubleValue]>9007199254740991.0 ||
        [stamp doubleValue]!=(double)[stamp longLongValue])return nil;
     NSDictionary *source=LabRow(base,sourceId);
-    if(!source || LabRow(base,newId) || source[@"mirrorOf"]!=NSNull.null || [source[@"isTask"] boolValue] ||
-       [source[@"completed"] boolValue] || source[@"kind"]!=NSNull.null || [source[@"locked"] boolValue] ||
-       ![source[@"text"] isEqual:[left stringByAppendingString:right]])return nil;
     BOOL child=[step[@"firstChild"] boolValue];
+    if(!source || LabRow(base,newId) || source[@"mirrorOf"]!=NSNull.null || (!child && [source[@"isTask"] boolValue]) ||
+       (source[@"kind"]!=NSNull.null && !(child && [source[@"kind"] isEqual:@"paragraph"])) ||
+       [source[@"completed"] boolValue] || [source[@"locked"] boolValue] ||
+       ![source[@"text"] isEqual:[left stringByAppendingString:right]])return nil;
     if(child && (right.length || [source[@"collapsed"] boolValue]))return nil;
     id parentId=child?sourceId:source[@"parentId"]?:NSNull.null;
     id previous=child?NSNull.null:sourceId;
@@ -148,9 +149,9 @@ static NSArray *LabSplitProjection(NSArray *base,NSDictionary *step){
     if(child && !follower)return nil;
     [expected addObject:@{
         @"id":newId,@"parentId":parentId,@"prevSiblingId":previous,@"text":right,
-        @"isTask":@NO,@"completed":@NO,@"collapsed":@NO,@"bookmarkedAt":NSNull.null,
+        @"isTask":@(source[@"kind"]==NSNull.null && [source[@"isTask"] boolValue]),@"completed":@NO,@"collapsed":@NO,@"bookmarkedAt":NSNull.null,
         @"locked":@NO,@"mirrorOf":NSNull.null,@"createdAt":stamp,@"updatedAt":stamp,
-        @"origin":NSNull.null,@"kind":NSNull.null
+        @"origin":NSNull.null,@"kind":source[@"kind"]
     }];
     return expected;
 }
