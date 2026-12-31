@@ -3037,8 +3037,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
     if(rootKey)[items addObject:[self starAction:rootKey]];
     UIAction *pageLink=[self copyNoteLink:rootKey];
     if(pageLink)[items addObject:pageLink];
-    if(local && !labCopy && !scribble && !anchorKey && !emptyDay && ![self pendingDayText]){
-        UIAction *copy=[UIAction actionWithTitle:@"Copy Markdown" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action){[owner copyMarkdown];}];
+    BOOL canCopy=local && !labCopy && !scribble && !anchorKey && !emptyDay && ![self pendingDayText];
+    if(canCopy){
+        UIAction *copy=[UIAction actionWithTitle:@"Copy as Markdown" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action){[owner copyMarkdown];}];
         copy.subtitle=rootKey?@"This page, including hidden bullets":@"Entire outline, including hidden bullets";
         [items addObject:copy];
     }
@@ -3206,12 +3207,13 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         if(canFocus)[actions insertObject:[UIAction actionWithTitle:@"Focus on this bullet…" image:[UIImage systemImageNamed:@"timer"] identifier:nil handler:^(UIAction *a){[owner focusOn:selected];}] atIndex:0];
         UIAction *bulletLink=[self copyNoteLink:selected];
         if(bulletLink)[actions insertObject:bulletLink atIndex:0];
-        if(selected && !anchorKey && [self canSelectBranches]){
+        if(selected && snapshotMode && canCopy){
             LocalBook *book=local;
             sqlite3_int64 revision=book.revision;
             UIAction *copy=[UIAction actionWithTitle:@"Copy as Markdown" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a){
                 Editor *e=owner;
-                if(!e || e->local!=book || book.revision!=revision || e->anchorKey || ![e canSelectBranches])return;
+                if(!e)return;
+                if(e->local!=book || book.revision!=revision || e->anchorKey){[e showReceipt:@"Nothing copied. Reopen bullet actions." key:nil];return;}
                 [e copyMarkdownFor:[NSData dataWithBytes:&selected length:sizeof(selected)]];
             }];
             copy.subtitle=@"Includes hidden children and spoilers";
