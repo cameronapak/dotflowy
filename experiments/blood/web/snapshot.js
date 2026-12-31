@@ -12687,8 +12687,10 @@ export function snapshotEditor(w, book, host) {
         new Uint16Array(w.memory.buffer, flagsPtr, size),
       );
       before = [prior.a, prior.b];
+      // A pasted link (action 9) carries a trailing space; keep the caret past
+      // it so the token folds, as the pilot editor and links plugin do.
       let next =
-        action === 6
+        action === 6 || action === 9
           ? { a: at + size, b: at + size }
           : { a: start, b: start + count, direction: range.direction };
       if (action >= 10 && action <= 16) {
@@ -13386,16 +13388,33 @@ export function snapshotEditor(w, book, host) {
         e.preventDefault();
         silentKey = false;
         if (document.activeElement !== field || $("dialog[open]")) return;
-        const value = e.clipboardData?.getData("text/plain");
-        if (!value) {
-          status.textContent = "Paste plain text here. Nothing changed.";
-          return;
-        }
+        const value = e.clipboardData?.getData("text/plain") ?? "";
         // Strip one line terminator before deciding whether to parse. The
         // parser handles its own final terminator, including in literal mode.
         const text = value.replace(/\r\n?/g, "\n").replace(/\n$/, "");
         if (text.length > 10 * 1024 * 1024) {
           status.textContent = "That paste is too large. Nothing changed.";
+          return;
+        }
+        if (!literal && !text.includes("\n")) {
+          const range = rangeOf(field);
+          const link = host.pastedLink(
+            e.clipboardData,
+            text,
+            range.a !== range.b,
+            embedsEnabled(),
+          );
+          if (link) {
+            if (link.href.length > 2048 || link.title.length > 2048) {
+              status.textContent =
+                "Keep each link field under 2,049 characters. Nothing changed.";
+              return;
+            }
+            return format(link.action, range, link.href, link.title);
+          }
+        }
+        if (!value) {
+          status.textContent = "Paste plain text here. Nothing changed.";
           return;
         }
         if (!text.includes("\n") || !text.trim()) return replace(text);

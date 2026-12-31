@@ -248,12 +248,190 @@ async function check(engine) {
       await expect(button("Bold", bar)).toHaveCount(0);
       await expect(p.locator("#formatBar")).toHaveCount(0);
     }
+
+    // Home link-aware paste: selected label, single-anchor HTML, bare URL,
+    // caret, Undo/Redo and reopen. Synthetic clipboard data, routed locally.
+    await p.goto(origin + "/?pilot&local&home");
+    const homeReady = () =>
+      expect(p.locator("#localState")).toHaveAttribute("data-state", "saved");
+    await homeReady();
+    const homeFields = p.locator("#tree").getByRole("textbox");
+    await expect(homeFields).toHaveCount(1);
+    const root = homeFields.first();
+    await root.fill("Read the guide");
+    await homeReady();
+    const homeRows = () =>
+      p
+        .locator("#tree .rowText")
+        .evaluateAll((els) => els.map((el) => el.dataset.value));
+    const homePaste = (data) =>
+      p.evaluate((data) => {
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        const clipboard = new DataTransfer();
+        for (const [type, value] of Object.entries(data))
+          clipboard.setData(type, value);
+        Object.defineProperty(event, "clipboardData", { value: clipboard });
+        document.activeElement.dispatchEvent(event);
+      }, data);
+    const selectWord = (field, word) =>
+      field.evaluate((el, word) => {
+        el.focus();
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node; (node = walker.nextNode());) {
+          const at = node.data.indexOf(word);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          const selection = getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return selection.toString();
+        }
+        return null;
+      }, word);
+    const caretToEnd = (field) =>
+      field.evaluate((el) => {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+    const caretSource = () =>
+      p.evaluate(() => {
+        const field = document.activeElement,
+          selection = getSelection();
+        if (!selection.anchorNode || !field?.contains(selection.anchorNode))
+          return null;
+        const range = document.createRange();
+        range.selectNodeContents(field);
+        range.setEnd(selection.anchorNode, selection.anchorOffset);
+        return [range.toString().length, selection.isCollapsed];
+      });
+    const folded = (field) =>
+      field.evaluate((el) => el.querySelectorAll(".fold").length);
+
+    const linked = "Read the [guide](https://example.org/docs)";
+    expect(await selectWord(root, "guide")).toBe("guide");
+    await homePaste({ "text/plain": "https://example.org/docs" });
+    await expect(root).toHaveText(linked);
+    expect(await caretSource()).toEqual([linked.length, true]);
+    await press(button("Undo"));
+    await expect(root).toHaveText("Read the guide");
+    expect(await selected()).toBe("guide");
+    await press(button("Redo"));
+    await expect(root).toHaveText(linked);
+    expect(await caretSource()).toEqual([linked.length, true]);
+    await homeReady();
+    await p.reload();
+    await homeReady();
+    await expect(root).toHaveText(linked);
+    expect(await folded(root)).toBeGreaterThan(0);
+
+    // A single HTML anchor with no selection inserts a folded link and a
+    // trailing space so the caret lands past it, like the links plugin.
+    await caretToEnd(root);
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(2);
+    const child = homeFields.last();
+    await expect(child).toBeFocused();
+    const anchored = "[Anchor docs](https://example.org/anchor) ";
+    await homePaste({
+      "text/plain": "Anchor docs",
+      "text/html": '<a href="https://example.org/anchor">Anchor docs</a>',
+    });
+    await expect.poll(homeRows).toEqual([linked, anchored]);
+    expect(await caretSource()).toEqual([anchored.length, true]);
+    expect(await folded(child)).toBeGreaterThan(0);
+    await press(button("Undo"));
+    await expect.poll(homeRows).toEqual([linked, ""]);
+    await press(button("Redo"));
+    await expect.poll(homeRows).toEqual([linked, anchored]);
+    expect(await caretSource()).toEqual([anchored.length, true]);
+    await homeReady();
+    await p.reload();
+    await homeReady();
+    await expect.poll(homeRows).toEqual([linked, anchored]);
+    expect(await folded(child)).toBeGreaterThan(0);
+
+    // Unsafe schemes never become markdown links; richer HTML stays plain.
+    await caretToEnd(child);
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(3);
+    const third = homeFields.last();
+    await expect(third).toBeFocused();
+    await third.fill("Read the guide");
+    await expect.poll(homeRows).toEqual([linked, anchored, "Read the guide"]);
+    expect(await selectWord(third, "guide")).toBe("guide");
+    await homePaste({ "text/plain": "javascript:alert(1)" });
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the javascript:alert(1)"]);
+    await press(button("Undo"));
+    await expect.poll(homeRows).toEqual([linked, anchored, "Read the guide"]);
+    await caretToEnd(third);
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(4);
+    const fourth = homeFields.last();
+    await expect(fourth).toBeFocused();
+    await homePaste({
+      "text/plain": "Docs",
+      "text/html": '<a href="data:text/html,hi">Docs</a>',
+    });
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the guide", "Docs"]);
+    await press(button("Undo"));
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the guide", ""]);
+    await caretToEnd(fourth);
+    await homePaste({
+      "text/plain": "A B",
+      "text/html":
+        '<a href="https://example.org/a">A</a> <a href="https://example.org/b">B</a>',
+    });
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the guide", "A B"]);
+    // Standalone URLs stay raw pending the display choice, never auto-wrapped.
+    await caretToEnd(fourth);
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(5);
+    const fifth = homeFields.last();
+    await expect(fifth).toBeFocused();
+    const raw = "https://example.org/raw";
+    await homePaste({ "text/plain": raw });
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the guide", "A B", raw]);
+    expect(await caretSource()).toEqual([raw.length, true]);
+    await homeReady();
+    await p.evaluate(() =>
+      localStorage.setItem("dotflowy:pilot:plugin:embeds", "off"),
+    );
+    await p.reload();
+    await homeReady();
+    await expect
+      .poll(homeRows)
+      .toEqual([linked, anchored, "Read the guide", "A B", raw]);
+    await caretToEnd(fifth);
+    await p.keyboard.press("Enter");
+    await expect(homeFields).toHaveCount(6);
+    await homePaste({ "text/plain": raw });
+    await expect(homeFields.last()).toHaveJSProperty(
+      "textContent",
+      `[${raw}](${raw}) `,
+    );
     expect(errors).toEqual([]);
     console.log(
       name,
       touch
-        ? "single keyboard bar edit/format swap, 44px targets, Undo/Redo and keyboard Italic passed"
-        : "single floating format bar with row/header room passed",
+        ? "single keyboard bar edit/format swap, 44px targets, Undo/Redo and keyboard Italic passed; Home link paste passed"
+        : "single floating format bar with row/header room passed; Home link paste passed",
     );
   } finally {
     await browser.close();

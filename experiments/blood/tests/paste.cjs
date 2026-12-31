@@ -120,6 +120,28 @@ async function run(engine) {
     const paste = async (text, literal = false) => {
       if (literal && !touch) {
         await p.evaluate((text) => navigator.clipboard.writeText(text), text);
+        // Playwright sends the Mac chord without its native edit command.
+        // Ask Chromium to deliver the clipboard event on that same keydown.
+        if (process.platform === "darwin") {
+          const session = await context.newCDPSession(p);
+          const key = {
+            modifiers: 12,
+            key: "V",
+            code: "KeyV",
+            windowsVirtualKeyCode: 86,
+          };
+          await session.send("Input.dispatchKeyEvent", {
+            ...key,
+            type: "rawKeyDown",
+            commands: ["PasteAndMatchStyle"],
+          });
+          await session.send("Input.dispatchKeyEvent", {
+            ...key,
+            type: "keyUp",
+          });
+          await session.detach();
+          return;
+        }
         await p.keyboard.press("ControlOrMeta+Shift+v");
         return;
       }

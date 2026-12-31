@@ -4614,16 +4614,24 @@
         resolveNote(value.slice(2, -2))
       )
         return replace(value + " ");
+      const link = !plain && pastedLink(e.clipboardData, value, a !== b);
+      if (link) format(link.action, link.href, link.title);
+      else if (value) replace(value);
+    };
+    function pastedLink(clipboard, value, selected, embeds = true) {
+      if (!clipboard || value.includes("\n")) return;
       const candidate = value.trim();
-      if (
-        !plain &&
-        a === b &&
-        !value.includes("\n") &&
-        !/^https?:\/\/\S+$/i.test(candidate) &&
-        e.clipboardData.types.includes("text/html")
-      ) {
+      const bare =
+        /^https?:\/\/\S+$/.test(candidate) && URL.canParse(candidate);
+      if (selected || (bare && embeds)) {
+        if (selected && bare) return { action: 6, href: candidate, title: "" };
+        return;
+      }
+      if (clipboard.types.includes("text/html")) {
+        const html = clipboard.getData("text/html");
+        if (html.length > clipLimit) return;
         const template = document.createElement("template");
-        template.innerHTML = e.clipboardData.getData("text/html");
+        template.innerHTML = html;
         const links = template.content.querySelectorAll("a[href]"),
           href = links[0]?.getAttribute("href"),
           title = links[0]?.textContent.trim();
@@ -4637,21 +4645,12 @@
           title.length <= 2048 &&
           href.length <= 2048
         ) {
-          format(9, href, title);
-          return;
+          return { action: 9, href, title };
         }
       }
-      if (!value) return;
-      if (
-        !plain &&
-        a !== b &&
-        !value.includes("\n") &&
-        /^https?:\/\/\S+$/.test(candidate) &&
-        URL.canParse(candidate)
-      )
-        format(6, candidate, "");
-      else replace(value);
-    };
+      if (bare && !embeds)
+        return { action: 9, href: candidate, title: candidate };
+    }
     function keyboard() {
       const v = visualViewport;
       document.documentElement.style.setProperty(
@@ -4690,6 +4689,7 @@
         openFile,
         protectFiles,
         selectedText,
+        pastedLink,
         intent,
         activate(id) {
           byId.get(activeId).line?.setAttribute("aria-current", "false");
