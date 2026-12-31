@@ -214,7 +214,6 @@ pub fn opml(h: u64, root: u32, mut out: [u8]) -> u32 {
         }
     } else {
         for i in first..stop {
-            scope.names.insert(doc.rows[s.rows[i].id-ACCOUNT_FIRST].id.clone(),doc.sources[i])
             if doc.sources[i] != i { let _ = scope.sources.insert(doc.sources[i]) }
         }
         // Only physical rows carry mirror attributes. Walk expanded occurrences
@@ -234,6 +233,9 @@ pub fn opml(h: u64, root: u32, mut out: [u8]) -> u32 {
             stack[depth].next = doc.stops[i]
             let source = doc.sources[i]
             let mirror = source != i
+            // A link may point to a child reached only through a mirror.
+            scope.names.insert(doc.rows[s.rows[i].id-ACCOUNT_FIRST].id.clone(),source)
+            if mirror { scope.names.insert(doc.rows[s.rows[source].id-ACCOUNT_FIRST].id.clone(),source) }
             points.push(ExportPoint { source, depth, mirror, expanded:frame.expanded })
             if source+1 < doc.stops[source] && path[source] == 0 {
                 path[source] = 1

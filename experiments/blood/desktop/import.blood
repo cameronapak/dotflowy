@@ -7,8 +7,9 @@ priv const OPML_ROWS: u64 = 50000
 @derive(Copy)
 priv struct ImportFault { code: u32, at: u64 }
 
-@derive(Copy)
 priv struct ImportChanges {
+    saved: bool = false
+    markers: Map<u64,WireMarker> = Map.new<u64,WireMarker>()
     splits: u32 = 0
     blanks: u32 = 0
     formatting: u32 = 0
@@ -146,8 +147,7 @@ priv fn opml_inline(raw: [u8]) -> Option<(str,bool)> fails { xml.Error } {
                     changed = true
                 }
                 if open.close.is_empty() { continue }
-                let multiline = false
-                for c in out[open.body..] { if c == 10 { multiline = true; break } }
+                let multiline = for c in out[open.body..] { if c == 10 { break true } } else { false }
                 if open.name == "a" && multiline { return .None }
                 if open.name != "a" && (open.body == out.len() || multiline) {
                     // Drop only this opener; keep all text and any representable
@@ -354,7 +354,7 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
     let note: Option<str> = .None
     let task = false
     let done = false
-    let kind = false
+    let kind: WireKind = .Unset
     let attrs = t.attrs(bytes)
     let seen = 0u64
     while attrs.next(bytes) is .Some(a) {
@@ -367,13 +367,14 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
             if value != "true" && value != "false" { fail ImportFault { code:3, at:a.value_start } }
             if std.bytes.eq(name,"_task") { task = value == "true" } else { done = value == "true" }
         } else if std.bytes.eq(name,"_kind") && (value == "paragraph" || value == "numbered" || value == "embed") {
-            kind = true
-            changes.metadata += 1
+            kind = if value == "paragraph" { .Paragraph } else if value == "numbered" { .Numbered } else { .Embed }
+            // Never activate an embedded player from an untrusted import.
+            if !changes.saved || kind == .Embed { changes.metadata += 1 }
         } else if std.bytes.eq(name,"_mirror") {
-            // A local book has no mirror identity. Import the serialized copy
-            // including all children, never dereference even a matching ID.
+            // Keep the serialized children even when the mirror has no title.
+            // Never resolve an external ID against an existing Home node.
             if value.trim().is_empty() { fail ImportFault { code:3, at:a.value_start } }
-            needs_fallback = true
+            if !changes.saved { needs_fallback = true }
             changes.detached += 1
         } else if std.bytes.eq(name,"url") || std.bytes.eq(name,"xmlUrl") || std.bytes.eq(name,"htmlUrl") {
             if value.trim().is_empty() { changes.metadata += 1; continue }
@@ -387,9 +388,12 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
         }
     }
     if seen != t.attr_count { fail ImportFault { code:2, at:t.start } }
-    if kind && task { changes.metadata += 1 } // conflicting task flag is omitted
+    if kind != .Unset && task { changes.metadata += 1 } // conflicting task flag is omitted
     let first = rows.len()
-    opml_lines(mut rows,mut changes,text,depth,false,task && !kind,done,t.start,needs_fallback)?
+    if changes.saved && kind != .Embed && (kind != .Unset || task) {
+        changes.markers.insert(first,WireMarker { kind, task:task && kind == .Unset })
+    }
+    opml_lines(mut rows,mut changes,text,depth,false,!changes.saved && task && kind == .Unset,done,t.start,needs_fallback)?
     if note is .Some(value) { opml_lines(mut rows,mut changes,value,depth,true,false,false,t.start)? }
     // These XML attribute values aren't Workflowy HTML: a second decode could
     // change a query parameter. Store them verbatim without opening anything.
@@ -400,7 +404,7 @@ priv fn opml_outline(t: xml.Token, bytes: [u8], depth: u64, mut rows: Vec<outlin
     }
 }
 
-priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>) -> ImportChanges fails { xml.Error, ImportFault } {
+priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>, saved: bool) -> ImportChanges fails { xml.Error, ImportFault } {
     let scan = xml.Scanner.with_options(xml.Options { max_token_bytes:1048576, max_attributes:32 })
     scan.push(bytes)
     scan.finish()
@@ -408,7 +412,7 @@ priv fn opml_scan(bytes: [u8], mut rows: Vec<outline.Row>) -> ImportChanges fail
     let root = false
     let head = false
     let body = false
-    let changes = ImportChanges {}
+    let changes = ImportChanges { saved }
     loop {
         let step = scan.next()?
         if step is .Eof { break }
@@ -491,13 +495,21 @@ pub fn import_opml_named(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], co
     apply_opml(h,parent,bytes,title_bytes,commit,mut report)
 }
 
+// Preview with import_named. Both the staged save and live append must use
+// the same fresh host UUIDs, never identities supplied by the file.
+@export("blood_ios_import_saved")
+pub fn import_saved(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], ids: [u8], stamp: u64, mut report: [u32]) -> u32 {
+    apply_opml(h,parent,bytes,title_bytes,true,mut report,ids,stamp)
+}
+
 // [post-split rows excluding container, changes, error, zero-based byte offset]
 // optionally followed by [splits incl. URLs, blanks, fields with formatting
 // simplified/repaired or kept as source, omitted metadata, detached mirrors].
+// Slot 9 counts rows that can bind to notes or files in the destination.
 // Errors: 1 bad handle/parent, 2 malformed XML, 3 unsupported dialect, 4 empty,
 // 5 import limits, 6 notebook storage or ID limits, 7 invalid container label.
-priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: bool, mut report: [u32]) -> u32 {
-    if report.len() != 4 && report.len() != 9 { return 0 }
+priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: bool, mut report: [u32], ids: [u8] = [], stamp: u64 = 0) -> u32 {
+    if report.len() != 4 && report.len() != 9 && report.len() != 10 { return 0 }
     for j in 0..report.len() { report[j] = 0 }
     report[2] = 7
     if title_bytes.is_empty() || title_bytes.len() > 600 { return 0 }
@@ -509,15 +521,18 @@ priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: 
     report[2] = 1
     let .Some(notebook) = std.hot.try_box_take<Notebook>(h) else { return 0 }
     defer std.hot.box_put(h,move notebook)
-    if notebook.wire.size != 0 { return 0 }
+    let saved = notebook.wire.size != 0
+    if commit && saved != !ids.is_empty() { return 0 }
     let i = find_row(notebook.tree,parent)
     if parent != 0 && i == notebook.tree.rows.len() { return 0 }
+    let target = if parent == 0 { WIRE_NULL } else { account_index(notebook.wire,parent) }
+    if saved && parent != 0 && (!account_writable(notebook.wire,target) || calendar_group(notebook.tree.rows[i].daily)) { return 0 }
     let at = if parent == 0 { i } else { notebook.tree.end(i) }
     let depth = if parent == 0 { 0u64 } else { notebook.tree.rows[i].depth+1 }
-    let id = notebook.tree.next
+    let id = if saved { ACCOUNT_FIRST+notebook.wire.rows.len() } else { notebook.tree.next }
     let patch = capture(notebook.tree,at,at,0)
     patch.saved.push(outline.Row { id, depth, folded:true, text:move title })
-    let changes = opml_scan(bytes,mut patch.saved) catch {
+    let changes = opml_scan(bytes,mut patch.saved,saved) catch {
         ImportFault { code, at:offset } => { report[2] = code; report[3] = offset.to_u32(); return 0 }
         xml.Error.TooLarge { at:offset, .. } | xml.Error.TooManyAttributes { at:offset, .. } => {
             report[2] = 5; report[3] = offset.to_u32(); return 0
@@ -527,21 +542,72 @@ priv fn apply_opml(h: u64, parent: u32, bytes: [u8], title_bytes: [u8], commit: 
         }
     }
     let n = patch.saved.len()
-    let (size,_) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,notebook.wire.sunday)
-    let (added,_) = snapshot_layout(patch.saved)
-    if id+n > 4294967296 || notebook.tree.rows.len()+n > DFO_ROWS || size+added-20 > DFO_BYTES {
-        report[2] = 6; return 0
+    report[2] = 6
+    if saved {
+        if notebook.wire.rows.len()+n > WIRE_ROWS { return 0 }
+        if !commit {
+            // The hosts mint 36-byte UUIDs and millisecond timestamps only on
+            // confirmation. Price the same JSON shape without allocating IDs.
+            let size = notebook.wire.size
+            let empty = [0u8;1]
+            let row = WireNode { id:"00000000-0000-4000-8000-000000000000", created_at:1000000000000.0, updated_at:1000000000000.0,
+                parent:WireRef { current:target }, prev:WireRef { current:account_previous(notebook.tree.rows,at,depth) } }
+            for j in 0..n {
+                if j != 0 {
+                    // Each new reference replaces null with a quoted UUID.
+                    row.parent.current = WIRE_NULL; row.prev.current = WIRE_NULL
+                    size += if patch.saved[j].depth <= patch.saved[j-1].depth { 68 } else { 34 }
+                }
+                row.marker = changes.markers.get(j) ?? WireMarker {}
+                wire_put_new(notebook.wire,row,patch.saved[j],mut empty[..0],mut size)
+                if size > account_limit(notebook.wire) { return 0 }
+            }
+        }
+    } else {
+        let (size,_) = snapshot_layout(notebook.tree.rows,notebook.tree.link_namespace,notebook.wire.sunday)
+        let (added,_) = snapshot_layout(patch.saved)
+        if id+n > 4294967296 || notebook.tree.rows.len()+n > DFO_ROWS || size+added-20 > DFO_BYTES { return 0 }
     }
     report[0] = (n-1).to_u32(); report[2] = 0
     let counts = [changes.splits,changes.blanks,changes.formatting,changes.metadata,changes.detached]
     for j in 0..counts.len() {
         report[1] += counts[j]
-        if report.len() == 9 { report[4+j] = counts[j] }
+        if report.len() >= 9 { report[4+j] = counts[j] }
+    }
+    if report.len() == 10 && !commit {
+        for row in patch.saved {
+            if !row.text.contains("[[") && !row.text.contains("](") { continue }
+            let text = std.utf16.utf8_to_utf16(row.text)
+            for k in 0..text.len() {
+                if node.attachment_end(text[..],k) != k || (text[k] == 91 && raw_reference_end(text[..],k,node.NODE) != 0) {
+                    report[9] += 1
+                    break
+                }
+            }
+        }
     }
     if !commit { return report[0] }
     let prior = if parent == 0 { notebook.tree.rows[0].id.to_u32() } else { parent }
-    exchange(mut notebook.tree.rows,mut patch)
-    notebook.tree.next += n
+    if saved {
+        report[2] = 6
+        if ids.len() != n*36 { return 0 }
+        let path: Vec<u64> = []
+        for j in 0..n {
+            let .Some(uuid) = account_new_id(ids[j*36..j*36+36],stamp) else { return 0 }
+            let level = patch.saved[j].depth-depth
+            if level > path.len() { return 0 }
+            let prev = if j == 0 { account_previous(notebook.tree.rows,at,depth) } else if level < path.len() { path[level] } else { WIRE_NULL }
+            patch.pasted.push(AccountInsert { id:move uuid, stamp, marker:changes.markers.get(j) ?? WireMarker {},
+                parent:if level == 0 { target } else { path[level-1] }, prev, follower:WIRE_NULL, unfold:false, before:0 })
+            path.truncate(level)
+            path.push(notebook.wire.rows.len()+j)
+        }
+        if !account_exchange(mut notebook.wire,mut notebook.tree.rows,mut patch) { return 0 }
+        report[2] = 0
+    } else {
+        exchange(mut notebook.tree.rows,mut patch)
+        notebook.tree.next += n
+    }
     remember(mut notebook,[move patch],Focus { id:prior,a:0,b:0 },Focus { id:id.to_u32(),a:0,b:0 },0,0)
     id.to_u32()
 }

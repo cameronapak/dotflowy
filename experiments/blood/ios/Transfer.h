@@ -6,12 +6,15 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)previewOPML:(NSData *)data named:(NSString *)source {
+    if(labCopy || scribble || emptyDay || outlineQuery || local.locked || local.unsaved || field.markedTextRange || [self pendingDayText]){
+        [self transferError:@"Open an editable page and finish saving before importing."];return;
+    }
     if(!data.length){[self transferError:@"Choose a nonempty OPML file or paste OPML text."];return;}
     NSString *branch=QuickAddPreview(source,80);
     if(!branch.length)branch=[@"OPML · " stringByAppendingString:[NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
     NSData *label=[branch dataUsingEncoding:NSUTF8StringEncoding];
-    uint32_t dest=rootKey,info[9]={0};
-    if(!blood_ios_import_named(bookHandle,dest,data.bytes,data.length,label.bytes,label.length,false,info,9)){
+    uint32_t dest=rootKey,info[10]={0};
+    if(!blood_ios_import_named(bookHandle,dest,data.bytes,data.length,label.bytes,label.length,false,info,10)){
         NSArray *errors=@[@"Cannot read this data.",@"Destination unavailable.",@"Malformed XML.",@"This OPML format isn’t supported yet.",@"No bullets found.",@"Too much data or nesting.",@"The outline is full.",@"Rename the file and try again."];
         NSString *why=info[2]<errors.count?errors[info[2]]:errors[0];
         if(info[2]==2||info[2]==3){
@@ -21,9 +24,13 @@
         }
         [self transferError:[why stringByAppendingString:@" Nothing was added."]];return;
     }
-    NSString *name=QuickAddPreview([self titleForKey:dest],48);
+    NSString *name=dest?QuickAddPreview([self titleForKey:dest],48):@"Home";
+    LocalBook *book=local;
+    sqlite3_int64 revision=book.revision;
+    uint32_t total=info[0]+1;
     NSString *title=[NSString stringWithFormat:@"Import %u %@?",info[0],info[0]==1?@"bullet":@"bullets"];
     NSString *detail=[NSString stringWithFormat:@"Add “%@” under %@. Undo removes the entire import.",branch,name.length?name:@"Untitled"];
+    if(info[9])detail=[detail stringByAppendingString:@"\n\nLinks in this import can connect to notes or files already in your outline."];
     NSArray *one=@[@"field split into bullets",@"blank line skipped",@"field with unsupported formatting",@"metadata field skipped",@"mirror copied as a regular bullet"];
     NSArray *many=@[@"fields split into bullets",@"blank lines skipped",@"fields with unsupported formatting",@"metadata fields skipped",@"mirrors copied as regular bullets"];
     if(info[1])detail=[detail stringByAppendingString:@"\n"];
@@ -34,8 +41,16 @@
     UIAlertController *preview=[UIAlertController alertControllerWithTitle:title message:detail preferredStyle:UIAlertControllerStyleAlert];
     [preview addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [preview addAction:[UIAlertAction actionWithTitle:@"Import" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        if(self->local!=book || book.revision!=revision || self->rootKey!=dest || self->emptyDay || self->scribble || self->outlineQuery || book.unsaved){
+            [self transferError:@"The page changed. Nothing was added."];return;
+        }
+        NSMutableData *ids=[NSMutableData data];
+        if(self->snapshotMode)for(uint32_t i=0;i<total;i++)[ids appendData:[NSUUID.UUID.UUIDString.lowercaseString dataUsingEncoding:NSASCIIStringEncoding]];
+        uint64_t stamp=(uint64_t)(NSDate.date.timeIntervalSince1970*1000);
         uint32_t key=[self commitAppend:^uint32_t(uint64_t handle){
-            uint32_t report[9];return blood_ios_import_named(handle,dest,data.bytes,data.length,label.bytes,label.length,true,report,9);
+            uint32_t report[9];
+            if(ids.length)return blood_ios_import_saved(handle,dest,data.bytes,data.length,label.bytes,label.length,ids.bytes,ids.length,stamp,report,9);
+            return blood_ios_import_named(handle,dest,data.bytes,data.length,label.bytes,label.length,true,report,9);
         }];
         if(!key){[self transferError:@"Nothing was added. Check available space and try again."];return;}
         [self clearReceipt];[self indexRows];[self openBranch:key query:nil here:NO];
@@ -437,7 +452,9 @@
         LocalBook *book=e->local;
         sqlite3_int64 revision=book.revision;
         NSString *title=root?[NSString stringWithFormat:@"Export “%@” and its contents?",QuickAddPreview([e titleForKey:root],42)]:@"Export your entire outline?";
-        UIAlertController *ask=[UIAlertController alertControllerWithTitle:title message:@"Includes folded, completed and locked bullets, mirrors and spoilers. Local note links become text. Attached files, Daily links and history aren’t included." preferredStyle:UIAlertControllerStyleAlert];
+        NSString *links=e->snapshotMode?@"Note links become text. Links outside this page lose their titles.":@"Local note links become text.";
+        NSString *detail=[NSString stringWithFormat:@"Includes folded, completed and locked bullets, mirrors and spoilers. %@ Attached files, Daily links and history aren’t included.",links];
+        UIAlertController *ask=[UIAlertController alertControllerWithTitle:title message:detail preferredStyle:UIAlertControllerStyleAlert];
         [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
         [ask addAction:[UIAlertAction actionWithTitle:@"Share OPML" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
             if(e->local!=book || book.revision!=revision || e->rootKey!=root || e->emptyDay || e->scribble){[e transferError:@"The page changed. Open Export OPML again."];return;}
@@ -500,7 +517,7 @@
             }]];
             [e presentViewController:ask animated:YES completion:nil];
         }];
-        actions=labCopy || scribble || emptyDay || outlineQuery || [self pendingDayText]?@[json,backup,restore]:@[json,backup,restore,share];
+        actions=labCopy || scribble || emptyDay || outlineQuery || [self pendingDayText]?@[json,backup,restore]:@[json,backup,restore,file,paste,share];
     }
     return [UIMenu menuWithTitle:@"Import & export" image:[UIImage systemImageNamed:@"arrow.up.arrow.down"] identifier:nil options:0 children:actions];
 }

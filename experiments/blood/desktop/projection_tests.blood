@@ -31,6 +31,45 @@ test "OPML exports only the requested saved branch, resolving repeated folded mi
     let size = opml(h,0,mut out[..]).to_u64()
     let all = std.text.from_utf8_lossy(out[..size])
     assert all.split(" id=").len() == 3 && all.split("_mirror=").len() == 5 && history(h) == 0 && drop_book(h)
+    let linked = from_json(projection_fixture("S").replace("\"id\":\"L\"","\"id\":\"n_in_1\"").replace("\"text\":\"S\"","\"text\":\"See [[n_in_1]] and [[n_out_2]]\""))
+    let len = opml(linked,physical_key(linked,"M"),mut out[..]).to_u64()
+    let exported = std.text.from_utf8_lossy(out[..len])
+    assert exported.contains("text=\"See L and [Linked note]\"") && !exported.contains("n_out_2") && drop_book(linked)
+}
+
+test "saved OPML import appends once, rolls back duplicate IDs and survives Undo, Redo and reload" {
+    let json = projection_fixture("S")
+    let locked = from_json(json)
+    let h = from_json(json.replace("\"locked\":true","\"locked\":false"))
+    let s = physical_key(h,"S")
+    let xml = "<opml><body><outline text='Pack' _task='true' _complete='true'><outline text='Dry' _kind='paragraph'/></outline><outline text='Next' _kind='numbered'/></body></opml>"
+    let r = [0u32;10]
+    assert import_opml_named(locked,s,xml,"Trip",false,mut r[..]) == 0 && drop_book(locked)
+    let refs = "<opml><body><outline text='See [[n_ab_12]]'/><outline text='![](images/7506ab46-fb81-43ab-8378-d7287492eb8a.png)'/><outline text='[Lake](https://example.org)'/></body></opml>"
+    assert import_opml_named(h,0,refs,"Trip",false,mut r[..]) == 3 && r[9] == 2
+    let blank = "<opml><body><outline text='' _mirror='outside'><outline text='Child'/></outline></body></opml>"
+    assert import_opml_named(h,0,blank,"Trip",false,mut r[..]) == 2 && r[8] == 1
+    assert import_opml_named(h,s,xml,"Trip",false,mut r[..]) == 3 && r[1] == 0 && r[9] == 0 && history(h) == 0
+    let ids = ""
+    for i in 0..4 { ids.push("7506ab46-fb81-43ab-8378-d7287492eb8$i") }
+    let buf = [0u8;8192]
+    let original = snapshot(h,mut buf[..]).to_u64()
+    let after = [0u8;8192]
+    let collision = ids[..108].clone()
+    collision.push(ids[..36])
+    assert import_saved(h,s,xml,"Trip",collision,123,mut r[..]) == 0
+    assert history(h) == 0 && snapshot(h,mut after[..]).to_u64() == original && buf[..original] == after[..original]
+    let key = import_saved(h,s,xml,"Trip",ids,123,mut r[..])
+    let p = [0u32;4]
+    assert key != 0 && edit(h,0,9,[],mut p[..]) == s && history(h) == 2
+    assert snapshot(h,mut after[..]).to_u64() == original && buf[..original] == after[..original]
+    assert edit(h,0,10,[],mut p[..]) == key
+    let n = snapshot(h,mut buf[..]).to_u64()
+    let copy = restore(buf[..n])
+    let size = opml(copy,key,mut after[..]).to_u64()
+    let text = std.text.from_utf8_lossy(after[..size])
+    assert text.contains("_complete=\"true\" _task=\"true\" text=\"Pack\">") && text.contains("_kind=\"paragraph\" text=\"Dry\" />") && text.contains("_kind=\"numbered\" text=\"Next\" />")
+    assert drop_book(h) && drop_book(copy)
 }
 
 test "a deck expands folded mirrors per occurrence, but a filter never borrows source children" {
