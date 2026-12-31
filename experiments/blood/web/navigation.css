@@ -822,7 +822,7 @@
 }
 @media (prefers-contrast: more) {
   .spotlight-lit {
-    --spotlight-dim: .85;
+    --spotlight-dim: 0.85;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -858,7 +858,7 @@ body:not(.navigator) #appearance fieldset:has([name="indent-guides"]) {
   display: none;
 }
 .navigator #tree {
-  --indent-guide: color-mix(in srgb,var(--muted-foreground) 25%,transparent);
+  --indent-guide: color-mix(in srgb, var(--muted-foreground) 25%, transparent);
 }
 @media (prefers-contrast: more) {
   .navigator #tree {
@@ -2225,7 +2225,7 @@ header:has(#backToLinks:not([hidden])) #actions {
   flex: none;
   width: 27px;
   min-width: 0;
-  height: 44px;
+  height: var(--row-size);
   padding: 0 5px 0 0;
   border-radius: 8px;
   color: var(--muted-foreground);
@@ -2233,7 +2233,7 @@ header:has(#backToLinks:not([hidden])) #actions {
   -webkit-user-select: none;
 }
 .snapshot #deck .creator {
-  --creator-size: clamp(18px,.8em,32px);
+  --creator-size: clamp(18px, 0.8em, 32px);
   display: inline-grid;
   vertical-align: middle;
   margin-inline-end: 0.3em;

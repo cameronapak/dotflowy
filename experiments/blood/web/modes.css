@@ -2916,7 +2916,7 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   padding: 0;
   color: var(--detail);
 }
-.snapshot #tree .branch:before {
+.snapshot #tree :is(.branch, .mirrorToggle):before {
   content: "";
   width: 5px;
   height: 5px;
@@ -2924,11 +2924,11 @@ body.snapshot:has(> #editingBar:not([hidden])) {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
-.snapshot #tree .branch[aria-expanded="true"]:before {
+.snapshot #tree :is(.branch, .mirrorToggle)[aria-expanded="true"]:before {
   transform: translateY(-1px) rotate(45deg);
 }
 @media (pointer: coarse), (max-width: 767px) {
-  .snapshot #tree .branch[aria-expanded="true"]:before {
+  .snapshot #tree :is(.branch, .mirrorToggle)[aria-expanded="true"]:before {
     transform: translateY(1px) rotate(225deg);
   }
   .snapshot #tree .line > .branch {
@@ -2937,11 +2937,13 @@ body.snapshot:has(> #editingBar:not([hidden])) {
     width: 44px;
     transform: none;
     color: var(--muted-foreground);
+  }
+  .snapshot #tree .line > :is(.branch, .mirrorToggle) {
     margin-right: -8px;
   }
 }
 @media (pointer: coarse) {
-  .snapshot #tree .line > .branch {
+  .snapshot #tree .line > :is(.branch, .mirrorToggle) {
     translate: 10px 0;
   }
 }
@@ -3002,22 +3004,6 @@ body.snapshot:has(> #editingBar:not([hidden])) {
 }
 .snapshot #tree .line > :is(.branch, .mirrorToggle)[hidden] {
   display: none;
-}
-.snapshot .mirrorToggle:before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-}
-.snapshot .mirrorToggle[aria-expanded="true"]:before {
-  transform: rotate(45deg);
-}
-@media (pointer: coarse), (max-width: 767px) {
-  .snapshot #tree .line > .mirrorToggle {
-    margin-right: -8px;
-  }
 }
 .snapshot .mirrorPreview {
   order: 3;
