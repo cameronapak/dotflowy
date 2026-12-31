@@ -533,6 +533,17 @@ async function check(engine) {
       await saved();
       await p.reload();
       await expect(fields).toHaveText(three);
+      await startOf(fields.first());
+      await p.keyboard.press("Control+Shift+Backspace");
+      const deletion = dialog("Delete 2 bullets?");
+      await press(button("Cancel", deletion));
+      await expect(fields).toHaveText(three);
+      await startOf(fields.first());
+      await p.keyboard.press("Meta+Shift+Delete");
+      await press(button("Delete 2 bullets", deletion));
+      await expect(fields).toHaveText([three[2]]);
+      await press(button("Undo"));
+      await expect(fields).toHaveText(three);
       await startOf(fields.last());
       for (let i = 0; i < 3; i++) await p.keyboard.press("Backspace");
       await expect(fields).toHaveText([three[0], "Pack the cameraLeave early"]);

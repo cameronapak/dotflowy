@@ -13425,6 +13425,24 @@ export function snapshotEditor(w, book, host) {
           // The paste event carries no modifiers. Arm only this physical
           // field for the browser's immediate response to Mod+Shift+V.
           literalPaste = e.shiftKey && e.key.toLowerCase() === "v";
+          if (e.shiftKey && (e.key === "Backspace" || e.key === "Delete")) {
+            e.preventDefault();
+            if (
+              e.isTrusted &&
+              !e.repeat &&
+              e.metaKey !== e.ctrlKey &&
+              !projection &&
+              !menu &&
+              !outlineSearch &&
+              row !== root &&
+              field === document.activeElement &&
+              activeRow() === row &&
+              localOutline() &&
+              (movable(row) || mirror)
+            )
+              removeBranch(row, root, storage.edits, null);
+            return;
+          }
           if (
             projection &&
             !e.shiftKey &&
