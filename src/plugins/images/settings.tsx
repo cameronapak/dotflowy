@@ -1,6 +1,14 @@
 import { Effect, Schema } from "effect";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
+
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 
 import { openMembership } from "../../components/membership-opener";
 import { isSyncReady, waitForSeqStrictE } from "../../data/collection";
@@ -20,6 +28,11 @@ export function amount(bytes: number) {
   if (bytes >= 1e9) return `${+(bytes / 1e9).toFixed(2)} GB`;
   if (bytes >= 1e6 || !bytes) return `${+(bytes / 1e6).toFixed(2)} MB`;
   return `${Math.ceil(bytes / 1000)} KB`;
+}
+
+function AttachmentImage(props: ComponentProps<"img">) {
+  const host = nativeHost();
+  return host ? <host.Image {...props} /> : <img {...props} />;
 }
 
 const readUsage = Effect.fn("Images.storage")(function* (purge?: string) {
@@ -59,6 +72,25 @@ type FileAction =
   | "uncertain"
   | "deleteFailed"
   | "done";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    imageStorage: {
+      open: boolean;
+      usage?: ImageUsage;
+      notice: string;
+      load: "loading" | "failed" | "ready";
+      actions: Record<string, FileAction>;
+      warn?: boolean;
+      full?: boolean;
+      recover: (name: string) => void;
+      purge: (name: string, filename?: string) => void;
+      refresh: () => void;
+      download: (name: string, filename?: string) => void;
+      close: () => void;
+    };
+  }
+}
 
 function RemovalTime({ since }: { since: number }) {
   const [now] = useState(Date.now);
@@ -156,8 +188,11 @@ export function ImageStorage({
     if (open) readOnOpen();
   }, [open]);
 
-  function purge(name: string, filename?: string) {
-    if (
+  async function purge(name: string, filename?: string) {
+    const host = nativeHost();
+    if (host) {
+      if (!(await host.confirmDelete(filename ?? "this image"))) return;
+    } else if (
       !window.confirm(
         `Permanently delete ${filename ?? "this image"}? Undo and restoring an older outline will no longer bring it back.`,
       )
@@ -181,6 +216,22 @@ export function ImageStorage({
         }),
       ),
     );
+  }
+  async function downloadAttachment(name: string, filename?: string) {
+    const host = nativeHost();
+    if (!host) return;
+    try {
+      const response = await fetch(`/api/images/${name}?download`);
+      if (!response.ok) throw new Error("Could not save attachment.");
+      const href = URL.createObjectURL(await response.blob());
+      try {
+        await host.saveFile({ href, name: filename ?? name });
+      } finally {
+        URL.revokeObjectURL(href);
+      }
+    } catch {
+      window.alert("Could not save attachment.");
+    }
   }
   function recover(name: string) {
     if (!isSyncReady()) {
@@ -213,6 +264,23 @@ export function ImageStorage({
   }
   return (
     <>
+      <NativeView
+        name="imageStorage"
+        model={{
+          open,
+          usage,
+          notice,
+          load,
+          actions,
+          warn,
+          full,
+          recover,
+          purge,
+          refresh,
+          download: downloadAttachment,
+          close: () => setOpen(false),
+        }}
+      />
       <Button
         variant="outline"
         size="sm"
@@ -261,7 +329,8 @@ export function ImageStorage({
                       : "Your storage is almost full."}
                   </p>
                 )}
-                {usage.limit === FREE_STORAGE_BYTES &&
+                {!hasNativeHost() &&
+                  usage.limit === FREE_STORAGE_BYTES &&
                   (storageRefused || warn) && (
                     <Button
                       variant="outline"
@@ -306,10 +375,13 @@ export function ImageStorage({
                         download
                         aria-label="Download removed image"
                       >
-                        <img
+                        <AttachmentImage
                           className="size-12 rounded-lg object-cover"
                           src={`/api/images/${name}`}
-                          loading="lazy"
+                          loading={hasNativeHost() ? undefined : "lazy"}
+                          crossOrigin={
+                            hasNativeHost() ? "anonymous" : undefined
+                          }
                           alt=""
                         />
                       </a>
