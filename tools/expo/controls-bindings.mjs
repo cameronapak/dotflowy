@@ -55,15 +55,6 @@ export function transform(code, path) {
         else if (previousFocus && previousFocus !== focusText.current)
           focusText.current?.scrollIntoView({ block: "nearest" });`,
       );
-      replace(
-        "if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;",
-        `if(coarse)return <NativeSelection ids={rootIds} items={items} choose={onSelect}/>;`,
-      );
-      code += `\nfunction NativeSelection({ids,items,choose}){
-        const count=countSubtreeNodes(useTreeIndex(),ids);
-        useLabChrome({selection:JSON.stringify(ids),count:count+' selected',buttons:[...items.map(({id,label},i)=>({id,label:label.replace(/\\bnode(s?)\\b/g,'bullet$1'),run:()=>choose(i)})),{id:'done',label:'Done',run:clearSelection}]});
-        return <span hidden data-lab-selection/>;
-      }`;
       break;
     case "src/components/MobileActionsBar.tsx":
       // A handled paste can update the bullet without a browser input event.

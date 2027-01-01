@@ -63,7 +63,14 @@ import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { getLinkingURL } from "expo-linking";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import {
   AccessibilityInfo,
   Alert,
@@ -86,7 +93,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
-import type { Chrome, HostEvent, Sheet } from "./bridge";
+import type { Chrome, HostEvent, Numbered, Sheet } from "./bridge";
 import type { Command } from "./editor";
 
 import Editor, { type EditorHandle } from "./EditorDOM";
@@ -336,6 +343,50 @@ function App() {
   );
 }
 
+type EditorHostHandle = {
+  frame: EditorHandle["frame"];
+  dispatch: (event: HostEvent) => void;
+};
+
+// Owns the numbered event list so a tap re-renders only this component. Every
+// prop update resends the list, so a busy editor still receives recent events.
+function EditorHost({
+  ref,
+  dom,
+  ...props
+}: Omit<ComponentProps<typeof Editor>, "events">) {
+  const editor = useRef<EditorHandle>(null);
+  const seq = useRef(0);
+  const [events, setEvents] = useState<Numbered[]>([]);
+  const dispatch = useCallback((event: HostEvent) => {
+    seq.current += 1;
+    const numbered: Numbered = { seq: seq.current, event };
+    setEvents((list) => [...list, numbered].slice(-32));
+  }, []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      frame: (...args) => editor.current?.frame(...args),
+      dispatch,
+    }),
+    [dispatch],
+  );
+  return (
+    <Editor
+      {...props}
+      ref={editor}
+      events={events}
+      dom={{
+        ...dom,
+        // Taps reach the editor as props, so its focus calls run outside the
+        // injected script WebKit counts as a touch. Without this the keyboard
+        // stays down.
+        keyboardDisplayRequiresUserAction: false,
+      }}
+    />
+  );
+}
+
 function Outline({
   user,
   link,
@@ -349,7 +400,7 @@ function Outline({
   signOut: () => void;
   reset: () => void;
 }) {
-  const editor = useRef<EditorHandle>(null);
+  const editor = useRef<EditorHostHandle>(null);
   // Every tap and sheet choice reaches the editor through this one call.
   const dispatch = (event: HostEvent) => editor.current?.dispatch(event);
   const signingOut = useRef(false);
@@ -376,6 +427,7 @@ function Outline({
   const [editingSheet, setEditingSheet] = useState(false);
   const closingSheet = useRef<string | null>(null);
   const sheetKeyboard = useRef(false);
+  const sheetOverKeyboard = useRef(false);
   useEffect(() => {
     let release: ReturnType<typeof setTimeout> | undefined;
     const listener = lab.addListener("action", ({ token, index, value }) => {
@@ -397,7 +449,7 @@ function Outline({
           : index === -1000
             ? { act: "focus" }
             : index === -1001
-              ? { act: "dismissed" }
+              ? { act: "dismissed", keyboard: sheetOverKeyboard.current }
               : value != null
                 ? { act: "edit", index, text: value }
                 : index < 0
@@ -1273,7 +1325,7 @@ function Outline({
           ) : null,
         )}
       <View style={{ flex: 1, marginTop: chrome?.settings || rail ? 0 : -58 }}>
-        <Editor
+        <EditorHost
           ref={editor}
           fontScale={fontScale}
           underlap={!chrome?.settings && !rail}
@@ -1292,6 +1344,7 @@ function Outline({
             closingSheet.current = sheet.title ? null : sheet.token;
             if (sheet.title && !sheetKeyboard.current) {
               sheetKeyboard.current = true;
+              sheetOverKeyboard.current = keyboard > 0;
               if (keyboard > 0) setEditingSheet(true);
               setKeyboard(0);
               setHidingKeyboard(false);

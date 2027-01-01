@@ -1,8 +1,6 @@
 // The contract between the iOS shell (index.tsx) and the web editor
 // (EditorDOM.tsx, panels.ts). Both sides import it, so a change that one side
 // does not follow fails the type check instead of failing on a phone.
-import * as z from "zod/mini";
-
 import type { Item } from "./surface";
 
 type Button = {
@@ -62,50 +60,33 @@ export type Sheet = {
 };
 export type Present = (sheet: Sheet) => Promise<boolean>;
 
-const session = z.string();
-const token = z.string();
-const index = z.int();
 /** iOS to editor: a tap or edit in native UI. */
-export const HostEvent = z.union([
+export type HostEvent =
   // A toolbar, header, band or week control. `row` and `selection` are what
   // iOS believed was being edited or selected when the finger came down.
-  z.object({
-    kind: z.literal("press"),
-    session,
-    id: z.string(),
-    row: z.nullable(z.string()),
-    selection: z.nullable(z.string()),
-  }),
-  z.object({
-    kind: z.literal("open"),
-    session,
-    target: z.enum(["settings", "quickAdd"]),
-  }),
-  z.object({
-    kind: z.literal("open"),
-    session,
-    target: z.literal("node"),
-    url: z.string(),
-  }),
-  // `dismissed` arrives once UIKit has finished removing the sheet.
-  z.object({
-    kind: z.literal("sheet"),
-    token,
-    act: z.enum(["close", "focus", "dismissed"]),
-  }),
-  z.object({
-    kind: z.literal("sheet"),
-    token,
-    act: z.literal("edit"),
-    index,
-    text: z.string(),
-  }),
-  z.object({
-    kind: z.literal("sheet"),
-    token,
-    act: z.enum(["row", "tool"]),
-    index,
-  }),
-]);
-export type HostEvent = z.infer<typeof HostEvent>;
+  | {
+      kind: "press";
+      session: string;
+      id: string;
+      row: string | null;
+      selection: string | null;
+    }
+  | { kind: "open"; session: string; target: "settings" | "quickAdd" }
+  | { kind: "open"; session: string; target: "node"; url: string }
+  | { kind: "sheet"; token: string; act: "close" | "focus" }
+  // Arrives once UIKit has finished removing the last sheet. `keyboard` says
+  // whether the keyboard was up when the first one opened; the page cannot
+  // tell, because a bullet keeps DOM focus after iOS hides the keyboard.
+  | { kind: "sheet"; token: string; act: "dismissed"; keyboard: boolean }
+  | {
+      kind: "sheet";
+      token: string;
+      act: "edit";
+      index: number;
+      text: string;
+    }
+  | { kind: "sheet"; token: string; act: "row" | "tool"; index: number };
 export type SheetEvent = Extract<HostEvent, { kind: "sheet" }>;
+
+/** A host event with its position in the native dispatch order. */
+export type Numbered = { seq: number; event: HostEvent };

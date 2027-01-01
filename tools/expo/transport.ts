@@ -84,7 +84,7 @@ export async function nodes(
 
 export function connect(
   account: string,
-  editor: RefObject<EditorHandle | null>,
+  editor: RefObject<Pick<EditorHandle, "frame"> | null>,
   id: string,
 ) {
   const ws = new WebSocket(

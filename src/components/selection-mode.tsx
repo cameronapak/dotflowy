@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, useNativeChrome } from "@/host/native";
 import {
   CopyIcon,
   ArrowDownIcon,
@@ -859,7 +860,12 @@ export function SelectionActionsMenu({
     if (!item.keep) clearSelection();
   };
 
-  if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;
+  if (coarse)
+    return hasNativeHost() ? (
+      <NativeSelection ids={rootIds} items={items} choose={onSelect} />
+    ) : (
+      <SelectionTouchDock items={items} onSelect={onSelect} />
+    );
 
   return (
     // Selection owns dismissal, including the selected-dot drag exception.
@@ -915,6 +921,33 @@ export function SelectionActionsMenu({
       </Menu.Portal>
     </Menu.Root>
   );
+}
+
+/** Native selection: registers the dock's actions with the shell in place of
+ *  the web dock. Rendered only when a native host is installed. */
+function NativeSelection({
+  ids,
+  items,
+  choose,
+}: {
+  ids: string[];
+  items: SelItem[];
+  choose: (i: number) => void;
+}) {
+  const count = countSubtreeNodes(useTreeIndex(), ids);
+  useNativeChrome({
+    selection: JSON.stringify(ids),
+    count: count + " selected",
+    buttons: [
+      ...items.map(({ id, label }, i) => ({
+        id,
+        label: label.replace(/\bnode(s?)\b/g, "bullet$1"),
+        run: () => choose(i),
+      })),
+      { id: "done", label: "Done", run: clearSelection },
+    ],
+  });
+  return <span hidden data-lab-selection />;
 }
 
 /**
