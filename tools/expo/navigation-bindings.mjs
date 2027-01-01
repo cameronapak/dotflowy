@@ -181,40 +181,8 @@ export function transform(code, path) {
       break;
 
     case "src/components/ui/responsive-menu.tsx":
-      // The build's HeaderMoreMenu replacement keeps this controlled sheet.
+      // Forced mobile stays until the mobile-layout package.
       replace("const mobile = useIsMobile();", "const mobile = true;");
-      code =
-        `import {getSelectionRange,setSelectionOffsets} from '../inline-code';
-        import {holdSpotlightScroll} from '../../data/spotlight';\n` + code;
-      replace(
-        "const [open, setOpen] = useState(false);",
-        `
-        $&
-        const resume = useRef(null);
-        const returnToEditor = useRef(false);
-        useChrome(mobile && title === "Outline options" ? {
-          resumeEditing: () => {
-            if (returnToEditor.current) resume.current?.();
-            returnToEditor.current = false;
-            resume.current = null;
-          },
-          header: {more: {label: "More", run: (editingRow) => {
-            returnToEditor.current = false;
-            const el = document.activeElement;
-            const key = el?.dataset?.historyKey;
-            const range = editingRow && key === editingRow && getSelectionRange(el);
-            resume.current = range ? () => {
-              if (!el.isConnected || el.dataset.historyKey !== key) return;
-              const release = holdSpotlightScroll();
-              el.focus({preventScroll:true});
-              setSelectionOffsets(el, range.start, range.end, range.backward);
-              release();
-            } : null;
-            setOpen(true);
-          }}}
-        } : {});`,
-      );
-      replace("afterClose: () => {", "returnToEditor, afterClose: () => {");
       break;
 
     case "src/components/spotlight-indicator.tsx":

@@ -14,12 +14,6 @@ const api = ["`/api/images", "`${window.labServices}/api/images"];
 const apiRoot = ['"/api/images"', 'window.labServices + "/api/images"'];
 // Every entry must match, or the build stops. Applied after the bindings files.
 const inline = {
-  "src/components/header-more-menu.tsx": [
-    [
-      /<DropdownMenu title="More">[\s\S]*?<\/DropdownMenu>/,
-      `<DropdownMenu title="Outline options"><DropdownMenuTrigger render={trigger} /><DropdownMenuContent align="end"><ViewMenuItems /></DropdownMenuContent></DropdownMenu>`,
-    ],
-  ],
   // Reuse the actual editor sections without mounting payment, deletion or
   // credential controls in the disposable simulator.
   "src/routes/settings.tsx?lab": [

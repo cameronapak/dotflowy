@@ -1,14 +1,17 @@
 import {
   createContext,
   useContext,
+  useId,
   useRef,
   useState,
   type ComponentProps,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import { DialogTrigger } from "react-aria-components/Dialog";
 
 import { useIsMobile } from "@/hooks/use-mobile";
+import { NativeView } from "@/host/native";
 import { cn } from "@/lib/utils";
 
 import {
@@ -25,21 +28,66 @@ import {
 import { MenuSheetButton, MenuSheetContent } from "./menu-sheet";
 import { Separator } from "./separator";
 
+declare module "@/host/native" {
+  interface NativeViews {
+    responsiveMenu: {
+      title: string;
+      menuId: string;
+      open: boolean;
+      close: () => void;
+      show: () => void;
+      /** Reads and clears whether a native toggle asked for the caret back. */
+      takeReturnToEditor: () => boolean;
+      clearReturnToEditor: () => void;
+      headerMore: boolean;
+    };
+    menuItem: {
+      menuId: string;
+      header: string | undefined;
+      label: ReactNode;
+      disabled: boolean | undefined;
+      destructive: boolean;
+      run: () => void;
+    };
+    menuCheckboxItem: {
+      menuId: string;
+      label: ReactNode;
+      checked: boolean;
+      disabled: boolean | undefined;
+      run: () => void;
+    };
+    menuRadioItem: {
+      menuId: string;
+      label: ReactNode;
+      ariaLabel: string | undefined;
+      checked: boolean;
+      run: () => void;
+    };
+  }
+}
+
 const MobileMenu = createContext<{
   title: string;
+  menuId: string;
+  markReturnToEditor: () => void;
   close: (action?: () => void) => void;
   afterClose: () => void;
 } | null>(null);
 
 export function ResponsiveMenu({
   title,
+  headerMore,
   children,
 }: {
   title: string;
+  /** The toolbar More menu; iOS returns the caret to editing after it closes. */
+  headerMore?: boolean;
   children: React.ReactNode;
 }) {
   const mobile = useIsMobile();
   const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const returnToEditor = useRef(false);
   const pending = useRef<(() => void) | undefined>(undefined);
   return (
     <MobileMenu
@@ -47,6 +95,10 @@ export function ResponsiveMenu({
         mobile
           ? {
               title,
+              menuId,
+              markReturnToEditor: () => {
+                returnToEditor.current = true;
+              },
               close: (action) => {
                 pending.current = action;
                 setOpen(false);
@@ -60,6 +112,25 @@ export function ResponsiveMenu({
           : null
       }
     >
+      <NativeView
+        name="responsiveMenu"
+        model={{
+          title,
+          menuId,
+          open,
+          headerMore: !!headerMore,
+          close: () => setOpen(false),
+          show: () => setOpen(true),
+          takeReturnToEditor: () => {
+            const should = returnToEditor.current;
+            returnToEditor.current = false;
+            return should;
+          },
+          clearReturnToEditor: () => {
+            returnToEditor.current = false;
+          },
+        }}
+      />
       {mobile ? (
         <DialogTrigger isOpen={open} onOpenChange={setOpen}>
           {children}
@@ -144,6 +215,7 @@ export function ResponsiveMenuItem({
   onAfterClose,
   className,
   variant,
+  header,
   ...props
 }: Pick<
   ComponentProps<typeof DropdownMenuItem>,
@@ -153,27 +225,43 @@ export function ResponsiveMenuItem({
   onClick?: () => void;
   /** Focus handoffs wait for the native top layer; wide menus run immediately. */
   onAfterClose?: () => void;
+  /** Section label in the iOS menu sheet. */
+  header?: string;
 }) {
   const mobile = useContext(MobileMenu);
+  const run = () => {
+    mobile?.close(onAfterClose);
+    // Clipboard writes and new tabs must retain the original user gesture.
+    onClick?.();
+  };
   return mobile ? (
-    <button
-      {...props}
-      type="button"
-      role="menuitem"
-      className={cn(
-        itemClass,
-        appearance === "emphasis" && "font-medium",
-        variant === "destructive" && "text-destructive",
-        className,
-      )}
-      onClick={() => {
-        mobile.close(onAfterClose);
-        // Clipboard writes and new tabs must retain the original user gesture.
-        onClick?.();
-      }}
-    >
-      {children}
-    </button>
+    <>
+      <NativeView
+        name="menuItem"
+        model={{
+          menuId: mobile.menuId,
+          header,
+          label: children,
+          disabled: props.disabled,
+          destructive: variant === "destructive",
+          run,
+        }}
+      />
+      <button
+        {...props}
+        type="button"
+        role="menuitem"
+        className={cn(
+          itemClass,
+          appearance === "emphasis" && "font-medium",
+          variant === "destructive" && "text-destructive",
+          className,
+        )}
+        onClick={run}
+      >
+        {children}
+      </button>
+    </>
   ) : (
     <DropdownMenuItem
       appearance={appearance}
@@ -194,23 +282,49 @@ export function ResponsiveMenuCheckboxItem({
   children,
   checked,
   onCheckedChange,
+  disabled,
+  closeOnChange,
 }: Omit<ComponentProps<typeof DropdownMenuCheckboxItem>, "onCheckedChange"> & {
   onCheckedChange?: (checked: boolean) => void;
+  /** Close the menu before changing, for native toggles that affect the editor. */
+  closeOnChange?: boolean;
 }) {
-  return useContext(MobileMenu) ? (
-    <button
-      type="button"
-      role="menuitemcheckbox"
-      aria-checked={checked}
-      className={itemClass}
-      onClick={() => onCheckedChange?.(!checked)}
-    >
-      {children}
-      <span aria-hidden="true" className="ms-auto">
-        {checked ? "✓" : ""}
-      </span>
-    </button>
-  ) : (
+  const mobile = useContext(MobileMenu);
+  const change = () => onCheckedChange?.(!checked);
+  if (mobile) {
+    return (
+      <>
+        <NativeView
+          name="menuCheckboxItem"
+          model={{
+            menuId: mobile.menuId,
+            label: children,
+            checked: !!checked,
+            disabled,
+            run: () => {
+              if (closeOnChange) {
+                mobile.markReturnToEditor();
+                mobile.close(change);
+              } else change();
+            },
+          }}
+        />
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={checked}
+          className={itemClass}
+          onClick={change}
+        >
+          {children}
+          <span aria-hidden="true" className="ms-auto">
+            {checked ? "✓" : ""}
+          </span>
+        </button>
+      </>
+    );
+  }
+  return (
     <DropdownMenuCheckboxItem
       checked={checked}
       onCheckedChange={onCheckedChange}
@@ -262,23 +376,36 @@ export function ResponsiveMenuRadioItem({
   const group = useContext(MobileRadioGroup);
   if (mobile && group) {
     const checked = group.value === value;
+    const run = () => {
+      mobile.close();
+      group.onValueChange(value);
+    };
     return (
-      <button
-        type="button"
-        role="menuitemradio"
-        aria-checked={checked}
-        aria-label={ariaLabel}
-        className={itemClass}
-        onClick={() => {
-          mobile.close();
-          group.onValueChange(value);
-        }}
-      >
-        {children}
-        <span aria-hidden="true" className="ms-auto">
-          {checked ? "✓" : ""}
-        </span>
-      </button>
+      <>
+        <NativeView
+          name="menuRadioItem"
+          model={{
+            menuId: mobile.menuId,
+            label: children,
+            ariaLabel,
+            checked,
+            run,
+          }}
+        />
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked={checked}
+          aria-label={ariaLabel}
+          className={itemClass}
+          onClick={run}
+        >
+          {children}
+          <span aria-hidden="true" className="ms-auto">
+            {checked ? "✓" : ""}
+          </span>
+        </button>
+      </>
     );
   }
   return (

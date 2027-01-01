@@ -2,12 +2,20 @@ import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { NativeView } from "@/host/native";
+
 import { getOutlineScroller } from "../data/outline-scroll";
 import {
   softwareKeyboardOpen,
   useKeyboardViewport,
 } from "../hooks/use-keyboard-viewport";
 import { caretPosition } from "./caret-menu-utils";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    typingSuggestions: { present: boolean };
+  }
+}
 
 /** Three 44px rows and the list's 8px padding, leaving an editing line on
  * unusually short visual viewports. Also used to budget Quick-add's draft. */
@@ -139,44 +147,51 @@ export function TypingSuggestions({
     height: height + underlap,
     "--accessory-underlap": `${underlap}px`,
   };
-  return createPortal(
-    <div
-      className="typing-suggestions-viewport"
-      data-underlap={underlap || undefined}
-      style={frameStyle}
-    >
-      <motion.div
-        ref={bodyRef}
-        className="typing-suggestions"
-        data-exiting={!present ? "" : undefined}
-        inert={!present}
-        initial={{ opacity: 0, y: capture ? 8 : "100%" }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{
-          opacity: 0,
-          y: 8,
-          transition: { duration: reducedMotion ? 0 : 0.12 },
-        }}
-        transition={{
-          duration: reducedMotion ? 0 : capture ? 0.12 : 0.32,
-          ease: "easeInOut",
-        }}
-        style={{
-          maxHeight: short
-            ? Math.max(0, height < 76 ? height : height - 32)
-            : typingSuggestionsHeight(height) + underlap,
-          marginBottom:
-            !underlap && !short && height + offsetTop >= window.innerHeight
-              ? "env(safe-area-inset-bottom)"
-              : 0,
-        }}
-        // Cancel focus, not the touch pointer sequence: WebKit suppresses
-        // the eventual click when touch pointerdown is default-prevented.
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        <div className="typing-suggestions-scroll scroll-fade">{children}</div>
-      </motion.div>
-    </div>,
-    capture ?? document.body,
+  return (
+    <>
+      <NativeView name="typingSuggestions" model={{ present }} />
+      {createPortal(
+        <div
+          className="typing-suggestions-viewport"
+          data-underlap={underlap || undefined}
+          style={frameStyle}
+        >
+          <motion.div
+            ref={bodyRef}
+            className="typing-suggestions"
+            data-exiting={!present ? "" : undefined}
+            inert={!present}
+            initial={{ opacity: 0, y: capture ? 8 : "100%" }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              y: 8,
+              transition: { duration: reducedMotion ? 0 : 0.12 },
+            }}
+            transition={{
+              duration: reducedMotion ? 0 : capture ? 0.12 : 0.32,
+              ease: "easeInOut",
+            }}
+            style={{
+              maxHeight: short
+                ? Math.max(0, height < 76 ? height : height - 32)
+                : typingSuggestionsHeight(height) + underlap,
+              marginBottom:
+                !underlap && !short && height + offsetTop >= window.innerHeight
+                  ? "env(safe-area-inset-bottom)"
+                  : 0,
+            }}
+            // Cancel focus, not the touch pointer sequence: WebKit suppresses
+            // the eventual click when touch pointerdown is default-prevented.
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <div className="typing-suggestions-scroll scroll-fade">
+              {children}
+            </div>
+          </motion.div>
+        </div>,
+        capture ?? document.body,
+      )}
+    </>
   );
 }
