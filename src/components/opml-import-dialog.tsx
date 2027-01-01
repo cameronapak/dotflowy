@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import { CircleCheckIcon, LoaderIcon, WarningIcon } from "@/lib/icons";
 
 import { nodesCollection } from "../data/collection";
@@ -63,6 +64,18 @@ type Stage =
   | { kind: "importing"; count: number; applied: number }
   | { kind: "success"; containerId: string; count: number }
   | { kind: "error"; title: string; detail: string | null };
+
+declare module "@/host/native" {
+  interface NativeViews {
+    opmlImport: {
+      stage: Stage;
+      disclosureLines: (report: OpmlImportReport) => string[];
+      close: () => void;
+      confirm: () => void;
+      goTo: (nodeId: string) => void;
+    };
+  }
+}
 
 /** How many nodes one optimistic slice inserts before yielding for a paint —
  *  sized to keep each slice comfortably under a perceptible pause while
@@ -136,13 +149,73 @@ function containerText(timestamp: number): string {
   return `Imported from Workflowy — ${date}`;
 }
 
+async function readOpml(file: File, setStage: (stage: Stage) => void) {
+  let source: string;
+  try {
+    source = await file.text();
+  } catch {
+    setStage({
+      kind: "error",
+      title: "Couldn't read the file",
+      detail: "The file could not be read. Nothing was imported.",
+    });
+    return;
+  }
+  // Parse is pure + synchronous (~29ms for a 17k-node export). A malformed or
+  // truncated file fails HERE, with the parser's line/column — the clean
+  // error at the summary step, never a half-import.
+  const parsed = Effect.runSync(
+    Effect.match(parseOpml(source), {
+      onSuccess: (data) => ({ ok: true as const, data }),
+      onFailure: (error) => ({ ok: false as const, error }),
+    }),
+  );
+  if (!parsed.ok) {
+    setStage({
+      kind: "error",
+      title: "Couldn't read this OPML file",
+      detail: `${parseErrorDetail(parsed.error)}. Nothing was imported.`,
+    });
+    return;
+  }
+  const { report } = parsed.data;
+  if (report.nodesPost === 0) {
+    setStage({
+      kind: "error",
+      title: "Nothing to import",
+      detail: "The file contains no outline bullets. Nothing was imported.",
+    });
+    return;
+  }
+  // The friendly ceiling: counted post note-splitting, rejected
+  // here in the dialog before any plan or write exists.
+  if (report.nodesPost > OPML_APP_MAX_NODES) {
+    setStage({
+      kind: "error",
+      title: "This file is too large to import",
+      detail: `It holds ${report.nodesPost.toLocaleString()} bullets after note splitting; the limit is ${OPML_APP_MAX_NODES.toLocaleString()}. Nothing was imported.`,
+    });
+    return;
+  }
+  setStage({ kind: "summary", data: parsed.data, fileName: file.name });
+}
+
 export function OpmlImportDialog() {
   const [stage, setStage] = useState<Stage>({ kind: "closed" });
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    setOpmlImportOpener(() => inputRef.current?.click());
+    setOpmlImportOpener(() => {
+      const host = nativeHost();
+      if (!host) return inputRef.current?.click();
+      void host
+        .pickFiles(false, false)
+        .then(([file]) => file && readOpml(file, setStage))
+        .catch(() =>
+          window.alert("Could not open OPML. Choose a file up to 25 MB."),
+        );
+    });
     return () => setOpmlImportOpener(null);
   }, []);
 
@@ -150,55 +223,7 @@ export function OpmlImportDialog() {
     const file = e.target.files?.[0];
     // Reset so re-picking the same file fires change again.
     e.target.value = "";
-    if (!file) return;
-    let source: string;
-    try {
-      source = await file.text();
-    } catch {
-      setStage({
-        kind: "error",
-        title: "Couldn't read the file",
-        detail: "The file could not be read. Nothing was imported.",
-      });
-      return;
-    }
-    // Parse is pure + synchronous (~29ms for a 17k-node export). A malformed or
-    // truncated file fails HERE, with the parser's line/column — the clean
-    // error at the summary step, never a half-import.
-    const parsed = Effect.runSync(
-      Effect.match(parseOpml(source), {
-        onSuccess: (data) => ({ ok: true as const, data }),
-        onFailure: (error) => ({ ok: false as const, error }),
-      }),
-    );
-    if (!parsed.ok) {
-      setStage({
-        kind: "error",
-        title: "Couldn't read this OPML file",
-        detail: `${parseErrorDetail(parsed.error)}. Nothing was imported.`,
-      });
-      return;
-    }
-    const { report } = parsed.data;
-    if (report.nodesPost === 0) {
-      setStage({
-        kind: "error",
-        title: "Nothing to import",
-        detail: "The file contains no outline bullets. Nothing was imported.",
-      });
-      return;
-    }
-    // The friendly ceiling: counted post note-splitting, rejected
-    // here in the dialog before any plan or write exists.
-    if (report.nodesPost > OPML_APP_MAX_NODES) {
-      setStage({
-        kind: "error",
-        title: "This file is too large to import",
-        detail: `It holds ${report.nodesPost.toLocaleString()} bullets after note splitting; the limit is ${OPML_APP_MAX_NODES.toLocaleString()}. Nothing was imported.`,
-      });
-      return;
-    }
-    setStage({ kind: "summary", data: parsed.data, fileName: file.name });
+    if (file) await readOpml(file, setStage);
   };
 
   const onConfirm = async () => {
@@ -231,7 +256,11 @@ export function OpmlImportDialog() {
     }
 
     // ONE undo point BEFORE the batch: a single Cmd+Z removes the whole import.
-    const drop = capture(index, null, null, { label: "import" });
+    const drop = capture(index, null, null, {
+      label: "import",
+      // The native sheet offers Undo. Scope it so Undo cannot hit a newer edit.
+      scope: hasNativeHost() ? containerId : undefined,
+    });
 
     // The plan is insert-only, emitted depth-first pre-order with the sibling
     // chain wired by construction — replayed verbatim into the collection, in
@@ -285,6 +314,16 @@ export function OpmlImportDialog() {
 
   return (
     <>
+      <NativeView
+        name="opmlImport"
+        model={{
+          stage,
+          disclosureLines,
+          close: () => setStage({ kind: "closed" }),
+          confirm: onConfirm,
+          goTo: (nodeId) => navigate({ to: "/$nodeId", params: { nodeId } }),
+        }}
+      />
       <input
         ref={inputRef}
         type="file"

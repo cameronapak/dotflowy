@@ -282,18 +282,6 @@ export function transform(code, path) {
         'data-native-action="" onClick={download.progress ?',
       );
       break;
-    case "src/components/opml-import-dialog.tsx":
-      replace(/const inputRef = useRef<HTMLInputElement>\(null\);/, "");
-      replace(
-        /setOpmlImportOpener\(\(\) => inputRef[^;]+;/,
-        `setOpmlImportOpener(()=>window.labPick(false,false).then(([file])=>onFile(file)).catch(()=>window.alert('Could not open OPML. Choose a file up to 25 MB.')));`,
-      );
-      replace(
-        /const onFile = async [\s\S]*?if \(!file\) return;/,
-        `const onFile=async(file?:File)=>{ if(!file)return;`,
-      );
-      replace(/<input\s+ref=\{inputRef\}[\s\S]*?\/>/, "");
-      break;
     default:
       return code;
   }

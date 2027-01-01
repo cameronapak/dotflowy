@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { LoaderIcon, WarningIcon } from "@/lib/icons";
 
 import { nodesCollection } from "../data/collection";
@@ -44,6 +45,12 @@ type Stage =
   | { kind: "confirm"; req: BigDeleteRequest }
   | { kind: "deleting"; count: number; applied: number }
   | { kind: "error" };
+
+declare module "@/host/native" {
+  interface NativeViews {
+    deletion: { stage: Stage; close: () => void; confirm: () => void };
+  }
+}
 
 /** Sliced-apply chunk size — the import dialog's, inverted. */
 const DELETE_SLICE_NODES = 500;
@@ -116,89 +123,99 @@ export function DeleteConfirmDialog() {
   const deleting = stage.kind === "deleting";
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // The modal progress can't be dismissed mid-commit (Escape/backdrop
-        // are ignored) — same rule as the import dialog.
-        if (!next && !deleting) setStage({ kind: "closed" });
-      }}
-    >
-      <DialogContent
-        className="sm:max-w-md"
-        showCloseButton={!deleting}
-        data-testid="delete-confirm-dialog"
+    <>
+      <NativeView
+        name="deletion"
+        model={{
+          stage,
+          close: () => setStage({ kind: "closed" }),
+          confirm: onConfirm,
+        }}
+      />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          // The modal progress can't be dismissed mid-commit (Escape/backdrop
+          // are ignored) — same rule as the import dialog.
+          if (!next && !deleting) setStage({ kind: "closed" });
+        }}
       >
-        {stage.kind === "confirm" && (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <WarningIcon className="size-4 text-destructive" />
-                Delete {stage.req.count.toLocaleString()} bullets?
-              </DialogTitle>
-              <DialogDescription data-testid="delete-confirm-summary">
-                This deletes{" "}
-                {stage.req.rootIds.length > 1
-                  ? "the selected nodes"
-                  : "this node"}{" "}
-                and everything inside — {stage.req.count.toLocaleString()}{" "}
-                bullets in total. One undo (Cmd+Z) brings it all back.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                data-testid="delete-cancel"
-                onClick={() => setStage({ kind: "closed" })}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                data-testid="delete-confirm"
-                onClick={onConfirm}
-              >
-                Delete {stage.req.count.toLocaleString()} bullets
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-        {stage.kind === "deleting" && (
-          <div
-            className="flex flex-col items-center gap-3 py-6"
-            data-testid="delete-deleting"
-          >
-            <LoaderIcon className="size-6 animate-spin text-muted-foreground" />
-            <DialogTitle>Deleting…</DialogTitle>
-            <DialogDescription>
-              {stage.applied < stage.count
-                ? `Removing bullets… ${stage.applied.toLocaleString()} / ${stage.count.toLocaleString()}`
-                : `Saving the deletion of ${stage.count.toLocaleString()} bullets as one atomic batch.`}
-            </DialogDescription>
-          </div>
-        )}
-        {stage.kind === "error" && (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <WarningIcon className="size-4 text-destructive" />
-                Delete failed
-              </DialogTitle>
+        <DialogContent
+          className="sm:max-w-md"
+          showCloseButton={!deleting}
+          data-testid="delete-confirm-dialog"
+        >
+          {stage.kind === "confirm" && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <WarningIcon className="size-4 text-destructive" />
+                  Delete {stage.req.count.toLocaleString()} bullets?
+                </DialogTitle>
+                <DialogDescription data-testid="delete-confirm-summary">
+                  This deletes{" "}
+                  {stage.req.rootIds.length > 1
+                    ? "the selected nodes"
+                    : "this node"}{" "}
+                  and everything inside — {stage.req.count.toLocaleString()}{" "}
+                  bullets in total. One undo (Cmd+Z) brings it all back.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  data-testid="delete-cancel"
+                  onClick={() => setStage({ kind: "closed" })}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  data-testid="delete-confirm"
+                  onClick={onConfirm}
+                >
+                  Delete {stage.req.count.toLocaleString()} bullets
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+          {stage.kind === "deleting" && (
+            <div
+              className="flex flex-col items-center gap-3 py-6"
+              data-testid="delete-deleting"
+            >
+              <LoaderIcon className="size-6 animate-spin text-muted-foreground" />
+              <DialogTitle>Deleting…</DialogTitle>
               <DialogDescription>
-                The change could not be saved. Nothing was deleted.
+                {stage.applied < stage.count
+                  ? `Removing bullets… ${stage.applied.toLocaleString()} / ${stage.count.toLocaleString()}`
+                  : `Saving the deletion of ${stage.count.toLocaleString()} bullets as one atomic batch.`}
               </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setStage({ kind: "closed" })}
-              >
-                Close
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+            </div>
+          )}
+          {stage.kind === "error" && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <WarningIcon className="size-4 text-destructive" />
+                  Delete failed
+                </DialogTitle>
+                <DialogDescription>
+                  The change could not be saved. Nothing was deleted.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setStage({ kind: "closed" })}
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
