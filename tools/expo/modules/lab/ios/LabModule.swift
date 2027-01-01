@@ -228,6 +228,9 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     // Don't let the keyboard animate a new field from its initial zero frame.
     UIView.performWithoutAnimation { view.layoutIfNeeded() }
     if rows.isEmpty {
+      // A regular-width page sheet leaves no first responder, so a caret
+      // placed in the page would not raise the keyboard.
+      web?.becomeFirstResponder()
       onSelect?(-1000)
       return
     }
