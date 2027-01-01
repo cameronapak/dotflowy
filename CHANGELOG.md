@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.7
+
+### Patch Changes
+
+- 6d635af: After you add a link, the cursor returns to your bullet just past the link, so you can keep typing. A new link is followed by a space, and cancelling puts your selection back.
+
 ## 4.6.6
 
 ### Patch Changes
