@@ -139,9 +139,8 @@ function Outline({ rootId }: { rootId: string | null }) {
     hint.current?.style.removeProperty("--pull");
   }
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
-  const [collapsed, setCollapsed] = useState(
-    () => !!visit && collapsedVisits.has(visit),
-  );
+  // Prototype: nothing hides the week until a manual control exists.
+  const [collapsed] = useState(() => !!visit && collapsedVisits.has(visit));
   useEffect(() => {
     if (!visit) return;
     if (collapsed) collapsedVisits.add(visit);
@@ -203,7 +202,6 @@ function Outline({ rootId }: { rootId: string | null }) {
           window.getSelection()?.isCollapsed
         )
           return openNodeSwitcher();
-        if (Math.abs(delta) > 48) setCollapsed(delta < 0);
       }}
       onKeyDownCapture={(event) => {
         delete event.currentTarget.dataset.touch;

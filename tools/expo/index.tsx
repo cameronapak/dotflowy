@@ -541,7 +541,7 @@ function Outline({
   // standard sizes. Only the accessibility sizes (1.786 and up) need the
   // month-only strip.
   const compactWeek = month && (fontScale > 1.5 || width < 338 || height < 450);
-  const weekHeight = compactWeek ? 64 : 104;
+  const weekHeight = compactWeek ? 64 : 60;
   const headerInset = top === 0 && height < 450 && !chrome?.settings ? 8 : 0;
   const headerHeight = chrome?.settings || rail ? 0 : 58 + headerInset;
   const dismiss = keyboard > 0 && !!active && draft === null;
@@ -1146,41 +1146,6 @@ function Outline({
                 spacing={0}
                 modifiers={[dynamicTypeSize({ max: "xLarge" })]}
               >
-                <HStack spacing={12}>
-                  {destinationLink ||
-                    chrome.week.slice(0, -7).map((item, i) =>
-                      item === month ? (
-                        <HStack key={item.id}>{monthButton}</HStack>
-                      ) : (
-                        <Action
-                          key={item.id}
-                          modifiers={[
-                            buttonStyle("plain"),
-                            accessibilityLabel(item.label),
-                            frame({ minWidth: 44, minHeight: 44 }),
-                          ]}
-                          onPress={() => press(`week:${item.id}`)}
-                        >
-                          {item.text ? (
-                            <Label
-                              modifiers={[font({ textStyle: "subheadline" })]}
-                            >
-                              {item.text}
-                            </Label>
-                          ) : (
-                            <Image
-                              systemName={i ? "chevron.right" : "chevron.left"}
-                              size={15}
-                              modifiers={[
-                                frame({ width: 44, height: 44 }),
-                                hitArea,
-                              ]}
-                            />
-                          )}
-                        </Action>
-                      ),
-                    )}
-                </HStack>
                 <HStack spacing={2}>
                   {chrome.week.slice(-7).map((day) => (
                     <Action
