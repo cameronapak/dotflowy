@@ -356,7 +356,9 @@ const ROW_ESTIMATE = 36;
 
 // Rows measured ahead per step, and how long the list must be still first.
 // The wait outlasts the short hold iOS keeps on corrections after a touch.
-const WARM_BATCH = 20;
+// Each step's own correction restarts that wait, so a step is large enough
+// for a few screens of rows to be done before a reader can scroll to them.
+const WARM_BATCH = 60;
 const WARM_IDLE_MS = 200;
 
 // View stream: sections loaded per step at either edge, and how much
@@ -1362,7 +1364,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       }
       if (!batch.length && !warmRef.current.length) return;
       warmRef.current = batch;
-      setWarmTick((tick) => tick + 1);
+      // Mount and measure in this task. A scroll that starts before a later
+      // render would have these corrections held back like any other.
+      flushSync(() => setWarmTick((tick) => tick + 1));
       if (batch.length) arm();
     };
     function arm() {
