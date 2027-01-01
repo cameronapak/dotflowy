@@ -81,6 +81,12 @@ declare module "@/host/native" {
       submit: () => number | void;
       close: () => void;
     };
+    linkActions: {
+      href: string;
+      visit: () => void;
+      edit: () => void;
+      close: () => void;
+    };
   }
 }
 
@@ -90,6 +96,28 @@ export function openLinkActions(
   visit: () => void,
   edit: () => void,
 ): void {
+  // Called from a tap, so the host is installed by now.
+  if (hasNativeHost()) {
+    const close = () => ctx.openOverlay(null);
+    ctx.openOverlay(
+      <NativeView
+        name="linkActions"
+        model={{
+          href: anchor.href,
+          visit: () => {
+            close();
+            visit();
+          },
+          edit: () => {
+            close();
+            edit();
+          },
+          close,
+        }}
+      />,
+    );
+    return;
+  }
   ctx.openOverlay(
     <DropdownMenu
       open
