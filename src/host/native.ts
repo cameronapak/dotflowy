@@ -1,85 +1,56 @@
-// The browser has no native host. The iOS lab installs one before the editor
-// mounts, then web components publish chrome and surfaces through these hooks.
-export type NativeButton = {
-  id: string;
-  label: string;
-  disabled?: boolean;
-  pressed?: boolean;
-  run: () => void;
-};
+import { createElement, type ComponentType } from "react";
 
-export type NativeChrome = {
-  selection?: string;
-  count?: string;
-  buttons?: NativeButton[];
-};
+// A native shell draws some surfaces itself. Web components publish what a
+// surface means (its state and the actions available) as a named model; the
+// shell supplies a component per name that draws it. Browsers have no host, so
+// every NativeView renders nothing there.
+//
+// HOST TIMING. The shell installs its host after every module in src/ has been
+// evaluated and before React mounts. Read the host only while rendering, in an
+// effect or in an event handler. Never read it at module level:
+// `const native = hasNativeHost()` outside a function is false on iOS too.
 
-export type Item = {
-  header?: string;
-  footer?: string;
-  note?: boolean;
-  radio?: boolean;
-  primary?: boolean;
-  accessory?: boolean;
-  group?: string;
-  compact?: boolean;
-  prose?: boolean;
-  day?: string;
-  marked?: boolean;
-  choices?: { label: string; run: () => void }[];
-  selected?: number;
-  thumbnail?: string;
-  scope?: boolean;
-  copyable?: boolean;
-  slider?: boolean;
-  stepperMax?: number;
-  label: string;
-  detail?: string;
-  disabled?: boolean;
-  checked?: boolean;
-  destructive?: boolean;
-  disclosure?: boolean;
-  run?: () => void;
-  input?: {
-    value: string;
-    placeholder: string;
-    change: (text: string) => void;
-    submit?: () => void;
-    autofocus?: boolean;
-  };
-};
+/** Name to model. The file that renders a NativeView adds its own entry:
+ *
+ *     declare module "@/host/native" {
+ *       interface NativeViews {
+ *         backlinks: { referrers: Node[]; onClose: () => void };
+ *       }
+ *     }
+ */
+export interface NativeViews {}
 
-export type Surface = {
-  menuId?: string;
-  back?: boolean;
-  canClose?: boolean;
-  attached?: () => void;
-  focus?: () => void;
-  title: string;
-  rows?: Item[];
-  tools?: Item[];
-  close?: () => void;
+export type NativeViewComponents = {
+  [K in keyof NativeViews]: ComponentType<NativeViews[K]>;
 };
 
 export type NativeHost = {
-  useChrome: (value: NativeChrome | null) => void;
-  useSurface: (surface: Surface | null, priority: number) => void;
+  views: NativeViewComponents;
 };
 
 let host: NativeHost | null = null;
 
+/** Called once by the shell, before it mounts React. There is no subscription:
+ *  installing a host later does not re-render anything. */
 export function installNativeHost(next: NativeHost) {
   host = next;
 }
 
+/** For behavior that must differ under a native shell. See HOST TIMING. */
 export function hasNativeHost() {
   return host !== null;
 }
 
-export function useNativeChrome(value: NativeChrome | null) {
-  if (host) host.useChrome(value);
-}
-
-export function useNativeSurface(surface: Surface | null, priority: number) {
-  if (host) host.useSurface(surface, priority);
+/** Publishes `model` to the shell's view called `name`. Renders nothing in a
+ *  browser. Use this component, not a hook: a hook call in the middle of a
+ *  component can stop React Compiler from caching that component's output. */
+export function NativeView<K extends keyof NativeViews>({
+  name,
+  model,
+}: {
+  name: K;
+  model: NativeViews[K];
+}) {
+  const View: ComponentType<NativeViews[K]> | undefined = host?.views[name];
+  return View ? createElement(View, model) : null;
 }
