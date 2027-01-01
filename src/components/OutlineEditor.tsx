@@ -354,6 +354,11 @@ function onContentMouseDown(e: ReactMouseEvent) {
 // initial window over-renders rather than leaving a gap.
 const ROW_ESTIMATE = 36;
 
+// Rows measured ahead per step, and how long the list must be still first.
+// The wait outlasts the short hold iOS keeps on corrections after a touch.
+const WARM_BATCH = 20;
+const WARM_IDLE_MS = 200;
+
 // View stream: sections loaded per step at either edge, and how much
 // of the next section's title peeks above the bottom of a section's page.
 const STREAM_CHUNK = 14;
@@ -1222,6 +1227,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const observeScrollRef = useRef<
     ((offset: number, isScrolling: boolean) => void) | null
   >(null);
+  // Keys of never-measured rows above the window, mounted to be measured.
+  const warmRef = useRef<ReadonlyArray<string | number>>([]);
+  const [, setWarmTick] = useState(0);
   // This component already opts out of React Compiler for the virtualizer.
   // eslint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLLIElement>({
@@ -1242,7 +1250,14 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       const indexes = defaultRangeExtractor(range);
       // Only a stream needs this; outside one a focused row scrolled out of
       // the window unmounts as before (a filter relies on it).
-      if (!stream) return indexes;
+      if (!stream) {
+        const warm = warmRef.current
+          .map((key) => rowIndex.get(String(key)))
+          .filter((i): i is number => i !== undefined && !indexes.includes(i));
+        return warm.length
+          ? [...new Set([...warm, ...indexes])].sort((x, y) => x - y)
+          : indexes;
+      }
       // The same for the item a stream load is holding in place.
       const anchor = titleAnchorRef.current;
       const keep = [
@@ -1299,6 +1314,79 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       : undefined,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  // A row's ref is measured before its text is decorated, so a wrapped row
+  // first reports one line. Measure mounted rows again after their commit and
+  // before it paints. Left to the resize observer, the correction lands a
+  // frame later, which iOS shows as a jump while a scroll holds it back.
+  const freshRows = useRef<HTMLLIElement[]>([]);
+  const measureRow = useCallback(
+    (el: HTMLLIElement | null) => {
+      virtualizer.measureElement(el);
+      if (el) freshRows.current.push(el);
+    },
+    [virtualizer],
+  );
+  useLayoutEffect(() => {
+    if (!freshRows.current.length) return;
+    queueMicrotask(() => {
+      const sizes = freshRows.current
+        .splice(0)
+        .filter((el) => el.isConnected)
+        .map((el) => [Number(el.dataset.index), el.offsetHeight] as const);
+      if (!sizes.length) return;
+      flushSync(() => {
+        for (const [index, height] of sizes)
+          virtualizer.resizeItem(index, height);
+      });
+    });
+  });
+  // iOS holds a scroll correction back while a finger or its momentum moves
+  // the list. A row first measured as it arrives then moves the text on screen,
+  // and the held corrections move the page again once it settles. So measure
+  // the rows above the window while the list is still: their correction lands
+  // in the same paint. Landing at the top leaves nothing above to measure.
+  useEffect(() => {
+    if (stream || !hasWindow()) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let timer = 0;
+    let touching = false;
+    const step = () => {
+      timer = 0;
+      if (touching || virtualizer.isScrolling) return arm();
+      const batch: Array<string | number> = [];
+      const first = virtualizer.range?.startIndex ?? 0;
+      for (let i = first - 1; i >= 0 && batch.length < WARM_BATCH; i--) {
+        const key = sizing.getItemKey(i);
+        if (!virtualizer.itemSizeCache.has(key)) batch.push(key);
+      }
+      if (!batch.length && !warmRef.current.length) return;
+      warmRef.current = batch;
+      setWarmTick((tick) => tick + 1);
+      if (batch.length) arm();
+    };
+    function arm() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(step, WARM_IDLE_MS);
+    }
+    const onTouch = (e: TouchEvent) => {
+      touching = e.touches.length > 0;
+      arm();
+    };
+    arm();
+    const passive = { passive: true } as const;
+    scroller.addEventListener("scroll", arm, passive);
+    scroller.addEventListener("touchstart", onTouch, passive);
+    scroller.addEventListener("touchend", onTouch, passive);
+    scroller.addEventListener("touchcancel", onTouch, passive);
+    return () => {
+      window.clearTimeout(timer);
+      scroller.removeEventListener("scroll", arm);
+      scroller.removeEventListener("touchstart", onTouch);
+      scroller.removeEventListener("touchend", onTouch);
+      scroller.removeEventListener("touchcancel", onTouch);
+    };
+  }, [stream, virtualizer, sizing]);
   // Native restores a saved outline offset after wrapped rows have real sizes.
   const landing = !stream && virtualItems.length > 0;
   useLayoutEffect(() => {
@@ -2588,7 +2676,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
                             index={vi.index}
                             start={vi.start}
                             scrollMargin={virtualizer.options.scrollMargin}
-                            measureRef={virtualizer.measureElement}
+                            measureRef={measureRow}
                           />
                         );
                       })}
