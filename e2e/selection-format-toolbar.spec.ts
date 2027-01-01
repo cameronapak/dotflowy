@@ -194,8 +194,22 @@ for (const platform of ["MacIntel", "Linux x86_64"]) {
           "[bravo](https://example.com/chosen)",
         );
         // A space already follows the link, so none is added. Typing
-        // continues past it.
+        // continues past it. Focus returns as the popover unmounts and the
+        // caret follows on the next frame, so wait for the caret itself.
         await expect(editor).toBeFocused();
+        await expect
+          .poll(() =>
+            editor.evaluate((el) => {
+              const selection = window.getSelection();
+              if (!selection?.rangeCount) return null;
+              const caret = selection.getRangeAt(0);
+              const before = document.createRange();
+              before.selectNodeContents(el);
+              before.setEnd(caret.endContainer, caret.endOffset);
+              return before.toString();
+            }),
+          )
+          .toBe("Before bravo ");
         await page.keyboard.type("X");
         await expect(editor).toHaveText("Before bravo Xafter");
       }
