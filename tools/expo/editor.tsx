@@ -55,6 +55,12 @@ declare global {
 const origin = "https://app.dotflowy.com";
 
 export { connect } from "./panels";
+import {
+  AppearanceSection,
+  DataSection,
+  EditorSettings,
+  PluginsSection,
+} from "@/components/settings-sections";
 import { whenNodesSyncReady, nodesLoadError } from "@/data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
 import { capture } from "@/data/history";
@@ -71,12 +77,6 @@ import { getTreeIndex } from "@/data/tree-store";
 import { SearchIcon } from "@/lib/icons";
 import { configureAccount } from "@/plugins/focus/store";
 import { TagColorStyles } from "@/plugins/tags/tag-color-menu";
-import {
-  AppearanceSection,
-  DataSection,
-  EditorSettings,
-  PluginsSection,
-} from "@/routes/settings.tsx?lab";
 import { Route as Today } from "@/routes/today";
 import css from "@/styles.css?inline";
 
