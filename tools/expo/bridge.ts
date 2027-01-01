@@ -79,7 +79,21 @@ export const hostEvent = z.union([
   z.object({
     kind: z.literal("open"),
     ...onPage,
-    target: z.enum(["settings", "quickAdd"]),
+    target: z.literal("settings"),
+  }),
+  z.object({
+    kind: z.literal("open"),
+    ...onPage,
+    target: z.literal("quickAdd"),
+    // Raw fields from the share sheet; the web editor turns them into the
+    // draft with the same rule as the PWA share target.
+    share: z.optional(
+      z.object({
+        id: z.string(),
+        text: z.optional(z.string()),
+        url: z.optional(z.string()),
+      }),
+    ),
   }),
   z.object({
     kind: z.literal("open"),

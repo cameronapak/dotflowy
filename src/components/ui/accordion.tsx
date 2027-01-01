@@ -88,7 +88,14 @@ function AccordionContent({
   return (
     <AccordionPrimitive.Panel
       data-slot="accordion-content"
-      className="h-(--accordion-panel-height) overflow-hidden text-sm transition-[height] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none"
+      className={cn(
+        "text-sm motion-reduce:transition-none",
+        // Focusing a setup button can scroll a partially open panel and
+        // move the button out from under the pointer before release.
+        appearance === "divided"
+          ? "transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0"
+          : "h-(--accordion-panel-height) overflow-hidden transition-[height] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:h-0 data-starting-style:h-0",
+      )}
       render={(panelProps, state) => (
         <div {...panelProps} inert={!state.open} aria-hidden={!state.open} />
       )}

@@ -5,8 +5,47 @@ import {
 import { expect, mock, spyOn, test } from "bun:test";
 
 import { rewindWrites } from "./api";
-import { getAppliedSeq } from "./collection";
+import {
+  getAppliedSeq,
+  nodesCollection,
+  trackStructuralRows,
+} from "./collection";
 import { runStructuralSliced } from "./structural";
+import { createNode } from "./tree";
+
+test("typing across an insert echo never restores a shorter draft", async () => {
+  const child = createNode({ id: "child" });
+  const rows = createCollection(
+    localOnlyCollectionOptions({
+      initialData: [child],
+      getKey: (row) => row.id,
+      onUpdate: nodesCollection.config.onUpdate,
+    }),
+  );
+  const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ seq: getAppliedSeq() + 1 }),
+  );
+  try {
+    const insert = Promise.withResolvers<void>();
+    trackStructuralRows([{ op: "insert", value: child }], insert.promise);
+    const prefix = rows.update(child.id, (row) => {
+      row.text = "newki";
+    });
+    insert.resolve();
+    await insert.promise;
+    const word = rows.update(child.id, (row) => {
+      row.text = "newkid";
+    });
+    const visible: string[] = [];
+    rows.subscribeChanges(() => visible.push(rows.get(child.id)?.text ?? ""));
+    await Promise.all([prefix.isPersisted.promise, word.isPersisted.promise]);
+    expect(visible).not.toContain("newki");
+    expect(rows.get(child.id)?.text).toBe("newkid");
+  } finally {
+    fetch.mockRestore();
+    await rows.cleanup();
+  }
+});
 
 test("a same-sequence restore rolls back a sliced delete before it can be sent", async () => {
   const rows = createCollection(

@@ -26,6 +26,7 @@ import { OpmlImportDialog } from "@/components/opml-import-dialog";
 import { OutlineEditor } from "@/components/OutlineEditor";
 import { PluginEditorAppearance } from "@/components/plugin-editor-appearance";
 import { QuickAdd } from "@/components/quick-add";
+import { openQuickAdd } from "@/components/quick-add-opener";
 import { SettingsNavRegistrar } from "@/components/settings-nav-registrar";
 import { ShowCompletedProvider } from "@/components/show-completed-provider";
 import { Toaster } from "@/components/sonner";
@@ -47,6 +48,9 @@ declare global {
   interface Window {
     labDownload(file: { href: string; download?: string }): Promise<void>;
     labPick(imageOnly: boolean, multiple: boolean): Promise<File[]>;
+    labSharedFiles(
+      id: string,
+    ): Promise<{ file: File; imageOnly: boolean; error?: string }[]>;
     labDelete(name: string): Promise<boolean>;
     labServices: string;
   }
@@ -70,6 +74,7 @@ import { flattenNodeText, nodeLinkTargetFromUrl } from "@/data/node-links";
 import { pinRecoveryAccount } from "@/data/offline-shell";
 import { pinOutlineAccount } from "@/data/outline-api";
 import { readDrafts, removeDraft, watchDrafts } from "@/data/save-failure";
+import { shareToCapture } from "@/data/share-capture";
 import { runStructuralTracked } from "@/data/structural";
 import { validateOutlineSearch } from "@/data/tags";
 import { childrenOf } from "@/data/tree";
@@ -81,7 +86,7 @@ import { Route as Today } from "@/routes/today";
 import css from "@/styles.css?inline";
 
 export { openSettings } from "@/components/settings-nav";
-export { openQuickAdd } from "@/components/quick-add-opener";
+export { openQuickAdd };
 export { installDemoBackend } from "@/demo/backend";
 
 installNativeHost({
@@ -277,6 +282,28 @@ const router = createRouter({
   scrollRestoration: true,
   scrollToTopSelectors: [".outline-scroll"],
 });
+let sharedQueue = Promise.resolve();
+/** Shares arrive in order. Resolve their files before opening Quick Add, so a
+ *  second share sees the first draft's untouched prefill instead of racing it. */
+export function openSharedQuickAdd(share: {
+  id: string;
+  text?: string;
+  url?: string;
+}) {
+  const run = async () => {
+    const capture = shareToCapture({ text: share.text, url: share.url });
+    let attachments: Awaited<ReturnType<Window["labSharedFiles"]>> = [];
+    try {
+      attachments = await window.labSharedFiles(share.id);
+    } catch {
+      toast.error("Couldn’t attach the shared files.");
+    }
+    if (!capture && !attachments.length) return;
+    openQuickAdd({ text: capture?.text ?? "", attachments });
+  };
+  sharedQueue = sharedQueue.then(run, run);
+  return sharedQueue;
+}
 export function openNode(url: string) {
   const target = nodeLinkTargetFromUrl(
     url.replace(/^dotflowy-lab:\/\/node\//, `${origin}/`),

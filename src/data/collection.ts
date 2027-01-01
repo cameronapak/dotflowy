@@ -568,14 +568,7 @@ export const nodesCollection = createCollection({
     // Updates carry only changed fields (a PATCH) OR a full row (an upsert);
     // partial merges both correctly.
     rowUpdateMode: "partial",
-    sync: ({
-      begin,
-      write,
-      commit: commitSync,
-      markReady,
-      truncate,
-      metadata,
-    }) => {
+    sync: ({ begin, write, commit: commitSync, markReady, truncate }) => {
       // SPA / no-SSR: never open a socket during the `/` prerender. Mark ready so
       // any defensive server-side read resolves empty instead of hanging.
       if (!hasWindow()) {
@@ -601,10 +594,6 @@ export const nodesCollection = createCollection({
         // Release the shell's loading spinner (module signal, see markSyncReady).
         markSyncReady();
       };
-      // SAFETY: this sync is the only writer of the cursor and always stores a number seq.
-      const getCursor = (): number | null =>
-        (metadata?.collection.get("cursor") as number | undefined) ?? null;
-
       // Compare snapshots with acknowledged server state, not optimistic rows:
       // an unchanged resync can arrive while a local write is still pending.
       const syncedNodes = new Map<string, Node>();
@@ -729,6 +718,11 @@ export const nodesCollection = createCollection({
         };
       }
       serverRows = syncedNodes;
+      // A pending edit can defer collection metadata past the next frame.
+      // Validate and resume from the frames we've accepted, never a PATCH
+      // acknowledgement. A fresh session needs its own snapshot, even at 0.
+      let hasSnapshot = false;
+      const getCursor = () => (hasSnapshot ? appliedSeq : null);
       const applyOps = (
         ops: readonly ChangeOp[],
         seq: number,
@@ -773,7 +767,6 @@ export const nodesCollection = createCollection({
             else echoedText.delete(value.id);
           }
         }
-        metadata?.collection.set("cursor", seq);
         commit();
         // Release any runStructural transaction awaiting its own echo (P2).
         advanceAppliedSeq(seq);
@@ -859,8 +852,7 @@ export const nodesCollection = createCollection({
           )
             resetExternalHistory();
           // Replace the whole collection: truncate, then write the full set.
-          // Idempotent on first connect (empty) and on a resync past the
-          // changelog window. The cursor survives truncate (separate store).
+          // Idempotent on first connect and on a resync past the changelog window.
           begin();
           truncate();
           localRows.clear();
@@ -880,11 +872,11 @@ export const nodesCollection = createCollection({
               if (field.seq <= msg.seq) fields.delete(key);
             if (!fields.size) ackedFields.delete(id);
           }
-          metadata?.collection.set("cursor", msg.seq);
           commit();
           // Reset to this snapshot's cursor, releasing only writes it covers.
           // A newer acknowledged write may still be waiting for its own echo.
           resetAppliedSeq(msg.seq, rewound);
+          hasSnapshot = true;
           initialError = null;
           ensureReady();
           logSyncDiagnostic({ event: "applied", mode: "snapshot" });
@@ -1078,7 +1070,11 @@ export const nodesCollection = createCollection({
         appliedSeq,
       ),
     );
-    if (earlier.length) await Promise.allSettled(earlier);
+    // Keystrokes on either side of an insert echo can share one PATCH.
+    // Awaiting an already settled insert lets the later keystroke finish
+    // first and briefly repaints the focused editor with the older prefix.
+    if (earlier.some((batch) => structuralRows.has(batch)))
+      await Promise.allSettled(earlier);
     return { refetch: false };
   },
   onDelete: async ({ transaction }) => {

@@ -32,6 +32,33 @@ Server history, attachments and ZIP downloads need the simulator setup below.
 Export OPML before uninstalling or changing builds. Storage can be cleared or
 fill up, and this is not a backup.
 
+## Share to Dotflowy
+
+The `expo-sharing` config plugin adds an iOS Share Extension and an App Group.
+It accepts shared text, one web URL, up to five images and up to five files.
+A share opens Quick Add with the draft from `shareToCapture()` and any files
+staged as attachments. Nothing is written until Done; dismissing Quick Add
+discards the draft. A second share replaces an untouched shared draft, but
+keeps a draft where text was typed. Shares that arrive while signed out or
+before the editor is ready wait in a queue.
+
+Shared files use the picker bridge’s `{name, type, data}` shape and its 25 MB
+per-batch limit. The existing per-file plan limit and supported-type checks
+show their errors on the staged attachment, without dropping other files or
+text in the draft. The on-device demo cannot store attachments; test image and
+file shares with the local simulator account setup below. Photos’ share sheet
+hands a HEIC photo to Dotflowy as JPEG on iOS 27.3, while the photo picker
+rejects `.heic` with “Choose a JPEG, PNG, WebP or GIF.”; the share path runs
+the same check when a HEIC arrives as an image.
+
+For a TestFlight or device build, register the extension bundle identifier
+(`com.dotflowy.app.expo-sharing-extension` by default) and App Group
+`group.com.dotflowy.app` for both the app and extension targets in the Apple
+Developer portal, and give both provisioning profiles the App Groups
+capability. The simulator build uses `local.dotflowy.lab`,
+`local.dotflowy.lab.expo-sharing-extension` and `group.local.dotflowy.lab`
+without registration. No Apple-side registration is needed for the simulator.
+
 ## Run the packaged editor with simulator accounts
 
 1. Use a fresh local Worker per CONTRIBUTING.md (`bun run cf:dev`, port 8787)
