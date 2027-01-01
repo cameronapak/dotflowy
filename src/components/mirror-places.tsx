@@ -9,6 +9,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { ChevronRightIcon, CopyPlusIcon, UnlinkIcon } from "@/lib/icons";
 
 import { waitForPendingWritesE } from "../data/api";
@@ -66,6 +67,24 @@ interface Place {
   /** The source node, or one of its mirror instances. */
   node: Node;
   isSource: boolean;
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    mirrorPlaces: {
+      open: boolean;
+      title: string;
+      index: TreeIndex;
+      /** The source first, then its mirrors. */
+      places: readonly Place[];
+      /** The place the list was opened from. */
+      instanceId: string | null;
+      editable: boolean;
+      goTo: (place: Place) => void;
+      unsync: (ids: string[]) => void;
+      close: () => void;
+    };
+  }
 }
 
 export function MirrorPlaces() {
@@ -201,91 +220,107 @@ function MirrorPlacesInner({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      {/* DialogContent is a grid; its items need min-w-0 or their nowrap
+    <>
+      <NativeView
+        name="mirrorPlaces"
+        model={{
+          open,
+          title,
+          index,
+          places,
+          instanceId,
+          editable: !!editable,
+          goTo: goToPlace,
+          unsync,
+          close: onClose,
+        }}
+      />
+      <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+        {/* DialogContent is a grid; its items need min-w-0 or their nowrap
           (truncate) text sets the track's min width and blows the dialog open
           past its max-w. sm:max-w-md (not max-w-md) keeps the base
           max-w-[calc(100%-2rem)] mobile guard out of tailwind-merge's way. */}
-      <DialogContent
-        appearance="flush"
-        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
-      >
-        <DialogHeader appearance="list" className="me-8 min-w-0">
-          <DialogTitle className="line-clamp-2 break-words">
-            {title}
-          </DialogTitle>
-          <DialogDescription className="flex items-center gap-1.5">
-            <CopyPlusIcon className="size-4 shrink-0" />
-            Appears in {places.length} places
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
-          {places.map((place) => {
-            const { node, isSource } = place;
-            const crumbs = crumbsFor(index, node.id);
-            const path = crumbs.join(" / ") || "Home";
-            const current = node.id === instanceId;
-            return (
-              <li
-                key={node.id}
-                className="flex min-h-14 items-center gap-2 ps-2"
-              >
-                <div className="min-w-0 flex-1 text-sm">
-                  <div className="truncate font-medium" title={path}>
-                    {crumbs.at(-1) ?? "Home"}
-                  </div>
-                  <div className="truncate text-muted-foreground">
-                    {isSource ? "Source" : current ? "This mirror" : "Mirror"}
-                    {crumbs.length > 1 &&
-                      ` · ${crumbs.slice(0, -1).join(" › ")}`}
-                  </div>
-                </div>
-                {editable && !isSource && (
-                  <Button
-                    variant="outline"
-                    className="pointer-coarse:touch-hitbox"
-                    aria-label={
-                      current
-                        ? "Unsync this mirror"
-                        : `Unsync mirror in ${path}`
-                    }
-                    onClick={() => unsync([node.id])}
-                  >
-                    Unsync
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  className="pointer-coarse:min-h-11"
-                  aria-label={`Go to ${isSource ? "source" : "mirror"} in ${path}`}
-                  onClick={() => goToPlace(place)}
+        <DialogContent
+          appearance="flush"
+          className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 data-nested-dialog-open:invisible sm:max-w-md"
+        >
+          <DialogHeader appearance="list" className="me-8 min-w-0">
+            <DialogTitle className="line-clamp-2 break-words">
+              {title}
+            </DialogTitle>
+            <DialogDescription className="flex items-center gap-1.5">
+              <CopyPlusIcon className="size-4 shrink-0" />
+              Appears in {places.length} places
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
+            {places.map((place) => {
+              const { node, isSource } = place;
+              const crumbs = crumbsFor(index, node.id);
+              const path = crumbs.join(" / ") || "Home";
+              const current = node.id === instanceId;
+              return (
+                <li
+                  key={node.id}
+                  className="flex min-h-14 items-center gap-2 ps-2"
                 >
-                  Go to{" "}
-                  <ChevronRightIcon
-                    data-icon="inline-end"
-                    className="text-muted-foreground"
-                  />
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-        {editable && (
-          <div className="flex items-center justify-between gap-2 border-t p-3 ps-4">
-            <p className="text-sm text-muted-foreground">
-              Unsynced copies keep their content.
-            </p>
-            {mirrors.length > 1 && (
-              <UnsyncAll
-                key={JSON.stringify(mirrors.map((p) => p.node.id))}
-                count={mirrors.length}
-                onConfirm={() => unsync(mirrors.map((p) => p.node.id))}
-              />
-            )}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+                  <div className="min-w-0 flex-1 text-sm">
+                    <div className="truncate font-medium" title={path}>
+                      {crumbs.at(-1) ?? "Home"}
+                    </div>
+                    <div className="truncate text-muted-foreground">
+                      {isSource ? "Source" : current ? "This mirror" : "Mirror"}
+                      {crumbs.length > 1 &&
+                        ` · ${crumbs.slice(0, -1).join(" › ")}`}
+                    </div>
+                  </div>
+                  {editable && !isSource && (
+                    <Button
+                      variant="outline"
+                      className="pointer-coarse:touch-hitbox"
+                      aria-label={
+                        current
+                          ? "Unsync this mirror"
+                          : `Unsync mirror in ${path}`
+                      }
+                      onClick={() => unsync([node.id])}
+                    >
+                      Unsync
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    className="pointer-coarse:min-h-11"
+                    aria-label={`Go to ${isSource ? "source" : "mirror"} in ${path}`}
+                    onClick={() => goToPlace(place)}
+                  >
+                    Go to{" "}
+                    <ChevronRightIcon
+                      data-icon="inline-end"
+                      className="text-muted-foreground"
+                    />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+          {editable && (
+            <div className="flex items-center justify-between gap-2 border-t p-3 ps-4">
+              <p className="text-sm text-muted-foreground">
+                Unsynced copies keep their content.
+              </p>
+              {mirrors.length > 1 && (
+                <UnsyncAll
+                  key={JSON.stringify(mirrors.map((p) => p.node.id))}
+                  count={mirrors.length}
+                  onConfirm={() => unsync(mirrors.map((p) => p.node.id))}
+                />
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
