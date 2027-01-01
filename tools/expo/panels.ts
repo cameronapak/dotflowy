@@ -11,25 +11,9 @@ import { isMirrorsEnabled } from "@/data/flags";
 import { getTreeIndex } from "@/data/tree-store";
 import { instanceIdForKey } from "@/data/visible-order";
 
-import type { Chrome } from "./EditorDOM";
+import type { Chrome, Present, Row, SheetEvent } from "./bridge";
 import type { Item, Surface } from "./surface";
 
-type Row = Omit<Item, "run" | "input" | "choices"> & {
-  value?: string;
-  placeholder?: string;
-  autofocus?: boolean;
-  choices?: string[];
-  offset?: number;
-};
-export type Present = (
-  title: string,
-  rows: Row[],
-  canClose: boolean,
-  token: string,
-  tools: Row[],
-  back: boolean,
-  waitingForEditor: boolean,
-) => Promise<boolean>;
 type Action = {
   id: string;
   label: string;
@@ -123,7 +107,7 @@ export function connect(
     signature = "",
     owner = "";
   const edits = new Set<string>();
-  let activate: (index: number, value?: string) => void = () => {};
+  let activate: (event: SheetEvent) => void = () => {};
   let press: (
     id: string,
     row: string | null,
@@ -244,18 +228,20 @@ export function connect(
       back = surface?.back ?? false,
       canClose = !!surface?.close && surface.canClose !== false;
     const preview = parts.find((p) => p.preview)?.preview;
-    activate = (index, value) => {
-      if (index === -1) {
+    activate = (event) => {
+      if (event.act === "close") {
         if (canClose) surface?.close?.();
         return;
       }
-      if (index === -1000) {
+      if (event.act === "focus") {
         surface?.focus?.();
         return;
       }
-      const item = index < 0 ? tools[-2 - index] : entries[index];
+      if (!("index" in event)) return;
+      const item =
+        event.act === "tool" ? tools[event.index] : entries[event.index];
       if (!item || item.disabled) return;
-      if (value !== undefined) item.input?.change(value);
+      if (event.act === "edit") item.input?.change(event.text);
       else if (item.input) item.input.submit?.();
       else item.run?.();
     };
@@ -297,15 +283,15 @@ export function connect(
       edits.add(sent);
       if (edits.size > 8) edits.delete(edits.values().next().value ?? "");
     }
-    void present(
+    void present({
       title,
       rows,
+      tools: toolbar,
+      token: sent,
       canClose,
-      sent,
-      toolbar,
       back,
       waitingForEditor,
-    ).then((ok) => {
+    }).then((ok) => {
       if (token === sent && !ok)
         document.documentElement.style.removeProperty("--lab-outline-height");
       if (ok && token === sent) surface?.attached?.();
@@ -327,21 +313,24 @@ export function connect(
       }
       press(id, row, target);
     },
-    action(id: string, index: number, value?: string) {
+    sheet(event: SheetEvent) {
       if (pending) {
         cancelAnimationFrame(pending);
         flush();
       }
-      if (index === -1001 && token === id && !owner) {
+      if (event.act === "dismissed" && token === event.token && !owner) {
         document.documentElement.style.removeProperty("--lab-outline-height");
         for (const part of chrome.values()) part.resumeEditing?.();
         return;
       }
+      // A keystroke redraws the sheet under a new token. Edits aimed at a
+      // recent drawing of the same fields still belong to it.
       if (
         sheets.has(owner) &&
-        (token === id || (value !== undefined && edits.has(id)))
+        (token === event.token ||
+          (event.act === "edit" && edits.has(event.token)))
       )
-        activate(index, value);
+        activate(event);
     },
     disconnect() {
       cancelAnimationFrame(pending);

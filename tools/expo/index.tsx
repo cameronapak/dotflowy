@@ -86,10 +86,10 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
+import type { Chrome, HostEvent, Sheet } from "./bridge";
 import type { Command } from "./editor";
-import type { Present } from "./panels";
 
-import Editor, { type Chrome, type EditorHandle } from "./EditorDOM";
+import Editor, { type EditorHandle } from "./EditorDOM";
 import {
   auth,
   connect,
@@ -101,7 +101,15 @@ import {
 } from "./transport";
 
 const lab = requireNativeModule<{
-  panel: Present;
+  panel: (
+    title: string,
+    rows: Sheet["rows"],
+    canClose: boolean,
+    token: string,
+    tools: Sheet["tools"],
+    back: boolean,
+    waitingForEditor: boolean,
+  ) => Promise<boolean>;
   searchReady: () => Promise<void>;
   pdf: (token: string, data: string) => Promise<boolean>;
   addListener: (
@@ -342,6 +350,8 @@ function Outline({
   reset: () => void;
 }) {
   const editor = useRef<EditorHandle>(null);
+  // Every tap and sheet choice reaches the editor through this one call.
+  const dispatch = (event: HostEvent) => editor.current?.dispatch(event);
   const signingOut = useRef(false);
   const reduceMotion = useRef(true);
   useEffect(() => {
@@ -378,7 +388,22 @@ function Outline({
           if (closingSheet.current === token) setEditingSheet(false);
         }, 450);
       }
-      editor.current?.panelAction(token, index, value ?? null);
+      // The module reports taps by position. Name them before they cross.
+      dispatch({
+        kind: "sheet",
+        token,
+        ...(index === -1
+          ? { act: "close" }
+          : index === -1000
+            ? { act: "focus" }
+            : index === -1001
+              ? { act: "dismissed" }
+              : value != null
+                ? { act: "edit", index, text: value }
+                : index < 0
+                  ? { act: "tool", index: -2 - index }
+                  : { act: "row", index }),
+      });
     });
     return () => {
       clearTimeout(release);
@@ -411,18 +436,28 @@ function Outline({
       command
     )
       return;
-    editor.current.press(session, "node", link);
+    dispatch({ kind: "open", session, target: "node", url: link });
     clearLink();
   }, [session, link, clearLink, draft, chrome?.blocked, command]);
-  const press = (label: string) =>
-    editor.current?.press(
+  const press = (id: string) => {
+    if (!session) return;
+    if (id === "settings" || id === "quick")
+      return dispatch({
+        kind: "open",
+        session,
+        target: id === "quick" ? "quickAdd" : id,
+      });
+    dispatch({
+      kind: "press",
       session,
-      label,
-      (label === "more" || label === "today") && !keyboard
-        ? null
-        : (active ?? null),
-      chrome?.selection ?? null,
-    );
+      id,
+      row:
+        (id === "more" || id === "today") && !keyboard
+          ? null
+          : (active ?? null),
+      selection: chrome?.selection ?? null,
+    });
+  };
   const saving = !!command && draft !== null;
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width: screenWidth, height, fontScale } = useWindowDimensions();
@@ -1253,17 +1288,26 @@ function Outline({
           searchReady={async () => lab.searchReady()}
           plugins={async (request) => services.service(user.id, request)}
           cancelUpload={async (id) => services.cancelUpload(user.id, id)}
-          present={async (...args) => {
-            closingSheet.current = args[0] ? null : args[3];
-            if (args[0] && !sheetKeyboard.current) {
+          present={async (sheet) => {
+            closingSheet.current = sheet.title ? null : sheet.token;
+            if (sheet.title && !sheetKeyboard.current) {
               sheetKeyboard.current = true;
               if (keyboard > 0) setEditingSheet(true);
               setKeyboard(0);
               setHidingKeyboard(false);
             }
-            pendingClose.current = picking.current && !args[0];
+            pendingClose.current = picking.current && !sheet.title;
             const presented =
-              pendingClose.current || (await lab.panel(...args));
+              pendingClose.current ||
+              (await lab.panel(
+                sheet.title,
+                sheet.rows,
+                sheet.canClose,
+                sheet.token,
+                sheet.tools,
+                sheet.back,
+                sheet.waitingForEditor,
+              ));
             if (!presented) sheetKeyboard.current = false;
             return presented;
           }}

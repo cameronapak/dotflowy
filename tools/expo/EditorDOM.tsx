@@ -4,9 +4,9 @@ import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import * as z from "zod/mini";
 
 import type { Command } from "./editor";
-import type { Present } from "./panels";
 
 import { boot, frame, type Bridge } from "./boot";
+import { HostEvent, type Chrome, type Present } from "./bridge";
 import {
   apply,
   connect,
@@ -16,45 +16,9 @@ import {
   openNode,
 } from "./generated/editor";
 
-type Button = {
-  id: string;
-  label: string;
-  disabled: boolean;
-  pressed: boolean;
-};
-export type Chrome = {
-  bands: {
-    kind: "focus" | "filter" | "notice" | "capture";
-    title: string;
-    actions: Button[];
-  }[];
-  selection: string | null;
-  count: string;
-  week: {
-    id: string;
-    label: string;
-    text: string;
-    today?: boolean;
-    selected: boolean;
-    marked: boolean;
-    disabled: boolean;
-  }[];
-  spotlight: boolean;
-  scribble: boolean;
-  today: boolean;
-  settings: boolean;
-  back: string | null;
-  trail: string | null;
-  blocked: boolean;
-  row: string | null;
-  completed: boolean;
-  collapsed: boolean;
-  buttons: Button[];
-};
 export type EditorHandle = {
   frame: typeof frame;
-  press: typeof frame;
-  panelAction: typeof frame;
+  dispatch: typeof frame;
 };
 type Props = Bridge & {
   present: Present;
@@ -117,28 +81,18 @@ export default function Editor({
     ref,
     () => ({
       frame,
-      panelAction: (token, index, value) =>
-        bridge.current?.action(
-          z.uuid().parse(token),
-          z.int().parse(index),
-          z.nullish(z.string()).parse(value) ?? undefined,
-        ),
-      press(token, actionId, row, target) {
-        if (token !== session) return;
-        const id = z.string().parse(actionId);
-        if (id === "settings") return openSettings();
-        if (id === "quick") return openQuickAdd();
-        if (id === "node") {
-          const url = z.url().safeParse(row);
-          if (!url.success || !openNode(url.data))
-            window.alert("Bullet unavailable in this outline.");
-          return;
-        }
-        bridge.current?.press(
-          id,
-          z.nullable(z.string()).parse(row),
-          z.nullable(z.string()).parse(target),
-        );
+      dispatch(input) {
+        const event = HostEvent.parse(input);
+        if (event.kind === "sheet") return bridge.current?.sheet(event);
+        // A replacement WebKit process must not run a tap meant for the old page.
+        if (event.session !== session) return;
+        if (event.kind === "press")
+          return bridge.current?.press(event.id, event.row, event.selection);
+        if (event.target !== "node")
+          return event.target === "settings" ? openSettings() : openQuickAdd();
+        const url = z.url().safeParse(event.url);
+        if (!url.success || !openNode(url.data))
+          window.alert("Bullet unavailable in this outline.");
       },
     }),
     [],
