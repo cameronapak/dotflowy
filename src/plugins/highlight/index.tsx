@@ -20,7 +20,7 @@
 
 import { HighlighterIcon } from "@/lib/icons";
 
-import { readSource } from "../../components/inline-code";
+import { readSource, sourceOffsetUpTo } from "../../components/inline-code";
 import { toggleHighlightSelection } from "../../components/wrap";
 import {
   HIGHLIGHT_PATTERN,
@@ -118,6 +118,19 @@ function revealedHighlightEl(tok: string, view: TokenView): El {
   };
 }
 
+/** Where a highlight's run starts in its bullet's source, so the color menu
+ *  edits the run it opened on when the bullet holds the same run twice. */
+function runStart(markEl: HTMLElement): number | undefined {
+  const textEl = markEl.closest<HTMLElement>(".node-text");
+  const parent = markEl.parentNode;
+  if (!textEl || !parent) return undefined;
+  return sourceOffsetUpTo(
+    textEl,
+    parent,
+    Array.from(parent.childNodes).indexOf(markEl),
+  );
+}
+
 export default definePlugin({
   id: "highlight",
 
@@ -160,7 +173,13 @@ export default definePlugin({
         if (!nodeId) return;
         const rect = markEl.getBoundingClientRect();
         openHighlightColorMenu(
-          { nodeId, token, x: rect.left, y: rect.bottom + 6 },
+          {
+            nodeId,
+            token,
+            start: runStart(markEl),
+            x: rect.left,
+            y: rect.bottom + 6,
+          },
           ctx,
         );
       },
@@ -180,7 +199,13 @@ export default definePlugin({
         const nodeId = resolveNodeId(el);
         if (!nodeId) return;
         openHighlightColorMenu(
-          { nodeId, token, x: e.clientX, y: e.clientY },
+          {
+            nodeId,
+            token,
+            start: runStart(reveal ?? el),
+            x: e.clientX,
+            y: e.clientY,
+          },
           ctx,
         );
       },

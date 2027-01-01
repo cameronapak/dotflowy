@@ -265,3 +265,38 @@ test("the context menu recolors a folded highlight, resets to blue, and removes 
   await expect(mark(page, "n")).toHaveCount(0);
   await expect(text(page, "n")).toHaveText("a hi b");
 });
+
+test("with two identical highlights, the menu edits the one it opened on", async ({
+  page,
+}) => {
+  await load(page, [
+    {
+      id: "n",
+      parentId: null,
+      prevSiblingId: null,
+      text: "==done== and ==done==",
+    },
+  ]);
+  const marks = mark(page, "n");
+  const menu = page.locator("[data-highlight-menu]");
+
+  // Folded: right-click the second run.
+  await marks.nth(1).click({ button: "right" });
+  await menu.getByRole("menuitemradio", { name: "red" }).click();
+  await expect(marks.nth(0)).toHaveAttribute("data-src", "==done==");
+  await expect(marks.nth(1)).toHaveAttribute("data-src", "==🔴done==");
+
+  // Revealed: put the two back to identical, then use the second run's pen.
+  await marks.nth(1).click({ button: "right" });
+  await menu.getByRole("menuitemradio", { name: "blue" }).click();
+  await expect(marks.nth(1)).toHaveAttribute("data-src", "==done==");
+  await text(page, "n").click();
+  await caretAtSource(page, "n", 21);
+  await text(page, "n").locator(".highlight-pen-icon").click();
+  await menu.getByRole("menuitem", { name: "Remove highlight" }).click();
+  await expect(marks).toHaveCount(1);
+  // The first run is the one left: the bullet still starts with a highlight.
+  await expect
+    .poll(() => text(page, "n").evaluate((el) => el.firstChild?.nodeName))
+    .toBe("MARK");
+});

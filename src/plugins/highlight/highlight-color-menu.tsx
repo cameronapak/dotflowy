@@ -41,16 +41,17 @@ function applyHighlightEdit(
   oldRun: string,
   color: HighlightColor | null,
   mutations: NodeCommands,
+  start?: number,
 ): void {
   const { interior } = parseHighlight(oldRun);
   const newRun = color == null ? interior : buildHighlightRun(color, interior);
-  replaceTokenInNode(nodeId, oldRun, newRun, mutations);
+  replaceTokenInNode(nodeId, oldRun, newRun, mutations, start);
 }
 
 /** Mount the menu through the overlay host (the same thin `ctx.openOverlay`
  *  the tag color picker uses). Lives here so the plugin's index stays JSX-free. */
 export function openHighlightColorMenu(
-  args: { nodeId: string; token: string; x: number; y: number },
+  args: { nodeId: string; token: string; start?: number; x: number; y: number },
   ctx: PluginContext,
 ): void {
   ctx.openOverlay(
@@ -59,7 +60,13 @@ export function openHighlightColorMenu(
       x={args.x}
       y={args.y}
       onPick={(color) => {
-        applyHighlightEdit(args.nodeId, args.token, color, ctx.mutations);
+        applyHighlightEdit(
+          args.nodeId,
+          args.token,
+          color,
+          ctx.mutations,
+          args.start,
+        );
         ctx.openOverlay(null);
       }}
       onClose={() => ctx.openOverlay(null)}
