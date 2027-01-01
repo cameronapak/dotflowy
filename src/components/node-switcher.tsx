@@ -18,6 +18,7 @@ import {
 } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   BookmarkIcon,
   ChevronLeftIcon,
@@ -49,6 +50,7 @@ import {
   nodeMatches,
   parseFilterQuery,
   walkQueryNodes,
+  type FilterSuggestion,
 } from "../data/filter-query";
 import { isMirrorsEnabled } from "../data/flags";
 import { flattenNodeText } from "../data/node-links";
@@ -117,7 +119,76 @@ declare module "@tanstack/history" {
     findReturn?: {
       query: string;
       selection: string;
+      scope?: FindScope;
     };
+  }
+}
+
+interface FindResultRow {
+  item: { node: Node };
+  matches?: readonly FuseResultMatch[];
+}
+
+type FindScopeOption = {
+  value: FindScope;
+  label: string;
+  count?: number;
+};
+
+type FindModel = {
+  open: boolean;
+  query: string;
+  changeQuery: (text: string) => void;
+  insertQuery: (text: string) => void;
+  selection: string;
+  close: () => void;
+  scope: FindScope;
+  scopeOptions: FindScopeOption[];
+  chooseScope: (scope: FindScope) => void;
+  canShowInOutline: boolean;
+  filterInPlace: (home?: boolean) => void;
+  filters: string[];
+  filtersOpen: boolean;
+  setFiltersOpen: (open: boolean) => void;
+  actionNodeId: string | null;
+  subLabel: string;
+  backToList: () => void;
+  shownSub: CommandCenterAction[];
+  runAction: (action: CommandCenterAction) => void;
+  suggestionGroups: { heading: string; items: FilterSuggestion[] }[];
+  token: { start: number; end: number };
+  sourceName: (suggestion: FilterSuggestion) => string | undefined;
+  showCommands: boolean;
+  ambientTargetId: string | null;
+  ambientLabel: string;
+  shownAmbient: CommandCenterAction[];
+  browsing: boolean;
+  shownActions: SearchAction[];
+  shownGlobals: CommandCenterAction[];
+  commandCount: number | undefined;
+  index: TreeIndex;
+  go: (id: string) => void;
+  openActions: (id: string) => void;
+  shownHere: FindResultRow[];
+  shownAway: FindResultRow[];
+  shownClose: FindResultRow[];
+  hereCount: number | undefined;
+  awayCount: number;
+  rootId: string | null;
+  nodes: readonly Node[];
+  bookmarks: Node[];
+  results: FindResultRow[] | null;
+  limit: number;
+  saved: readonly SavedQueryRow[];
+  savedMatches: readonly SavedQueryRow[];
+  runSavedFilter: (query: string) => void;
+  renameSavedQuery: (id: string, name: string) => void;
+  deleteSavedQuery: (id: string) => void;
+};
+
+declare module "@/host/native" {
+  interface NativeViews {
+    find: FindModel;
   }
 }
 
@@ -412,6 +483,7 @@ function SwitcherDialog({
   const [caret, setCaret] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [actionNodeId, setActionNodeId] = useState<string | null>(null);
+  const [listQuery, setListQuery] = useState("");
   const bridge = getNodeActionBridge();
   const { defer, afterPaletteClose } = usePaletteExit();
 
@@ -604,17 +676,22 @@ function SwitcherDialog({
   // text is meaningless as an action filter, and a clean box lets you filter the
   // node's actions.
   function openActions(nodeId: string) {
+    // The native sheet reopens the result list on Back with the query intact.
+    if (hasNativeHost()) setListQuery(query);
     setQuery("");
     setActionNodeId(nodeId);
   }
 
   function backToList() {
-    setQuery("");
+    if (hasNativeHost()) changeQuery(listQuery);
+    else setQuery("");
     setActionNodeId(null);
   }
 
   function go(nodeId: string) {
-    const findReturn = { query, selection: nodeId };
+    const findReturn = hasNativeHost()
+      ? { query, selection: nodeId, scope }
+      : { query, selection: nodeId };
     if (mobile) {
       defer(() => {
         void navigate({
@@ -1362,28 +1439,87 @@ function SwitcherDialog({
     if (!next) reset();
     onOpenChange(next);
   };
-  return mobile ? (
-    <MenuSheetContent
-      title="Find"
-      fullHeight
-      isOpen={open}
-      onOpenChange={changeOpen}
-      onAfterClose={afterPaletteClose}
-    >
-      <FindSheetBody open={open}>{content}</FindSheetBody>
-    </MenuSheetContent>
-  ) : (
-    <CommandDialog
-      open={open}
-      onOpenChange={changeOpen}
-      title="Find"
-      animateResize
-      description="Search this node and everywhere at once, run commands, or show matches in the outline."
-      className="sm:max-w-184"
-      finalFocus={afterPaletteClose}
-    >
-      {content}
-    </CommandDialog>
+  const findModel: FindModel = {
+    open,
+    query,
+    changeQuery,
+    insertQuery,
+    selection,
+    close: () => changeOpen(false),
+    scope,
+    scopeOptions,
+    chooseScope,
+    canShowInOutline,
+    filterInPlace,
+    filters,
+    filtersOpen,
+    setFiltersOpen,
+    actionNodeId,
+    subLabel,
+    backToList,
+    shownSub,
+    runAction,
+    suggestionGroups,
+    token,
+    sourceName: (suggestion) =>
+      choosingSource
+        ? (usedSources.get(suggestion.label.slice(5)) ??
+          sourcesByValue.get(suggestion.label.slice(5)))
+        : undefined,
+    showCommands,
+    ambientTargetId,
+    ambientLabel,
+    shownAmbient,
+    browsing,
+    shownActions,
+    shownGlobals,
+    commandCount,
+    index,
+    go,
+    openActions,
+    shownHere,
+    shownAway,
+    shownClose,
+    hereCount,
+    awayCount,
+    rootId,
+    nodes,
+    bookmarks,
+    results,
+    limit: RESULT_LIMIT,
+    saved: !mobile ? savedQueries : scope === "all" ? shownSaved : [],
+    savedMatches: !mobile && q && scope === "all" ? shownSaved : [],
+    runSavedFilter,
+    renameSavedQuery,
+    deleteSavedQuery,
+  };
+  return (
+    <>
+      <NativeView name="find" model={findModel} />
+      {mobile ? (
+        <MenuSheetContent
+          title="Find"
+          fullHeight
+          isOpen={open}
+          onOpenChange={changeOpen}
+          onAfterClose={afterPaletteClose}
+        >
+          <FindSheetBody open={open}>{content}</FindSheetBody>
+        </MenuSheetContent>
+      ) : (
+        <CommandDialog
+          open={open}
+          onOpenChange={changeOpen}
+          title="Find"
+          animateResize
+          description="Search this node and everywhere at once, run commands, or show matches in the outline."
+          className="sm:max-w-184"
+          finalFocus={afterPaletteClose}
+        >
+          {content}
+        </CommandDialog>
+      )}
+    </>
   );
 }
 
