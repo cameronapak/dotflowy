@@ -145,22 +145,6 @@ export function transform(code, path) {
       }}`,
       );
       break;
-    case "src/plugins/embeds/permission.tsx":
-      before(
-        "return (\n    <Dialog\n      open",
-        `
-        const saving = prefs.externalEmbedsSaving;
-        useSurface({title: "Allow external embeds?", close: saving ? undefined : onClose,
-          rows: [dataPanel.note("Embeds will load automatically across your account, on all your devices. Providers receive requests and may use cookies or tracking. You can turn this off in Settings."),
-            ...error ? [dataPanel.note("Couldn’t save permission. Embeds remain off here. Try again.")] : [],
-            {label: "Not now", disabled: saving, run: onClose},
-            {label: saving ? "Saving permission…" : "Allow embeds", disabled: saving, run: () => {
-              setError(false);
-              void setExternalEmbeds(true).then(onClose, () => setError(true));
-            }},
-          ]}, 60);`,
-      );
-      break;
     default:
       return code;
   }
