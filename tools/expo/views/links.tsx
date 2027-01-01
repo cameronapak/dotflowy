@@ -28,7 +28,20 @@ function LinkEdit(p: NativeViews["linkEdit"]) {
           mirrorCount: p.mirrorCount,
           disabled: p.disabled,
           close: p.close,
-          submit: p.submit,
+          submit: () => {
+            // A web link field takes focus, so the bullet folds its link when
+            // the text changes. A native sheet leaves the bullet focused, and
+            // it would show the link's source with no keyboard to edit it.
+            // Quick Add keeps its own field, so only outline text lets go.
+            const el = document.activeElement;
+            if (
+              el instanceof HTMLElement &&
+              el.matches(".node-text") &&
+              !el.closest("[role=dialog],[data-native-panel]")
+            )
+              el.blur();
+            p.submit();
+          },
         })
       : null,
     70,
