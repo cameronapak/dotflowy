@@ -580,7 +580,21 @@ function LinkEditPopover({
           onOpenChange={setSheetOpen}
           onAfterClose={() => {
             const draft = pendingSubmit.current;
-            if (draft) onSubmit(draft.label, draft.url, draft.display);
+            if (draft) {
+              // The closed sheet has handed focus back to the bullet. A native
+              // shell brings no keyboard with that focus, so the bullet would
+              // show the saved link's source with nothing to edit it. Quick
+              // Add's field sits in a dialog and keeps its keyboard.
+              const focused = document.activeElement;
+              if (
+                hasNativeHost() &&
+                focused instanceof HTMLElement &&
+                focused.matches(".node-text") &&
+                !focused.closest("[role=dialog],[data-native-panel]")
+              )
+                focused.blur();
+              onSubmit(draft.label, draft.url, draft.display);
+            }
             onClose();
           }}
         >
