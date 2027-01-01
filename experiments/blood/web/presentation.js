@@ -101,17 +101,17 @@ export function pagePresentation(
     if (available() && !more.hasAttribute("data-bullet"))
       offer("page", byId.get(opening.id));
   }
-  function bullet(target, selected) {
-    if (enabled() && selected()) offer("bullet", target, selected);
+  function bullet(target, selected, parent) {
+    if (enabled() && selected()) offer("bullet", target, selected, parent);
   }
-  function offer(scope, target, selected) {
+  function offer(scope, target, selected, parent = group) {
     // Share one pending check, but never let a later opening inherit this target.
     const intent = opening;
-    const item = button(group, "Present this " + scope, (event) =>
+    const item = button(parent, "Present this " + scope, (event) =>
       present(
         event,
         intent,
-        () => intent === opening && group.contains(item) && group.isConnected,
+        () => intent === opening && parent.contains(item) && parent.isConnected,
         selected && { target, selected },
       ),
     );

@@ -135,6 +135,8 @@ async function run(browser, touch) {
       return route.fulfill({ path: join(dist, url.pathname) });
     });
     const p = await context.newPage();
+    const session =
+      engine === "chromium" && touch ? await context.newCDPSession(p) : null;
     const button = (name, scope = p) =>
       scope.getByRole("button", { name, exact: true });
     const press = (el) => (touch ? el.tap() : el.click());
@@ -215,7 +217,7 @@ async function run(browser, touch) {
         ),
         [],
       );
-      if (process.argv.includes("--capture") && touch === (engine === "webkit"))
+      if (process.argv.includes("--capture"))
         await p.screenshot({ path: join(__dirname, `${name}-${tag}.png`) });
     };
     const copy = async (keyboard = false, shots = false) => {
@@ -283,16 +285,63 @@ async function run(browser, touch) {
       );
       return text;
     };
+    // A phone opens the single-row menu by holding the bullet dot (tap still
+    // zooms). Chromium sends a real CDP touch hold; Playwright WebKit exposes
+    // tap but not a timed hold, so it gets the same touch pointer sequence the
+    // chips hold test uses. Choosing a command is a real tap in both engines.
+    const holdBullet = async (id) => {
+      const dot = tree.locator(`.line[data-id="${id}"] > .bullet`);
+      const root = await tree.getAttribute("data-root");
+      await dot.scrollIntoViewIfNeeded();
+      const box = await dot.boundingBox();
+      assert(box, "Bullet dot must be visible");
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      if (session) {
+        const finger = (type) =>
+          session.send("Input.dispatchTouchEvent", {
+            type,
+            touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+          });
+        await finger("touchStart");
+        await expect(bulletMenu).toBeVisible();
+        // Drift after the menu opens must not dismiss it on release.
+        await session.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y + 14 }],
+        });
+        await finger("touchEnd");
+      } else {
+        const init = {
+          pointerType: "touch",
+          pointerId: 5,
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+        };
+        await dot.dispatchEvent("pointerdown", init);
+        await expect(bulletMenu).toBeVisible();
+        await dot.dispatchEvent("pointerup", init);
+      }
+      await expect(bulletMenu).toBeVisible();
+      await expect(tree).toHaveAttribute("data-root", root);
+      await expect(tree.locator(`.line[data-id="${id}"]`)).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+    };
     const openBulletMenu = async (field) => {
-      await press(field);
       const id = await field.evaluate((el) => +el.closest(".line").dataset.id);
-      if (touch) await field.press("Control+Shift+Period");
+      if (touch) await holdBullet(id);
       else {
+        await press(field);
         const line = tree.locator(`.line[data-id="${id}"]`);
         await line.hover();
         await line.locator(".rowMenu").click();
       }
       await expect(bulletMenu).toBeVisible();
+      // A pointer or touch opening must not make the first command look chosen.
+      await expect(bulletMenu).toBeFocused();
       return id;
     };
     const bulletCopy = async (field, { shots = false } = {}) => {
@@ -380,6 +429,24 @@ async function run(browser, touch) {
       .getByRole("textbox")
       .filter({ hasText: "Check the weather" });
     await expect(weather).toBeVisible();
+    if (touch) {
+      // Moving off the dot before the hold completes stays a scroll gesture:
+      // no row menu, no zoom. Tapping still zooms (checked below).
+      const dot = tree.locator(".line:not([data-title]) > .bullet").first(),
+        at = {
+          pointerType: "touch",
+          pointerId: 7,
+          isPrimary: true,
+          clientX: 20,
+          clientY: 120,
+        };
+      await dot.dispatchEvent("pointerdown", at);
+      await dot.dispatchEvent("pointermove", { ...at, clientY: 140 });
+      await p.waitForTimeout(600);
+      await dot.dispatchEvent("pointerup", { ...at, clientY: 140 });
+      await expect(bulletMenu).toBeHidden();
+      await expect(tree).toHaveAttribute("data-root", "0");
+    }
     await more("Show completed");
     await expect(weather).toHaveCount(0);
     await fault("hold");

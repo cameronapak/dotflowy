@@ -1180,9 +1180,6 @@ main > header:has(#modes) {
   border-top: 1px solid var(--border);
   border-bottom: 0;
 }
-.snapshot #more[data-bullet] .presentActions:not(:empty) ~ section > small {
-  display: none;
-}
 .snapshot #more button:is([data-present], [data-to-today]):not([hidden]) {
   height: auto;
   padding-block: 7px;

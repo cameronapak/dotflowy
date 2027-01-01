@@ -1,5 +1,6 @@
 import { attach, openImage } from "./attachments.js";
 import { icons } from "./creators.js";
+import { glyphs } from "./glyphs.js";
 import { pickHighlight } from "./highlight.js";
 import { inlineAttachments } from "./inline.js";
 import { recoveryCenter } from "./local.js";
@@ -403,6 +404,8 @@ export function snapshotEditor(w, book, host) {
   more.className = "sheet mode";
   more.ariaLabel = "More";
   more.setAttribute("closedby", "any");
+  // A pointer or touch opening focuses the menu itself, not its first command.
+  more.tabIndex = -1;
   const activeRow = () =>
     byId.get(
       Number(tree.querySelector(".line[aria-current=true]")?.dataset.id),
@@ -2466,6 +2469,16 @@ export function snapshotEditor(w, book, host) {
       '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 17L21 21M19 11A8 8 0 1 0 3 11A8 8 0 1 0 19 11Z"/></svg>';
   }
   let priorEditor, pageLock;
+  function rememberEditor() {
+    const field = document.activeElement;
+    priorEditor = null;
+    if (!tree.contains(field) || !field.matches(editorSelector)) return;
+    const id = +field.closest(".line").dataset.id,
+      slot = field.closest("[data-preview-slot]"),
+      source = +field.parentNode.dataset.previewKey,
+      preview = slot && mirrorPath(id, +slot.dataset.previewSlot, source);
+    priorEditor = { field, range: rangeOf(field), id, source, preview };
+  }
   const open = button(actions, "More", (event) => {
     if (!event.detail) priorEditor = null;
     showActions();
@@ -2485,7 +2498,45 @@ export function snapshotEditor(w, book, host) {
   }
   more.addEventListener("scroll", actionHints);
   new ResizeObserver(actionHints).observe(more);
-  function showActions(point) {
+  // Keep the same command buttons and trusted clicks as More. In the row
+  // menu put the app's copy and structure commands first, in tab order.
+  const rowGlyphs = {
+    "Copy note link": "Link01",
+    "Copy as Markdown": null,
+    Indent: "ListIndentIncrease",
+    Outdent: "ListIndentDecrease",
+    "Move up": "ArrowUp02",
+    "Move down": "ArrowDown02",
+    Complete: "CheckmarkCircle01",
+    Reopen: "Circle",
+    Collapse: "ArrowShrink",
+    Expand: "ArrowExpand",
+    "Move bullet…": "Move01",
+    "Move this mirror…": "Move01",
+    "Mirror to…": "GitFork",
+    "Zoom in": "Maximize01",
+    "Open source": "Maximize01",
+    "Turn into": "TextAlignLeft",
+    "Display as": "LinkSquare02",
+    "Send to Today": "CalendarArrowDown",
+    "Mirror to Today": "CalendarAdd01",
+    "Focus session…": "StopWatch",
+    "Lock branch…": "LockKeyhole",
+    "Unlock branch…": "LockKeyholeOpen",
+    "Select bullets…": "CheckList",
+    "Add below": "PlusSign",
+    "Add child": "ListIndentIncrease",
+    "Attach file…": "Attachment01",
+    "Link to note": "Link01",
+    "Insert line break": "ArrowTurnBackward",
+    Bookmark: "Bookmark01",
+    "Remove bookmark": "Bookmark01",
+    "Present this bullet": null,
+    "Remove this mirror": "Delete02",
+    "Remove this mirror…": "Delete02",
+    "Delete…": "Delete02",
+  };
+  function showActions(point, keyboard = false) {
     if (composing || $("dialog[open]")) return;
     if (toast.querySelector(".markdownNotice")) notify("");
     more.toggleAttribute("data-bullet", !!point);
@@ -2682,6 +2733,7 @@ export function snapshotEditor(w, book, host) {
                 preview.at(-1) === target.id &&
                 mirrorSlot(row.id, preview) === +entry.dataset.previewSlot
               : !line.contains(activePreview)),
+          point ? bulletActions : undefined,
         );
       }
       const editor = commands.get(entry || row?.line);
@@ -2844,6 +2896,17 @@ export function snapshotEditor(w, book, host) {
         const mirror = !!w.blood_ios_mirror_source(book, row.id);
         if (mirror && localOutline())
           button(bulletActions, "Open source", () => zoom(row, row));
+        if (point && !mirror && row !== root) {
+          button(bulletActions, "Zoom in", () => zoom(row, row));
+          const branch = row.line.querySelector(":scope > .branch");
+          if (branch && canFold(row)) {
+            const label = branch.ariaLabel;
+            button(bulletActions, label, () => {
+              if (branch.isConnected && branch.ariaLabel === label)
+                branch.click();
+            });
+          }
+        }
         if (
           editor &&
           row !== root &&
@@ -2871,23 +2934,47 @@ export function snapshotEditor(w, book, host) {
         }
       }
     }
+    if (point && bulletActions) {
+      const buttons = new Map(
+        Array.from(
+          bulletActions.querySelectorAll(":scope > button"),
+          (item) => [item.ariaLabel, item],
+        ),
+      );
+      for (const [label, glyph] of Object.entries(rowGlyphs)) {
+        const item = buttons.get(label);
+        if (!item) continue;
+        if (glyph) item.insertAdjacentHTML("afterbegin", glyphs[glyph]);
+        bulletActions.append(item);
+      }
+    }
     more.style.removeProperty("--y");
     more.style.setProperty(
       "--right",
       Math.max(8, innerWidth - actions.getBoundingClientRect().right) + "px",
     );
+    // A context click or a long press can open the sheet before pointerup.
+    // Only a new press outside the dialog should dismiss it.
+    more.setAttribute("closedby", point && !keyboard ? "closerequest" : "any");
     more.showModal();
+    if (point && !keyboard) more.focus({ preventScroll: true });
     more.scrollTop = 0;
     actionHints();
     if (point) {
+      const x = point.right ? point.right - more.offsetWidth : point.x;
+      const below = point.bottom ?? point.y;
+      const y =
+        below + 4 + more.offsetHeight <= innerHeight - 8 ||
+        innerHeight - below >= point.y
+          ? below + 4
+          : point.y - more.offsetHeight - 4;
       more.style.setProperty(
         "--right",
-        Math.max(8, innerWidth - point.x - more.offsetWidth) + "px",
+        Math.max(8, innerWidth - Math.max(8, x) - more.offsetWidth) + "px",
       );
       more.style.setProperty(
         "--y",
-        Math.max(8, Math.min(innerHeight - more.offsetHeight - 8, point.y)) +
-          "px",
+        Math.max(8, Math.min(innerHeight - more.offsetHeight - 8, y)) + "px",
       );
     }
   }
@@ -2912,6 +2999,123 @@ export function snapshotEditor(w, book, host) {
       if (activeRow()?.line === line)
         showActions({ x: e.clientX, y: e.clientY });
     });
+  // Phones have no row button. As in the native host, a stationary touch on
+  // the bullet dot opens that row's actions while a tap still zooms. Movement,
+  // scrolling, another finger or a dialog cancels the hold; text selection on
+  // the row itself stays the browser's own gesture.
+  if (controls) {
+    let hold, heldBullet;
+    const cancelHold = () => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold = null;
+    };
+    function showHeldActions(holding) {
+      if (hold !== holding) return;
+      const { bullet, line, id } = holding,
+        row = byId.get(id);
+      if (
+        composing ||
+        $("dialog[open]") ||
+        row?.line !== line ||
+        !line.isConnected ||
+        visible[row.slot] !== row
+      )
+        return cancelHold();
+      rememberEditor();
+      if (line.ariaCurrent !== "true" || line.contains(activePreview))
+        bullet.focus({ preventScroll: true });
+      if (activeRow()?.line !== line) return cancelHold();
+      heldBullet = bullet;
+      const { x, y, bottom } = bullet.getBoundingClientRect();
+      showActions({ x, y, bottom });
+    }
+    more.addEventListener(
+      "pointerdown",
+      () => more.setAttribute("closedby", "any"),
+      true,
+    );
+    tree.addEventListener(
+      "pointerdown",
+      (e) => {
+        cancelHold();
+        heldBullet = null;
+        if (
+          !e.isPrimary ||
+          e.pointerType !== "touch" ||
+          composing ||
+          $("dialog[open]")
+        )
+          return;
+        const bullet = e.target.closest(".line > .bullet"),
+          line = bullet?.closest(".line"),
+          id = line && +line.dataset.id,
+          row = line && byId.get(id);
+        if (!bullet || !row || row.line !== line || visible[row.slot] !== row)
+          return;
+        const held = {
+          bullet,
+          line,
+          id,
+          x: e.clientX,
+          y: e.clientY,
+          pointer: e.pointerId,
+          timer: setTimeout(() => showHeldActions(held), 450),
+        };
+        hold = held;
+      },
+      true,
+    );
+    tree.addEventListener("pointermove", (e) => {
+      if (
+        hold &&
+        !heldBullet &&
+        e.pointerId === hold.pointer &&
+        Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10
+      )
+        cancelHold();
+    });
+    tree.addEventListener("pointercancel", cancelHold);
+    tree.addEventListener("pointerup", cancelHold);
+    tree.addEventListener("touchend", (e) => {
+      if (heldBullet?.contains(e.target) && e.cancelable) e.preventDefault();
+    });
+    main.addEventListener(
+      "scroll",
+      () => {
+        if (!heldBullet) cancelHold();
+      },
+      { passive: true },
+    );
+    tree.addEventListener(
+      "click",
+      (e) => {
+        if (!heldBullet?.contains(e.target) || !e.detail) return;
+        e.preventDefault();
+        e.stopPropagation();
+        heldBullet = null;
+      },
+      true,
+    );
+    tree.addEventListener(
+      "contextmenu",
+      (e) => {
+        const bullet = e.target.closest(".line > .bullet");
+        if (!bullet) return;
+        if (bullet === heldBullet) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        } else if (hold && bullet.closest(".line") === hold.line) {
+          // Android raises its context menu as the hold itself fires.
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          clearTimeout(hold.timer);
+          showHeldActions(hold);
+        }
+      },
+      true,
+    );
+  }
   open.ariaHasPopup = "dialog";
   const searchBar = add(header, "section");
   searchBar.id = "snapshotSearch";
@@ -3033,14 +3237,7 @@ export function snapshotEditor(w, book, host) {
     // mirror can have different selections. Keyboard use returns to More.
     open.onpointerdown = (event) => {
       if (composing) return event.preventDefault();
-      const field = document.activeElement;
-      priorEditor = null;
-      if (!tree.contains(field) || !field.matches(editorSelector)) return;
-      const id = +field.closest(".line").dataset.id,
-        slot = field.closest("[data-preview-slot]");
-      const source = +field.parentNode.dataset.previewKey;
-      const preview = slot && mirrorPath(id, +slot.dataset.previewSlot, source);
-      priorEditor = { field, range: rangeOf(field), id, source, preview };
+      rememberEditor();
     };
     markdown?.item.addEventListener("click", resume);
   }
@@ -7065,7 +7262,8 @@ export function snapshotEditor(w, book, host) {
       activeRow()
     ) {
       e.preventDefault();
-      if (!e.repeat) showActions(activeRow().line.getBoundingClientRect());
+      if (!e.repeat)
+        showActions(activeRow().line.getBoundingClientRect(), true);
     }
     // Keep Mod+K in the editor for links, even at a collapsed caret.
     if (
@@ -12650,16 +12848,23 @@ export function snapshotEditor(w, book, host) {
       name;
     bullet.className = "bullet";
     bullet.title = "Zoom in";
+    if (controls && touch.matches) {
+      bullet.title = "Zoom in · Hold for bullet actions";
+      bullet.ariaDescription =
+        (bullet.ariaDescription ? bullet.ariaDescription + ". " : "") +
+        "Hold for bullet actions";
+    }
     bullet.onmousedown = (e) => e.preventDefault();
     if (controls && !touch.matches) {
       const menu = button(
         el,
         "",
-        () => {
+        (event) => {
           if (byId.get(id)?.line !== el) return;
           if (activeRow() !== row || activePreview)
             menu.focus({ preventScroll: true });
-          if (activeRow() === row) showActions(menu.getBoundingClientRect());
+          if (activeRow() === row)
+            showActions(menu.getBoundingClientRect(), !event.detail);
         },
         "Bullet actions",
       );

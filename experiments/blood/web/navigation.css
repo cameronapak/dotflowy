@@ -1506,6 +1506,9 @@ header:has(#backToLinks:not([hidden])) #actions {
 #more {
   scroll-padding-block: 24px;
 }
+#more:focus {
+  outline: 0;
+}
 #more[data-more-down]::after,
 #more[data-more-up]::before {
   content: "";
@@ -1562,7 +1565,40 @@ header:has(#backToLinks:not([hidden])) #actions {
   font-weight: inherit;
 }
 #more[data-bullet] section > button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  opacity: 0.7;
+}
+#more[data-bullet] [data-present] bdi {
   display: none;
+}
+#more[data-bullet] section > small {
+  display: block;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+@media (min-width: 768px) {
+  .navigator #more[data-bullet] {
+    width: 256px;
+    max-height: min(332px, calc(100dvh - 16px));
+  }
+}
+@media (pointer: coarse) {
+  .navigator #more[data-bullet] button:not([hidden]) {
+    min-height: 44px;
+  }
+}
+#more[data-bullet] .deleteBranch {
+  margin-top: 12px;
+  position: relative;
+}
+#more[data-bullet] .deleteBranch::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0 auto;
+  border-top: 1px solid var(--border);
 }
 :is(#markdownScope, #markdownBulletScope) {
   display: block;
@@ -2227,8 +2263,16 @@ header:has(#backToLinks:not([hidden])) #actions {
     flex: none;
   }
   #more[data-more-up]::before {
-    /* Keep the phone sheet handle's 10px footprint while scrolling. */
-    margin-bottom: -14px;
+    /* Pin the same handle over the fade without moving the list. */
+    height: 34px;
+    margin-bottom: -24px;
+    background:
+      radial-gradient(circle, var(--control-border) 2px, transparent 2px)
+        calc(50% - 16px) 6px / 4px 4px no-repeat,
+      radial-gradient(circle, var(--control-border) 2px, transparent 2px)
+        calc(50% + 16px) 6px / 4px 4px no-repeat,
+      linear-gradient(var(--control-border) 0 0) center 6px / 32px 4px no-repeat,
+      linear-gradient(var(--soft) 12px, transparent);
   }
   .navigator #find {
     min-height: min(55dvh, calc(100dvh - 24px - var(--keyboard, 0px)));

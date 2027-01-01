@@ -115,9 +115,10 @@ async function run(engine) {
         await p.keyboard.press("Control+Shift+.");
         await expect(menu).toHaveAccessibleName("Bullet actions");
         const item = button(label, menu);
+        const count = await menu.getByRole("button").count();
         for (
           let i = 0;
-          i < 8 &&
+          i < count &&
           !(await item.evaluate((el) => el === document.activeElement));
           i++
         )

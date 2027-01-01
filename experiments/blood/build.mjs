@@ -1,8 +1,11 @@
+import { HugeiconsIcon } from "@hugeicons/react";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const run = (...args) => execFileSync("blood", args, { stdio: "inherit" });
@@ -46,6 +49,47 @@ const icons = JSON.parse(readFileSync("ios/Creators.json", "utf8"));
 writeFileSync(
   "web/creators.js",
   `export const icons = ${JSON.stringify(icons)};`,
+);
+
+// Use the app's Stroke Rounded artwork without shipping React in the pilot.
+const glyphs = {};
+for (const name of [
+  "Link01",
+  "ListIndentIncrease",
+  "ListIndentDecrease",
+  "ArrowUp02",
+  "ArrowDown02",
+  "CheckmarkCircle01",
+  "Circle",
+  "ArrowShrink",
+  "ArrowExpand",
+  "Move01",
+  "GitFork",
+  "Maximize01",
+  "CalendarArrowDown",
+  "CalendarAdd01",
+  "StopWatch",
+  "LockKeyhole",
+  "LockKeyholeOpen",
+  "Attachment01",
+  "CheckList",
+  "PlusSign",
+  "LinkSquare02",
+  "TextAlignLeft",
+  "ArrowTurnBackward",
+  "Bookmark01",
+  "Delete02",
+]) {
+  const { default: icon } = await import(
+    `@hugeicons/core-free-icons/${name}Icon`
+  );
+  glyphs[name] = renderToStaticMarkup(
+    createElement(HugeiconsIcon, { icon, size: 16, "aria-hidden": true }),
+  );
+}
+writeFileSync(
+  "web/glyphs.js",
+  `export const glyphs = ${JSON.stringify(glyphs)};`,
 );
 
 // Offline pilot: the installable launch exists only on this dedicated loopback
@@ -94,6 +138,7 @@ const shell = [
   "/presentation.js",
   "/ordered.js",
   "/creators.js",
+  "/glyphs.js",
   "/Geist.ttf",
   "/GeistMono.ttf",
   "/Redacted.woff2",

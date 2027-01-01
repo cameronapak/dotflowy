@@ -564,18 +564,20 @@ async function main() {
         getSelection().removeAllRanges();
         getSelection().addRange(range);
       });
-      await p.keyboard.press("Control+c");
+      await p.keyboard.press("ControlOrMeta+c");
       await deck.evaluate((el) => {
         const field = document.createElement("textarea");
         el.append(field);
         field.focus();
       });
-      await p.keyboard.press("Control+v");
+      await p.keyboard.press("ControlOrMeta+v");
+      // The macOS pasteboard composes "e" + U+0301 on the way through.
       assert.equal(
         (await deck.locator("textarea").inputValue())
           .replace(/\s+/g, " ")
-          .trim(),
-        expected,
+          .trim()
+          .normalize("NFC"),
+        expected.normalize("NFC"),
       );
       await deck.locator("textarea").evaluate((el) => el.remove());
     };
@@ -704,6 +706,7 @@ async function main() {
     else await aliasText.press("Control+Shift+Period");
     await expect(bullet).toBeVisible();
     await expect(item).toHaveCount(touch ? 1 : 0);
+    if (!touch) await bullet.scrollIntoViewIfNeeded();
     await expect(
       bullet.getByText("Includes folded branches", { exact: true }),
     ).toBeInViewport({ ratio: 1 });
