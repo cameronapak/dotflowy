@@ -9,6 +9,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { EmbedIcon } from "@/lib/icons";
 
 import type { Node } from "../../data/schema";
@@ -100,6 +101,18 @@ function loadXWidgets(): Promise<XWidgets> {
 
 type DisplayAs = "link" | "plain" | "embed";
 
+declare module "@/host/native" {
+  interface NativeViews {
+    embedPaste: {
+      current: DisplayAs;
+      url: string;
+      mirrorCount: number;
+      choose: (display: DisplayAs) => void;
+      close: () => void;
+    };
+  }
+}
+
 function changeDisplay(
   nodeId: string,
   url: string,
@@ -165,45 +178,59 @@ function DisplayMenuContent({
     }
   };
   return (
-    <DropdownMenuContent
-      anchor={returnFocus}
-      className="w-52"
-      aria-label={label}
-      finalFocus={() => returnFocus ?? true}
-    >
-      <DropdownMenuGroup>
-        <DropdownMenuLabel>{label}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={current}
-          onValueChange={(value) => {
-            if (value === "link" || value === "plain" || value === "embed")
-              choose(value);
+    <>
+      {onDone && (
+        <NativeView
+          name="embedPaste"
+          model={{
+            current,
+            url,
+            mirrorCount,
+            choose,
+            close: onDone,
           }}
-        >
-          <DropdownMenuRadioItem
-            ref={first}
-            value="link"
-            disabled={current === "link"}
+        />
+      )}
+      <DropdownMenuContent
+        anchor={returnFocus}
+        className="w-52"
+        aria-label={label}
+        finalFocus={() => returnFocus ?? true}
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{label}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={current}
+            onValueChange={(value) => {
+              if (value === "link" || value === "plain" || value === "embed")
+                choose(value);
+            }}
           >
-            Link Title
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="plain" disabled={current === "plain"}>
-            Plain URL
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem
-            value="embed"
-            disabled={current === "embed" || !embedResource(url)}
-          >
-            Embed
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        {mirrorCount > 0 && (
-          <DropdownMenuLabel>
-            Changes all {mirrorCount + 1} instances
-          </DropdownMenuLabel>
-        )}
-      </DropdownMenuGroup>
-    </DropdownMenuContent>
+            <DropdownMenuRadioItem
+              ref={first}
+              value="link"
+              disabled={current === "link"}
+            >
+              Link Title
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="plain" disabled={current === "plain"}>
+              Plain URL
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem
+              value="embed"
+              disabled={current === "embed" || !embedResource(url)}
+            >
+              Embed
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          {mirrorCount > 0 && (
+            <DropdownMenuLabel>
+              Changes all {mirrorCount + 1} instances
+            </DropdownMenuLabel>
+          )}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </>
   );
 }
 
