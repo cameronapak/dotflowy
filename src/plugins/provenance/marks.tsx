@@ -29,6 +29,14 @@ import {
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
+import appleShortcutsMask from "../../../public/integrations/apple-shortcuts.svg?url";
+import dotsMask from "../../../public/integrations/dots.svg?url";
+import gooseMask from "../../../public/integrations/goose.svg?url";
+import hermesMask from "../../../public/integrations/hermes.svg?url";
+import kodyMask from "../../../public/integrations/kody.svg?url";
+import openclawMask from "../../../public/integrations/openclaw.svg?url";
+import piMask from "../../../public/integrations/pi.svg?url";
+import sandbarMask from "../../../public/integrations/sandbar.svg?url";
 import {
   externalSource,
   knownCaptureSource,
@@ -37,6 +45,20 @@ import {
   type SourceApp,
 } from "../../data/source-apps";
 import { BRAND_MARKS, type BrandMark } from "./brand-marks";
+
+// Imported, not written as /integrations paths: a bundle with no public
+// directory (the iOS editor) then carries the files instead of drawing
+// an empty slot.
+const MASKS = {
+  "apple-shortcuts": appleShortcutsMask,
+  dots: dotsMask,
+  goose: gooseMask,
+  hermes: hermesMask,
+  kody: kodyMask,
+  openclaw: openclawMask,
+  pi: piMask,
+  sandbar: sandbarMask,
+};
 
 type Glyph = ComponentType<{
   className?: string;
@@ -47,7 +69,7 @@ type Glyph = ComponentType<{
 type Mark = (
   | { icon: Glyph }
   | { brand: keyof typeof BRAND_MARKS }
-  | { mask: string }
+  | { mask: keyof typeof MASKS }
 ) & {
   /** Hugeicons stroke icon: takes no Simple Icons `title` prop. */
   stroke?: true;
@@ -152,7 +174,7 @@ export function SourceAppGlyph({
           className,
         )}
         style={{
-          mask: `url('/integrations/${mark.mask}.svg') center / contain no-repeat`,
+          mask: `url("${MASKS[mark.mask]}") center / contain no-repeat`,
         }}
       />
     );
