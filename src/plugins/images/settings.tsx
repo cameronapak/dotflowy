@@ -2,6 +2,8 @@ import { Effect, Schema } from "effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
+
 import { openMembership } from "../../components/membership-opener";
 import { isSyncReady, waitForSeqStrictE } from "../../data/collection";
 import { FREE_STORAGE_BYTES, ImageUsage } from "../../data/images";
@@ -59,6 +61,24 @@ type FileAction =
   | "uncertain"
   | "deleteFailed"
   | "done";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    imageStorage: {
+      open: boolean;
+      usage?: ImageUsage;
+      notice: string;
+      load: "loading" | "failed" | "ready";
+      actions: Record<string, FileAction>;
+      warn?: boolean;
+      full?: boolean;
+      recover: (name: string) => void;
+      purge: (name: string, filename?: string) => void;
+      refresh: () => void;
+      close: () => void;
+    };
+  }
+}
 
 function RemovalTime({ since }: { since: number }) {
   const [now] = useState(Date.now);
@@ -156,8 +176,11 @@ export function ImageStorage({
     if (open) readOnOpen();
   }, [open]);
 
-  function purge(name: string, filename?: string) {
-    if (
+  async function purge(name: string, filename?: string) {
+    const host = nativeHost();
+    if (host) {
+      if (!(await host.confirmDelete(filename ?? "this image"))) return;
+    } else if (
       !window.confirm(
         `Permanently delete ${filename ?? "this image"}? Undo and restoring an older outline will no longer bring it back.`,
       )
@@ -213,6 +236,22 @@ export function ImageStorage({
   }
   return (
     <>
+      <NativeView
+        name="imageStorage"
+        model={{
+          open,
+          usage,
+          notice,
+          load,
+          actions,
+          warn,
+          full,
+          recover,
+          purge,
+          refresh,
+          close: () => setOpen(false),
+        }}
+      />
       <Button
         variant="outline"
         size="sm"
@@ -261,7 +300,8 @@ export function ImageStorage({
                       : "Your storage is almost full."}
                   </p>
                 )}
-                {usage.limit === FREE_STORAGE_BYTES &&
+                {!hasNativeHost() &&
+                  usage.limit === FREE_STORAGE_BYTES &&
                   (storageRefused || warn) && (
                     <Button
                       variant="outline"
@@ -306,12 +346,16 @@ export function ImageStorage({
                         download
                         aria-label="Download removed image"
                       >
-                        <img
-                          className="size-12 rounded-lg object-cover"
-                          src={`/api/images/${name}`}
-                          loading="lazy"
-                          alt=""
-                        />
+                        {/* The native sheet covers this dialog and loads its
+                            own thumbnails. */}
+                        {!hasNativeHost() && (
+                          <img
+                            className="size-12 rounded-lg object-cover"
+                            src={`/api/images/${name}`}
+                            loading="lazy"
+                            alt=""
+                          />
+                        )}
                       </a>
                     )}
                     <div className="min-w-0 flex-1 text-xs text-muted-foreground">

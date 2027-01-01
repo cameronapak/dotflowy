@@ -10,6 +10,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   EmbedIcon,
   ExternalLinkIcon,
@@ -58,6 +59,30 @@ import { requestPermission } from "../embeds/permission";
 import { cancelNodeUnfurl, deferLinkTitles, unfurlNodeLinks } from "./unfurl";
 
 type DisplayAs = "link" | "plain" | "embed";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    linkEdit: {
+      open: boolean;
+      url: string;
+      label: string;
+      display: DisplayAs;
+      /** Creation focuses the URL; editing follows the current display mode. */
+      focus?: "label" | "url";
+      showChoices: boolean;
+      canEmbed: boolean;
+      supportsEmbed: boolean;
+      mirrorCount: number;
+      disabled: boolean;
+      setUrl: (value: string) => void;
+      setLabel: (value: string) => void;
+      setDisplay: (value: DisplayAs) => void;
+      /** The caret offset to continue typing from, when a link was added. */
+      submit: () => number | void;
+      close: () => void;
+    };
+  }
+}
 
 export function openLinkActions(
   anchor: HTMLAnchorElement,
@@ -334,6 +359,7 @@ export function openLinkCreatePopover(
         if (!write) return;
         unfurlNodeLinks(args.nodeId, write.before, write.text, ctx);
         caret = write.caret;
+        return caret;
       }}
       onClose={close}
     />,
@@ -373,7 +399,7 @@ function LinkEditPopover({
   focus?: "label" | "url";
   /** Keep a capture's link form inside its dialog's focus trap. */
   portalContainer?: HTMLElement;
-  onSubmit: (label: string, url: string, display: DisplayAs) => void;
+  onSubmit: (label: string, url: string, display: DisplayAs) => number | void;
   onClose: () => void;
 }) {
   useLayoutEffect(() => deferLinkTitles(nodeId), [nodeId]);
@@ -393,17 +419,37 @@ function LinkEditPopover({
   const supportsEmbed = canEmbed && !!embedResource(url);
   const showChoices = prefs.ready && prefs.embeds && !!initialUrl;
   const focusField = focus ?? (display === "link" ? "label" : "url");
+  const doneDisabled =
+    !url.trim() ||
+    (display === "embed" &&
+      ((!prefs.embeds && initialDisplay !== "embed") || !supportsEmbed));
   // Creation is ready for typing a URL. Editing opens display choices without
   // summoning a touch keyboard, preserving the unified editor's behavior.
-  const focusProps = (field: "label" | "url") => ({
-    autoFocus: !mobile && field === focusField,
-    "data-sheet-autofocus": mobile && focus === field ? true : undefined,
-  });
+  // The native sheet's fields own keyboard focus instead.
+  const focusProps = (field: "label" | "url") =>
+    hasNativeHost()
+      ? {}
+      : {
+          autoFocus: !mobile && field === focusField,
+          "data-sheet-autofocus": mobile && focus === field ? true : undefined,
+        };
 
   useDismissable(ref, onClose, !mobile);
   const close = () => {
     if (mobile) setSheetOpen(false);
     else onClose();
+  };
+  const submit = () => {
+    // Finish the sheet's exit before a conversion opens its permission dialog;
+    // closing the sheet would otherwise close that dialog too. A native shell
+    // draws its own sheet and hands the keyboard back to the bullet when that
+    // one is gone, so the bullet needs a link now.
+    const caret =
+      mobile && (!hasNativeHost() || display === "embed")
+        ? void (pendingSubmit.current = { label, url, display })
+        : onSubmit(label, url, display);
+    close();
+    return caret;
   };
 
   const left = Math.max(8, Math.min(x - 160, window.innerWidth - 328));
@@ -432,10 +478,7 @@ function LinkEditPopover({
       }
       onSubmit={(e) => {
         e.preventDefault();
-        // Finish the native exit before a conversion opens its permission dialog.
-        if (mobile) pendingSubmit.current = { label, url, display };
-        else onSubmit(label, url, display);
-        close();
+        submit();
       }}
     >
       <FieldGroup className="gap-3">
@@ -537,31 +580,51 @@ function LinkEditPopover({
           type="submit"
           size="sm"
           className={mobile ? "min-h-11" : undefined}
-          disabled={
-            !url.trim() ||
-            (display === "embed" &&
-              ((!prefs.embeds && initialDisplay !== "embed") || !supportsEmbed))
-          }
+          disabled={doneDisabled}
         >
           Done
         </Button>
       </div>
     </form>
   );
-  return mobile ? (
-    <MenuSheetContent
-      title={focus === "url" ? "Add link" : "Edit link"}
-      isOpen={sheetOpen}
-      onOpenChange={setSheetOpen}
-      onAfterClose={() => {
-        const draft = pendingSubmit.current;
-        if (draft) onSubmit(draft.label, draft.url, draft.display);
-        onClose();
-      }}
-    >
-      {form}
-    </MenuSheetContent>
-  ) : (
-    createPortal(form, portalContainer ?? document.body)
+  return (
+    <>
+      <NativeView
+        name="linkEdit"
+        model={{
+          open: sheetOpen,
+          url,
+          setUrl,
+          label,
+          setLabel,
+          focus,
+          display,
+          setDisplay,
+          showChoices,
+          canEmbed,
+          supportsEmbed,
+          mirrorCount,
+          disabled: doneDisabled,
+          close,
+          submit,
+        }}
+      />
+      {mobile ? (
+        <MenuSheetContent
+          title={focus === "url" ? "Add link" : "Edit link"}
+          isOpen={sheetOpen}
+          onOpenChange={setSheetOpen}
+          onAfterClose={() => {
+            const draft = pendingSubmit.current;
+            if (draft) onSubmit(draft.label, draft.url, draft.display);
+            onClose();
+          }}
+        >
+          {form}
+        </MenuSheetContent>
+      ) : (
+        createPortal(form, portalContainer ?? document.body)
+      )}
+    </>
   );
 }

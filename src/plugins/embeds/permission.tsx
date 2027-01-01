@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { NativeView } from "@/host/native";
+
 import type { PluginContext } from "../types";
 
 import {
@@ -17,6 +19,17 @@ import {
   DialogClose,
 } from "../kit";
 
+declare module "@/host/native" {
+  interface NativeViews {
+    embedPermission: {
+      saving: boolean;
+      error: boolean;
+      allow: () => void;
+      close: () => void;
+    };
+  }
+}
+
 function PermissionDialog({
   onClose,
   returnFocus,
@@ -26,50 +39,61 @@ function PermissionDialog({
 }) {
   const prefs = useEditorFeatures();
   const [error, setError] = useState(false);
+  const allow = () => {
+    setError(false);
+    void setExternalEmbeds(true).then(onClose, () => setError(true));
+  };
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !prefs.externalEmbedsSaving) onClose();
-      }}
-    >
-      <DialogContent
-        showCloseButton={!prefs.externalEmbedsSaving}
-        finalFocus={() => returnFocus ?? true}
+    <>
+      <NativeView
+        name="embedPermission"
+        model={{
+          saving: prefs.externalEmbedsSaving,
+          error,
+          allow,
+          close: onClose,
+        }}
+      />
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !prefs.externalEmbedsSaving) onClose();
+        }}
       >
-        <DialogHeader>
-          <DialogTitle>Allow external embeds?</DialogTitle>
-          <DialogDescription>
-            Embeds will load automatically across your account, on all your
-            devices. Providers receive requests and may use cookies or tracking.
-            You can turn this off in Settings.
-          </DialogDescription>
-        </DialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            Couldn’t save permission. Embeds remain off here. Try again.
-          </p>
-        )}
-        <DialogFooter>
-          <DialogClose
-            render={
-              <Button variant="ghost" disabled={prefs.externalEmbedsSaving} />
-            }
-          >
-            Not now
-          </DialogClose>
-          <Button
-            disabled={prefs.externalEmbedsSaving}
-            onClick={() => {
-              setError(false);
-              void setExternalEmbeds(true).then(onClose, () => setError(true));
-            }}
-          >
-            {prefs.externalEmbedsSaving ? "Saving permission…" : "Allow embeds"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <DialogContent
+          showCloseButton={!prefs.externalEmbedsSaving}
+          finalFocus={() => returnFocus ?? true}
+        >
+          <DialogHeader>
+            <DialogTitle>Allow external embeds?</DialogTitle>
+            <DialogDescription>
+              Embeds will load automatically across your account, on all your
+              devices. Providers receive requests and may use cookies or
+              tracking. You can turn this off in Settings.
+            </DialogDescription>
+          </DialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              Couldn’t save permission. Embeds remain off here. Try again.
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button variant="ghost" disabled={prefs.externalEmbedsSaving} />
+              }
+            >
+              Not now
+            </DialogClose>
+            <Button disabled={prefs.externalEmbedsSaving} onClick={allow}>
+              {prefs.externalEmbedsSaving
+                ? "Saving permission…"
+                : "Allow embeds"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

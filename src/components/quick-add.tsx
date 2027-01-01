@@ -60,6 +60,7 @@ import { toast } from "sonner";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   AttachmentIcon,
   ChevronDownIcon,
@@ -126,6 +127,11 @@ import {
   pickFiles,
   discardUploads,
   hasBlockingUploads,
+  hasHeldUploads,
+  imageTarget,
+  releaseUploads,
+  stageFiles,
+  useUploads,
   dragImages,
   dropImages,
 } from "../plugins/images/upload";
@@ -154,7 +160,11 @@ import {
   cutSourceSelection,
   pasteIntoBullet,
 } from "./paste";
-import { setQuickAddOpener } from "./quick-add-opener";
+import {
+  setQuickAddOpener,
+  type QuickAddAttachment,
+  type QuickAddSeed,
+} from "./quick-add-opener";
 import { useQuoteMarkerBackspace } from "./quote-marker";
 import { useNativeFormatInput } from "./selection-format";
 import { useSlashMenu } from "./slash-menu";
@@ -181,6 +191,34 @@ import { type MarkerPair, toggleWrapSelection } from "./wrap";
 interface PickTarget {
   parentId: string | null;
   label: string;
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    quickAdd: {
+      destination: string;
+      busy: boolean;
+      hasText: boolean;
+      attached: boolean;
+      attach: () => void;
+      close: () => void;
+      focus: () => void;
+      done: () => void;
+      addAnother: () => void;
+      openDestination: () => void;
+      onAttached: () => void;
+    };
+    quickAddDestination: {
+      query: string;
+      setQuery: (text: string) => void;
+      showHome: boolean;
+      current: string | undefined;
+      results: Node[];
+      label: (node: Node) => string;
+      onPick: (target: { parentId: string | null; label: string }) => void;
+      close: () => void;
+    };
+  }
 }
 
 // --- The curated slash palette ----------------------------------
@@ -268,6 +306,8 @@ const MiniNodeEditor = forwardRef<
     onCommitNext: () => void;
     onEscape: () => void;
     onHistory: (kind: "undo" | "redo") => void;
+    /** Initial shared draft text. Decorated when the portal brings the editor up. */
+    seedText?: string;
   }
 >(function MiniNodeEditor(
   {
@@ -279,6 +319,7 @@ const MiniNodeEditor = forwardRef<
     onCommitNext,
     onEscape,
     onHistory,
+    seedText,
   },
   handle,
 ) {
@@ -305,6 +346,15 @@ const MiniNodeEditor = forwardRef<
     [node.id, onText],
   );
   useNativeFormatInput(ownsFormatEditable, toggleNativeMarker);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seedText === undefined || syncedRef.current === seedText) return;
+    decorate(el, seedText, seedText.length, false);
+    syncedRef.current = seedText;
+    el.focus({ preventScroll: true });
+    setSelectionOffsets(el, seedText.length, seedText.length);
+  }, [seedText, syncedRef]);
 
   useImperativeHandle(
     handle,
@@ -511,12 +561,15 @@ function CaptureTargetPicker({
   excludeId,
   onPick,
   onCancel,
+  current,
 }: {
   index: TreeIndex;
   /** The node being retargeted -- excluded from its own destination list. */
   excludeId: string | null;
   onPick: (target: PickTarget) => void;
   onCancel: () => void;
+  /** The destination label shown as the current choice on iOS. */
+  current?: string;
 }) {
   const { aliasProviders } = usePluginChrome();
   const [query, setQuery] = useState("");
@@ -539,6 +592,23 @@ function CaptureTargetPicker({
   const showHome = q === "" || "top level".includes(q.toLowerCase());
 
   const label = (n: Node) => n.text.trim() || "Untitled";
+
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="quickAddDestination"
+        model={{
+          query,
+          setQuery,
+          showHome,
+          current,
+          results,
+          label,
+          onPick,
+          close: onCancel,
+        }}
+      />
+    );
 
   return (
     <Command shouldFilter={false} appearance="picker">
@@ -602,6 +672,9 @@ function DestinationButton({
   index,
   excludeId,
   onPick,
+  open: controlledOpen,
+  onOpenChange,
+  restoreDraft,
   triggerClassName,
   title,
   children,
@@ -611,14 +684,52 @@ function DestinationButton({
   /** The node being (re)targeted -- excluded from its own destination list. */
   excludeId: string | null;
   onPick: (target: PickTarget) => void;
+  /** The current draft's picker is controlled by its sheet; iOS opens it from
+   *  a native tool instead of a chip. Session rows leave this uncontrolled. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Puts the current draft back after a native picker is cancelled. */
+  restoreDraft?: () => void;
   triggerClassName?: string;
   title?: string;
   children: ReactNode;
   /** e.g. `data-quick-add-dest` for the e2e chip locator. */
   "data-quick-add-dest"?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
   const mobile = useIsMobile();
+  const open = controlledOpen ?? localOpen;
+  const setOpen = onOpenChange ?? setLocalOpen;
+  if (hasNativeHost())
+    return (
+      <>
+        {onOpenChange === undefined && (
+          <ActionButton
+            className={triggerClassName}
+            title={title}
+            {...dataProps}
+            onClick={() => setOpen(true)}
+          >
+            {children}
+          </ActionButton>
+        )}
+        {open && (
+          <CaptureTargetPicker
+            current={dataProps["data-quick-add-dest"]}
+            index={index}
+            excludeId={excludeId}
+            onPick={(target) => {
+              setOpen(false);
+              onPick(target);
+            }}
+            onCancel={() => {
+              restoreDraft?.();
+              setOpen(false);
+            }}
+          />
+        )}
+      </>
+    );
   return (
     <Popover title="Capture destination" open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={triggerClassName} title={title} {...dataProps}>
@@ -731,6 +842,10 @@ interface DraftState {
    *  exists: queued here and applied against the REAL id once it borns, never
    *  against the placeholder id. */
   intents: Array<(id: string) => void>;
+  /** A shared draft waits for Done: typing edits the draft, never the outline. */
+  held: boolean;
+  /** Initial shared text for the mounted editor; changes only with a new draft. */
+  seedText: string | null;
 }
 
 function makeDraft(resolveParent: () => Promise<string | null>): DraftState {
@@ -746,15 +861,19 @@ function makeDraft(resolveParent: () => Promise<string | null>): DraftState {
     resolveParent,
     desiredParent: null,
     intents: [],
+    held: false,
+    seedText: null,
   };
 }
 
 function QuickAddOverlay({
   onClose,
   editorRef,
+  seed,
 }: {
   onClose: () => void;
   editorRef: RefObject<MiniEditorHandle | null>;
+  seed: { id: number; value: QuickAddSeed } | null;
 }) {
   const { daily } = useEditorFeatures();
   const [overlay, setOverlay] = useState<ReactNode>(null);
@@ -787,10 +906,17 @@ function QuickAddOverlay({
   // never blocks. The draft owns ALL state a born reads (text/target/intents),
   // so committing starts a fresh draft immediately while the previous born
   // finishes against its OWN object.
-  const [currentDraft, setCurrentDraft] = useState(() =>
-    makeDraft(dest.resolve),
-  );
+  const [currentDraft, setCurrentDraft] = useState(() => {
+    const draft = makeDraft(dest.resolve);
+    if (seed) {
+      draft.text = seed.value.text;
+      draft.held = true;
+      draft.seedText = seed.value.text;
+    }
+    return draft;
+  });
   const draftRef = useRef(currentDraft);
+  const handledSeed = useRef(seed?.id ?? null);
   useEffect(() => {
     const previous = defaultRef.current;
     const next = getCaptureDestination();
@@ -811,9 +937,19 @@ function QuickAddOverlay({
   // `draftId` mirrors the CURRENT draft's settled id, for rendering its node.
   const [draftId, setDraftId] = useState<string | null>(null);
   // Enable the next capture on input, even if Today is still resolving.
-  const [hasText, setHasText] = useState(false);
+  const [hasText, setHasText] = useState(
+    () => (seed?.value.text.trim() ?? "") !== "",
+  );
 
   const [captures, setCaptures] = useState<Capture[]>([]);
+  // Native opens the current draft's destination picker from its sheet tool.
+  const [destinationOpen, setDestinationOpen] = useState(false);
+  // A native sheet publishes itself before it covers the outline. Mount the
+  // web editor only once the shell reports it attached; browsers have no sheet.
+  const [attached, setAttached] = useState(() => !hasNativeHost());
+  const stagedUploads = useUploads(currentDraft.scope, []);
+  const [finalizing, setFinalizing] = useState(false);
+  const pendingCommit = useRef<(() => void) | null>(null);
 
   const liveDraft = useNode(draftId ?? "");
   const node = draftId && liveDraft ? liveDraft : PLACEHOLDER_NODE;
@@ -968,7 +1104,7 @@ function QuickAddOverlay({
       }
       if (text.trim() === "") return;
       d.birthHistory ??= takeTextHistory(PLACEHOLDER_NODE.id);
-      void startBorn(d);
+      if (!d.held) void startBorn(d);
     },
     [startBorn],
   );
@@ -986,7 +1122,7 @@ function QuickAddOverlay({
         return;
       }
       d.intents.push(apply);
-      void startBorn(d);
+      if (!d.held) void startBorn(d);
     },
     [startBorn],
   );
@@ -1072,7 +1208,8 @@ function QuickAddOverlay({
   const commitAndNext = useCallback(() => {
     const d = draftRef.current!;
     if (!finishUploads(d.scope)) return;
-    const text = editorRef.current?.readText() ?? "";
+    d.held = false;
+    const text = editorRef.current?.readText() || d.text;
     d.text = text;
     const label = destRef.current.label;
     resetDraft();
@@ -1112,6 +1249,15 @@ function QuickAddOverlay({
     // (mountedRef gates the setState, not the create). The session list is
     // ephemeral -- it clears on close.
     const d = draftRef.current!;
+    if (d.held) {
+      // A shared draft was never written to the outline, so cancel discards it.
+      discardUploads(d.scope);
+      discardDraftIfEmpty(d);
+      finishDraft(d);
+      setCaptures([]);
+      onClose();
+      return;
+    }
     if (
       hasBlockingUploads(d.scope) &&
       !window.confirm("Discard pending uploads? Your text will still be saved.")
@@ -1138,7 +1284,8 @@ function QuickAddOverlay({
   const commitAndClose = useCallback(() => {
     const d = draftRef.current!;
     if (!finishUploads(d.scope)) return;
-    const text = editorRef.current?.readText() ?? "";
+    d.held = false;
+    const text = editorRef.current?.readText() || d.text;
     d.text = text;
     if (text.trim() !== "") {
       // Snapshot the label NOW so a retarget that settles mid-flight can't change
@@ -1148,18 +1295,34 @@ function QuickAddOverlay({
         if (!id) return;
         // The born node's parent IS the destination -- read it back rather than
         // re-resolving, so a mid-flight retarget is reflected. If you're already
-        // viewing that parent (its zoom root), the capture is on screen: no toast.
+        // viewing that parent (its zoom root), the capture is on screen: the
+        // web shows no toast.
         const parentId = getTreeIndex().byId.get(id)?.parentId ?? null;
-        if (parentId === getViewRootId()) return;
-        toast.success(`Added to ${label}`, {
-          action: {
-            label: "Go there",
-            onClick: () => {
-              if (parentId === null) navigate({ to: "/" });
-              else navigate({ to: "/$nodeId", params: { nodeId: parentId } });
-            },
+        // Native keeps the capture band through a quick run of captures, and
+        // says Home where the web says Top level.
+        const native = hasNativeHost();
+        if (parentId === getViewRootId()) {
+          if (native)
+            toast.success(`Added to ${parentId === null ? "Home" : label}`, {
+              id: "lab-capture",
+              duration: 1600,
+            });
+          return;
+        }
+        const action = {
+          label: "Go there",
+          onClick: () => {
+            if (parentId === null) navigate({ to: "/" });
+            else navigate({ to: "/$nodeId", params: { nodeId: parentId } });
           },
-        });
+        };
+        if (native)
+          toast.success(`Added to ${parentId === null ? "Home" : label}`, {
+            id: "lab-capture",
+            duration: 6000,
+            action,
+          });
+        else toast.success(`Added to ${label}`, { action });
       };
       // An optimistic id alone doesn't confirm the capture.
       if (d.promise) void d.promise.then(notify);
@@ -1320,6 +1483,7 @@ function QuickAddOverlay({
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {
     const draft = draftRef.current!;
+    if (draft.held) return;
     const version = draft.editVersion;
     void (draft.promise ?? startBorn(draft)).then((id) => {
       if (!id) return;
@@ -1349,6 +1513,73 @@ function QuickAddOverlay({
     });
   };
 
+  const commitAfterAttachments = useCallback((action: () => void) => {
+    const d = draftRef.current!;
+    if (hasHeldUploads(d.scope)) {
+      pendingCommit.current = action;
+      setFinalizing(true);
+      releaseUploads(d.scope);
+      return;
+    }
+    action();
+  }, []);
+  const doneAll = useCallback(
+    () => commitAfterAttachments(commitAndClose),
+    [commitAfterAttachments, commitAndClose],
+  );
+  const nextAll = useCallback(
+    () => commitAfterAttachments(commitAndNext),
+    [commitAfterAttachments, commitAndNext],
+  );
+
+  const stageSeedFiles = useCallback(
+    (attachments?: QuickAddAttachment[]) => {
+      if (!attachments?.length) return;
+      const ctx = getCtx();
+      const target = imageTarget(PLACEHOLDER_NODE.id, ctx);
+      for (const { file, imageOnly, error } of attachments)
+        stageFiles(target, ctx, [{ file, imageOnly, error }]);
+    },
+    [getCtx],
+  );
+
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current) return;
+    seeded.current = true;
+    if (seed?.value.attachments?.length) stageSeedFiles(seed.value.attachments);
+  }, [seed, stageSeedFiles]);
+
+  useEffect(() => {
+    if (!seed || seed.id === handledSeed.current) return;
+    handledSeed.current = seed.id;
+    const d = draftRef.current!;
+    // Quick Add's own rule: an untouched shared draft can be replaced; text the
+    // person typed (or a draft already born) stays.
+    if (!d.held || d.editVersion > 0 || d.id) return;
+    discardUploads(d.scope);
+    const next = makeDraft(destRef.current.resolve);
+    next.text = seed.value.text;
+    next.held = true;
+    next.seedText = seed.value.text;
+    draftRef.current = next;
+    setCurrentDraft(next);
+    setHasText(seed.value.text.trim() !== "");
+    setDraftId(null);
+    setDestinationOpen(false);
+    setCaptures([]);
+    stageSeedFiles(seed.value.attachments);
+  }, [seed, stageSeedFiles]);
+
+  useEffect(() => {
+    if (!finalizing) return;
+    if (stagedUploads?.some(({ item }) => item.held || !item.failure)) return;
+    const action = pendingCommit.current;
+    pendingCommit.current = null;
+    setFinalizing(false);
+    action?.();
+  }, [finalizing, stagedUploads]);
+
   const index = getTreeIndex();
 
   // The destination glyph (Today = sun, Top level = home) leads the trailing
@@ -1372,15 +1603,19 @@ function QuickAddOverlay({
     else close();
   }
 
+  const hasAttachment =
+    stagedUploads?.some(({ item }) => item.held && !item.failure) ?? false;
+  const hasContent = hasText || hasAttachment;
+  const working = busy || finalizing;
+
+  const attachFile = () =>
+    coarse ? attachmentSheet(node.id, getCtx()) : pickFiles(node.id, getCtx());
   const attach = (
     <ActionButton
       aria-label="Attach file"
+      data-native-action={hasNativeHost() ? "" : undefined}
       className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted max-md:size-11 pointer-coarse:size-11"
-      onClick={() =>
-        coarse
-          ? attachmentSheet(node.id, getCtx())
-          : pickFiles(node.id, getCtx())
-      }
+      onClick={attachFile}
     >
       <AttachmentIcon className="size-5" />
     </ActionButton>
@@ -1428,9 +1663,10 @@ function QuickAddOverlay({
                 getCtx={getCtx}
                 onText={commitText}
                 onAfterPaste={onAfterPaste}
-                onCommit={commitAndClose}
-                onCommitNext={commitAndNext}
+                onCommit={doneAll}
+                onCommitNext={nextAll}
                 onEscape={close}
+                seedText={currentDraft.seedText ?? undefined}
                 onHistory={(kind) => {
                   appRuntime.runFork(replayDraft(kind));
                 }}
@@ -1488,6 +1724,14 @@ function QuickAddOverlay({
           <DestinationButton
             index={index}
             excludeId={draftId}
+            // Browsers leave the chip's popover to the chip.
+            {...(hasNativeHost() && {
+              open: destinationOpen,
+              onOpenChange: setDestinationOpen,
+            })}
+            restoreDraft={() =>
+              editorRef.current?.restore(draftRef.current!.text)
+            }
             onPick={retargetCurrent}
             title={`Capture into ${dest.label}`}
             data-quick-add-dest={dest.label}
@@ -1503,10 +1747,11 @@ function QuickAddOverlay({
 
           {sheet ? (
             <Button
-              disabled={busy}
+              disabled={working}
               appearance="roomy"
               className="h-11"
-              onClick={commitAndClose}
+              data-native-action={hasNativeHost() ? "" : undefined}
+              onClick={doneAll}
             >
               Done
             </Button>
@@ -1535,11 +1780,12 @@ function QuickAddOverlay({
             {attach}
             <Button
               variant="secondary"
-              disabled={busy || !hasText}
+              disabled={working || !hasContent}
               appearance="roomy"
               className="h-11"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={commitAndNext}
+              data-native-action={hasNativeHost() ? "" : undefined}
+              onClick={nextAll}
             >
               <PlusIcon /> Save &amp; add another
             </Button>
@@ -1548,32 +1794,54 @@ function QuickAddOverlay({
       </div>
     </>
   );
-  return sheet ? (
-    <Drawer open showSwipeHandle onOpenChange={onOpenChange}>
-      <DrawerContent
-        appearance="capture"
-        data-compact={height < 190 || undefined}
-        initialFocus={false}
-        style={captureStyle}
-      >
-        <DrawerTitle className="sr-only">Quick add</DrawerTitle>
-        {content}
-      </DrawerContent>
-    </Drawer>
-  ) : (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        animate={false}
-        initialFocus={false}
-        aria-label="Quick add"
-        appearance="capture"
-        className="top-1/3"
-      >
-        <DialogTitle className="sr-only">Quick add</DialogTitle>
-        {content}
-      </DialogContent>
-    </Dialog>
+  return (
+    <>
+      <NativeView
+        name="quickAdd"
+        model={{
+          destination: dest.label,
+          busy: working,
+          hasText: hasContent,
+          attached,
+          attach: attachFile,
+          close: () => onOpenChange(false),
+          focus: () => editorRef.current?.focus(),
+          done: doneAll,
+          addAnother: nextAll,
+          openDestination: () => setDestinationOpen(true),
+          onAttached: () => setAttached(true),
+        }}
+      />
+      {attached &&
+        (sheet ? (
+          <Drawer open showSwipeHandle onOpenChange={onOpenChange}>
+            <DrawerContent
+              appearance="capture"
+              data-native-panel={hasNativeHost() ? "" : undefined}
+              data-compact={height < 190 || undefined}
+              initialFocus={false}
+              style={captureStyle}
+            >
+              <DrawerTitle className="sr-only">Quick add</DrawerTitle>
+              {content}
+            </DrawerContent>
+          </Drawer>
+        ) : (
+          <Dialog open onOpenChange={onOpenChange}>
+            <DialogContent
+              showCloseButton={false}
+              animate={false}
+              initialFocus={false}
+              aria-label="Quick add"
+              appearance="capture"
+              className="top-1/3"
+            >
+              <DialogTitle className="sr-only">Quick add</DialogTitle>
+              {content}
+            </DialogContent>
+          </Dialog>
+        ))}
+    </>
   );
 }
 
@@ -1586,14 +1854,28 @@ function QuickAddOverlay({
  */
 export function QuickAdd() {
   const [open, setOpen] = useState(false);
+  const [seed, setSeed] = useState<{
+    id: number;
+    value: QuickAddSeed;
+  } | null>(null);
+  const nextSeed = useRef(0);
   const editorRef = useRef<MiniEditorHandle | null>(null);
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false,
   );
-  const requestOpen = useCallback(() => {
+  const requestOpen = useCallback((next?: QuickAddSeed) => {
+    if (next) setSeed({ id: ++nextSeed.current, value: next });
     const show = () => {
+      if (hasNativeHost()) {
+        // The native sheet focuses the editor when it appears, so mounting
+        // now only lets the sheet cover the outline. A fresh dismissal timer
+        // retires the previous capture band.
+        toast.dismiss("lab-capture");
+        setOpen(true);
+        return;
+      }
       // iOS opens the keyboard only when focus stays inside the user's tap.
       // Mount the portaled editor now; neither a promise nor rAF can own focus.
       flushSync(() => setOpen(true));
@@ -1651,7 +1933,14 @@ export function QuickAdd() {
   return (
     <>
       {open && (
-        <QuickAddOverlay editorRef={editorRef} onClose={() => setOpen(false)} />
+        <QuickAddOverlay
+          editorRef={editorRef}
+          seed={seed}
+          onClose={() => {
+            setOpen(false);
+            setSeed(null);
+          }}
+        />
       )}
     </>
   );

@@ -165,6 +165,27 @@ export function formatDateFull(key: string): string {
   });
 }
 
+/** The short heading iOS shows for a day title that is still the generated
+ *  calendar name ("Friday, Jan 1") instead of the full date. A title the writer
+ *  changed is left alone. W12 moves this into the outline header; keep the
+ *  export name until then. */
+export function labDayHeading(key: string | null, title: string) {
+  if (!key) return;
+  const day = parseDateKey(key);
+  if (
+    day?.getFullYear() !== new Date().getFullYear() ||
+    title !== formatDateFull(key)
+  )
+    return;
+  return day
+    .toLocaleDateString(undefined, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+    })
+    .replace(/ (\d+)$/, "\u00a0$1");
+}
+
 /**
  * Flatten every date token in `text` to its chip-voice label -- the
  * search/display projection (wired into `flattenInline`), so a Cmd+K row or

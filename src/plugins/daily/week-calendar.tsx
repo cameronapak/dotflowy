@@ -25,6 +25,7 @@ import {
   type CSSProperties,
 } from "react";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import { ChevronLeftIcon, ChevronRightIcon, RefreshIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "@/plugins/kit";
@@ -42,6 +43,7 @@ import {
   weekKeyToDays,
   weekKeyToMonthKey,
   weekLabel,
+  type WeekStart,
 } from "../../data/date-links";
 import { learn, useEditorFeatures } from "../../data/editor-features";
 import { scrollStreamTo, useStreamView } from "../../data/view-stream";
@@ -50,7 +52,7 @@ import { useDateRouteAlias } from "./date-route-alias";
 import { isDayRoute } from "./day-stream";
 import { useDaysWithContent } from "./days-with-content";
 import { dateTarget } from "./get-or-create";
-import { MonthPickerButton } from "./month-picker";
+import { goToPickedDay, MonthPickerButton } from "./month-picker";
 
 const WEEKDAY_INITIALS = {
   monday: ["M", "T", "W", "T", "F", "S", "S"],
@@ -67,6 +69,27 @@ type SelectionHandoff = {
 };
 
 let pendingSelectionHandoff: SelectionHandoff | null = null;
+
+declare module "@/host/native" {
+  interface NativeViews {
+    weekCalendar: {
+      days: readonly string[];
+      dayKey: string;
+      today: string;
+      weekStart: WeekStart;
+      withContent: ReadonlySet<string>;
+      paged: boolean;
+      monthKey: string | null;
+      label: string;
+      previousWeek: () => void;
+      nextWeek: () => void;
+      currentWeek: () => void;
+      pickDay: (dayKey: string) => void;
+      /** A day chosen in the month calendar, which the shell presents. */
+      pickMonthDay: (dayKey: string) => void;
+    };
+  }
+}
 
 export function useVisibleDay() {
   const params = useParams({ strict: false });
@@ -164,6 +187,36 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
       ? `${monthLabel(monthKey)} ${monthKeyToYearKey(monthKey)}`
       : "";
   const weekRange = weekLabel(visibleWeek);
+
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="weekCalendar"
+        model={{
+          days,
+          dayKey,
+          today,
+          weekStart,
+          withContent,
+          paged,
+          monthKey,
+          label,
+          previousWeek: () => setOffset((o) => o - 1),
+          nextWeek: () => setOffset((o) => o + 1),
+          currentWeek: () => setOffset(0),
+          pickDay: (key) => {
+            if (key === dayKey) return;
+            if (key < today && withContent.has(key)) learn("return");
+            if (inStream && scrollStreamTo(key)) setOffset(0);
+            else getCtx().nav.open(dateTarget(key));
+          },
+          pickMonthDay: (key) => {
+            goToPickedDay(key, dayKey, getCtx());
+            setOffset(0);
+          },
+        }}
+      />
+    );
 
   const iconBtn =
     "flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:size-11";

@@ -8,8 +8,11 @@ import type { ReactNode } from "react";
 import { memo, useCallback } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost } from "@/host/native";
 
 import type { ViewStream } from "../data/view-stream";
+
+import { labDayHeading } from "../data/date-links";
 
 interface ShellProps {
   kind: "title" | "placeholder" | "fold" | "end";
@@ -69,7 +72,14 @@ export const StreamPlaceholderTitle = memo(function StreamPlaceholderTitle({
     <h2 className="zoomed-title stream-title" data-placeholder="">
       <span className="row-body">
         {badge ? <span className="stream-badge">{badge}</span> : null}
-        <span className="zoomed-title-text stream-placeholder-text">
+        {/* iOS shortens an unchanged generated day title from this attribute;
+            browsers leave the full title alone. */}
+        <span
+          className="zoomed-title-text stream-placeholder-text"
+          data-day-heading={
+            hasNativeHost() ? labDayHeading(section, title) : undefined
+          }
+        >
           {title}
         </span>
       </span>

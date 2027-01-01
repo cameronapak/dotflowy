@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import {
   AttachmentIcon,
   CloseIcon,
@@ -34,6 +35,36 @@ import { pickFiles, UploadRow, useUploads } from "./upload";
 
 const expansion =
   "motion-safe:duration-[220ms] motion-safe:ease-[cubic-bezier(0.77,0,0.175,1)]";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    imagePreview: {
+      name: string;
+      src: string;
+      alt: string;
+      label: string;
+      thumbnail: boolean;
+      expanded: boolean;
+      editable: boolean;
+      editor: "alt" | "resize" | null;
+      description: string;
+      size: string;
+      toggleThumbnail: () => void;
+      remove: () => void;
+      startEdit: (mode: "alt" | "resize") => void;
+      setDescription: (value: string) => void;
+      setSize: (value: string) => void;
+      submit: () => void;
+      closeEditor: () => void;
+      collapse: () => void;
+    };
+  }
+}
+
+function AttachmentImage(props: ComponentProps<"img">) {
+  const host = nativeHost();
+  return host ? <host.Image {...props} /> : <img {...props} />;
+}
 
 function ImageOptions({
   label,
@@ -91,7 +122,7 @@ function DraftImage({
           {label} · Preview unavailable
         </span>
       ) : (
-        <img
+        <AttachmentImage
           src={`/api/images/${name}`}
           loading="lazy"
           alt={label}
@@ -130,7 +161,7 @@ function ImagePreview({
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     const row = container.current;
-    if (!expanded || !row) return;
+    if (!expanded || !row || hasNativeHost()) return;
     // Follow the growing edge only during expansion. Later resizes and user
     // scrolling must not pull the reader back to this image.
     const reveal = () => {
@@ -176,6 +207,18 @@ function ImagePreview({
   function save(text: string, mode: string) {
     edit?.(imageMarkdown(name, text, mode, w, h));
   }
+  function toggleThumbnail() {
+    save(alt, thumbnail ? "60%" : "thumbnail");
+    collapse();
+  }
+  function removeImage() {
+    if (container.current) onRemove(container.current);
+  }
+  function submitEditor() {
+    save(description, editor === "alt" ? display : `${size}%`);
+    setEditor(null);
+    if (editor === "resize") collapse();
+  }
   return (
     <div
       ref={container}
@@ -194,6 +237,29 @@ function ImagePreview({
         }
       }}
     >
+      <NativeView
+        name="imagePreview"
+        model={{
+          name,
+          src,
+          alt,
+          label,
+          thumbnail,
+          expanded,
+          editable: !!edit,
+          editor,
+          description,
+          size,
+          toggleThumbnail,
+          remove: removeImage,
+          startEdit,
+          setDescription,
+          setSize,
+          submit: submitEditor,
+          closeEditor: () => setEditor(null),
+          collapse,
+        }}
+      />
       <div
         className={cn(
           "@container relative max-w-full",
@@ -202,7 +268,7 @@ function ImagePreview({
         )}
         style={{
           width:
-            expanded || failed
+            (expanded && !hasNativeHost()) || failed
               ? "100%"
               : dragWidth !== undefined
                 ? `${dragWidth}%`
@@ -234,7 +300,7 @@ function ImagePreview({
               {label} <span className="underline">Retry</span>
             </span>
           ) : (
-            <img
+            <AttachmentImage
               src={src}
               loading="lazy"
               decoding="async"
@@ -304,6 +370,7 @@ function ImagePreview({
         )}
       </div>
       <div
+        data-native-image-controls={hasNativeHost() ? "" : undefined}
         inert={!expanded}
         className={cn(
           "grid motion-safe:transition-[grid-template-rows]",
@@ -341,7 +408,7 @@ function ImagePreview({
           </Button>
         </div>
       </div>
-      {editor && edit && (
+      {!hasNativeHost() && editor && edit && (
         <Dialog
           open
           onOpenChange={(open) => {
@@ -356,9 +423,7 @@ function ImagePreview({
               className="grid gap-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                save(description, editor === "alt" ? display : `${size}%`);
-                setEditor(null);
-                if (editor === "resize") collapse();
+                submitEditor();
               }}
             >
               {editor === "alt" ? (
@@ -405,17 +470,8 @@ function ImagePreview({
   );
   function options() {
     return (
-      <ImageOptions
-        label={label}
-        overlay={!expanded}
-        onRemove={() => container.current && onRemove(container.current)}
-      >
-        <ResponsiveMenuItem
-          onAfterClose={() => {
-            save(alt, thumbnail ? "60%" : "thumbnail");
-            collapse();
-          }}
-        >
+      <ImageOptions label={label} overlay={!expanded} onRemove={removeImage}>
+        <ResponsiveMenuItem onAfterClose={toggleThumbnail}>
           {thumbnail ? "Show inline" : "Show thumbnail"}
         </ResponsiveMenuItem>
         <ResponsiveMenuItem onAfterClose={() => startEdit("alt")}>
@@ -454,7 +510,7 @@ export function ImageThumbnails({
   return (
     <div className={compact ? "shrink-0" : "mt-2 flex flex-wrap gap-2"}>
       {matches.slice(0, compact ? 1 : undefined).map(({ match, key }) => (
-        <img
+        <AttachmentImage
           key={key}
           src={`/api/images/${match[2]}`}
           loading="lazy"

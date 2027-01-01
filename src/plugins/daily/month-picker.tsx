@@ -17,6 +17,17 @@ import { scrollStreamTo } from "../../data/view-stream";
 import { useDaysWithContent } from "./days-with-content";
 import { goToDate } from "./get-or-create";
 
+/** Goes to the day chosen in the month calendar. In the Day stream, scrolls
+ *  to it instead. */
+export function goToPickedDay(
+  key: string,
+  selectedDayKey: string,
+  ctx: PluginContext,
+) {
+  if (key !== selectedDayKey && !scrollStreamTo(key))
+    goToDate(key, ctx, { morph: false });
+}
+
 export function MonthPickerButton({
   monthKey,
   label,
@@ -73,9 +84,7 @@ export function MonthPickerButton({
           weekStart={weekStart}
           withContent={withContent}
           onPick={(key) => {
-            // In the Day stream, scroll to the day.
-            if (key !== selectedDayKey && !scrollStreamTo(key))
-              goToDate(key, getCtx(), { morph: false });
+            goToPickedDay(key, selectedDayKey, getCtx());
             setOpen(false);
             onPicked();
           }}

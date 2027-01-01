@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import { CloseIcon, FileIcon, ImageIcon } from "@/lib/icons";
 
 import type { PluginContext } from "../types";
@@ -48,6 +49,15 @@ const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const isImage = (file: File) => imageTypes.includes(file.type);
 export type ImageContext = PluginContext & { canUploadDraft?: () => boolean };
 type Target = { scope: string; current: () => boolean };
+
+declare module "@/host/native" {
+  interface NativeViews {
+    attachmentSheet: {
+      pick: (imageOnly: boolean) => void;
+      close: () => void;
+    };
+  }
+}
 
 // Capture both the occurrence and its source before opening a picker.
 export function imageTarget(
@@ -99,6 +109,8 @@ type Pending = Target & {
   attempts: number;
   waiting?: boolean;
   imageOnly: boolean;
+  /** Staged by a shared draft: shown in the draft but not uploaded until Done. */
+  held?: boolean;
 };
 // Keep files local. A completed sibling's immutable storage name anchors an
 // earlier retry even when text, filenames or the visible row order change.
@@ -264,7 +276,7 @@ const running = new Set<string>();
 function runUploads(scope: string) {
   const queue = queues.get(scope);
   if (!queue || running.has(scope) || pause || !navigator.onLine) return;
-  const next = queue.find((x) => !x.failure && !x.waiting);
+  const next = queue.find((x) => !x.held && !x.failure && !x.waiting);
   if (!next) return;
   running.add(scope);
   next.ctx.run(
@@ -418,11 +430,72 @@ export function attachFiles(
   ]);
   runUploads(scope);
 }
+
+/** Put shared files on a draft without uploading yet. Quick Add releases them
+ *  when Done is pressed; a second share can replace an untouched draft. */
+export function stageFiles(
+  target: Target,
+  ctx: PluginContext,
+  files: { file: File; imageOnly: boolean; error?: string }[],
+) {
+  if (embedded || !files.length) return;
+  if (!firstUserId) {
+    toast.error("Sign in to attach files.");
+    return;
+  }
+  if (!target.current()) {
+    toast.error(unavailable(target.scope));
+    return;
+  }
+  const { scope } = target;
+  publish(scope, [
+    ...(queues.get(scope) ?? []),
+    ...files.map(({ file, imageOnly, error }) => {
+      const item = pending(target, ctx, file, imageOnly);
+      if (error) item.failure = { kind: "replace", error };
+      item.held = true;
+      return item;
+    }),
+  ]);
+}
+
+export function hasHeldUploads(scope: string) {
+  return queues.get(scope)?.some((item) => item.held) ?? false;
+}
+
+export function releaseUploads(scope: string) {
+  const items = queues.get(scope);
+  if (!items) return;
+  let changed = false;
+  for (const item of items) {
+    if (!item.held) continue;
+    item.held = false;
+    changed = true;
+  }
+  if (changed) publish(scope);
+  runUploads(scope);
+}
 function choose(
   imageOnly: boolean,
   onChoose: (files: File[]) => void,
   multiple = true,
 ) {
+  const host = nativeHost();
+  if (host) {
+    void host
+      .pickFiles(imageOnly, multiple)
+      .then((files) => {
+        if (files.length) onChoose(files);
+      })
+      .catch((cause: unknown) =>
+        toast.error(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "Could not open file.",
+        ),
+      );
+    return;
+  }
   const input = document.createElement("input");
   input.type = "file";
   input.accept = imageOnly
@@ -454,30 +527,37 @@ export function attachmentSheet(
     choose(imageOnly, (files) => attachFiles(target, ctx, files, imageOnly));
   }
   ctx.openOverlay(
-    <MenuSheetContent
-      title="Attach file"
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) ctx.openOverlay(null);
-      }}
-    >
-      <Button
-        variant="ghost"
-        className="h-11 w-full justify-start"
-        onClick={() => pick(true)}
+    hasNativeHost() ? (
+      <NativeView
+        name="attachmentSheet"
+        model={{ pick, close: () => ctx.openOverlay(null) }}
+      />
+    ) : (
+      <MenuSheetContent
+        title="Attach file"
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) ctx.openOverlay(null);
+        }}
       >
-        <ImageIcon />
-        Image
-      </Button>
-      <Button
-        variant="ghost"
-        className="h-11 w-full justify-start"
-        onClick={() => pick(false)}
-      >
-        <FileIcon />
-        Choose files
-      </Button>
-    </MenuSheetContent>,
+        <Button
+          variant="ghost"
+          className="h-11 w-full justify-start"
+          onClick={() => pick(true)}
+        >
+          <ImageIcon />
+          Image
+        </Button>
+        <Button
+          variant="ghost"
+          className="h-11 w-full justify-start"
+          onClick={() => pick(false)}
+        >
+          <FileIcon />
+          Choose files
+        </Button>
+      </MenuSheetContent>
+    ),
   );
 }
 export function useUploads(
@@ -495,6 +575,7 @@ export function useUploads(
   // The queue owns mutable requests. Give React a fresh snapshot of each row.
   return items?.map((item, index) => ({
     item,
+    held: !!item.held,
     before: successor(item, rows)?.match[2],
     progress: item.progress,
     checking: item.checking,
@@ -518,6 +599,7 @@ function retryUpload(item: Pending) {
 }
 export function UploadRow({
   item,
+  held,
   first,
   problem,
   progress,
@@ -595,15 +677,19 @@ export function UploadRow({
               ? over
                 ? `>${size}`
                 : size
-              : progress === undefined
-                ? item.waiting
-                  ? "Retrying…"
-                  : "Queued"
-                : progress === 100 || checking
-                  ? checking
-                    ? "Checking…"
-                    : "Finishing…"
-                  : `${progress}%`}
+              : held
+                ? "Ready"
+                : progress === undefined
+                  ? item.waiting
+                    ? "Retrying…"
+                    : "Queued"
+                  : progress === 100 || checking
+                    ? checking
+                      ? "Checking…"
+                      : "Finishing…"
+                    : hasNativeHost()
+                      ? "Uploading…"
+                      : `${progress}%`}
           </span>
         </div>
         {first && !online && !problem ? (
@@ -678,7 +764,7 @@ export function UploadRow({
           variant="ghost"
           appearance="muted"
           className="shrink-0 max-md:size-11 pointer-coarse:size-11"
-          aria-label={`${problem ? "Remove" : "Cancel"} ${file.name}`}
+          aria-label={`${problem || held ? "Remove" : "Cancel"} ${file.name}`}
           onClick={(e) => {
             const row = e.currentTarget.closest("[data-upload]");
             const focus =
