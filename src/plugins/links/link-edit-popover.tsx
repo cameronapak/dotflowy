@@ -36,6 +36,10 @@ import {
 import type { NodeCommands } from "../../components/node-commands";
 import type { PluginContext } from "../types";
 
+import {
+  setCaretOffset,
+  setSelectionOffsets,
+} from "../../components/inline-code";
 import { useDismissable } from "../../components/use-dismissable";
 import { splitAttachments } from "../../data/attachment-references";
 import {
@@ -239,7 +243,9 @@ export function openLinkEditPopover(
  *  submitLinkEdit -- if the line is unchanged since the popover opened we splice
  *  by offset, otherwise we fall back to the first occurrence of the selected
  *  text; if neither matches (the line was edited out from under us) the create
- *  is dropped rather than corrupting the line. No url = no link (Cancel-like). */
+ *  is dropped rather than corrupting the line. No url = no link (Cancel-like).
+ *  Like a pasted link, the new link is followed by a space, so a caret placed
+ *  past it leaves the link folded instead of showing its source. */
 function submitLinkCreate(
   args: {
     nodeId: string;
@@ -251,7 +257,7 @@ function submitLinkCreate(
   label: string,
   url: string,
   mutations: NodeCommands,
-): { before: string; text: string } | undefined {
+): { before: string; text: string; caret: number } | undefined {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return;
   const safeLabel = sanitizeLinkLabel(label) || sanitizeLinkLabel(trimmedUrl);
@@ -261,24 +267,26 @@ function submitLinkCreate(
   const parts = splitAttachments(stored);
   const current = parts.text + parts.attachments;
 
-  let next: string | null = null;
+  let start = -1;
+  let end = -1;
   if (current === args.source) {
-    next = current.slice(0, args.start) + token + current.slice(args.end);
+    start = args.start;
+    end = args.end;
   } else if (args.selText) {
-    const at = parts.text.indexOf(args.selText);
-    if (at >= 0)
-      next =
-        current.slice(0, at) + token + current.slice(at + args.selText.length);
+    start = parts.text.indexOf(args.selText);
+    end = start + args.selText.length;
   }
-  if (next != null && next !== current) {
-    mutations.onTextChange(args.nodeId, next);
-    return { before: current, text: next };
-  }
+  if (start < 0) return;
+  const gap = /^\s/.test(parts.text.slice(end)) ? "" : " ";
+  const next = current.slice(0, start) + token + gap + current.slice(end);
+  mutations.onTextChange(args.nodeId, next);
+  return { before: current, text: next, caret: start + token.length + 1 };
 }
 
 /** Open the create-link popover prefilled with the selected text as the label
  *  and an empty url, positioned at the selection, with the url focused. Reuses
- *  LinkEditPopover so create + edit share one UI. */
+ *  LinkEditPopover so create + edit share one UI. Closing it returns to `el`:
+ *  past the new link after Done, or to the old selection after a cancel. */
 export function openLinkCreatePopover(
   args: {
     nodeId: string;
@@ -286,11 +294,29 @@ export function openLinkCreatePopover(
     start: number;
     end: number;
     selText: string;
+    el: HTMLElement;
+    backward?: boolean;
     x: number;
     y: number;
   },
   ctx: PluginContext,
 ): void {
+  let caret: number | undefined;
+  const close = () => {
+    ctx.openOverlay(null);
+    requestAnimationFrame(() => {
+      const { el } = args;
+      const focused = document.activeElement?.closest(".node-text");
+      // A press outside may already have put the caret somewhere. After Done
+      // a closing sheet hands focus back to `el`, which still needs its caret.
+      if (focused && (caret === undefined || focused !== el)) return;
+      if (!el.isConnected) return;
+      el.focus({ preventScroll: true });
+      if (caret === undefined)
+        setSelectionOffsets(el, args.start, args.end, args.backward);
+      else setCaretOffset(el, caret);
+    });
+  };
   ctx.openOverlay(
     <LinkEditPopover
       nodeId={args.nodeId}
@@ -305,9 +331,11 @@ export function openLinkCreatePopover(
       y={args.y}
       onSubmit={(label, url) => {
         const write = submitLinkCreate(args, label, url, ctx.mutations);
-        if (write) unfurlNodeLinks(args.nodeId, write.before, write.text, ctx);
+        if (!write) return;
+        unfurlNodeLinks(args.nodeId, write.before, write.text, ctx);
+        caret = write.caret;
       }}
-      onClose={() => ctx.openOverlay(null)}
+      onClose={close}
     />,
   );
 }
