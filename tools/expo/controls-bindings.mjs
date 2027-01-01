@@ -253,20 +253,6 @@ export function transform(code, path) {
     case "src/plugins/images/upload.tsx":
       replace("`${progress}%`", '"Uploading…"');
       replace(
-        /const xhr = new XMLHttpRequest\(\);[\s\S]*?xhr.send\(check \? null : item.payload\);/,
-        `const controller = new AbortController();
-        item.request = controller;
-        const headers = new Headers();
-        if (!check) {
-          headers.set("x-dotflowy-upload-id", item.uploadId);
-          if (!isImage(item.file)) headers.set("x-dotflowy-filename", encodeURIComponent(cleanFileName(item.file.name)));
-        }
-        fetch(check ? \`/api/images?attemptId=\${item.uploadId}\` : "/api/images", {
-          method: check ? "GET" : "POST", headers, body: check ? undefined : item.payload,
-          signal: AbortSignal.any([signal,controller.signal,AbortSignal.timeout(60000)])
-        }).then(async response => ({status:response.status, body:await response.json().catch(()=>null)})).then(resolve,reject);`,
-      );
-      replace(
         /<MenuSheetContent\s+title="Attach file"[\s\S]*?<\/MenuSheetContent>/,
         `<NativeAttachment pick={pick} close={()=>ctx.openOverlay(null)}/>`,
       );

@@ -1,4 +1,4 @@
-import { createElement, type ComponentType } from "react";
+import { createElement, type ComponentProps, type ComponentType } from "react";
 
 // A native shell draws some surfaces itself. Web components publish what a
 // surface means (its state and the actions available) as a named model; the
@@ -26,6 +26,16 @@ export type NativeViewComponents = {
 
 export type NativeHost = {
   views: NativeViewComponents;
+  /** Where links to bullets point. The shell's page has no useful origin. */
+  origin: string;
+  /** The live `?q=` string. The shell routes in memory, not in the page URL. */
+  search: () => string;
+  saveFile: (file: { href: string; name?: string }) => Promise<void>;
+  /** Resolves to an empty list when the person cancels. */
+  pickFiles: (imageOnly: boolean, multiple: boolean) => Promise<File[]>;
+  confirmDelete: (name: string) => Promise<boolean>;
+  /** An <img> that loads private attachments without the web cache. */
+  Image: ComponentType<ComponentProps<"img">>;
 };
 
 let host: NativeHost | null = null;
@@ -39,6 +49,19 @@ export function installNativeHost(next: NativeHost) {
 /** For behavior that must differ under a native shell. See HOST TIMING. */
 export function hasNativeHost() {
   return host !== null;
+}
+
+/** The shell's services, or null in a browser. See HOST TIMING. */
+export function nativeHost() {
+  return host;
+}
+
+export function appOrigin() {
+  return host?.origin ?? window.location.origin;
+}
+
+export function routeSearch() {
+  return host?.search() ?? window.location.search;
 }
 
 /** Publishes `model` to the shell's view called `name`. Renders nothing in a

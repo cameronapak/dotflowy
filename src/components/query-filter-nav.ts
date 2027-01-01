@@ -1,5 +1,7 @@
 import type { useNavigate } from "@tanstack/react-router";
 
+import { routeSearch } from "@/host/native";
+
 import { setFilterTerm, tokenizeQuery } from "../data/filter-query";
 import { openNodeSwitcher } from "./node-switcher-opener";
 
@@ -46,7 +48,7 @@ export function writeQuery(q: string, opts?: { replace?: boolean }) {
 
 export async function toggleTagFilter(name: string, chip: HTMLElement) {
   const current = tokenizeQuery(
-    new URLSearchParams(window.location.search).get("q") ?? undefined,
+    new URLSearchParams(routeSearch()).get("q") ?? undefined,
   );
   const tag = "#" + name;
   const active = current.some(
@@ -65,7 +67,7 @@ export async function toggleTagFilter(name: string, chip: HTMLElement) {
     const to = document
       .querySelector("[data-filter-pill]")
       ?.getBoundingClientRect();
-    if (!to?.width || new URLSearchParams(location.search).get("q") !== query)
+    if (!to?.width || new URLSearchParams(routeSearch()).get("q") !== query)
       return;
     const copy = document.createElement("span");
     copy.textContent = tag;
@@ -100,7 +102,7 @@ export async function toggleTagFilter(name: string, chip: HTMLElement) {
  *  scoped to the current node and prefilled with the active filter. */
 export function openFilterInput() {
   openNodeSwitcher({
-    query: new URLSearchParams(window.location.search).get("q") ?? "",
+    query: new URLSearchParams(routeSearch()).get("q") ?? "",
     scope: "here",
   });
 }
