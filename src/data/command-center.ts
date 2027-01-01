@@ -1,6 +1,7 @@
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
 
+import { appOrigin } from "@/host/native";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -92,10 +93,7 @@ export async function copyNodeLinks(ids: readonly string[]): Promise<void> {
   try {
     await navigator.clipboard.writeText(
       ids
-        .map(
-          (id) =>
-            new URL(`/${encodeURIComponent(id)}`, window.location.origin).href,
-        )
+        .map((id) => new URL(`/${encodeURIComponent(id)}`, appOrigin()).href)
         .join("\n"),
     );
     toast.success(ids.length > 1 ? "Links copied" : "Link copied");

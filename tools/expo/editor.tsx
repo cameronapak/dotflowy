@@ -39,8 +39,20 @@ import {
   useChrome as useNativeChrome,
   useSurface as useNativeSurface,
 } from "./panels";
+import { PrivateImage } from "./PrivateImage";
 import { BackContext, useSettings } from "./settings";
 import { views } from "./views";
+
+declare global {
+  interface Window {
+    labDownload(file: { href: string; download?: string }): Promise<void>;
+    labPick(imageOnly: boolean, multiple: boolean): Promise<File[]>;
+    labDelete(name: string): Promise<boolean>;
+  }
+}
+
+const origin = "https://app.dotflowy.com";
+
 export { connect } from "./panels";
 import { whenNodesSyncReady, nodesLoadError } from "@/data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
@@ -71,7 +83,17 @@ export { openSettings } from "@/components/settings-nav";
 export { openQuickAdd } from "@/components/quick-add-opener";
 export { installDemoBackend } from "@/demo/backend";
 
-installNativeHost({ views });
+installNativeHost({
+  views,
+  origin,
+  search: () => router.state.location.searchStr,
+  // boot.ts defines these on window before mount. Metro bundles it apart from
+  // this file, so importing the host there would give it an empty copy.
+  saveFile: ({ href, name }) => window.labDownload({ href, download: name }),
+  pickFiles: (imageOnly, multiple) => window.labPick(imageOnly, multiple),
+  confirmDelete: (name) => window.labDelete(name),
+  Image: PrivateImage,
+});
 
 const root = createRootRoute({
   component: () => (
@@ -242,7 +264,6 @@ const router = createRouter({
   scrollRestoration: true,
   scrollToTopSelectors: [".outline-scroll"],
 });
-const origin = "https://app.dotflowy.com";
 export function openNode(url: string) {
   const target = nodeLinkTargetFromUrl(
     url.replace(/^dotflowy-lab:\/\/node\//, `${origin}/`),
@@ -330,10 +351,10 @@ export async function mount(
   theme: ThemeChange,
   openingLink: boolean,
 ) {
-  Object.defineProperties(window, {
-    labSearch: { get: () => router.state.location.searchStr },
-    labOrigin: { value: origin },
-    labCopy: { value: copy },
+  // WebKit has no async clipboard on a file URL. The app only writes text.
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: copy },
   });
   pinOutlineAccount(account);
   pinRecoveryAccount(account);

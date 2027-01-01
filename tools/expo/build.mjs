@@ -10,8 +10,6 @@ import { transform as plugin } from "./plugin-bindings.mjs";
 import { transform as search } from "./search-bindings.mjs";
 import { transform as settings } from "./settings-bindings.mjs";
 
-const origin = ["window.location.origin", "window.labOrigin"];
-const clipboard = ["navigator.clipboard.writeText", "window.labCopy"];
 const api = ["`/api/images", "`${window.labServices}/api/images"];
 const apiRoot = ['"/api/images"', 'window.labServices + "/api/images"'];
 // Every entry must match, or the build stops. Applied after the bindings files.
@@ -22,19 +20,6 @@ const inline = {
       `<DropdownMenu title="Outline options"><DropdownMenuTrigger render={trigger} /><DropdownMenuContent align="end"><ViewMenuItems /></DropdownMenuContent></DropdownMenu>`,
     ],
   ],
-  "src/components/command-actions.tsx": [
-    [
-      "...a,",
-      '...a.filter(({id}) => !["g:admin","g:mcp","g:changelog","g:report-bug","g:feedback","g:signout","g:github"].includes(id)),',
-    ],
-  ],
-  // WebKit stays on file://. Only the memory router knows the live filter.
-  "src/components/query-filter-nav.ts": [
-    [/(?:window\.)?location\.search\b/g, "window.labSearch"],
-  ],
-  "src/data/command-center.ts": [origin, clipboard],
-  "src/data/outline-actions.ts": [clipboard],
-  "src/plugins/links/index.ts": [origin],
   // Reuse the actual editor sections without mounting payment, deletion or
   // credential controls in the disposable simulator.
   "src/routes/settings.tsx?lab": [
@@ -42,12 +27,6 @@ const inline = {
     [
       /$/,
       "\nexport { AppearanceSection, EditorSettings, PluginsSection, DataSection };",
-    ],
-  ],
-  "src/data/download.ts": [
-    [
-      /const a = document.createElement[\s\S]*?URL.revokeObjectURL\(url\);/,
-      `window.labDownload({href:url,download:filename}).catch(() => window.alert('Could not save OPML.')).finally(() => URL.revokeObjectURL(url));`,
     ],
   ],
   "src/plugins/images/settings.tsx": [
