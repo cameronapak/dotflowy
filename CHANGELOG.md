@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.8
+
+### Patch Changes
+
+- 71799ee: Scrolling up on iPhone no longer jumps when a page opens part-way down.
+
 ## 4.6.7
 
 ### Patch Changes
