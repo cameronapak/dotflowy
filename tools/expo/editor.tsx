@@ -504,8 +504,9 @@ export async function mount(
               [data-underlap] .outline-chrome{min-height:58px;margin-bottom:-58px;pointer-events:none}
               [data-underlap] .outline-scroll{--edge:122px;scroll-padding-top:66px;mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
               [data-underlap] .outline-scroll > [role=region]{margin-top:82px}
-              /* At scrollTop zero, align the first day with subsequent 66px stream jumps. */
-              [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has([data-daily-date])){margin-top:66px;padding-top:0}
+              /* At scrollTop zero, align the first day with subsequent 66px stream jumps.
+                 Match the date in the title only: day rows mount and unmount as a week scrolls. */
+              [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has(.zoomed-title [data-daily-date])){margin-top:66px;padding-top:0}
               body:has([data-lab-selection]) .outline-scroll{--edge:106px}
               .outline-scroll:has(.node-text:focus){--edge:calc(var(--outline-keyboard-space,0px) + 28px);mask-image:linear-gradient(#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
               [data-underlap] .outline-scroll:has(.node-text:focus){mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
