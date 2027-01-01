@@ -20,6 +20,7 @@ import {
   UnderlineIcon,
 } from "@/lib/icons";
 
+import { splitAttachments } from "../data/attachment-references";
 import {
   HIGHLIGHT_COLORS,
   highlightColorLabel,
@@ -235,10 +236,11 @@ export function readFormatTarget(): FormatTarget | null {
   const active = new Set<string>();
   const src = readActiveSelectionSource();
   if (src) {
+    const text = splitAttachments(src.source).text;
     for (const b of FORMAT_BUTTONS) {
       const isActive =
         b.key === "highlight"
-          ? highlightSelectionRun(src.source, src.start, src.end)
+          ? highlightSelectionRun(text, src.start, src.end)
           : b.marker &&
             detectMarkerWrap(src.source, src.start, src.end, b.marker);
       if (isActive) active.add(b.key);

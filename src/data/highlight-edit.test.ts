@@ -110,6 +110,28 @@ test("an existing highlight in a link label toggles off", () => {
   });
 });
 
+test("== inside a spoiler does not pair with a later ==", () => {
+  const source = "||a == b|| and c == d";
+  const and = source.indexOf("and");
+  const toggled = planHighlightToggle(source, and, and + 3, "orange");
+  expect(toggled).toEqual({
+    next: "||a == b|| ==🟠and== c == d",
+    range: { start: 15, end: 18 },
+  });
+  expect(
+    planHighlightToggle(
+      toggled.next,
+      toggled.range.start,
+      toggled.range.end,
+      "orange",
+    ),
+  ).toEqual({ next: source, range: { start: 11, end: 14 } });
+  expect(planHighlightPick(source, and, and + 3, "orange")).toEqual({
+    next: "||a == b|| ==🟠and== c == d",
+    range: { start: 15, end: 18 },
+  });
+});
+
 const IG = "[reel](https://instagram.com/reel/x/?igsh=MzRl==)";
 
 test("a highlight after a link URL ending in == survives toggle", () => {
@@ -265,6 +287,7 @@ function assertToggle(
     const one = planHighlightToggle(source, start, end, colour);
     const run = highlightSelectionRun(source, start, end);
     if (!run) {
+      expect(planHighlightPick(source, start, end, colour)).toEqual(one);
       if (one.next === source) {
         expect(one.range).toEqual({ start, end });
       } else {
@@ -297,6 +320,9 @@ const PIECES = [
   "🔵",
   "x=1",
   "**",
+  "||",
+  "||a == b||",
+  "**b**",
   "[l](https://e.com/?q=A==)",
   "[l ==a== m](https://e.com/?q=A==)",
   "https://e.com/==a==",

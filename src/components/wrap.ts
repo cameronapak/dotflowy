@@ -14,6 +14,7 @@
 
 import type { HighlightColor } from "../data/highlight";
 
+import { splitAttachments } from "../data/attachment-references";
 import { lastHighlightColor } from "../data/highlight-color";
 import {
   planHighlightPick,
@@ -95,16 +96,18 @@ export function toggleWrapSelection(
 function writeHighlightPlan(
   el: HTMLElement,
   nodeId: string,
-  source: string,
+  text: string,
+  attachments: string,
   plan: HighlightEditPlan,
   onTextChange: (id: string, text: string) => void,
 ): boolean {
-  const changed = plan.next !== source;
-  if (changed) onTextChange(nodeId, plan.next);
-  decorate(el, plan.next, plan.range.end, false);
+  if (plan.next === text) return false;
+  const next = plan.next + attachments;
+  onTextChange(nodeId, next);
+  decorate(el, next, plan.range.end, false);
   if (plan.range.start === plan.range.end) setCaretOffset(el, plan.range.start);
   else setSelectionOffsets(el, plan.range.start, plan.range.end);
-  return changed;
+  return true;
 }
 
 /** REWRITE the selection's highlight run in `color` (wrapping an unhighlighted
@@ -120,16 +123,17 @@ export function applyHighlightSelection(
   const el = activeEditable();
   if (!el) return false;
 
-  const source = readSource(el);
+  const { text, attachments } = splitAttachments(readSource(el));
   const range = getSelectionRange(el) ?? {
-    start: source.length,
-    end: source.length,
+    start: text.length,
+    end: text.length,
   };
   return writeHighlightPlan(
     el,
     nodeId,
-    source,
-    planHighlightPick(source, range.start, range.end, color),
+    text,
+    attachments,
+    planHighlightPick(text, range.start, range.end, color),
     onTextChange,
   );
 }
@@ -148,16 +152,17 @@ export function toggleHighlightSelection(
   const el = activeEditable();
   if (!el) return false;
 
-  const source = readSource(el);
+  const { text, attachments } = splitAttachments(readSource(el));
   const range = getSelectionRange(el) ?? {
-    start: source.length,
-    end: source.length,
+    start: text.length,
+    end: text.length,
   };
   writeHighlightPlan(
     el,
     nodeId,
-    source,
-    planHighlightToggle(source, range.start, range.end, lastHighlightColor()),
+    text,
+    attachments,
+    planHighlightToggle(text, range.start, range.end, lastHighlightColor()),
     onTextChange,
   );
   return true;

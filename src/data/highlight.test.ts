@@ -89,6 +89,14 @@ test("highlights in a link label are scanned but its destination is not", () => 
   ]);
 });
 
+test("== inside a spoiler does not pair with a later ==", () => {
+  expect(highlightRuns("||a == b|| and c == d")).toEqual([]);
+  expect(highlightRuns("||a ==b== c|| ==d==")).toEqual([
+    { start: 4, end: 9 },
+    { start: 14, end: 19 },
+  ]);
+});
+
 test("stripHighlights drops fences and the color emoji, keeps everything else", () => {
   expect(stripHighlights("a ==hi== and ==🔴urgent== b")).toBe(
     "a hi and urgent b",

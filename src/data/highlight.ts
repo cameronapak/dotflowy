@@ -23,6 +23,7 @@
 import { CODE_RUN_PATTERN } from "./code";
 import { FILE_PATTERN, IMAGE_PATTERN } from "./images";
 import { LINK_PARTS, LINK_PATTERN, PLAIN_URL_PATTERN } from "./links";
+import { SPOILER_PATTERN } from "./spoiler";
 
 export type HighlightColor =
   | "red"
@@ -78,17 +79,19 @@ export function parseStoredHighlightColor(
 /** Complete highlight runs in `source`. The editor consumes files, link
  *  destinations, plain URLs, images and inline-code runs as opaque tokens
  *  before it looks for highlights (registry precedence: file -1, link 0,
- *  plain-url 0, image 0, code 10, highlight 35), so the scan matches those
- *  first and only accepts a match from the named highlight group. A link's
- *  label IS scanned for highlights (the editor renders the label with inline
- *  formatting) and its destination is not, so `==` inside a link URL, plain
- *  URL, file/image token or code run is literal and starts no highlight run. */
+ *  plain-url 0, image 0, code 10, highlight 35, spoiler 40), so the scan
+ *  matches those first and only accepts a match from the named highlight
+ *  group. A link's label IS scanned for highlights (the editor renders the
+ *  label with inline formatting) and its destination is not; a spoiler's
+ *  interior IS scanned too, while its fences stay literal. `==` inside a link
+ *  URL, plain URL, file/image token or code run is literal and starts no
+ *  highlight run. */
 export function highlightRuns(
   source: string,
 ): { start: number; end: number }[] {
   const runs: { start: number; end: number }[] = [];
   const scan = new RegExp(
-    `${FILE_PATTERN}|(?<link>${LINK_PATTERN})|${PLAIN_URL_PATTERN}|${IMAGE_PATTERN}|${CODE_RUN_PATTERN}|(?<highlight>${HIGHLIGHT_PATTERN})`,
+    `${FILE_PATTERN}|(?<link>${LINK_PATTERN})|${PLAIN_URL_PATTERN}|${IMAGE_PATTERN}|${CODE_RUN_PATTERN}|(?<highlight>${HIGHLIGHT_PATTERN})|(?<spoiler>${SPOILER_PATTERN})`,
     "gu",
   );
   for (const match of source.matchAll(scan)) {
@@ -98,6 +101,14 @@ export function highlightRuns(
       const label = LINK_PARTS.exec(link)?.[1] ?? "";
       for (const run of highlightRuns(label)) {
         runs.push({ start: start + 1 + run.start, end: start + 1 + run.end });
+      }
+      continue;
+    }
+    const spoiler = match.groups?.spoiler;
+    if (spoiler !== undefined) {
+      const interior = spoiler.slice(2, -2);
+      for (const run of highlightRuns(interior)) {
+        runs.push({ start: start + 2 + run.start, end: start + 2 + run.end });
       }
       continue;
     }
