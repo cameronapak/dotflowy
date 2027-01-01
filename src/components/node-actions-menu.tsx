@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { NativeView } from "@/host/native";
 import { CalendarIcon, ClockIcon, MoreIcon } from "@/lib/icons";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,18 @@ import { getTreeIndex } from "../data/tree-store";
 import { instanceIdForKey } from "../data/visible-order";
 import { Kbd, KbdGroup } from "./ui/kbd";
 import { Menu } from "./ui/menu";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    bulletActions: {
+      /** The row the menu acts on. */
+      rowKey: string;
+      open: boolean;
+      close: () => void;
+      choose: (action: CommandCenterAction) => void;
+    };
+  }
+}
 
 /**
  * The bullet actions menu (issue #192). One menu per editor; a row's More
@@ -32,7 +45,7 @@ interface Request {
 
 let opener: ((request: Request) => void) | null = null;
 
-const DELETE_ID = "node:delete";
+export const DELETE_ID = "node:delete";
 
 export function openNodeActionsMenu(request: Request) {
   opener?.(request);
@@ -120,47 +133,58 @@ export function NodeActionsMenu() {
   if (!request) return null;
 
   return (
-    <Menu.Root
-      open={open}
-      onOpenChange={setOpen}
-      onOpenChangeComplete={(next) => {
-        // A keyboard open enters the menu; a pointer open leaves focus on the
-        // menu, so the first arrow key lands on the first item either way.
-        if (next && request.keyboard)
-          firstItem.current?.focus({ preventScroll: true });
-        if (!next) {
-          afterClose(() => {
-            if (request.returnFocus?.isConnected)
-              request.returnFocus.focus({ preventScroll: true });
-          });
-          setRequest(null);
-        }
-      }}
-    >
-      <Menu.Portal>
-        <Menu.Positioner
-          anchor={request.anchor}
-          side="bottom"
-          align={request.anchor?.matches(".bullet") ? "start" : "end"}
-          sideOffset={4}
-          collisionPadding={8}
-          className="z-50"
-        >
-          <Menu.Popup
-            data-node-actions-menu
-            aria-label="Bullet actions"
-            finalFocus={false}
-            className="desktop-menu w-64 overflow-hidden text-foreground outline-none"
+    <>
+      <NativeView
+        name="bulletActions"
+        model={{
+          rowKey: request.key,
+          open,
+          close: () => setOpen(false),
+          choose,
+        }}
+      />
+      <Menu.Root
+        open={open}
+        onOpenChange={setOpen}
+        onOpenChangeComplete={(next) => {
+          // A keyboard open enters the menu; a pointer open leaves focus on the
+          // menu, so the first arrow key lands on the first item either way.
+          if (next && request.keyboard)
+            firstItem.current?.focus({ preventScroll: true });
+          if (!next) {
+            afterClose(() => {
+              if (request.returnFocus?.isConnected)
+                request.returnFocus.focus({ preventScroll: true });
+            });
+            setRequest(null);
+          }
+        }}
+      >
+        <Menu.Portal>
+          <Menu.Positioner
+            anchor={request.anchor}
+            side="bottom"
+            align={request.anchor?.matches(".bullet") ? "start" : "end"}
+            sideOffset={4}
+            collisionPadding={8}
+            className="z-50"
           >
-            <NodeActionItems
-              rowKey={request.key}
-              firstItem={firstItem}
-              onChoose={choose}
-            />
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+            <Menu.Popup
+              data-node-actions-menu
+              aria-label="Bullet actions"
+              finalFocus={false}
+              className="desktop-menu w-64 overflow-hidden text-foreground outline-none"
+            >
+              <NodeActionItems
+                rowKey={request.key}
+                firstItem={firstItem}
+                onChoose={choose}
+              />
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </>
   );
 }
 
