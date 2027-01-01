@@ -10,8 +10,6 @@ import { transform as plugin } from "./plugin-bindings.mjs";
 import { transform as search } from "./search-bindings.mjs";
 import { transform as settings } from "./settings-bindings.mjs";
 
-const api = ["`/api/images", "`${window.labServices}/api/images"];
-const apiRoot = ['"/api/images"', 'window.labServices + "/api/images"'];
 // Every entry must match, or the build stops. Applied after the bindings files.
 const inline = {
   // Reuse the actual editor sections without mounting payment, deletion or
@@ -23,25 +21,6 @@ const inline = {
       "\nexport { AppearanceSection, EditorSettings, PluginsSection, DataSection };",
     ],
   ],
-  "src/plugins/images/settings.tsx": [
-    ['loading="lazy"', 'crossOrigin="anonymous"'],
-    ["(storageRefused || warn) && (", "false && ("],
-    api,
-    apiRoot,
-  ],
-  "src/plugins/images/upload.tsx": [
-    [
-      // Keep the plugin's target, validation, queue and retry logic.
-      /const input = document\.createElement\("input"\);[\s\S]*?input\.click\(\);/,
-      `window.labPick(imageOnly, multiple).then(files => {
-                if (files.length) onChoose(files);
-              }).catch(error => toast.error(error.message || 'Could not open file.'));`,
-    ],
-    api,
-    apiRoot,
-  ],
-  "src/plugins/images/index.tsx": [api],
-  "src/plugins/images/file-viewer.tsx": [api, ["`, location.origin)", "`)"]],
   "src/lib/auth-client.ts": [
     [
       "createAuthClient({",

@@ -2,6 +2,7 @@ import Pdf01Icon from "@hugeicons/core-free-icons/Pdf01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   CheckIcon,
   CloseIcon,
@@ -31,11 +32,40 @@ import { amount } from "./settings";
 // including when the same storage object occurs twice in the outline.
 let suspendEditor: (() => void) | undefined;
 
+declare module "@/host/native" {
+  interface NativeViews {
+    fileRowMenu: {
+      filename: string;
+      locked: boolean;
+      download: {
+        progress: string | null;
+        start: () => void;
+        cancel: () => void;
+      };
+      showTrigger: boolean;
+      setMenuButton: (button: HTMLButtonElement | null) => void;
+      startRename: () => void;
+      remove: () => void;
+    };
+    fileRowRename: {
+      editing: boolean;
+      locked: boolean;
+      value: string;
+      detail: string;
+      error: string | undefined;
+      change: (value: string) => void;
+      save: () => void;
+      close: () => void;
+    };
+  }
+}
+
 function FileName({ label }: { label: string }) {
   const target = useRef<HTMLSpanElement>(null);
+  const native = hasNativeHost();
   useLayoutEffect(() => {
     const el = target.current;
-    if (!el) return;
+    if (!el || native) return;
     const chars = Array.from(label);
     // A line clamp alone hides the distinguishing suffix on narrow bullets.
     function fit(node: HTMLElement) {
@@ -70,13 +100,18 @@ function FileName({ label }: { label: string }) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [label]);
+  }, [label, native]);
   return (
     <span
       ref={target}
       dir="auto"
-      className="block max-h-[2lh] min-w-0 overflow-hidden text-(length:--reading-font-size) leading-(--reading-line-box) wrap-anywhere whitespace-normal @sm:flex-1"
-    />
+      className={cn(
+        "block min-w-0 text-(length:--reading-font-size) leading-(--reading-line-box) wrap-anywhere whitespace-normal @sm:flex-1",
+        !native && "max-h-[2lh] overflow-hidden",
+      )}
+    >
+      {native ? label : null}
+    </span>
   );
 }
 
@@ -126,12 +161,19 @@ export function FileRow({
     suspendEditor?.();
     const suspend = () => setEditing(false);
     suspendEditor = suspend;
-    input.current?.focus({ preventScroll: true });
-    input.current?.select();
+    if (!hasNativeHost()) {
+      input.current?.focus({ preventScroll: true });
+      input.current?.select();
+    }
     return () => {
       if (suspendEditor === suspend) suspendEditor = undefined;
     };
   }, [editing, locked]);
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    setError(undefined);
+  }
 
   function finish() {
     setEditing(false);
@@ -161,7 +203,7 @@ export function FileRow({
     )
       setError("Couldn’t save name.");
     else return finish();
-    input.current?.focus();
+    if (!hasNativeHost()) input.current?.focus();
   }
 
   function remove() {
@@ -187,6 +229,19 @@ export function FileRow({
       data-file-row={name}
       className="@container w-full min-w-0 text-sm font-normal text-foreground"
     >
+      <NativeView
+        name="fileRowRename"
+        model={{
+          editing,
+          locked,
+          value: draft ?? base,
+          detail: extension,
+          error,
+          change: changeDraft,
+          save,
+          close: finish,
+        }}
+      />
       {editing && !locked ? (
         <div className="flex min-h-9 flex-wrap items-center justify-end rounded-xl bg-muted/60">
           <div className="flex min-w-0 basis-full items-center @min-[18rem]:flex-1">
@@ -198,10 +253,7 @@ export function FileRow({
               enterKeyHint="done"
               className="flex-1 bg-background max-md:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
               value={draft ?? base}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setError(undefined);
-              }}
+              onChange={(event) => changeDraft(event.target.value)}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.nativeEvent.isComposing) return;
@@ -236,7 +288,10 @@ export function FileRow({
           </Button>
         </div>
       ) : (
-        <div className="group/file flex min-h-9 items-center rounded-xl focus-within:bg-muted/60 hover:bg-muted/60">
+        <div
+          data-lab-file={hasNativeHost() ? "" : undefined}
+          className="group/file flex min-h-9 items-center rounded-xl focus-within:bg-muted/60 hover:bg-muted/60"
+        >
           <ActionButton
             ref={open}
             aria-label={`${pdf ? "Preview" : "Download"} ${filename}`}
@@ -252,7 +307,7 @@ export function FileRow({
               </span>
             </span>
           </ActionButton>
-          {locked && download.progress ? (
+          {locked && download.progress && (
             <Button
               variant="ghost"
               size="icon-lg"
@@ -262,7 +317,22 @@ export function FileRow({
             >
               <CloseIcon />
             </Button>
-          ) : (
+          )}
+          <NativeView
+            name="fileRowMenu"
+            model={{
+              filename,
+              locked,
+              download,
+              showTrigger: !(locked && download.progress),
+              setMenuButton: (button) => {
+                menu.current = button;
+              },
+              startRename: () => setEditing(true),
+              remove,
+            }}
+          />
+          {!hasNativeHost() && !(locked && download.progress) && (
             <ResponsiveMenu title={filename}>
               <ResponsiveMenuTrigger
                 ref={menu}

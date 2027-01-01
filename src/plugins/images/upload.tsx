@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import { CloseIcon, FileIcon, ImageIcon } from "@/lib/icons";
 
 import type { PluginContext } from "../types";
@@ -48,6 +49,15 @@ const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const isImage = (file: File) => imageTypes.includes(file.type);
 export type ImageContext = PluginContext & { canUploadDraft?: () => boolean };
 type Target = { scope: string; current: () => boolean };
+
+declare module "@/host/native" {
+  interface NativeViews {
+    attachmentSheet: {
+      pick: (imageOnly: boolean) => void;
+      close: () => void;
+    };
+  }
+}
 
 // Capture both the occurrence and its source before opening a picker.
 export function imageTarget(
@@ -423,6 +433,22 @@ function choose(
   onChoose: (files: File[]) => void,
   multiple = true,
 ) {
+  const host = nativeHost();
+  if (host) {
+    void host
+      .pickFiles(imageOnly, multiple)
+      .then((files) => {
+        if (files.length) onChoose(files);
+      })
+      .catch((cause: unknown) =>
+        toast.error(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "Could not open file.",
+        ),
+      );
+    return;
+  }
   const input = document.createElement("input");
   input.type = "file";
   input.accept = imageOnly
@@ -454,30 +480,37 @@ export function attachmentSheet(
     choose(imageOnly, (files) => attachFiles(target, ctx, files, imageOnly));
   }
   ctx.openOverlay(
-    <MenuSheetContent
-      title="Attach file"
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) ctx.openOverlay(null);
-      }}
-    >
-      <Button
-        variant="ghost"
-        className="h-11 w-full justify-start"
-        onClick={() => pick(true)}
+    hasNativeHost() ? (
+      <NativeView
+        name="attachmentSheet"
+        model={{ pick, close: () => ctx.openOverlay(null) }}
+      />
+    ) : (
+      <MenuSheetContent
+        title="Attach file"
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) ctx.openOverlay(null);
+        }}
       >
-        <ImageIcon />
-        Image
-      </Button>
-      <Button
-        variant="ghost"
-        className="h-11 w-full justify-start"
-        onClick={() => pick(false)}
-      >
-        <FileIcon />
-        Choose files
-      </Button>
-    </MenuSheetContent>,
+        <Button
+          variant="ghost"
+          className="h-11 w-full justify-start"
+          onClick={() => pick(true)}
+        >
+          <ImageIcon />
+          Image
+        </Button>
+        <Button
+          variant="ghost"
+          className="h-11 w-full justify-start"
+          onClick={() => pick(false)}
+        >
+          <FileIcon />
+          Choose files
+        </Button>
+      </MenuSheetContent>
+    ),
   );
 }
 export function useUploads(
@@ -603,7 +636,9 @@ export function UploadRow({
                   ? checking
                     ? "Checking…"
                     : "Finishing…"
-                  : `${progress}%`}
+                  : hasNativeHost()
+                    ? "Uploading…"
+                    : `${progress}%`}
           </span>
         </div>
         {first && !online && !problem ? (

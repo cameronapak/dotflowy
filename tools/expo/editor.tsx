@@ -48,6 +48,7 @@ declare global {
     labDownload(file: { href: string; download?: string }): Promise<void>;
     labPick(imageOnly: boolean, multiple: boolean): Promise<File[]>;
     labDelete(name: string): Promise<boolean>;
+    labServices: string;
   }
 }
 
@@ -89,7 +90,12 @@ installNativeHost({
   search: () => router.state.location.searchStr,
   // boot.ts defines these on window before mount. Metro bundles it apart from
   // this file, so importing the host there would give it an empty copy.
-  saveFile: ({ href, name }) => window.labDownload({ href, download: name }),
+  // Attachment paths are served from the services origin. Blob URLs pass as is.
+  saveFile: ({ href, name }) =>
+    window.labDownload({
+      href: href.startsWith("/api/") ? window.labServices + href : href,
+      download: name,
+    }),
   pickFiles: (imageOnly, multiple) => window.labPick(imageOnly, multiple),
   confirmDelete: (name) => window.labDelete(name),
   Image: PrivateImage,
