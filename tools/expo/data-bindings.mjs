@@ -233,18 +233,6 @@ export function transform(code, path) {
           ]}, 60);`,
       );
       break;
-    case "src/components/backlinks.tsx":
-      before(
-        "return (\n    <Dialog open onOpenChange=",
-        `
-        useSurface({title: referrers.length + (referrers.length === 1 ? " backlink" : " backlinks"), close: onClose,
-          rows: [dataPanel.note("Nodes whose text links here or mentions this date."), ...referrers.map(referrer => ({
-            label: flattenNodeText(index, referrer.text).trim() || "Untitled",
-            detail: crumbsFor(index, referrer.id).join(" › ") || "Home",
-            disclosure: true, run: () => goTo(referrer),
-          }))]}, 60);`,
-      );
-      break;
     case "src/components/mirror-places.tsx":
       before("  buildTrail,", "  parentKeyOf,");
       before(

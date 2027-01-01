@@ -18,6 +18,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, useNativeSurface } from "@/host/native";
 import { ChevronRightIcon, LinkIcon } from "@/lib/icons";
 
 import type { Node } from "../data/tree";
@@ -112,6 +113,31 @@ function BacklinksDialog({
     if (parent == null) navigate({ to: "/" });
     else navigate({ to: "/$nodeId", params: { nodeId: parent } });
   }
+
+  useNativeSurface(
+    hasNativeHost()
+      ? {
+          title:
+            referrers.length +
+            (referrers.length === 1 ? " backlink" : " backlinks"),
+          close: onClose,
+          rows: [
+            {
+              label: "Nodes whose text links here or mentions this date.",
+              disabled: true,
+              note: true,
+            },
+            ...referrers.map((referrer) => ({
+              label: flattenNodeText(index, referrer.text).trim() || "Untitled",
+              detail: crumbsFor(index, referrer.id).join(" › ") || "Home",
+              disclosure: true,
+              run: () => goTo(referrer),
+            })),
+          ],
+        }
+      : null,
+    60,
+  );
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>

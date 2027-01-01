@@ -3,10 +3,11 @@ import { useDOMImperativeHandle, type DOMProps } from "expo/dom";
 import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import * as z from "zod/mini";
 
+import type { Chrome, HostEvent, Numbered, Present } from "./bridge";
 import type { Command } from "./editor";
 
 import { boot, frame, type Bridge } from "./boot";
-import { HostEvent, type Chrome, type Present } from "./bridge";
+import { numbered } from "./bridge";
 import {
   apply,
   connect,
@@ -18,12 +19,15 @@ import {
 
 export type EditorHandle = {
   frame: typeof frame;
-  dispatch: typeof frame;
+  // The same numbered list as the `events` prop, inside a script WebKit
+  // counts as a touch.
+  events: typeof frame;
 };
 type Props = Bridge & {
   present: Present;
   ref: Ref<EditorHandle>;
   dom: DOMProps;
+  events: Numbered[];
   underlap: boolean;
   fontScale: number;
   openingLink: boolean;
@@ -36,6 +40,37 @@ type Props = Bridge & {
   ready: (session: string) => Promise<void>;
 };
 const session = crypto.randomUUID();
+// Survives re-renders; resets with the WebKit process.
+let handledSeq: number | null = null;
+
+// The events neither channel has delivered yet, oldest first.
+function take(events: Numbered[]) {
+  const previous = handledSeq;
+  // Not mounted yet: whatever is listed was meant for an earlier page.
+  if (previous === null) return [];
+  const fresh = events.filter((item) => item.seq > previous);
+  const [first] = fresh;
+  if (first && first.seq !== previous + 1)
+    console.warn(
+      `Editor missed events: expected seq ${previous + 1}, got ${first.seq}.`,
+    );
+  handledSeq = fresh.at(-1)?.seq ?? previous;
+  return fresh;
+}
+
+function handle(bridge: ReturnType<typeof connect> | null, event: HostEvent) {
+  if (event.kind === "sheet") return bridge?.sheet(event);
+  // A replacement WebKit process must not run a tap meant for the old page.
+  if (event.session !== session) return;
+  if (event.kind === "press")
+    return bridge?.press(event.id, event.row, event.selection);
+  if (event.target !== "node")
+    return event.target === "settings" ? openSettings() : openQuickAdd();
+  const url = z.url().safeParse(event.url);
+  if (!url.success || !openNode(url.data))
+    window.alert("Bullet unavailable in this outline.");
+}
+
 export default function Editor({
   ref,
   account,
@@ -60,6 +95,7 @@ export default function Editor({
   signOut,
   finish,
   ready,
+  events,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -81,22 +117,28 @@ export default function Editor({
     ref,
     () => ({
       frame,
-      dispatch(input) {
-        const event = HostEvent.parse(input);
-        if (event.kind === "sheet") return bridge.current?.sheet(event);
-        // A replacement WebKit process must not run a tap meant for the old page.
-        if (event.session !== session) return;
-        if (event.kind === "press")
-          return bridge.current?.press(event.id, event.row, event.selection);
-        if (event.target !== "node")
-          return event.target === "settings" ? openSettings() : openQuickAdd();
-        const url = z.url().safeParse(event.url);
-        if (!url.success || !openNode(url.data))
-          window.alert("Bullet unavailable in this outline.");
+      // Synchronous, so a focus call still belongs to the touch.
+      events: (list) => {
+        const sent = numbered.safeParse(list);
+        if (!sent.success) return;
+        for (const item of take(sent.data)) handle(bridge.current, item.event);
       },
     }),
     [],
   );
+  useEffect(() => {
+    if (handledSeq === null) {
+      // Events already in the prop were meant for an earlier page.
+      handledSeq = events.reduce((max, item) => Math.max(max, item.seq), 0);
+      return;
+    }
+    const fresh = take(events);
+    if (!fresh.length) return;
+    // Handling an edit calls flushSync, which React refuses inside an effect.
+    queueMicrotask(() => {
+      for (const item of fresh) handle(bridge.current, item.event);
+    });
+  }, [events]);
   const start = useEffectEvent(async () => {
     try {
       const preview = await boot({

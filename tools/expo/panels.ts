@@ -5,28 +5,34 @@ import {
   isValidElement,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import * as z from "zod/mini";
 
+import type { NativeButton, NativeChrome } from "@/host/native";
+
+import {
+  getSelectionRange,
+  setSelectionOffsets,
+} from "@/components/inline-code";
 import { isMirrorsEnabled } from "@/data/flags";
+import { holdSpotlightScroll } from "@/data/spotlight";
 import { getTreeIndex } from "@/data/tree-store";
 import { instanceIdForKey } from "@/data/visible-order";
 
 import type { Chrome, Present, Row, SheetEvent } from "./bridge";
 import type { Item, Surface } from "./surface";
 
-type Action = {
-  id: string;
-  label: string;
-  disabled?: boolean;
-  pressed?: boolean;
-  run: () => void;
-};
 type Band = {
   kind: Chrome["bands"][number]["kind"];
   title: string;
-  actions: Action[];
+  actions: NativeButton[];
 };
-type Contribution = {
+type Caret = {
+  el: HTMLElement;
+  key: string | undefined;
+  range: NonNullable<ReturnType<typeof getSelectionRange>>;
+};
+type Contribution = NativeChrome & {
   resumeEditing?: () => void;
   header?: Partial<
     Record<
@@ -46,9 +52,6 @@ type Contribution = {
   blocked?: boolean;
   bands?: Band[];
   week?: (Chrome["week"][number] & { run: () => void })[];
-  selection?: string;
-  count?: string;
-  buttons?: Action[];
   keyboard?: { current: () => string | null; dismiss: () => void };
   menu?: { id: string; item: Item };
   preview?: { url: string; failed: () => void };
@@ -92,7 +95,12 @@ export function text(children: ReactNode): string {
     .join("")
     .trim();
 }
-function button({ id, label, disabled = false, pressed = false }: Action) {
+function button({
+  id,
+  label,
+  disabled = false,
+  pressed = false,
+}: NativeButton) {
   return { id, label, disabled, pressed };
 }
 export function connect(
@@ -106,13 +114,38 @@ export function connect(
     token = "",
     signature = "",
     owner = "";
-  const edits = new Set<string>();
-  let activate: (event: SheetEvent) => void = () => {};
+  let lastCaret: Caret | null = null;
+  let focusLostAt: number | null = null;
+  let snapshot: Caret | null = null;
+  let leftBy: "close" | "action" | null = null;
+  // Every drawing of the open form, with its tool labels. A keystroke redraws
+  // the sheet under a new token before iOS has heard of it.
+  const edits = new Map<string, string[]>();
+  let activate: (event: SheetEvent, earlier?: string[]) => void = () => {};
   let press: (
     id: string,
     row: string | null,
     target: string | null,
   ) => void = () => {};
+  // Quick Add's own field is a .node-text inside the sheet. Only text in the
+  // outline can be returned to after a sheet closes.
+  const outlineText = (el: EventTarget | null): el is HTMLElement =>
+    el instanceof HTMLElement &&
+    el.matches(".node-text") &&
+    !el.closest("[role=dialog],[data-native-panel]");
+  function focusedCaret(): Caret | null {
+    const el = document.activeElement;
+    if (!outlineText(el)) return null;
+    const range = getSelectionRange(el);
+    return range ? { el, key: el.dataset.historyKey, range } : null;
+  }
+  function rememberCaret() {
+    const caret = focusedCaret();
+    if (caret) lastCaret = caret;
+  }
+  function noteFocusOut(event: FocusEvent) {
+    if (outlineText(event.target)) focusLostAt = performance.now();
+  }
   function flush() {
     pending = 0;
     const parts = [...chrome.values()];
@@ -228,7 +261,7 @@ export function connect(
       back = surface?.back ?? false,
       canClose = !!surface?.close && surface.canClose !== false;
     const preview = parts.find((p) => p.preview)?.preview;
-    activate = (event) => {
+    activate = (event, earlier) => {
       if (event.act === "close") {
         if (canClose) surface?.close?.();
         return;
@@ -241,7 +274,20 @@ export function connect(
       const item =
         event.act === "tool" ? tools[event.index] : entries[event.index];
       if (!item || item.disabled) return;
-      if (event.act === "edit") item.input?.change(event.text);
+      // A tap aimed at an earlier drawing of this form runs only what cannot
+      // have moved: Close, a field, or a tool that still has the same label.
+      // Result rows move.
+      if (
+        earlier &&
+        event.act !== "edit" &&
+        !(event.act === "tool"
+          ? earlier[event.index] === item.label
+          : item.input)
+      )
+        return;
+      // Save can follow the last keystroke at once. Render the text now, so
+      // the action that comes next reads it.
+      if (event.act === "edit") flushSync(() => item.input?.change(event.text));
       else if (item.input) item.input.submit?.();
       else item.run?.();
     };
@@ -259,6 +305,18 @@ export function connect(
     ]);
     if (key === serialized) return;
     key = serialized;
+    if (!owner && current) {
+      // A page-opened dialog takes focus from the bullet a moment before its
+      // sheet registers, so a just-blurred bullet still holds the caret.
+      snapshot =
+        focusedCaret() ??
+        (lastCaret &&
+        focusLostAt !== null &&
+        performance.now() - focusLostAt < 300
+          ? lastCaret
+          : null);
+      leftBy = null;
+    }
     owner = current;
     const fields = JSON.stringify([
       current,
@@ -280,8 +338,10 @@ export function connect(
         `${window.innerHeight}px`,
       );
     if (rows.some((r) => r.value !== undefined)) {
-      edits.add(sent);
-      if (edits.size > 8) edits.delete(edits.values().next().value ?? "");
+      edits.set(
+        sent,
+        tools.map((tool) => tool.label),
+      );
     }
     void present({
       title,
@@ -304,6 +364,8 @@ export function connect(
   schedule = () => {
     if (!pending) pending = requestAnimationFrame(flush);
   };
+  document.addEventListener("selectionchange", rememberCaret);
+  document.addEventListener("focusout", noteFocusOut);
   schedule();
   return {
     press(id: string, row: string | null, target: string | null) {
@@ -321,20 +383,47 @@ export function connect(
       if (event.act === "dismissed" && token === event.token && !owner) {
         document.documentElement.style.removeProperty("--lab-outline-height");
         for (const part of chrome.values()) part.resumeEditing?.();
+        const caret = snapshot;
+        const focused = document.activeElement;
+        // The bullet often still has DOM focus, because a native sheet takes
+        // the keyboard without blurring the page. Focusing it again is what
+        // brings the keyboard back. Another bullet in focus means something
+        // else already chose where editing continues.
+        if (
+          leftBy === "close" &&
+          event.keyboard &&
+          caret &&
+          (focused === caret.el || !outlineText(focused)) &&
+          caret.el.isConnected &&
+          caret.el.dataset.historyKey === caret.key
+        ) {
+          const release = holdSpotlightScroll();
+          caret.el.focus({ preventScroll: true });
+          setSelectionOffsets(
+            caret.el,
+            caret.range.start,
+            caret.range.end,
+            caret.range.backward,
+          );
+          release();
+        }
+        snapshot = null;
+        leftBy = null;
         return;
       }
-      // A keystroke redraws the sheet under a new token. Edits aimed at a
-      // recent drawing of the same fields still belong to it.
-      if (
-        sheets.has(owner) &&
-        (token === event.token ||
-          (event.act === "edit" && edits.has(event.token)))
-      )
-        activate(event);
+      const earlier =
+        token === event.token ? undefined : edits.get(event.token);
+      if (sheets.has(owner) && (token === event.token || earlier)) {
+        if (event.act === "close") leftBy = "close";
+        else if (event.act === "row" || event.act === "tool") leftBy = "action";
+        activate(event, earlier);
+      }
     },
     disconnect() {
       cancelAnimationFrame(pending);
       document.documentElement.style.removeProperty("--lab-outline-height");
+      document.removeEventListener("selectionchange", rememberCaret);
+      document.removeEventListener("focusout", noteFocusOut);
       schedule = () => {};
     },
   };

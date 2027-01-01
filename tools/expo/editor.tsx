@@ -33,6 +33,7 @@ import { SpotlightController } from "@/components/spotlight-mode";
 import { TextSizeProvider } from "@/components/text-size-provider";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { TypefaceSync } from "@/components/typeface";
+import { installNativeHost } from "@/host/native";
 
 import {
   useChrome as useNativeChrome,
@@ -68,6 +69,11 @@ import css from "@/styles.css?inline";
 export { openSettings } from "@/components/settings-nav";
 export { openQuickAdd } from "@/components/quick-add-opener";
 export { installDemoBackend } from "@/demo/backend";
+
+installNativeHost({
+  useChrome: useNativeChrome,
+  useSurface: useNativeSurface,
+});
 
 const root = createRootRoute({
   component: () => (

@@ -62,50 +62,52 @@ export type Sheet = {
 };
 export type Present = (sheet: Sheet) => Promise<boolean>;
 
-const session = z.string();
-const token = z.string();
-const index = z.int();
+const onPage = { session: z.string() };
+const onSheet = { kind: z.literal("sheet"), token: z.string() };
 /** iOS to editor: a tap or edit in native UI. */
-export const HostEvent = z.union([
+export const hostEvent = z.union([
   // A toolbar, header, band or week control. `row` and `selection` are what
   // iOS believed was being edited or selected when the finger came down.
   z.object({
     kind: z.literal("press"),
-    session,
+    ...onPage,
     id: z.string(),
     row: z.nullable(z.string()),
     selection: z.nullable(z.string()),
   }),
   z.object({
     kind: z.literal("open"),
-    session,
+    ...onPage,
     target: z.enum(["settings", "quickAdd"]),
   }),
   z.object({
     kind: z.literal("open"),
-    session,
+    ...onPage,
     target: z.literal("node"),
     url: z.string(),
   }),
-  // `dismissed` arrives once UIKit has finished removing the sheet.
+  z.object({ ...onSheet, act: z.enum(["close", "focus"]) }),
+  // Arrives once UIKit has finished removing the last sheet. `keyboard` says
+  // whether the keyboard was up when the first one opened; the page cannot
+  // tell, because a bullet keeps DOM focus after iOS hides the keyboard.
   z.object({
-    kind: z.literal("sheet"),
-    token,
-    act: z.enum(["close", "focus", "dismissed"]),
+    ...onSheet,
+    act: z.literal("dismissed"),
+    keyboard: z.boolean(),
   }),
   z.object({
-    kind: z.literal("sheet"),
-    token,
+    ...onSheet,
     act: z.literal("edit"),
-    index,
+    index: z.number(),
     text: z.string(),
   }),
-  z.object({
-    kind: z.literal("sheet"),
-    token,
-    act: z.enum(["row", "tool"]),
-    index,
-  }),
+  z.object({ ...onSheet, act: z.enum(["row", "tool"]), index: z.number() }),
 ]);
-export type HostEvent = z.infer<typeof HostEvent>;
+export type HostEvent = z.infer<typeof hostEvent>;
 export type SheetEvent = Extract<HostEvent, { kind: "sheet" }>;
+
+/** Host events with their position in the native dispatch order. */
+export const numbered = z.array(
+  z.object({ seq: z.number(), event: hostEvent }),
+);
+export type Numbered = z.infer<typeof numbered>[number];
