@@ -1,5 +1,4 @@
 import type { ImageUsage } from "@/data/images";
-import type { Draft } from "@/data/save-failure";
 
 import type { Item, Surface } from "./surface";
 
@@ -252,69 +251,6 @@ export function storage({
     ),
   );
   return { title, rows, close };
-}
-
-export function recovery({
-  drafts,
-  offline,
-  ready,
-  busy,
-  error,
-  resolve,
-  copy,
-  close,
-}: {
-  drafts: Draft[];
-  offline: boolean;
-  ready: boolean;
-  busy: boolean;
-  error?: { id: string; message: string };
-  resolve: (draft: Draft, save: boolean) => void;
-  copy: (draft: Draft) => void;
-  close: Run;
-}): Surface | null {
-  if (!drafts.length) return null;
-  const pending = drafts.some((d) => d.pending);
-  const unconfirmed = drafts.some((d) => d.unconfirmed);
-  const rows: Item[] = [
-    note(
-      pending
-        ? "You can copy pending text now. Sync resumes automatically."
-        : offline
-          ? "Copy your text, then paste it into a new bullet to keep both versions."
-          : unconfirmed
-            ? "Check your outline first, since your text may already be there. Saving a copy adds a bullet at the bottom of Home."
-            : "Save a copy at the bottom of Home without changing the original bullet.",
-    ),
-  ];
-  for (const draft of drafts) {
-    if (draft.pending) rows.push(note("Pending sync. Saved on this device."));
-    if (draft.temporary)
-      rows.push(
-        note("This draft is temporary. Copy it before closing the app."),
-      );
-    rows.push({ label: draft.text, copyable: true });
-    if (error?.id === draft.id) rows.push(note(error.message));
-    if (!draft.pending)
-      rows.push({
-        label: "Discard",
-        destructive: true,
-        disabled: busy,
-        run: () => resolve(draft, false),
-      });
-    rows.push({ label: "Copy", disabled: busy, run: () => copy(draft) });
-    if (!draft.pending && !offline)
-      rows.push({
-        label: "Save as new bullet",
-        disabled: busy || !ready,
-        run: () => resolve(draft, true),
-      });
-  }
-  return {
-    title: pending || unconfirmed ? "Recovered text" : "Unsynced text",
-    rows,
-    close: busy ? undefined : close,
-  };
 }
 
 export function versions({
