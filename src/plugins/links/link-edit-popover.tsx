@@ -440,11 +440,12 @@ function LinkEditPopover({
     else onClose();
   };
   const submit = () => {
-    // Finish the sheet's exit before a conversion opens its permission dialog.
-    // A native shell draws its own sheet and hands the keyboard back to the
-    // bullet when that one is gone, so the bullet needs its link now.
+    // Finish the sheet's exit before a conversion opens its permission dialog;
+    // closing the sheet would otherwise close that dialog too. A native shell
+    // draws its own sheet and hands the keyboard back to the bullet when that
+    // one is gone, so the bullet needs a link now.
     const caret =
-      mobile && !hasNativeHost()
+      mobile && (!hasNativeHost() || display === "embed")
         ? void (pendingSubmit.current = { label, url, display })
         : onSubmit(label, url, display);
     close();
