@@ -2,6 +2,7 @@ import { Effect, Stream } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import { CloseIcon, DownloadIcon } from "@/lib/icons";
 
 import { firstUserId } from "../../data/outline-api";
@@ -14,11 +15,30 @@ import {
   DialogTitle,
 } from "../kit";
 
+declare module "@/host/native" {
+  interface NativeViews {
+    fileViewer: {
+      label: string;
+      download: {
+        progress: string | null;
+        failed: boolean;
+        start: () => void;
+        cancel: () => void;
+      };
+      close: () => void;
+    };
+    pdfPreview: {
+      url: string | null;
+      failed: () => void;
+    };
+  }
+}
+
 const readFile = Effect.fn("Files.read")(
   function* (name: string, progress?: (percent: number) => void) {
     if (!firstUserId) return yield* Effect.fail("unavailable" as const);
     const response = yield* HttpClient.get(
-      new URL(`/api/images/${name}`, location.origin),
+      new URL(`/api/images/${name}`, location.href),
       {
         headers: { "x-dotflowy-expected-account": firstUserId },
       },
@@ -57,6 +77,15 @@ const readFile = Effect.fn("Files.read")(
 );
 
 function handOff(blob: Blob, name: string) {
+  const host = nativeHost();
+  if (host) {
+    const href = URL.createObjectURL(blob);
+    void host
+      .saveFile({ href, name })
+      .catch(() => window.alert("Could not save attachment."))
+      .finally(() => URL.revokeObjectURL(href));
+    return;
+  }
   const link = document.createElement("a");
   link.download = name;
   link.href = URL.createObjectURL(blob);
@@ -155,7 +184,7 @@ export function DownloadError({
 }
 
 const previewPdf = Effect.fn("Files.previewPdf")(function* (name: string) {
-  if (!navigator.pdfViewerEnabled)
+  if (!hasNativeHost() && !navigator.pdfViewerEnabled)
     return yield* Effect.fail("unsupported" as const);
   const bytes = yield* readFile(name);
   // Neither the display name nor a server MIME type authorizes inline content.
@@ -224,30 +253,41 @@ function PdfPreview({
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
   }, [state.phase, retry]);
-  return state.phase !== "viewing" ? (
-    <div
-      role="status"
-      className="m-auto flex flex-col items-center gap-3 text-muted-foreground"
-    >
-      {messages[state.phase]}
-      {state.phase !== "loading" && state.phase !== "unsupported" && (
-        <Button
-          ref={retryButton}
-          variant="outline"
-          className={recoverySize}
-          onClick={retry}
+  return (
+    <>
+      <NativeView
+        name="pdfPreview"
+        model={{
+          url: state.phase === "viewing" ? state.url : null,
+          failed: () => setState({ phase: "failed" }),
+        }}
+      />
+      {state.phase !== "viewing" ? (
+        <div
+          role="status"
+          className="m-auto flex flex-col items-center gap-3 text-muted-foreground"
         >
-          Retry
-        </Button>
+          {messages[state.phase]}
+          {state.phase !== "loading" && state.phase !== "unsupported" && (
+            <Button
+              ref={retryButton}
+              variant="outline"
+              className={recoverySize}
+              onClick={retry}
+            >
+              Retry
+            </Button>
+          )}
+        </div>
+      ) : hasNativeHost() ? null : (
+        <iframe
+          className="min-h-0 w-full flex-1 rounded-xl"
+          title={label}
+          src={state.url}
+          onError={() => setState({ phase: "failed" })}
+        />
       )}
-    </div>
-  ) : (
-    <iframe
-      className="min-h-0 w-full flex-1 rounded-xl"
-      title={label}
-      src={state.url}
-      onError={() => setState({ phase: "failed" })}
-    />
+    </>
   );
 }
 
@@ -266,57 +306,68 @@ export function FileViewer({
 }) {
   const close = useRef<HTMLButtonElement>(null);
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent
-        appearance="fullscreen"
-        showCloseButton={false}
-        finalFocus={invoker}
-        className="overscroll-contain md:h-[90dvh] md:max-w-4xl motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
+    <>
+      <NativeView
+        name="fileViewer"
+        model={{ label, download, close: onClose }}
+      />
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
       >
-        <div className="flex shrink-0 items-center gap-2">
-          <DialogTitle className="max-h-[20dvh] min-w-0 flex-1 overflow-auto leading-snug wrap-anywhere">
-            {label}
-          </DialogTitle>
-          {!download.failed && (
-            <Button
-              variant="ghost"
-              size="lg"
-              className={recoverySize}
-              onClick={download.progress ? download.cancel : download.start}
-            >
-              {!download.progress && <DownloadIcon data-icon="inline-start" />}
-              {download.progress ? "Cancel download" : "Download"}
-            </Button>
-          )}
-          <DialogClose
-            ref={close}
-            aria-label="Close"
-            render={
+        <DialogContent
+          data-native-panel={hasNativeHost() ? "" : undefined}
+          appearance="fullscreen"
+          showCloseButton={false}
+          finalFocus={invoker}
+          className="overscroll-contain md:h-[90dvh] md:max-w-4xl motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
+        >
+          <div className="flex shrink-0 items-center gap-2">
+            <DialogTitle className="max-h-[20dvh] min-w-0 flex-1 overflow-auto leading-snug wrap-anywhere">
+              {label}
+            </DialogTitle>
+            {!download.failed && (
               <Button
+                data-native-action={hasNativeHost() ? "" : undefined}
                 variant="ghost"
-                size="icon-lg"
-                className="pointer-coarse:size-11"
-              />
-            }
-          >
-            <CloseIcon />
-          </DialogClose>
-        </div>
-        {download.progress && (
-          <span className="text-muted-foreground tabular-nums">
-            {download.progress}
-          </span>
-        )}
-        {download.failed && (
-          <DownloadError download={download} focusTarget={close} />
-        )}
-        <PdfPreview name={name} label={label} close={close} />
-      </DialogContent>
-    </Dialog>
+                size="lg"
+                className={recoverySize}
+                onClick={download.progress ? download.cancel : download.start}
+              >
+                {!download.progress && (
+                  <DownloadIcon data-icon="inline-start" />
+                )}
+                {download.progress ? "Cancel download" : "Download"}
+              </Button>
+            )}
+            <DialogClose
+              ref={close}
+              data-native-action={hasNativeHost() ? "" : undefined}
+              aria-label="Close"
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="pointer-coarse:size-11"
+                />
+              }
+            >
+              <CloseIcon />
+            </DialogClose>
+          </div>
+          {download.progress && (
+            <span className="text-muted-foreground tabular-nums">
+              {download.progress}
+            </span>
+          )}
+          {download.failed && (
+            <DownloadError download={download} focusTarget={close} />
+          )}
+          <PdfPreview name={name} label={label} close={close} />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
