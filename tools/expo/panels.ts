@@ -46,7 +46,7 @@ type Contribution = NativeChrome & {
     >
   >;
   settings?: boolean;
-  collapsed?: boolean;
+  page?: string;
   blocked?: boolean;
   bands?: Band[];
   week?: (Chrome["week"][number] & { run: () => void })[];
@@ -182,10 +182,10 @@ export function connect(
       blocked,
       row,
       completed: !!content?.completed,
-      collapsed: parts.some((p) => p.collapsed),
       buttons: buttons.map(button),
       back: header.back?.label ?? null,
       trail: header.trail?.label ?? null,
+      page: parts.find((p) => p.page)?.page ?? null,
       today: !!header.today,
       spotlight: !!header.spotlight,
       scribble: !!header.scribble,

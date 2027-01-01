@@ -66,7 +66,7 @@ import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
 import { capture } from "@/data/history";
 import { MembershipProvider } from "@/data/membership";
 import { appendChild } from "@/data/mutations";
-import { nodeLinkTargetFromUrl } from "@/data/node-links";
+import { flattenNodeText, nodeLinkTargetFromUrl } from "@/data/node-links";
 import { pinRecoveryAccount } from "@/data/offline-shell";
 import { pinOutlineAccount } from "@/data/outline-api";
 import { readDrafts, removeDraft, watchDrafts } from "@/data/save-failure";
@@ -123,13 +123,8 @@ const root = createRootRoute({
 });
 // Measured after WebKit's rubber-banding, not raw finger travel.
 const searchThreshold = 80;
-// Restore the calendar with the scroll position. Reopening it on Back shifts
-// every visible row even when the router restores the exact pixel offset.
-const collapsedVisits = new Set<string>();
 
 function Outline({ rootId }: { rootId: string | null }) {
-  // The daily stream can start several screens down. Collapse on a deliberate
-  // swipe, never on initial positioning, caret scrolling or row measurement.
   const start = useRef<{ x: number; y: number; scroll: Element | null } | null>(
     null,
   );
@@ -138,19 +133,33 @@ function Outline({ rootId }: { rootId: string | null }) {
     start.current = null;
     hint.current?.style.removeProperty("--pull");
   }
-  const visit = useLocation({ select: (location) => location.state.__TSR_key });
-  const [collapsed, setCollapsed] = useState(
-    () => !!visit && collapsedVisits.has(visit),
-  );
-  useEffect(() => {
-    if (!visit) return;
-    if (collapsed) collapsedVisits.add(visit);
-    else collapsedVisits.delete(visit);
-  }, [visit, collapsed]);
-  useNativeChrome({ collapsed });
+  const [page, setPage] = useState<string>();
+  useNativeChrome({ page });
   return (
     <main
       className="outline-shell"
+      onScrollCapture={(event) => {
+        const scroll = event.target;
+        if (
+          !(scroll instanceof HTMLElement) ||
+          !scroll.matches(".outline-scroll")
+        )
+          return;
+        const heading = scroll.querySelector(".zoomed-title");
+        // A long page unmounts its heading far below the fold.
+        const gone = heading
+          ? heading.getBoundingClientRect().bottom <
+            // Where the text fades under a top bar, or the edge beside a rail.
+            (scroll.closest("[data-underlap]") ? 72 : 20)
+          : scroll.scrollTop > 60;
+        const index = getTreeIndex();
+        const node = gone && rootId ? index.byId.get(rootId) : undefined;
+        setPage(
+          node
+            ? flattenNodeText(index, node.text).trim() || undefined
+            : undefined,
+        );
+      }}
       onTouchStart={(event) => {
         event.currentTarget.dataset.touch = "";
         resetPull();
@@ -189,7 +198,6 @@ function Outline({ rootId }: { rootId: string | null }) {
         pill.toggleAttribute("data-ready", ready);
       }}
       onTouchCancel={resetPull}
-      // Resizing WebKit under the finger can stall its scroll gesture.
       onTouchEnd={(event) => {
         const drag = start.current;
         if (!drag) return;
@@ -202,8 +210,7 @@ function Outline({ rootId }: { rootId: string | null }) {
           !document.querySelector("[data-lab-selection], [role=dialog]") &&
           window.getSelection()?.isCollapsed
         )
-          return openNodeSwitcher();
-        if (Math.abs(delta) > 48) setCollapsed(delta < 0);
+          openNodeSwitcher();
       }}
       onKeyDownCapture={(event) => {
         delete event.currentTarget.dataset.touch;
@@ -474,7 +481,10 @@ export async function mount(
               /* At scrollTop zero, align the first day with subsequent 66px stream jumps. */
               [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has([data-daily-date])){margin-top:66px;padding-top:0}
               body:has([data-lab-selection]) .outline-scroll{--edge:106px}
-              .outline-scroll:has(.node-text:focus){--edge:calc(var(--outline-keyboard-space,0px) + 20px)}
+              .outline-scroll:has(.node-text:focus){--edge:calc(var(--outline-keyboard-space,0px) + 28px);mask-image:linear-gradient(#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
+              [data-underlap] .outline-scroll:has(.node-text:focus){mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
+              /* Its box still tells the editor how far to keep the caret up. */
+              .mobile-actions-bar{opacity:0!important;pointer-events:none!important}
               /* Touch focus left on a file button isn't an active edit or keyboard selection. */
               .outline-list:focus-within:not(:has(.node-text:focus,:focus-visible)) .outline-row .bullet-dot{background-color:color-mix(in oklab,var(--ink) 70%,transparent)}
               body.spotlight-on:has(.node-text:focus) .zoomed-title:not(:focus-within){opacity:.65}

@@ -972,85 +972,6 @@ private func editor(in view: UIView) -> WKWebView? {
   return nil
 }
 
-// The editor and SwiftUI controls are siblings, so they need the same bar geometry.
-private final class BarRegion: ExpoView, UIGestureRecognizerDelegate {
-  let onRegion = EventDispatcher()
-  let onBack = EventDispatcher()
-  private lazy var edgePan = UIPanGestureRecognizer(target: self, action: #selector(back(_:)))
-  private var previous = CGRect.zero
-
-  var backEnabled = false {
-    didSet { edgePan.isEnabled = backEnabled }
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    // This view only measures geometry. Observe the editor's edge on its window.
-    edgePan.view?.removeGestureRecognizer(edgePan)
-    edgePan.delegate = self
-    edgePan.maximumNumberOfTouches = 1
-    edgePan.cancelsTouchesInView = false
-    edgePan.isEnabled = backEnabled
-    window?.addGestureRecognizer(edgePan)
-  }
-
-  // Match the editor's reserved 24pt band. WebKit's scroll recognizer may
-  // begin first, especially on Duo, so observe without taking over scrolling.
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    touch.location(in: window).x < 24 && window?.rootViewController?.presentedViewController == nil
-  }
-
-  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-    true
-  }
-
-  @objc private func back(_ pan: UIPanGestureRecognizer) {
-    guard pan.state == .ended, window?.rootViewController?.presentedViewController == nil else { return }
-    let delta = pan.translation(in: window)
-    if delta.x > 60 && delta.x > abs(delta.y) * 1.5 { onBack([:]) }
-  }
-
-  required init(appContext: AppContext? = nil) {
-    super.init(appContext: appContext)
-    #if compiler(>=6.4)
-    if #available(iOS 27.1, *) {
-      registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
-        (view: BarRegion, _) in view.setNeedsLayout()
-      }
-    }
-    #endif
-  }
-
-  override func safeAreaInsetsDidChange() {
-    super.safeAreaInsetsDidChange()
-    setNeedsLayout()
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    #if compiler(>=6.4)
-    guard #available(iOS 27.1, *), window != nil else { return }
-    let edge: NSDirectionalRectEdge
-    switch traitCollection.verticalBarEdge {
-    case .leading: edge = .leading
-    case .trailing: edge = .trailing
-    default: edge = []
-    }
-    let region: CGRect
-    if edge.isEmpty {
-      region = .zero
-    } else if #available(iOS 27.2, *) {
-      region = layoutGuide(for: .bar(onEdge: edge)).layoutFrame
-    } else {
-      region = layoutGuide(for: .bar(onEdge: edge, extent: 52)).layoutFrame
-    }
-    guard region != previous else { return }
-    previous = region
-    onRegion(["x": region.minX, "y": region.minY, "width": region.width, "height": region.height])
-    #endif
-  }
-}
-
 public final class LabModule: Module {
   private var panel: Panel?
   private var pendingOutline: UIView?
@@ -1059,9 +980,11 @@ public final class LabModule: Module {
   public func definition() -> ModuleDefinition {
     Name("Lab")
     Events("action")
-    View(BarRegion.self) {
-      Events("onRegion", "onBack")
-      Prop("backEnabled") { (view: BarRegion, enabled: Bool) in view.backEnabled = enabled }
+    View(Bars.self) {
+      Events("onRegion", "onBack", "onAction")
+      Prop("backEnabled") { (view: Bars, enabled: Bool) in view.backEnabled = enabled }
+      Prop("week") { (view: Bars, week: [CGFloat]) in view.week = week }
+      Prop("state") { (view: Bars, state: BarState) in view.show(state) }
     }
     Constant("origin") { EditorServices.origin }
     AsyncFunction("searchReady") {

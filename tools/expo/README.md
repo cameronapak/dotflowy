@@ -67,8 +67,10 @@ fill up, and this is not a backup.
    Select a word to switch the bar to formatting. Try Bold twice, then zoom
    into a bullet and use Back. In Find, switch to Commands to browse actions.
 
-The SwiftUI keyboard and selection bars send action IDs to the original editor
-handlers. Keep the DOM layout box for caret scrolling. Try selecting two rows,
+`Bars.swift` hosts the screen in a `UINavigationController`. `index.tsx` lists the
+buttons for reading, editing and selecting; iOS places them on top and bottom, or
+along the edge of a sideways iPhone Duo, and animates them in place. They and the
+SwiftUI keyboard bar send action IDs to the original editor handlers. Keep the DOM layout box for caret scrolling. Try selecting two rows,
 opening the overflow menu, then Done. The row circles, editable title, rich
 text, inline attachments and caret suggestions stay with the document.
 
@@ -93,9 +95,10 @@ Cold launch and Today while reading open at the day heading without creating a
 blank bullet. Using Today while editing keeps the last-entry landing. Try a first
 capture on an empty day, then reopen Quick Add, search for another destination
 and cancel with text in the draft. The keyboard should stay up. Saving here
-badges the plus. Saving elsewhere offers a link to the destination in the month
-row or below the navigation bar. At accessibility text sizes or in landscape,
-tap the month to choose a date or use Week actions to page through weeks.
+badges the plus. Saving elsewhere offers a link to the destination below the bars.
+The week stays put while the outline scrolls. Swipe it sideways to change weeks or
+down to open the month; More → Week actions does the same. A phone on its side has
+no room for the days, so the bar shows only the month.
 More → Add to Home keeps the plain SwiftUI capture sheet as a shortcut.
 Turn on Spotlight or Scribble in Outline options and tap its named pill to exit.
 Search for a word, choose Show in outline, and tap the filter to edit it.

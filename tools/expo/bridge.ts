@@ -35,10 +35,11 @@ export type Chrome = {
   settings: boolean;
   back: string | null;
   trail: string | null;
+  /** The page's name, once its heading has scrolled out of view. */
+  page: string | null;
   blocked: boolean;
   row: string | null;
   completed: boolean;
-  collapsed: boolean;
   buttons: Button[];
 };
 
