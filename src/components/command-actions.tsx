@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useMemo } from "react";
 
+import { hasNativeHost } from "@/host/native";
 import {
   BookmarkIcon,
   CircleCheckIcon,
@@ -60,6 +61,17 @@ import { useShowCompleted } from "./show-completed-provider";
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { useTextSize, type TextSize } from "./text-size-provider";
 import { useTheme } from "./theme-provider";
+
+// Account, billing and support live outside the native shell.
+const webOnly = new Set([
+  "g:admin",
+  "g:mcp",
+  "g:changelog",
+  "g:report-bug",
+  "g:feedback",
+  "g:github",
+  "g:signout",
+]);
 
 /**
  * The GLOBAL-scope half of the Cmd+K command center: the header +
@@ -408,7 +420,7 @@ export function useGlobalActions(opts: {
     );
 
     return [
-      ...a,
+      ...(hasNativeHost() ? a.filter(({ id }) => !webOnly.has(id)) : a),
       ...globalActions
         .filter((action) => action.available?.(rootId) ?? true)
         .map((action) => ({

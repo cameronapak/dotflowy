@@ -1,3 +1,5 @@
+import { nativeHost } from "@/host/native";
+
 // Client-only browser download helper: Blob -> object URL -> a
 // programmatic `<a download>` click. The OPML export action rides this; any
 // future "save as file" surface (JSON backup, markdown file) should too.
@@ -10,6 +12,14 @@ export function downloadTextFile(
   text: string,
 ): void {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const host = nativeHost();
+  if (host) {
+    void host
+      .saveFile({ href: url, name: filename })
+      .catch(() => window.alert("Could not save OPML."))
+      .finally(() => URL.revokeObjectURL(url));
+    return;
+  }
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;

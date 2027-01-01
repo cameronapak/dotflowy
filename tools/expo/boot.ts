@@ -150,6 +150,60 @@ export async function boot({
     value: SyncSocket,
     configurable: true,
   });
+  // upload.tsx needs upload progress, so it uses XMLHttpRequest. Native cannot
+  // report progress yet: run the request through the fetch bridge instead.
+  type Progress = { onprogress: ((event: ProgressEvent) => void) | null };
+  class BridgeRequest {
+    upload: Progress = { onprogress: null };
+    responseType = "";
+    timeout = 0;
+    status = 0;
+    response: unknown;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    ontimeout: (() => void) | null = null;
+    #method = "GET";
+    #url = "";
+    #headers = new Headers();
+    #controller = new AbortController();
+    open(method: string, url: string) {
+      this.#method = method;
+      this.#url = url;
+    }
+    setRequestHeader(name: string, value: string) {
+      this.#headers.set(name, value);
+    }
+    abort() {
+      this.#controller.abort();
+    }
+    send(body: Blob | null) {
+      const limit = AbortSignal.timeout(this.timeout || 60_000);
+      void window
+        .fetch(this.#url, {
+          method: this.#method,
+          headers: this.#headers,
+          body,
+          signal: AbortSignal.any([this.#controller.signal, limit]),
+        })
+        .then(async (reply) => {
+          this.response = await reply.json().catch(() => null);
+          this.status = reply.status;
+        })
+        .then(
+          () => this.onload?.(),
+          () => {
+            if (this.#controller.signal.aborted) this.onabort?.();
+            else if (limit.aborted) this.ontimeout?.();
+            else this.onerror?.();
+          },
+        );
+    }
+  }
+  Object.defineProperty(window, "XMLHttpRequest", {
+    value: BridgeRequest,
+    configurable: true,
+  });
   // Only retry the exact live request with the original Worker receipt. The
   // editor serializes sends. Never replace an unresolved write with a newer one.
   const key = `probe:${account}`;
