@@ -39,6 +39,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   ChevronRightIcon,
   HomeIcon,
@@ -50,6 +51,7 @@ import { cn } from "@/lib/utils";
 
 import type { OutlineSearch } from "../data/tags";
 import type {
+  CommandSpec,
   PluginContext,
   RouteSearch,
   SlotSpec,
@@ -265,7 +267,7 @@ import {
   type SelectionFormatActions,
 } from "./SelectionFormatToolbar";
 import { useShowCompleted } from "./show-completed-provider";
-import { useSlashMenu } from "./slash-menu";
+import { useNativeCommands, useSlashMenu } from "./slash-menu";
 import { useSpotlightEnabled } from "./spotlight-mode";
 import {
   StreamEntryLine,
@@ -306,6 +308,22 @@ import {
 declare module "@tanstack/history" {
   interface HistoryState {
     pivotId?: string;
+  }
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    commands: {
+      /** The bullet being edited when Commands opened; null while closed. */
+      node: Node | null;
+      choose: (item: CommandSpec) => void;
+      close: () => void;
+      resume: () => void;
+    };
+    outlineDetails: {
+      open: boolean;
+      close: () => void;
+    };
   }
 }
 
@@ -733,6 +751,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     return () => setNodeActionBridge(null);
   }, [commands, pluginCtx, findFocusedId, refs, pendingFocus]);
 
+  const commandMenu = useNativeCommands(pluginCtx);
   // Zero-arg command surface for the mobile actions bar. A thin facade
   // over the same `commands`/`undo`/`redo` the keyboard uses; each method resolves
   // the focused bullet internally, so the bar inherits runStructural atomicity,
@@ -743,6 +762,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     findFocusedId,
     pendingFocus,
     commands,
+    openCommands: commandMenu.open,
   });
 
   // Desktop (fine-pointer) selection formatting toolbar. Same facade
@@ -2232,20 +2252,38 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     );
   };
 
+  // Native-only surfaces: the Commands sheet and the hosted Details side panel.
+  const nativeSurfaces = (
+    <>
+      <NativeView
+        name="outlineDetails"
+        model={{
+          open: !!panelNode,
+          close: () => setPanelNode(null),
+        }}
+      />
+      <NativeView name="commands" model={commandMenu.model} />
+    </>
+  );
+
   // A stream can stand on a root that is not a node yet: a plugin's
   // placeholder section (a day opened before it has a note, issue #608).
   if (rootId !== null && zoomedNode === null && hasNodes && !claimedRoot) {
     return (
-      <div className="mx-auto max-w-180 p-6 max-sm:px-4">
-        <div className="outline-empty">
-          That bullet doesn’t exist. <Link to="/">Back to top</Link>.
+      <>
+        {nativeSurfaces}
+        <div className="mx-auto max-w-180 p-6 max-sm:px-4">
+          <div className="outline-empty">
+            That bullet doesn’t exist. <Link to="/">Back to top</Link>.
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
     <>
+      {nativeSurfaces}
       <FocusPass
         ready={presentationReady}
         refs={refs}
@@ -2380,7 +2418,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
               if (!open) setPanelNode(null);
             }}
           >
-            <SheetContent side="right">{panelNode}</SheetContent>
+            <SheetContent
+              data-native-panel={hasNativeHost() ? "" : undefined}
+              side="right"
+            >
+              {panelNode}
+            </SheetContent>
           </Sheet>
 
           {loading ? (
@@ -2966,12 +3009,14 @@ function useMobileBarActions({
   findFocusedId,
   pendingFocus,
   commands,
+  openCommands,
 }: {
   getCtx: () => PluginContext;
   refs: Map<string, HTMLSpanElement | null>;
   findFocusedId: () => string | null;
   pendingFocus: RefObject<string | null>;
   commands: NodeCommands;
+  openCommands: (el: HTMLElement) => void;
 }): MobileBarActions {
   return useMemo<MobileBarActions>(() => {
     const focusedEl = (): HTMLSpanElement | null => {
@@ -3016,8 +3061,10 @@ function useMobileBarActions({
       // execCommand fires a native input event, which the row's onInput handler
       // (text sync + slash detection) reads via readSource — don't hand-splice DOM.
       insertSlash: () => {
-        if (!focusedEl()) return;
-        document.execCommand("insertText", false, "/");
+        const el = focusedEl();
+        if (!el) return;
+        if (hasNativeHost()) openCommands(el);
+        else document.execCommand("insertText", false, "/");
       },
       attach: commandSpecs.some((c) => c.id === "file")
         ? () => {
@@ -3030,7 +3077,7 @@ function useMobileBarActions({
         if (key) selectFromCaret(key);
       },
     };
-  }, [refs, findFocusedId, pendingFocus, commands, getCtx]);
+  }, [refs, findFocusedId, pendingFocus, commands, getCtx, openCommands]);
 }
 
 /**
