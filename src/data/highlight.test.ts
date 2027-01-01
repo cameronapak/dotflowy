@@ -6,12 +6,14 @@ import {
   buildHighlightRun,
   HIGHLIGHT_COLORS,
   HIGHLIGHT_PATTERN,
+  highlightColorFor,
   highlightColorLabel,
   highlightSelectionRun,
   parseHighlight,
   parseStoredHighlightColor,
   stripHighlights,
 } from "./highlight";
+import { detectMarkerWrap } from "./inline-wrap";
 
 test.each([
   ["a ==hi== b", ["==hi=="]],
@@ -103,4 +105,41 @@ test("a selection inside a coloured run finds the whole run", () => {
     start: 2,
     end: 10,
   });
+});
+
+test.each([
+  // A word inside a longer run belongs to the run.
+  ["==hello world==", 8, 13, { start: 0, end: 15 }],
+  // Formatting inside a highlight is still part of the highlight.
+  ["==**bold**==", 4, 8, { start: 0, end: 12 }],
+  // A colour emoji plus interior selected from the start of the run.
+  ["==🔴 urgent==", 2, 11, { start: 0, end: 13 }],
+  // A selection across the pen (colour emoji) reaches into the interior.
+  ["==🟠hi==", 2, 6, { start: 0, end: 8 }],
+  // A malformed run containing `=` does not match the highlight pattern.
+  ["==x=1==", 2, 5, null],
+  // A collapsed selection is never a highlight target.
+  ["==🟠hi==", 4, 4, null],
+])(
+  "highlightSelectionRun(%p, %d, %d) -> %p",
+  (source, start, end, expected) => {
+    expect(highlightSelectionRun(source, start, end)).toEqual(expected);
+  },
+);
+
+test("the == fences still identify a malformed highlight for fallback removal", () => {
+  const source = "==x=1==";
+  expect(highlightSelectionRun(source, 2, 5)).toBeNull();
+  expect(detectMarkerWrap(source, 2, 5, { pre: "==", post: "==" })).toBe(
+    "outside",
+  );
+  const inner = parseHighlight(source).interior;
+  expect(inner).toBe("x=1");
+});
+
+test("a highlight whose interior has = or a newline stays bare", () => {
+  expect(highlightColorFor("world", "orange")).toBe("orange");
+  expect(highlightColorFor("x=1", "orange")).toBe("blue");
+  expect(highlightColorFor("a\nb", "orange")).toBe("blue");
+  expect(highlightColorFor("", "orange")).toBe("orange");
 });

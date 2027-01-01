@@ -71,27 +71,34 @@ export function parseStoredHighlightColor(
   );
 }
 
-/** The highlight run enclosing a selection when the selection is the whole
- *  run or exactly its interior, with or without a leading colour emoji. */
+/** The highlight run containing a non-empty selection, with or without a
+ *  leading colour emoji. A selection that starts and ends inside one run
+ *  (even part of an interior word or across the pen) belongs to that run. */
 export function highlightSelectionRun(
   source: string,
   start: number,
   end: number,
 ): { start: number; end: number } | null {
+  if (end <= start) return null;
   for (const match of source.matchAll(new RegExp(HIGHLIGHT_PATTERN, "gu"))) {
     const runStart = match.index ?? 0;
-    const run = match[0];
-    const runEnd = runStart + run.length;
-    const { emoji } = parseHighlight(run);
-    const innerStart = runStart + 2 + (emoji?.length ?? 0);
-    const innerEnd = runEnd - 2;
-    if (
-      (start === runStart && end === runEnd) ||
-      (start === innerStart && end === innerEnd)
-    )
+    const runEnd = runStart + match[0].length;
+    if (start >= runStart && end <= runEnd)
       return { start: runStart, end: runEnd };
   }
   return null;
+}
+
+/** A highlight run whose interior can carry a colour emoji. Bare `==` stays
+ *  the default so a selected `=` or newline never leaves an emoji as literal
+ *  text outside the markdown pattern. */
+export function highlightColorFor(
+  interior: string,
+  color: HighlightColor,
+): HighlightColor {
+  return interior.includes("=") || interior.includes("\n")
+    ? HIGHLIGHT_DEFAULT_COLOR
+    : color;
 }
 
 const EMOJI_CLASS = HIGHLIGHT_EMOJI.map((e) => e.emoji).join("");

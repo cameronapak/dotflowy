@@ -85,11 +85,12 @@ export async function boot({
   Object.defineProperty(window, "labPick", { value: select });
   Object.defineProperty(window, "labSharedFiles", {
     value: async (id: string) => {
+      const entries = await sharedFiles(id);
       if (demo) {
-        window.alert("Attachments need the simulator’s local server.");
+        if (entries.length)
+          window.alert("Attachments need the simulator’s local server.");
         return [];
       }
-      const entries = await sharedFiles(id);
       return Promise.all(
         entries.map(async ({ name, type, size, image, data, error }) => {
           if (data === undefined) {

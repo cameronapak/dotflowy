@@ -1,9 +1,8 @@
-// The highlight colour last picked on this device, plus the tint lookup the
-// native formatting strip needs. Local storage-only, like the theme and text
-// size preferences: a colour choice is a personal device habit, and new
-// highlights in this browser start from it.
+// The highlight colour last picked on this device. Local storage-only, like
+// the theme and text size preferences: a colour choice is a personal device
+// habit, and new highlights in this browser start from it.
 
-import { hasWindow, isBrowser } from "../env";
+import { hasWindow } from "../env";
 import { HIGHLIGHT_COLOR_KEY } from "../lib/storage-keys";
 import {
   HIGHLIGHT_DEFAULT_COLOR,
@@ -12,6 +11,8 @@ import {
 } from "./highlight";
 
 const listeners = new Set<() => void>();
+/** Fallback when storage is blocked, and the mirror other tabs refresh. */
+let memory: HighlightColor | null = null;
 
 function storage(): Storage | null {
   if (!hasWindow()) return null;
@@ -25,7 +26,14 @@ function storage(): Storage | null {
 export function subscribeHighlightColor(onStoreChange: () => void): () => void {
   listeners.add(onStoreChange);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === HIGHLIGHT_COLOR_KEY) onStoreChange();
+    if (event.key !== HIGHLIGHT_COLOR_KEY && event.key !== null) return;
+    try {
+      const stored = storage()?.getItem(HIGHLIGHT_COLOR_KEY) ?? null;
+      memory = stored == null ? null : parseStoredHighlightColor(stored);
+    } catch {
+      // Storage unavailable: keep the in-memory choice.
+    }
+    onStoreChange();
   };
   if (hasWindow()) window.addEventListener("storage", onStorage);
   return () => {
@@ -37,12 +45,12 @@ export function subscribeHighlightColor(onStoreChange: () => void): () => void {
 /** The last highlight colour picked in this browser, blue on a fresh device. */
 export function lastHighlightColor(): HighlightColor {
   try {
-    return parseStoredHighlightColor(
-      storage()?.getItem(HIGHLIGHT_COLOR_KEY) ?? null,
-    );
+    const value = storage()?.getItem(HIGHLIGHT_COLOR_KEY) ?? null;
+    if (value != null) return parseStoredHighlightColor(value);
   } catch {
-    return HIGHLIGHT_DEFAULT_COLOR;
+    // Fall back to the in-memory choice below.
   }
+  return memory ?? HIGHLIGHT_DEFAULT_COLOR;
 }
 
 export function serverHighlightColor(): HighlightColor {
@@ -50,34 +58,11 @@ export function serverHighlightColor(): HighlightColor {
 }
 
 export function rememberHighlightColor(color: HighlightColor): void {
+  memory = color;
   try {
     storage()?.setItem(HIGHLIGHT_COLOR_KEY, color);
   } catch {
     // Keep the in-memory choice for this render even when storage is blocked.
   }
   for (const listener of listeners) listener();
-}
-
-/** Resolve `--tag-<color>` to an sRGB hex color for a native control; the CSS
- *  palette itself bakes in the current light/dark and colour-theme values. */
-export function resolvedHighlightTint(
-  color: HighlightColor,
-): string | undefined {
-  if (!isBrowser() || !document.body) return undefined;
-  const probe = document.createElement("span");
-  probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;color:var(--tag-${color})`;
-  probe.setAttribute("aria-hidden", "true");
-  document.body.append(probe);
-  const computed = getComputedStyle(probe).color;
-  probe.remove();
-  const canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
-  const context = canvas.getContext("2d");
-  if (!context) return undefined;
-  context.fillStyle = computed;
-  context.fillRect(0, 0, 1, 1);
-  const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
-  const hex = (value: number) => value.toString(16).padStart(2, "0");
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
 }

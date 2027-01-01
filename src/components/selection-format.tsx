@@ -236,12 +236,14 @@ export function readFormatTarget(): FormatTarget | null {
   const src = readActiveSelectionSource();
   if (src) {
     for (const b of FORMAT_BUTTONS) {
-      if (
+      const highlightActive =
         b.key === "highlight" &&
-        highlightSelectionRun(src.source, src.start, src.end)
-      )
-        active.add(b.key);
+        (highlightSelectionRun(src.source, src.start, src.end) ||
+          (b.marker &&
+            detectMarkerWrap(src.source, src.start, src.end, b.marker)));
+      if (highlightActive) active.add(b.key);
       else if (
+        b.key !== "highlight" &&
         b.marker &&
         detectMarkerWrap(src.source, src.start, src.end, b.marker)
       )

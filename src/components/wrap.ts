@@ -16,6 +16,7 @@ import {
   buildHighlightRun,
   HIGHLIGHT_DEFAULT_COLOR,
   HIGHLIGHT_EMOJI,
+  highlightColorFor,
   highlightSelectionRun,
   parseHighlight,
   type HighlightColor,
@@ -93,6 +94,10 @@ export function toggleWrapSelection(
   return true;
 }
 
+/** The highlight fence, as a MarkerPair, so a malformed `==x=1==` selection
+ *  still reads as wrapped and toggles off instead of growing. */
+const HIGHLIGHT_MARKER: MarkerPair = { pre: "==", post: "==" };
+
 function highlightEmojiLength(color: HighlightColor): number {
   // The default color is stored bare (no emoji), so its prefix adds nothing.
   if (color === HIGHLIGHT_DEFAULT_COLOR) return 0;
@@ -136,8 +141,10 @@ export function applyHighlightSelection(
   }
 
   const sel = source.slice(start, end);
-  // An empty pair has no interior to carry an emoji; keep it bare as before.
-  const nextColor = sel.length === 0 ? HIGHLIGHT_DEFAULT_COLOR : color;
+  // An empty pair has no interior to carry an emoji; `=` and newlines stay
+  // bare too, so no emoji is left as literal text outside the markdown pattern.
+  const nextColor =
+    sel.length === 0 ? HIGHLIGHT_DEFAULT_COLOR : highlightColorFor(sel, color);
   const next =
     source.slice(0, start) +
     buildHighlightRun(nextColor, sel) +
@@ -176,6 +183,25 @@ export function toggleHighlightSelection(
     onTextChange(nodeId, next);
     decorate(el, next, run.start + inner.length, false);
     setSelectionOffsets(el, run.start, run.start + inner.length);
+    return true;
+  }
+
+  // A malformed `==x=1==` never matches HIGHLIGHT_PATTERN, but its fences
+  // still flank the selection: strip them so the lit button toggles off.
+  const mode = detectMarkerWrap(
+    source,
+    range.start,
+    range.end,
+    HIGHLIGHT_MARKER,
+  );
+  if (mode) {
+    const runStart = mode === "inside" ? range.start : range.start - 2;
+    const runEnd = mode === "inside" ? range.end : range.end + 2;
+    const inner = parseHighlight(source.slice(runStart, runEnd)).interior;
+    const next = source.slice(0, runStart) + inner + source.slice(runEnd);
+    onTextChange(nodeId, next);
+    decorate(el, next, runStart + inner.length, false);
+    setSelectionOffsets(el, runStart, runStart + inner.length);
     return true;
   }
 

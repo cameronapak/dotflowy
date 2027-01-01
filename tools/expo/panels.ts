@@ -138,10 +138,11 @@ function button({
     disabled,
     pressed,
     tint,
-    menu: menu?.map(({ id, label, disabled = false }) => ({
+    menu: menu?.map(({ id, label, disabled = false, checked }) => ({
       id,
       label,
       disabled,
+      checked,
     })),
   };
 }
@@ -245,15 +246,17 @@ export function connect(
       palette: menu.palette,
       items,
     };
-    void presentMenu(spec).then((ok) => {
-      if (ok || menuToken !== spec.token) return;
-      menuKey = "";
-      menuToken = "";
-      menuItems = [];
-      const close = menuClose;
-      menuClose = undefined;
-      close?.();
-    });
+    void presentMenu(spec)
+      .catch(() => false)
+      .then((ok) => {
+        if (ok || menuToken !== spec.token) return;
+        menuKey = "";
+        menuToken = "";
+        menuItems = [];
+        const close = menuClose;
+        menuClose = undefined;
+        close?.();
+      });
   }
   function flush() {
     pending = 0;

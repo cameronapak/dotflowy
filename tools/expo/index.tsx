@@ -10,6 +10,7 @@ import {
   type SecureFieldRef,
   Text as Label,
   TextField,
+  Toggle,
   useNativeState,
   VStack,
 } from "@expo/ui/swift-ui";
@@ -1497,6 +1498,14 @@ function Outline({
                                       width: toolWidth,
                                       height: stripHeight,
                                     }),
+                                    ...(pressed
+                                      ? [
+                                          background(
+                                            PlatformColor("systemFillColor"),
+                                            SwiftUI["shapes"].capsule(),
+                                          ),
+                                        ]
+                                      : []),
                                     hitArea,
                                     accessibilityLabel(
                                       pressed ? `${label}, selected` : label,
@@ -1505,14 +1514,26 @@ function Outline({
                                 />
                               }
                             >
-                              {menu.map((item) => (
-                                <Action
-                                  key={item.id}
-                                  label={item.label}
-                                  onPress={() => press(item.id)}
-                                  modifiers={[disabled(!!item.disabled)]}
-                                />
-                              ))}
+                              {menu.map((item) =>
+                                item.checked === undefined ? (
+                                  <Action
+                                    key={item.id}
+                                    label={item.label}
+                                    onPress={() => press(item.id)}
+                                    modifiers={[disabled(!!item.disabled)]}
+                                  />
+                                ) : (
+                                  <Toggle
+                                    key={item.id}
+                                    label={item.label}
+                                    isOn={item.checked}
+                                    onIsOnChange={(on) => {
+                                      if (on) press(item.id);
+                                    }}
+                                    modifiers={[disabled(!!item.disabled)]}
+                                  />
+                                ),
+                              )}
                             </Menu>
                           );
                         }

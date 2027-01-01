@@ -6,6 +6,7 @@ export type NativeButtonMenuItem = {
   id: string;
   label: string;
   disabled?: boolean;
+  checked?: boolean;
   run: () => void;
 };
 

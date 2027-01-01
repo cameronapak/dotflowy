@@ -14,7 +14,7 @@ type Button = {
   /** Resolved palette color for the icon. */
   tint?: string;
   /** Long-press choices. */
-  menu?: { id: string; label: string; disabled?: boolean }[];
+  menu?: { id: string; label: string; disabled?: boolean; checked?: boolean }[];
 };
 /** Editor to iOS: everything the native toolbar, header and bands draw. */
 export type Chrome = {

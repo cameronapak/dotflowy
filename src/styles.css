@@ -3502,14 +3502,16 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
 }
 
 /* A 44-point touch target around the pen; the drawn icon stays 0.8em. */
-.highlight-pen-icon::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 44px;
-  height: 44px;
-  transform: translate(-50%, -50%);
+@media (pointer: coarse) {
+  .highlight-pen-icon::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
 }
 
 [data-highlight-reveal]:hover .highlight-pen-icon {

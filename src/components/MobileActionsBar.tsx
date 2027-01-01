@@ -56,7 +56,12 @@ declare module "@/host/native" {
       /** The remembered highlight colour; native resolves its palette tint. */
       tint?: HighlightColor;
       /** Long-press choices, available only in the native strip. */
-      menu?: { id: string; label: string; run: () => void }[];
+      menu?: {
+        id: string;
+        label: string;
+        checked?: boolean;
+        run: () => void;
+      }[];
     };
     actionsBarKeyboard: {
       current: () => string | null;
@@ -248,7 +253,7 @@ function BarButton({
   /** The remembered highlight colour, used to tint the glyph. */
   tint?: HighlightColor;
   /** Native long-press choices. */
-  menu?: { id: string; label: string; run: () => void }[];
+  menu?: { id: string; label: string; checked?: boolean; run: () => void }[];
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -271,7 +276,7 @@ function BarButton({
         aria-pressed={active}
         data-active={active || undefined}
         disabled={disabled}
-        style={tint ? { color: `var(--tag-${tint})` } : undefined}
+        style={tint && !active ? { color: `var(--tag-${tint}-fg)` } : undefined}
         className={cn(
           "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
           "transition-transform duration-100 ease-out active:scale-[0.96]",
@@ -633,12 +638,9 @@ export function MobileActionsBar({
                         ? HIGHLIGHT_MENU_COLORS.map(({ id, label, color }) => ({
                             id,
                             label,
+                            checked: color === highlightColor,
                             run: () => {
-                              restoreSelection(
-                                hasNativeHost()
-                                  ? snapshotSelection()
-                                  : pressSnapshot.current,
-                              );
+                              restoreSelection(snapshotSelection());
                               formatActions.applyHighlight(color);
                             },
                           }))

@@ -201,7 +201,7 @@ export function SelectionFormatToolbar({
                 className="size-4"
                 style={
                   b.key === "highlight"
-                    ? { color: `var(--tag-${highlightColor})` }
+                    ? { color: `var(--tag-${highlightColor}-fg)` }
                     : undefined
                 }
               />
