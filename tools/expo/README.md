@@ -76,12 +76,15 @@ text, inline attachments and caret suggestions stay with the document.
 display data to Swift and routes taps back to the current snapshot. A new
 snapshot invalidates old taps. While typing, a small window of previous field
 tokens stays valid within the same form so a results refresh won't drop keys.
-This is a typed lab adapter, not yet a public editor API. `build.mjs` binds
-handlers by replacing source snippets in this bundle only. React components
-register their current actions and values on commit and unregister on unmount.
-Native controls no longer look up elements or simulate clicks. Rebuild and
-exercise affected controls after web changes: source transforms and layout CSS
-still depend on the web implementation and are outside the type checker.
+This is a typed lab adapter, not yet a public editor API. A web component
+publishes each native surface from web source as `<NativeView name model>`
+(`src/host/native.ts`). The component of the same name under `views/` registers
+its actions and values on commit and unregisters on unmount; a view missing on
+either side fails the typecheck. Native controls no longer look up elements or
+simulate clicks. `build.mjs` still replaces source snippets for the sign-in base
+URL and the on-device demo (`data-bindings.mjs`), and stops when an anchor is
+missing. Layout CSS still depends on the web markup and is outside the type
+checker, so rebuild and exercise affected controls after web changes.
 
 Use More → Settings for Appearance, Editor, Plugins and Data. Change Show indent
 guides, reopen and check the other account. Enable Daily notes to show the
