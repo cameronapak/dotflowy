@@ -16,7 +16,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { hasNativeHost, NativeView } from "@/host/native";
+import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
 import { ExternalLinkIcon } from "@/lib/icons";
 
 import type { NodeCommands } from "../../components/node-commands";
@@ -245,6 +245,11 @@ function BiblePassageEditPopover({
 
   const openCurrent = () => {
     if (!normalized) return;
+    const host = nativeHost();
+    if (host) {
+      void host.openUrl(normalized.url).catch(() => {});
+      return;
+    }
     window.open(normalized.url, "_blank", "noopener,noreferrer");
   };
 

@@ -36,6 +36,8 @@ export type NativeHost = {
   views: NativeViewComponents;
   /** Where links to bullets point. The shell's page has no useful origin. */
   origin: string;
+  /** Opens an external URL in the platform's browser. */
+  openUrl: (url: string) => Promise<void>;
   /** The live `?q=` string. The shell routes in memory, not in the page URL. */
   search: () => string;
   saveFile: (file: { href: string; name?: string }) => Promise<void>;

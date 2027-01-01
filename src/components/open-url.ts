@@ -1,3 +1,5 @@
+import { nativeHost } from "@/host/native";
+
 import { safeLinkHref } from "../data/links";
 
 export function openUrlInFocusedTab(
@@ -6,6 +8,16 @@ export function openUrlInFocusedTab(
 ): void {
   const href = safeLinkHref(url);
   if (!href) return; // javascript:, data:, ... never open
+  const host = nativeHost();
+  if (host) {
+    void host.openUrl(href).then(
+      () => {
+        if (options.restoreFocus) restoreOnReturn(options.restoreFocus);
+      },
+      () => {},
+    );
+    return;
+  }
   const tab = window.open(href, "_blank");
   if (!tab) return; // popup blocked -- nothing opened, nothing to restore
   if (options.restoreFocus) restoreOnReturn(options.restoreFocus);

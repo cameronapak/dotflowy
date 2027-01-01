@@ -90,6 +90,7 @@ export default function Editor({
   searchReady,
   plugins,
   cancelUpload,
+  openUrl,
   present,
   presentMenu,
   archive,
@@ -153,6 +154,7 @@ export default function Editor({
       const preview = await boot({
         account,
         confirmDelete,
+        openUrl,
         signOut,
         write,
         stream,

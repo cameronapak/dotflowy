@@ -1205,6 +1205,7 @@ function Outline({
               )
             }
             searchReady={async () => lab.searchReady()}
+            openUrl={(url) => Linking.openURL(url)}
             plugins={async (request) => services.service(user.id, request)}
             cancelUpload={async (id) => services.cancelUpload(user.id, id)}
             present={async (sheet) => {

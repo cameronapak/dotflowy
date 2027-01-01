@@ -16,6 +16,7 @@ export type Write = z.infer<typeof writeSchema>;
 export type Bridge = {
   account: string;
   confirmDelete: (name: string) => Promise<boolean>;
+  openUrl: (url: string) => Promise<void>;
   signOut: () => Promise<void>;
   plugins: (request: ServiceRequest) => ReturnType<typeof services.service>;
   cancelUpload: (id: string) => Promise<void>;
@@ -41,6 +42,7 @@ export const frame: DOMImperativeFactory[string] = (...args) =>
 export async function boot({
   account,
   confirmDelete,
+  openUrl,
   signOut,
   write,
   stream,
@@ -71,6 +73,7 @@ export async function boot({
   }
   Object.defineProperty(window, "labPick", { value: select });
   Object.defineProperty(window, "labDelete", { value: confirmDelete });
+  Object.defineProperty(window, "labOpenUrl", { value: openUrl });
   Object.defineProperty(window, "labSignOut", { value: signOut });
   Object.defineProperty(window, "labServices", { value: services });
   const network = window.fetch.bind(window);

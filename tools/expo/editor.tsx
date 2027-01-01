@@ -48,6 +48,7 @@ declare global {
     labDownload(file: { href: string; download?: string }): Promise<void>;
     labPick(imageOnly: boolean, multiple: boolean): Promise<File[]>;
     labDelete(name: string): Promise<boolean>;
+    labOpenUrl(url: string): Promise<void>;
     labServices: string;
   }
 }
@@ -98,6 +99,7 @@ installNativeHost({
     }),
   pickFiles: (imageOnly, multiple) => window.labPick(imageOnly, multiple),
   confirmDelete: (name) => window.labDelete(name),
+  openUrl: (url) => window.labOpenUrl(url),
   Image: PrivateImage,
 });
 
