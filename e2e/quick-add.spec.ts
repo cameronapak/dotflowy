@@ -462,6 +462,146 @@ test("a failed image keeps the remaining files in the same draft until retry", a
   ).toHaveCount(2);
 });
 
+test("the image menu saves new alt text and outline width", async ({
+  page,
+}) => {
+  const name = "00000000-1234-1234-1234-000000000021.png";
+  await seedOutline(page, [
+    {
+      id: "alpha",
+      parentId: null,
+      prevSiblingId: null,
+      text: `Photo ![Sun](images/${name} "60%")`,
+    },
+  ]);
+  await page.route(`**/api/images/${name}`, (route) =>
+    route.fulfill({ path: "public/favicon-16.png" }),
+  );
+  await openSeededOutline(page, { anchorId: "alpha" });
+  await expect(page.getByRole("img", { name: "Sun" })).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Options for Image 1: Sun", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Edit alt text" }).click();
+  const altDialog = page.getByRole("dialog", { name: "Edit alt text" });
+  await altDialog.getByRole("textbox", { name: "Alt text" }).fill("Peak");
+  const altSaved = page.waitForRequest(
+    (request) =>
+      request.method() === "PATCH" &&
+      request.postData()?.includes("Peak") === true,
+  );
+  await altDialog.getByRole("button", { name: "Done" }).click();
+  expect((await altSaved).postDataJSON().updates[0].changes.text).toContain(
+    `![Peak](images/${name})`,
+  );
+  await expect(page.getByRole("img", { name: "Peak" })).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Options for Image 1: Peak", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Resize" }).click();
+  const resizeDialog = page.getByRole("dialog", { name: "Resize image" });
+  await resizeDialog.getByRole("slider").evaluate((el, value) => {
+    if (!(el instanceof HTMLInputElement)) throw new Error("Expected a range");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, "80");
+  await expect(resizeDialog.getByText("Outline width · 80%")).toBeVisible();
+  const resizeSaved = page.waitForRequest(
+    (request) =>
+      request.method() === "PATCH" &&
+      request.postData()?.includes("80%") === true,
+  );
+  await resizeDialog.getByRole("button", { name: "Done" }).click();
+  expect((await resizeSaved).postDataJSON().updates[0].changes.text).toContain(
+    `![Peak](images/${name} "80%")`,
+  );
+});
+
+test("the attachment storage list restores and permanently deletes a removed file", async ({
+  page,
+}) => {
+  await seedOutline(page, STANDARD_TREE);
+  const image = "00000000-1234-1234-1234-000000000011.png";
+  const file = "00000000-1234-1234-1234-000000000012.csv";
+  const since = Date.now() - 2 * 86_400_000;
+  let usage = {
+    live: 1_000_000,
+    retained: 2_000_000,
+    limit: 250_000_000,
+    removed: [
+      { name: image, size: 500_000, since },
+      { name: file, filename: "Budget.csv", size: 1_500_000, since },
+    ],
+  };
+  await page.route(
+    (url) =>
+      url.pathname === "/api/images" || url.pathname.startsWith("/api/images/"),
+    async (route) => {
+      const request = route.request();
+      const name = new URL(request.url()).pathname.replace(
+        /^\/api\/images\/?/,
+        "",
+      );
+      if (!name && request.method() === "GET")
+        return route.fulfill({ json: usage });
+      if (request.method() === "GET")
+        return route.fulfill({ path: "public/favicon-16.png" });
+      const index = usage.removed.findIndex((item) => item.name === name);
+      const item = usage.removed[index];
+      if (!item) return route.fulfill({ status: 404, json: { error: "gone" } });
+      if (request.method() === "DELETE") {
+        usage = {
+          ...usage,
+          retained: usage.retained - item.size,
+          removed: usage.removed.filter((entry) => entry.name !== name),
+        };
+        return route.fulfill({ json: usage });
+      }
+      if (request.method() === "POST") {
+        usage = {
+          ...usage,
+          live: usage.live + item.size,
+          retained: usage.retained - item.size,
+          removed: usage.removed.filter((entry) => entry.name !== name),
+        };
+        return route.fulfill({ json: { restored: true, seq: 0 } });
+      }
+      return route.fallback();
+    },
+  );
+  await page.goto("/settings#attachment-storage");
+  const dialog = page.getByRole("dialog", { name: "Attachment storage" });
+  await expect(dialog.getByText("Removed files · 2 MB")).toBeVisible();
+  const rows = dialog.locator("[data-removed-file]");
+  await expect(rows).toHaveCount(2);
+  const fileRow = dialog.locator(`[data-removed-file="${file}"]`);
+  await expect(fileRow).toContainText("Budget.csv");
+  await expect(fileRow).toContainText("1.5 MB");
+  const imageRow = dialog.locator(`[data-removed-file="${image}"]`);
+  await expect(imageRow).toContainText("500 KB");
+
+  const confirmations: string[] = [];
+  page.once("dialog", async (confirm) => {
+    confirmations.push(confirm.message());
+    await confirm.accept();
+  });
+  await fileRow.getByRole("button", { name: "Delete now" }).click();
+  await expect(rows).toHaveCount(1);
+  expect(confirmations).toEqual([
+    expect.stringContaining("Permanently delete Budget.csv?"),
+  ]);
+  await imageRow.getByRole("button", { name: "Restore to Home" }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(
+    dialog.getByText("Restored to the bottom of Home."),
+  ).toBeVisible();
+});
+
 test("a replacement in Quick Add supersedes a refresh queued before creation", async ({
   page,
 }) => {
