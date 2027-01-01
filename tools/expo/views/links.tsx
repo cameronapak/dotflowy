@@ -30,16 +30,28 @@ function LinkEdit(p: NativeViews["linkEdit"]) {
           close: p.close,
           submit: () => {
             // A web link field takes focus, so the bullet folds its link when
-            // the text changes. A native sheet leaves the bullet focused, and
-            // it would show the link's source with no keyboard to edit it.
-            // Quick Add keeps its own field, so only outline text lets go.
-            const el = document.activeElement;
-            if (
-              el instanceof HTMLElement &&
-              el.matches(".node-text") &&
-              !el.closest("[role=dialog],[data-native-panel]")
-            )
-              el.blur();
+            // the text changes. A native sheet hands focus back to the bullet
+            // as it closes, just before the link is written, and the bullet
+            // would show the link's source with no keyboard to edit it. Let go
+            // of outline text once it gets focus back; Quick Add keeps its own.
+            const letGo = (el: EventTarget | null) => {
+              if (!(el instanceof HTMLElement)) return true;
+              if (el.closest("[data-native-panel]")) return false;
+              if (el.matches(".node-text") && !el.closest("[role=dialog]"))
+                el.blur();
+              return true;
+            };
+            if (!letGo(document.activeElement)) {
+              const stop = () => {
+                document.removeEventListener("focusin", onFocus);
+                clearTimeout(timer);
+              };
+              const onFocus = (e: FocusEvent) => {
+                if (letGo(e.target)) stop();
+              };
+              document.addEventListener("focusin", onFocus);
+              const timer = setTimeout(stop, 2000);
+            }
             p.submit();
           },
         })
