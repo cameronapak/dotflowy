@@ -4,6 +4,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
@@ -51,13 +52,38 @@ import { usePluginChrome } from "../registry";
 import { definePlugin } from "../types";
 import { buildDeck } from "./deck";
 
-const displayOptions = [
+export const displayOptions = [
   ["origins", "Source icons", "Which AI or app created a node"],
   ["mirrors", "Mirror counts", "How many places a node appears in"],
   ["parent", "Parent", "A link above the title to zoom out"],
   ["progress", "Progress", "Current step and total steps"],
   ["brand", "Dotflowy logo", "A link to dotflowy.com"],
 ] as const;
+
+declare module "@/host/native" {
+  interface NativeViews {
+    presentationSettings: {
+      open: boolean;
+      display: Display;
+      setDisplay: (key: keyof Display, checked: boolean) => void;
+      close: () => void;
+    };
+    slides: {
+      /** Current slide index. */
+      at: number;
+      total: number;
+      progress: boolean;
+      last: boolean;
+      detour: boolean;
+      into: boolean;
+      out: boolean;
+      close: () => void;
+      openSettings: () => void;
+      previous: () => void;
+      advance: () => void;
+    };
+  }
+}
 
 function PresentationSettings({
   display,
@@ -71,53 +97,66 @@ function PresentationSettings({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <ResponsivePopover
-      title="Presentation settings"
-      open={open}
-      onOpenChange={onOpenChange}
-    >
-      <ResponsivePopoverTrigger
-        type="button"
-        aria-label="Presentation settings"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon" }),
-          "ms-auto size-11 rounded-full",
-        )}
+    <>
+      <NativeView
+        name="presentationSettings"
+        model={{
+          open,
+          display,
+          setDisplay,
+          close: () => onOpenChange(false),
+        }}
+      />
+      <ResponsivePopover
+        title="Presentation settings"
+        open={open}
+        onOpenChange={onOpenChange}
       >
-        <SettingsIcon />
-      </ResponsivePopoverTrigger>
-      <ResponsivePopoverContent
-        align="end"
-        className="md:w-80 md:rounded-2xl"
-        aria-label="Presentation settings"
-      >
-        <div className="px-5 py-1 md:px-2">
-          <h3 className="mb-2 text-sm font-semibold">Show in presentations</h3>
-          {displayOptions.map(([key, label, description]) => (
-            <label
-              key={key}
-              className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm"
-            >
-              <span>
-                {label}
-                <span
-                  id={`present-${key}`}
-                  className="block text-xs text-muted-foreground"
-                >
-                  {description}
+        <ResponsivePopoverTrigger
+          type="button"
+          aria-label="Presentation settings"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon" }),
+            "ms-auto size-11 rounded-full",
+          )}
+        >
+          <SettingsIcon />
+        </ResponsivePopoverTrigger>
+        <ResponsivePopoverContent
+          align="end"
+          className="md:w-80 md:rounded-2xl"
+          aria-label="Presentation settings"
+        >
+          <div className="px-5 py-1 md:px-2">
+            <h3 className="mb-2 text-sm font-semibold">
+              Show in presentations
+            </h3>
+            {displayOptions.map(([key, label, description]) => (
+              <label
+                key={key}
+                className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm"
+              >
+                <span>
+                  {label}
+                  <span
+                    id={`present-${key}`}
+                    className="block text-xs text-muted-foreground"
+                  >
+                    {description}
+                  </span>
                 </span>
-              </span>
-              <Switch
-                aria-label={label}
-                aria-describedby={`present-${key}`}
-                checked={display[key]}
-                onCheckedChange={(checked) => setDisplay(key, checked)}
-              />
-            </label>
-          ))}
-        </div>
-      </ResponsivePopoverContent>
-    </ResponsivePopover>
+                <Switch
+                  aria-label={label}
+                  aria-describedby={`present-${key}`}
+                  checked={display[key]}
+                  onCheckedChange={(checked) => setDisplay(key, checked)}
+                />
+              </label>
+            ))}
+          </div>
+        </ResponsivePopoverContent>
+      </ResponsivePopover>
+    </>
   );
 }
 
@@ -291,6 +330,7 @@ function Presentation({
   const animations = useRef<Animation[]>([]);
   const transition = useRef<ViewTransition | null>(null);
   const previousTitle = useRef(title);
+  const native = hasNativeHost();
 
   function go(to: number, path = detours) {
     const destination = steps[to]!;
@@ -394,194 +434,222 @@ function Presentation({
     else if (at) go(at - 1);
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent
-        showCloseButton={false}
-        animate={false}
-        initialFocus={forward}
-        onPointerMove={hideControls ? () => setHideControls(false) : undefined}
-        onPointerDown={() => setHideControls(false)}
-        className="h-dvh max-w-none grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-none bg-background p-0 text-foreground sm:max-w-none"
-        onKeyDown={(e) => {
-          if (settingsOpen || e.altKey || e.metaKey || e.ctrlKey) return;
-          if (e.key === "ArrowRight" || e.key === "PageDown") advance();
-          else if (e.key === "ArrowLeft" || e.key === "PageUp") previous();
-          else return;
-          body.current?.focus({ preventScroll: true });
-          setHideControls(true);
-          e.preventDefault();
-          e.stopPropagation();
+    <>
+      <NativeView
+        name="slides"
+        model={{
+          at,
+          total: steps.length,
+          progress: display.progress,
+          last,
+          detour: !!detour,
+          into: !!into,
+          out: !!out,
+          close,
+          openSettings: () => setSettingsOpen(true),
+          previous,
+          advance,
+        }}
+      />
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) close();
         }}
       >
-        <div className="presentation-toolbar flex items-center justify-between gap-1 px-3 pt-[max(env(safe-area-inset-top),12px)] text-muted-foreground sm:gap-3 sm:px-7">
-          {display.brand && (
-            <div className="group/brand flex shrink-0 items-center ps-2">
-              <a
-                href="https://dotflowy.com"
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-11 items-center opacity-75 hover:opacity-100"
-              >
-                <img
-                  src="/logo-light.svg"
-                  className="h-5 dark:invert"
-                  alt="Dotflowy"
-                />
-              </a>
-              <Button
-                variant="ghost"
-                className="pointer-events-none size-11 rounded-full opacity-0 group-hover/brand:pointer-events-auto group-hover/brand:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity"
-                aria-label="Hide Dotflowy logo"
-                onClick={() => {
-                  setDisplay("brand", false);
-                  forward.current?.focus();
-                }}
-              >
-                <CloseIcon />
-              </Button>
-            </div>
-          )}
-          <PresentationSettings
-            display={display}
-            setDisplay={setDisplay}
-            open={settingsOpen}
-            onOpenChange={setSettingsOpen}
-          />
-          <Button
-            variant="ghost"
-            className="h-11 rounded-full px-4"
-            onClick={close}
-          >
-            Exit <CloseIcon />
-          </Button>
-        </div>
-        <div
-          ref={body}
-          tabIndex={-1}
-          data-presentation=""
-          className="flex touch-pan-y touch-pinch-zoom flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
-          aria-live="polite"
-          onTouchStart={(e) => {
-            touch.current = e.touches.length === 1 ? e.touches[0]! : null;
-          }}
-          onTouchEnd={(e) => {
-            const start = touch.current;
-            touch.current = null;
-            if (!start) return;
-            const end = e.changedTouches[0]!;
-            const dx = end.clientX - start.clientX;
-            if (
-              Math.abs(dx) >
-              Math.max(50, Math.abs(end.clientY - start.clientY) * 1.5)
-            ) {
-              if (dx < 0) advance();
-              else previous();
-            }
+        <DialogContent
+          data-native-panel={native ? "" : undefined}
+          showCloseButton={false}
+          animate={false}
+          initialFocus={forward}
+          onPointerMove={
+            hideControls ? () => setHideControls(false) : undefined
+          }
+          onPointerDown={() => setHideControls(false)}
+          className="h-dvh max-w-none grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-none bg-background p-0 text-foreground sm:max-w-none"
+          onKeyDown={(e) => {
+            if (settingsOpen || e.altKey || e.metaKey || e.ctrlKey) return;
+            if (e.key === "ArrowRight" || e.key === "PageDown") advance();
+            else if (e.key === "ArrowLeft" || e.key === "PageUp") previous();
+            else return;
+            body.current?.focus({ preventScroll: true });
+            setHideControls(true);
+            e.preventDefault();
+            e.stopPropagation();
           }}
         >
-          <article className="mx-auto my-auto w-full max-w-2xl [zoom:1.1] px-[5%] py-8 wrap-anywhere sm:[zoom:1.4] lg:[zoom:1.75] xl:[zoom:2]">
-            {display.parent && back !== null && (
-              <Button
-                variant="link"
-                className="flex h-7 max-w-full gap-1 border-0 px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:h-11"
-                onClick={returnToParent}
-              >
-                <span className="truncate">{steps[back]!.title.label}</span>
-                <ChevronRightIcon className="size-3" />
-              </Button>
-            )}
-            <SlideNode
-              point={title}
-              display={display}
-              key={title.start}
-              heading
-              getCtx={getCtx}
-            />
-            {title.children.slice(0, count).map((child, i) => {
-              const branch = child.children.length > 0;
-              return (
-                <div
-                  key={`${title.start}:${i}`}
-                  data-current={
-                    child === next || (!into && i === count - 1)
-                      ? ""
-                      : undefined
-                  }
-                >
-                  <SlideNode
-                    point={child}
-                    display={display}
-                    getCtx={getCtx}
-                    upcoming={child === next}
-                    zoom={
-                      branch
-                        ? () =>
-                            go(child.start, [
-                              ...detours,
-                              { from: at, branch: child },
-                            ])
-                        : undefined
-                    }
-                  />
-                </div>
-              );
-            })}
-          </article>
-        </div>
-        <div className="flex items-center gap-2 px-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:px-8 sm:pb-7">
-          <span className="me-auto text-muted-foreground tabular-nums">
-            {display.progress && `${at + 1} / ${steps.length}`}
-          </span>
           <div
-            onFocus={() => setHideControls(false)}
-            className={cn(
-              "flex items-center gap-2 motion-safe:transition-opacity",
-              hideControls && "pointer-events-none opacity-0",
-            )}
+            data-native-action={native ? "" : undefined}
+            className="presentation-toolbar flex items-center justify-between gap-1 px-3 pt-[max(env(safe-area-inset-top),12px)] text-muted-foreground sm:gap-3 sm:px-7"
           >
+            {display.brand && (
+              <div className="group/brand flex shrink-0 items-center ps-2">
+                <a
+                  href="https://dotflowy.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex h-11 items-center opacity-75 hover:opacity-100"
+                >
+                  <img
+                    src="/logo-light.svg"
+                    className="h-5 dark:invert"
+                    alt="Dotflowy"
+                  />
+                </a>
+                <Button
+                  variant="ghost"
+                  className="pointer-events-none size-11 rounded-full opacity-0 group-hover/brand:pointer-events-auto group-hover/brand:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity"
+                  aria-label="Hide Dotflowy logo"
+                  onClick={() => {
+                    setDisplay("brand", false);
+                    forward.current?.focus();
+                  }}
+                >
+                  <CloseIcon />
+                </Button>
+              </div>
+            )}
+            <PresentationSettings
+              display={display}
+              setDisplay={setDisplay}
+              open={settingsOpen}
+              onOpenChange={setSettingsOpen}
+            />
             <Button
-              variant="outline"
-              aria-label="Previous"
-              className="size-11 rounded-full"
-              disabled={!at}
-              onClick={previous}
+              variant="ghost"
+              className="h-11 rounded-full px-4"
+              onClick={close}
             >
-              <ArrowLeftIcon />
-            </Button>
-            <Button
-              ref={forward}
-              className="h-11 min-w-28 rounded-full"
-              onClick={last && !detour ? close : advance}
-            >
-              {last ? (
-                detour ? (
-                  "Return"
-                ) : (
-                  "Finish"
-                )
-              ) : into ? (
-                <>
-                  Zoom in <ExpandIcon />
-                </>
-              ) : out ? (
-                <>
-                  Zoom out <CollapseIcon />
-                </>
-              ) : (
-                <>
-                  Next <ChevronRightIcon />
-                </>
-              )}
+              Exit <CloseIcon />
             </Button>
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+          <div
+            ref={body}
+            tabIndex={-1}
+            data-presentation=""
+            style={native ? { gridRow: 2 } : undefined}
+            className="flex touch-pan-y touch-pinch-zoom flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
+            aria-live="polite"
+            onTouchStart={(e) => {
+              touch.current = e.touches.length === 1 ? e.touches[0]! : null;
+            }}
+            onTouchEnd={(e) => {
+              const start = touch.current;
+              touch.current = null;
+              if (!start) return;
+              const end = e.changedTouches[0]!;
+              const dx = end.clientX - start.clientX;
+              if (
+                Math.abs(dx) >
+                Math.max(50, Math.abs(end.clientY - start.clientY) * 1.5)
+              ) {
+                if (dx < 0) advance();
+                else previous();
+              }
+            }}
+          >
+            <article className="mx-auto my-auto w-full max-w-2xl [zoom:1.1] px-[5%] py-8 wrap-anywhere sm:[zoom:1.4] lg:[zoom:1.75] xl:[zoom:2]">
+              {display.parent && back !== null && (
+                <Button
+                  variant="link"
+                  className="flex h-7 max-w-full gap-1 border-0 px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:h-11"
+                  onClick={returnToParent}
+                >
+                  <span className="truncate">{steps[back]!.title.label}</span>
+                  <ChevronRightIcon className="size-3" />
+                </Button>
+              )}
+              <SlideNode
+                point={title}
+                display={display}
+                key={title.start}
+                heading
+                getCtx={getCtx}
+              />
+              {title.children.slice(0, count).map((child, i) => {
+                const branch = child.children.length > 0;
+                return (
+                  <div
+                    key={`${title.start}:${i}`}
+                    data-current={
+                      child === next || (!into && i === count - 1)
+                        ? ""
+                        : undefined
+                    }
+                  >
+                    <SlideNode
+                      point={child}
+                      display={display}
+                      getCtx={getCtx}
+                      upcoming={child === next}
+                      zoom={
+                        branch
+                          ? () =>
+                              go(child.start, [
+                                ...detours,
+                                { from: at, branch: child },
+                              ])
+                          : undefined
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </article>
+          </div>
+          <div
+            data-native-action={native ? "" : undefined}
+            className="flex items-center gap-2 px-4 pb-[max(env(safe-area-inset-bottom),16px)] sm:px-8 sm:pb-7"
+          >
+            <span className="me-auto text-muted-foreground tabular-nums">
+              {display.progress && `${at + 1} / ${steps.length}`}
+            </span>
+            <div
+              onFocus={() => setHideControls(false)}
+              className={cn(
+                "flex items-center gap-2 motion-safe:transition-opacity",
+                hideControls && "pointer-events-none opacity-0",
+              )}
+            >
+              <Button
+                variant="outline"
+                aria-label="Previous"
+                className="size-11 rounded-full"
+                disabled={!at}
+                onClick={previous}
+              >
+                <ArrowLeftIcon />
+              </Button>
+              <Button
+                ref={forward}
+                className="h-11 min-w-28 rounded-full"
+                onClick={last && !detour ? close : advance}
+              >
+                {last ? (
+                  detour ? (
+                    "Return"
+                  ) : (
+                    "Finish"
+                  )
+                ) : into ? (
+                  <>
+                    Zoom in <ExpandIcon />
+                  </>
+                ) : out ? (
+                  <>
+                    Zoom out <CollapseIcon />
+                  </>
+                ) : (
+                  <>
+                    Next <ChevronRightIcon />
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
