@@ -22,6 +22,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import {
   CalendarAddIcon,
   CalendarArrowDownIcon,
@@ -198,9 +199,29 @@ function dateWidget(tok: string, key: string): WidgetEl {
 
 // --- header slot: the "Today" button ----------------------------------------
 
+declare module "@/host/native" {
+  interface NativeViews {
+    dailyToday: {
+      /** A daily navigation is pending; the header button hides meanwhile. */
+      pending: boolean;
+      /** Seeds and focuses today's entry line when a bullet is being edited. */
+      open: (editing: boolean) => void;
+    };
+  }
+}
+
+/**
+ * Jump to today's note, creating it on first use.
+ *
+ * `editing` is true for the browser Today button and for the iOS header action
+ * pressed while a bullet is being edited: the day seeds an entry line and lands
+ * the caret on it. iOS passes false when nothing is being edited, so a cold
+ * launch opens the day without a new empty line or a scroll to its last row.
+ */
 function openToday(
   getCtx: () => PluginContext,
   navigate: ReturnType<typeof useNavigate>,
+  editing = true,
 ) {
   const ctx = getCtx();
   // Read before creating: once the day exists, commands target its note.
@@ -208,7 +229,7 @@ function openToday(
   ctx.run(
     Effect.promise(async () => {
       const dayId = await getOrCreateDay(localDateKey(), {
-        seedEntryLine: true,
+        seedEntryLine: editing,
       });
       if (!dayId) return;
       const isHidden = getViewIsHidden();
@@ -219,11 +240,15 @@ function openToday(
       // A section already in the Day stream scrolls in place. A
       // date page (issue #608) opens the note it just gained instead, so the
       // seeded line mounts as an ordinary zoom and ?focus=last lands on it.
-      if (!fromDatePage && scrollStreamTo(localDateKey(), last?.id)) return;
+      if (
+        !fromDatePage &&
+        scrollStreamTo(localDateKey(), editing ? last?.id : undefined)
+      )
+        return;
       navigate({
         to: "/$nodeId",
         params: { nodeId: dayId },
-        search: { focus: "last" },
+        search: editing ? { focus: "last" } : {},
       });
     }),
   );
@@ -234,19 +259,28 @@ function TodayButton({ getCtx }: { getCtx: () => PluginContext }) {
   const pending = useDailyNavigationPending();
   const navigate = useNavigate();
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      disabled={pending}
-      aria-busy={pending}
-      title="Go to Today"
-      aria-current={dayKey === localDateKey() ? "page" : undefined}
-      data-daily-nav-pending={pending ? "" : undefined}
-      onClick={() => openToday(getCtx, navigate)}
-    >
-      {pending ? <LoaderIcon className="animate-spin" /> : <CalendarIcon />}
-      <span className="sr-only">Today&apos;s daily note</span>
-    </Button>
+    <>
+      <NativeView
+        name="dailyToday"
+        model={{
+          pending,
+          open: (editing) => openToday(getCtx, navigate, editing),
+        }}
+      />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        disabled={pending}
+        aria-busy={pending}
+        title="Go to Today"
+        aria-current={dayKey === localDateKey() ? "page" : undefined}
+        data-daily-nav-pending={pending ? "" : undefined}
+        onClick={() => openToday(getCtx, navigate)}
+      >
+        {pending ? <LoaderIcon className="animate-spin" /> : <CalendarIcon />}
+        <span className="sr-only">Today&apos;s daily note</span>
+      </Button>
+    </>
   );
 }
 

@@ -2,6 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost } from "@/host/native";
+
 import { whenNodesSyncReady } from "../data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "../data/editor-features";
 import { subscribeTree } from "../data/tree-store";
@@ -35,10 +37,13 @@ function TodayRedirect() {
           return;
         }
         await whenNodesSyncReady();
-        // /today is a write-intent surface: seed an empty entry line
-        // so the caret has somewhere to land, and focus=last puts it there.
+        // /today is a write-intent surface in a browser: seed an empty entry
+        // line so the caret has somewhere to land, and focus=last puts it
+        // there. iOS cold launch is a reading entry instead: no seeded line
+        // and no scroll to the last row as attachments load.
+        const native = hasNativeHost();
         const dayId = await getOrCreateDay(localDateKey(), {
-          seedEntryLine: true,
+          seedEntryLine: !native,
         });
         if (dayId) {
           // Client-side (SPA) navigate, NOT window.location.replace: a hard
@@ -52,7 +57,7 @@ function TodayRedirect() {
           navigate({
             to: "/$nodeId",
             params: { nodeId: dayId },
-            search: { focus: "last" },
+            search: native ? {} : { focus: "last" },
             replace: true,
           });
         } else {
