@@ -1041,14 +1041,14 @@ test.describe("mobile actions bar (coarse pointer)", () => {
     await expect(sheet).toHaveCount(0);
     await expect(text(page, "n")).toBeFocused();
     await expect(bar(page)).toBeVisible();
-    // The caret is back inside the new link, so it renders revealed: the label
-    // as text and the url as a chip.
-    await expect(text(page, "n").locator(".link-label")).toHaveText(
-      "alphabravo",
+    // The caret is back past the new link and its space, so the link stays
+    // folded and typing continues after it.
+    await expect(text(page, "n").locator("a[data-link]")).toHaveAttribute(
+      "data-src",
+      "[alphabravo](https://example.com)",
     );
-    await expect(
-      text(page, "n").locator('.link-url-chip[data-src="https://example.com"]'),
-    ).toHaveCount(1);
+    await page.keyboard.type("x");
+    await expect(text(page, "n")).toHaveText("alphabravo x");
   });
 });
 
