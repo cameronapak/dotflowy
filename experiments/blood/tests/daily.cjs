@@ -338,6 +338,14 @@ async function check(engine) {
       await press(today);
       await empty();
       await expect(week).toBeHidden();
+      // Back from a blank day returns to the previous blank day, not Home.
+      // Saved Home keeps its own Back trail. The lab copy uses history.
+      if (snapshot) await go("Back");
+      else await p.goBack();
+      await empty("2026-11-11");
+      if (snapshot) await press(today);
+      else await p.goForward();
+      await empty();
       await unchanged(total);
       await go("Home");
       await home();

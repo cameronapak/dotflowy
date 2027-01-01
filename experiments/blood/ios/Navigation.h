@@ -353,7 +353,7 @@
     if(key){[self openBranch:key query:nil here:NO];return;}
     if(day==emptyDay){[field becomeFirstResponder];return;}
     // A blank day is a route, not an inserted node or a Quick add draft.
-    if(!emptyDay)[self rememberPage:nil here:NO result:0 source:0 places:0];
+    [self rememberPage:nil here:NO result:0 source:0 places:0];
     rootKey=0;redoDay=0;outlineQuery=nil;
     [self beginDayEntry:day focus:[NSCalendar.currentCalendar isDateInToday:date]];
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,field);
@@ -428,7 +428,8 @@
     [self openBranch:key query:query here:here source:0 places:0 backlinks:NO];
 }
 - (void)rememberPage:(NSString *)query here:(BOOL)here result:(uint32_t)result source:(uint32_t)source places:(uint32_t)places {
-    [trail addObject:@{@"root":@(rootKey),@"row":@(activeRow),@"mirror":@(activeMirror),@"path":mirrorPath?:NSData.data,@"range":[NSValue valueWithRange:field.selectedRange],@"offset":@(paper.contentOffset.y),@"query":query?:@"",@"filter":outlineQuery?:@"",@"here":@(here),@"result":@(result),@"source":@(source),@"places":@(places)}];
+    // A blank day has no node, so its frame carries the date instead.
+    [trail addObject:@{@"root":@(rootKey),@"day":@(emptyDay),@"row":@(activeRow),@"mirror":@(activeMirror),@"path":mirrorPath?:NSData.data,@"range":[NSValue valueWithRange:field.selectedRange],@"offset":@(paper.contentOffset.y),@"query":query?:@"",@"filter":outlineQuery?:@"",@"here":@(here),@"result":@(result),@"source":@(source),@"places":@(places)}];
     if(trail.count>64)[trail removeObjectAtIndex:0];
 }
 - (void)openBranch:(uint32_t)key query:(NSString *)query here:(BOOL)here source:(uint32_t)source places:(uint32_t)places backlinks:(BOOL)backlinks {
@@ -440,8 +441,7 @@
     if(snapshotMode && receipt)[self clearReceipt];
     [self storeRow];blood_ios_break_run(bookHandle);
     if([self pendingDayText])return;
-    if(!emptyDay)[self rememberPage:query here:here result:source?:key source:backlinks||places?source:0 places:places];
-    else if([trail.lastObject[@"root"] unsignedIntValue]==key)[trail removeLastObject];
+    [self rememberPage:query here:here result:source?:key source:backlinks||places?source:0 places:places];
     outlineQuery=nil;
     emptyDay=0;
     activeMirror=0;mirrorPath=nil;
@@ -489,10 +489,22 @@
     if([self pendingDayText])return;
     uint32_t leaving=rootKey;
     emptyDay=0;
-    NSDictionary *frame; uint32_t target[4];
+    NSDictionary *frame; uint32_t target[4],day;
+    BOOL daily=!labCopy && !(disabledPlugins&DailyOff);
     do {
         frame=trail.lastObject;[trail removeLastObject]; rootKey=[frame[@"root"] unsignedIntValue];
-    }while(trail.count && !blood_ios_scope(bookHandle,rootKey,target,4));
+        day=[frame[@"day"] unsignedIntValue];
+    }while(trail.count && (day?!daily:!blood_ios_scope(bookHandle,rootKey,target,4)));
+    if(day && daily){
+        // The day may have gained its first bullet since the visit. Return
+        // to that branch, or to the same blank route without writing it.
+        rootKey=blood_ios_day(bookHandle,day,0);
+        if(!rootKey){
+            outlineQuery=nil;
+            [self beginDayEntry:day focus:NO];[self animatePage:-1];
+            return;
+        }
+    }
     outlineQuery=[frame[@"filter"] length]?frame[@"filter"]:nil;
     NSNumber *row=frame[@"row"];
     returningRow=hideCompleted && leaving!=rootKey && leaving==row.unsignedIntValue?leaving:0;

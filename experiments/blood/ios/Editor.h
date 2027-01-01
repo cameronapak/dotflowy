@@ -4501,7 +4501,9 @@ static void RenderRuns(Editor *self, NodeText *field, NSMutableArray<LinkPencil 
         }
     }
     if((op==9 || op==10) && rootKey && trail.count && !blood_ios_scope(bookHandle,rootKey,priorScope,4)){
+        uint32_t day=[trail.lastObject[@"day"] unsignedIntValue];
         rootKey=[trail.lastObject[@"root"] unsignedIntValue];[trail removeLastObject];
+        if(day && !(rootKey=blood_ios_day(bookHandle,day,0))){[self beginDayEntry:day focus:NO];return;}
     }
     // Never swap the Redo button for formatting controls under the finger.
     if(op==9 && snapshotMode)restoringMove=blood_ios_redoes_move(bookHandle);
