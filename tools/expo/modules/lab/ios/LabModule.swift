@@ -115,6 +115,9 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
   private var rows: [Row] = []
   private let slideTap = UITapGestureRecognizer()
   private var needsFocus = false
+  // Quick Add's field lives in the page and mounts only after this sheet is
+  // up. When Quick Add replaces a sheet already on screen, focus waits for it.
+  var waitingForEditor = false
   var token = ""
   var preview: PDFView?
 
@@ -232,8 +235,8 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     focusField()
   }
 
-  private func focusField() {
-    guard needsFocus, view.window != nil, web != nil else { return }
+  func focusField() {
+    guard needsFocus, !waitingForEditor, view.window != nil, web != nil else { return }
     needsFocus = false
     // Don't let the keyboard animate a new field from its initial zero frame.
     UIView.performWithoutAnimation { view.layoutIfNeeded() }
@@ -1218,7 +1221,13 @@ public final class LabModule: Module {
         self?.sendEvent("action", ["token": token, "index": index, "value": value])
       }
       self.panel?.token = token
+      self.panel?.waitingForEditor = waitingForEditor
       self.panel?.show(title, rows, canClose, tools, back)
+      // An unchanged sheet redraws nothing, so a focus that waited runs here.
+      // A sheet presented just now focuses as it appears instead.
+      if !waitingForEditor, present == nil {
+        DispatchQueue.main.async { [weak panel = self.panel] in panel?.focusField() }
+      }
       present?()
       return true
     }.runOnQueue(.main)
