@@ -227,6 +227,22 @@ export function activeFilterLabels(query: string) {
   return labels;
 }
 
+/** The match modes and filter shortcuts the native Find sheet lists. */
+export function filterShortcuts(query: string) {
+  return {
+    current: currentTextMode(query),
+    filterTermLabel,
+    modes: textModes.map((item) => ({
+      ...item,
+      apply: () => setTextMode(query, item.mode),
+    })),
+    shortcuts: shortcuts.map((item) => ({
+      ...item,
+      matches: (token: string) => matchesShortcut(token, item),
+    })),
+  };
+}
+
 export function QueryFilterChips({
   query,
   onChange,
