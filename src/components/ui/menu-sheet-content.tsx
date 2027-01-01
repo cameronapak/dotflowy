@@ -9,6 +9,17 @@ import { OverlayTriggerStateContext } from "react-aria-components/Dialog";
 
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useKeyboardViewport } from "@/hooks/use-keyboard-viewport";
+import { hasNativeHost, NativeView } from "@/host/native";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    menuSheet: {
+      open: boolean;
+      title: string;
+      close: () => void;
+    };
+  }
+}
 
 /** A narrow-screen bottom sheet: the shadcn Drawer in the Soft
  *  style, sized to its content up to nearly the full screen. */
@@ -72,6 +83,10 @@ export default function MenuSheetContent({
         input.current = "keyboard";
       }}
     >
+      <NativeView
+        name="menuSheet"
+        model={{ open, title, close: () => setOpen?.(false) }}
+      />
       <Drawer
         open={open}
         onOpenChange={(next) => setOpen?.(next)}
@@ -100,6 +115,7 @@ export default function MenuSheetContent({
           ref={popup}
           appearance="menu"
           data-full-height={fullHeight || undefined}
+          data-native-panel={hasNativeHost() ? "" : undefined}
           // SAFETY: CSSProperties has no index for custom properties; both keys
           // are CSS variables with string values, which React passes through.
           style={
