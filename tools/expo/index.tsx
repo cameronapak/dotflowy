@@ -430,6 +430,14 @@ function Outline({
     const listener = lab.addListener("action", ({ token, index, value }) => {
       if (index === -1001 && closingSheet.current === token) {
         sheetKeyboard.current = false;
+        // The editor can take focus back while the sheet is still leaving,
+        // and that keyboard's events were ignored as the sheet's own.
+        const shown = Keyboard.metrics()?.height;
+        if (shown) {
+          setHidingKeyboard(false);
+          setEditingSheet(false);
+          setKeyboard(shown);
+        }
         // WebKit restores focus after the sheet is gone. A command may also
         // delete its target or navigate away, in which case no keyboard follows.
         clearTimeout(release);
@@ -611,6 +619,12 @@ function Outline({
       Keyboard.scheduleLayoutAnimation(event);
       setKeyboard(event.endCoordinates.height);
     });
+    // Also covers a keyboard that began rising while a sheet was leaving.
+    const shown = Keyboard.addListener("keyboardDidShow", (event) => {
+      if (sheetKeyboard.current) return;
+      setHidingKeyboard(false);
+      setKeyboard(event.endCoordinates.height);
+    });
     const resize = Keyboard.addListener("keyboardWillChangeFrame", (event) => {
       if (sheetKeyboard.current) return;
       Keyboard.scheduleLayoutAnimation(event);
@@ -625,9 +639,11 @@ function Outline({
     const hidden = Keyboard.addListener("keyboardDidHide", () => {
       if (sheetKeyboard.current) return;
       setHidingKeyboard(false);
+      setKeyboard(0);
     });
     return () => {
       show.remove();
+      shown.remove();
       resize.remove();
       hide.remove();
       hidden.remove();
