@@ -49,6 +49,7 @@ import { openChangelog } from "./changelog-opener";
 import { useInstallApp } from "./install-app";
 import { openMembership } from "./membership-opener";
 import { NodeActionItems, useNodeActionSelection } from "./node-actions-menu";
+import { openExternalUrl } from "./open-url";
 import { openFilterInput } from "./query-filter-nav";
 import { openQuickAdd } from "./quick-add-opener";
 import { useShowCompleted } from "./show-completed-provider";
@@ -405,28 +406,18 @@ function AboutLinks() {
   return (
     <>
       <DropdownMenuItem
-        onClick={() =>
-          window.open(
-            "https://git.new/dotflowy",
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
+        onClick={() => openExternalUrl("https://git.new/dotflowy")}
       >
         <GitHubIcon />
         GitHub
       </DropdownMenuItem>
 
-      <DropdownMenuItem
-        onClick={() => window.open("/terms", "_blank", "noopener,noreferrer")}
-      >
+      <DropdownMenuItem onClick={() => openExternalUrl("/terms")}>
         <FileIcon />
         Terms
       </DropdownMenuItem>
 
-      <DropdownMenuItem
-        onClick={() => window.open("/privacy", "_blank", "noopener,noreferrer")}
-      >
+      <DropdownMenuItem onClick={() => openExternalUrl("/privacy")}>
         <ShieldCheckIcon />
         Privacy Policy
       </DropdownMenuItem>

@@ -2,6 +2,28 @@ import { nativeHost } from "@/host/native";
 
 import { safeLinkHref } from "../data/links";
 
+function resolveHref(href: string, origin: string): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
+  try {
+    return new URL(href, origin).href;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens a URL in a new tab, or in the system browser under a native host. */
+export function openExternalUrl(url: string): void {
+  const host = nativeHost();
+  if (!host) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const href = safeLinkHref(url);
+  if (!href) return;
+  const target = resolveHref(href, host.origin);
+  if (target) void host.openUrl(target).catch(() => {});
+}
+
 export function openUrlInFocusedTab(
   url: string,
   options: { restoreFocus?: () => void } = {},
@@ -10,7 +32,9 @@ export function openUrlInFocusedTab(
   if (!href) return; // javascript:, data:, ... never open
   const host = nativeHost();
   if (host) {
-    void host.openUrl(href).then(
+    const target = resolveHref(href, host.origin);
+    if (!target) return;
+    void host.openUrl(target).then(
       () => {
         if (options.restoreFocus) restoreOnReturn(options.restoreFocus);
       },

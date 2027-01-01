@@ -54,6 +54,7 @@ import {
 } from "./color-theme";
 import { restoreHistory, useHistoryState } from "./history-restore";
 import { openMembership } from "./membership-opener";
+import { openExternalUrl } from "./open-url";
 import { openOpmlImport } from "./opml-import-opener";
 import { openQuickAdd } from "./quick-add-opener";
 import { openSettings } from "./settings-nav";
@@ -399,12 +400,7 @@ export function useGlobalActions(opts: {
         icon: ExternalLinkIcon,
         scope: "global",
         keywords: ["github", "source", "code", "repo"],
-        run: () =>
-          window.open(
-            "https://git.new/dotflowy",
-            "_blank",
-            "noopener,noreferrer",
-          ),
+        run: () => openExternalUrl("https://git.new/dotflowy"),
       },
       {
         id: "g:signout",

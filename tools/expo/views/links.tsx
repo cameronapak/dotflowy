@@ -1,5 +1,6 @@
 import type { NativeViewComponents, NativeViews } from "@/host/native";
 
+import { openExternalUrl } from "@/components/open-url";
 import { embedResource } from "@/data/embed-providers";
 import { isMirrorsEnabled } from "@/data/flags";
 import { relativeTime } from "@/lib/relative-time";
@@ -148,7 +149,7 @@ function provenance(p: NativeViews["provenance"]) {
               : "Open original conversation",
       run: () => {
         close();
-        window.open(url, "_blank", "noopener,noreferrer");
+        openExternalUrl(url);
       },
     });
   }

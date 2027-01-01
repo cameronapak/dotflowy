@@ -16,13 +16,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { hasNativeHost, nativeHost, NativeView } from "@/host/native";
+import { hasNativeHost, NativeView } from "@/host/native";
 import { ExternalLinkIcon } from "@/lib/icons";
 
 import type { NodeCommands } from "../../components/node-commands";
 import type { PluginContext } from "../types";
 
 import { placeCaretAtEnd } from "../../components/caret-place";
+import { openExternalUrl } from "../../components/open-url";
 import { useEditorFeatures } from "../../data/editor-features";
 import { ActionButton, Button, Input } from "../kit";
 import { replaceTokenInNode } from "../token-kit";
@@ -245,12 +246,7 @@ function BiblePassageEditPopover({
 
   const openCurrent = () => {
     if (!normalized) return;
-    const host = nativeHost();
-    if (host) {
-      void host.openUrl(normalized.url).catch(() => {});
-      return;
-    }
-    window.open(normalized.url, "_blank", "noopener,noreferrer");
+    openExternalUrl(normalized.url);
   };
 
   const applySuggestion = (index: number) => {
