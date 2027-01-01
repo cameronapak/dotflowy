@@ -8,10 +8,3 @@ declare module "*/generated/editor" {
   export const openQuickAdd: typeof import("./editor").openQuickAdd;
   export const openNode: typeof import("./editor").openNode;
 }
-
-declare module "*settings.tsx?lab" {
-  export const DataSection: import("react").ComponentType;
-  export const AppearanceSection: import("react").ComponentType;
-  export const EditorSettings: import("react").ComponentType;
-  export const PluginsSection: import("react").ComponentType;
-}

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   AttachmentIcon,
   ChevronDownIcon,
@@ -77,6 +78,61 @@ import {
   ResponsiveMenuTrigger,
 } from "./ui/responsive-menu";
 import { Switch } from "./ui/switch";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    appearanceSettings: {
+      membership: ReturnType<typeof useMembership>;
+      preferences: ReturnType<typeof useEditorFeatures>;
+      saving: Partial<Record<AppearanceToggle, boolean>>;
+      toggle: (name: AppearanceToggle, label: string, enabled: boolean) => void;
+      colorTheme: ColorThemeId;
+      customTheme: ColorThemeId;
+      preview: ColorThemeId | null;
+      locked: (id: ColorThemeId) => boolean;
+      theme: ReturnType<typeof useTheme>["theme"];
+      setTheme: ReturnType<typeof useTheme>["setTheme"];
+      textSize: TextSize;
+      setTextSize: (size: TextSize) => void;
+      /** The theme preview and custom color controls, kept in the WebView. */
+      themePreview: ReactNode;
+    };
+    editorSettings: {
+      tips: boolean;
+      disabled: boolean;
+      save: (enabled?: boolean) => void;
+    };
+    pluginsSettings: {
+      preferences: ReturnType<typeof useEditorFeatures>;
+      saving: EditorFeature | null;
+      open: string[];
+      setOpen: (value: string[]) => void;
+      toggle: (feature: EditorFeature, name: string, enabled: boolean) => void;
+      retry: () => void;
+    };
+    dataSettings: {
+      demo: boolean;
+      account: string | undefined;
+      showStorage: boolean;
+      importOpml: () => void;
+      exportOpml: () => void;
+      copyMarkdown: () => void;
+    };
+    dailyNotesOptions: {
+      preferences: ReturnType<typeof useEditorFeatures>;
+      disabled: boolean;
+      save: (run: () => Promise<void>, label: string) => void;
+      changeWeek: (
+        weekStart: ReturnType<typeof useEditorFeatures>["weekStart"],
+      ) => void;
+    };
+    embedsOptions: {
+      preferences: ReturnType<typeof useEditorFeatures>;
+      revokeFailed: boolean;
+      saveConsent: (enabled: boolean) => void;
+    };
+  }
+}
 
 async function copyWholeOutlineMarkdown() {
   if (childrenOf(getTreeIndex(), null).length === 0) {
@@ -297,6 +353,20 @@ export function DataSection() {
   });
   // On a direct settings load AuthGate pins this session in its layout effect.
   const account = firstUserId ?? session?.user.id;
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="dataSettings"
+        model={{
+          demo: isDemoBoot(),
+          account,
+          showStorage,
+          importOpml: () => openOpmlImport(),
+          exportOpml: exportWholeOutlineOpml,
+          copyMarkdown: () => void copyWholeOutlineMarkdown(),
+        }}
+      />
+    );
   return (
     <Section
       title="Data"
@@ -402,8 +472,30 @@ export function useDailyOptions() {
   return { preferences, disabled, save };
 }
 
-function DailyNotesOptions() {
+export function DailyNotesOptions() {
   const { preferences, disabled, save } = useDailyOptions();
+  const changeWeek = (
+    weekStart: ReturnType<typeof useEditorFeatures>["weekStart"],
+  ) => {
+    void setWeekStart(weekStart)
+      .then(() =>
+        toast.success(
+          `Weeks now start on ${weekStart === "sunday" ? "Sunday" : "Monday"}.`,
+        ),
+      )
+      .catch(() =>
+        toast.error(
+          "Couldn’t confirm the first day of the week. Check your calendar and try again.",
+        ),
+      );
+  };
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="dailyNotesOptions"
+        model={{ preferences, disabled, save, changeWeek }}
+      />
+    );
   return (
     <>
       <SettingsOptionRow
@@ -422,19 +514,7 @@ function DailyNotesOptions() {
           label="Week starts on"
           value={preferences.weekStart}
           disabled={!preferences.ready || preferences.weekStartSaving}
-          onChange={(weekStart) => {
-            void setWeekStart(weekStart)
-              .then(() =>
-                toast.success(
-                  `Weeks now start on ${weekStart === "sunday" ? "Sunday" : "Monday"}.`,
-                ),
-              )
-              .catch(() =>
-                toast.error(
-                  "Couldn’t confirm the first day of the week. Check your calendar and try again.",
-                ),
-              );
-          }}
+          onChange={changeWeek}
           options={[
             { value: "sunday", label: "Sunday" },
             { value: "monday", label: "Monday" },
@@ -478,7 +558,7 @@ function DailyNotesOptions() {
 /** Embeds' one option: account-wide consent to contact providers.
  *  It stays switchable while Embeds is off so a
  *  revocation is always reachable. */
-function ExternalEmbedsOption() {
+export function ExternalEmbedsOption() {
   const preferences = useEditorFeatures();
   const [revokeFailed, setRevokeFailed] = useState(false);
   const saveConsent = (enabled: boolean) => {
@@ -492,6 +572,13 @@ function ExternalEmbedsOption() {
       );
     });
   };
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="embedsOptions"
+        model={{ preferences, revokeFailed, saveConsent }}
+      />
+    );
   return (
     <>
       <SettingsOptionRow
@@ -527,7 +614,7 @@ function ExternalEmbedsOption() {
   );
 }
 
-const PLUGINS: {
+export const PLUGINS: {
   id: EditorFeature;
   /** The `/settings#…` anchor that opens this plugin's options. */
   anchor: string;
@@ -610,6 +697,24 @@ export function PluginsSection() {
     );
   };
 
+  const retry = () => {
+    void Effect.runPromise(
+      Effect.tryPromise(() => retryEditorFeatures()).pipe(
+        Effect.catch(() =>
+          Effect.sync(() => toast.error("Couldn’t load your plugin settings.")),
+        ),
+      ),
+    );
+  };
+
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="pluginsSettings"
+        model={{ preferences, saving, open, setOpen, toggle, retry }}
+      />
+    );
+
   return (
     <Section
       title="Plugins"
@@ -652,21 +757,7 @@ export function PluginsSection() {
           {preferences.error ? (
             <>
               Couldn’t load your plugin settings.{" "}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  void Effect.runPromise(
-                    Effect.tryPromise(() => retryEditorFeatures()).pipe(
-                      Effect.catch(() =>
-                        Effect.sync(() =>
-                          toast.error("Couldn’t load your plugin settings."),
-                        ),
-                      ),
-                    ),
-                  );
-                }}
-              >
+              <Button variant="ghost" size="sm" onClick={retry}>
                 Retry
               </Button>
             </>
@@ -739,6 +830,102 @@ export function AppearanceSection() {
       ),
     );
   };
+  const native = hasNativeHost();
+  const previewLabel = preview ? colorThemeLabel(preview) : null;
+  const themePreview = (
+    <>
+      {isCustomTheme(colorTheme) && (
+        <CustomThemePicker
+          value={colorTheme}
+          disabled={membership.state !== "ready"}
+        />
+      )}
+      {preview ? (
+        <div
+          className="flex flex-col gap-3 rounded-3xl bg-muted p-3"
+          role="status"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="ps-1 text-sm font-medium">
+              Previewing {previewLabel}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-md:min-h-11"
+              data-native-action={native ? "" : undefined}
+              onClick={endColorThemePreview}
+            >
+              End preview
+            </Button>
+          </div>
+          <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-(length:--text-reading-default) leading-relaxed text-foreground">
+            <p className="mb-3 text-xl font-semibold tracking-tight">
+              Weekend at the lake
+            </p>
+            <ul className="list-disc ps-5 marker:text-muted-foreground">
+              <li>
+                Plan the hike
+                <ul className="my-1 list-disc border-s ps-6">
+                  <li>Pick a trail</li>
+                  <li>Pack binoculars</li>
+                </ul>
+              </li>
+              <li>Watch the sunset</li>
+            </ul>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <p className="text-sm text-muted-foreground">
+              Your saved theme won’t change.
+            </p>
+            <Button
+              size="sm"
+              className="max-md:min-h-11"
+              hidden={native}
+              disabled={native}
+              onClick={() => openMembership("themes")}
+            >
+              See plans
+            </Button>
+          </div>
+        </div>
+      ) : membership.plan === "free" ? (
+        <p className="text-sm text-muted-foreground">
+          Dotflowy is the free theme. Preview any other theme before you
+          subscribe.
+        </p>
+      ) : null}
+      {membership.state === "error" && (
+        <p role="alert" className="text-sm text-muted-foreground">
+          Couldn’t load your plan.{" "}
+          <ActionButton className="underline" onClick={membership.reload}>
+            Try again
+          </ActionButton>
+        </p>
+      )}
+    </>
+  );
+  if (native)
+    return (
+      <NativeView
+        name="appearanceSettings"
+        model={{
+          membership,
+          preferences,
+          saving,
+          toggle,
+          colorTheme,
+          customTheme,
+          preview,
+          locked,
+          theme,
+          setTheme,
+          textSize,
+          setTextSize,
+          themePreview,
+        }}
+      />
+    );
   return (
     <div id="appearance">
       <Section title="Appearance">
@@ -809,72 +996,7 @@ export function AppearanceSection() {
                 </ResponsiveMenuContent>
               </ResponsiveMenu>
             </div>
-            {isCustomTheme(colorTheme) && (
-              <CustomThemePicker
-                value={colorTheme}
-                disabled={membership.state !== "ready"}
-              />
-            )}
-            {preview ? (
-              <div
-                className="flex flex-col gap-3 rounded-3xl bg-muted p-3"
-                role="status"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="ps-1 text-sm font-medium">
-                    Previewing {colorThemeLabel(preview)}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    onClick={endColorThemePreview}
-                  >
-                    End preview
-                  </Button>
-                </div>
-                <div className="theme-preview min-h-56 rounded-2xl bg-background p-5 text-(length:--text-reading-default) leading-relaxed text-foreground">
-                  <p className="mb-3 text-xl font-semibold tracking-tight">
-                    Weekend at the lake
-                  </p>
-                  <ul className="list-disc ps-5 marker:text-muted-foreground">
-                    <li>
-                      Plan the hike
-                      <ul className="my-1 list-disc border-s ps-6">
-                        <li>Pick a trail</li>
-                        <li>Pack binoculars</li>
-                      </ul>
-                    </li>
-                    <li>Watch the sunset</li>
-                  </ul>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                  <p className="text-sm text-muted-foreground">
-                    Your saved theme won’t change.
-                  </p>
-                  <Button
-                    size="sm"
-                    className="max-md:min-h-11"
-                    onClick={() => openMembership("themes")}
-                  >
-                    See plans
-                  </Button>
-                </div>
-              </div>
-            ) : membership.plan === "free" ? (
-              <p className="text-sm text-muted-foreground">
-                Dotflowy is the free theme. Preview any other theme before you
-                subscribe.
-              </p>
-            ) : null}
-            {membership.state === "error" && (
-              <p role="alert" className="text-sm text-muted-foreground">
-                Couldn’t load your plan.{" "}
-                <ActionButton className="underline" onClick={membership.reload}>
-                  Try again
-                </ActionButton>
-              </p>
-            )}
+            {themePreview}
           </div>
           <SettingRow
             title="Mode"
@@ -990,6 +1112,13 @@ export function EditorSettings() {
       ),
     );
   }
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="editorSettings"
+        model={{ tips, disabled: !ready || error || saving, save }}
+      />
+    );
   return (
     <div id="editor">
       <Section title="Editor">
