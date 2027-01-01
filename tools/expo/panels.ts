@@ -62,6 +62,13 @@ let schedule = () => {};
 export function notifyFocus() {
   schedule();
 }
+let resume: (caret: number | void) => void = () => {};
+/** Called by a sheet's action that edits the bullet it was opened from: once
+ *  the sheet is gone, the keyboard returns as it would after a cancel, with
+ *  the caret at `caret` when the action moved it. */
+export function returnToEditing(caret: number | void) {
+  resume(caret);
+}
 function useEntry<T>(entries: Map<string, T>, value: T | null) {
   const key = useId();
   useLayoutEffect(
@@ -116,6 +123,7 @@ export function connect(
   let focusLostAt: number | null = null;
   let snapshot: Caret | null = null;
   let leftBy: "close" | "action" | null = null;
+  let resuming: { caret?: number } | null = null;
   // Every drawing of the open form, with its tool labels. A keystroke redraws
   // the sheet under a new token before iOS has heard of it.
   const edits = new Map<string, string[]>();
@@ -314,7 +322,10 @@ export function connect(
           ? lastCaret
           : null);
       leftBy = null;
+      resuming = null;
     }
+    // Another sheet took over. Where editing continues is now its decision.
+    if (current && current !== owner) resuming = null;
     owner = current;
     const fields = JSON.stringify([
       current,
@@ -362,6 +373,9 @@ export function connect(
   schedule = () => {
     if (!pending) pending = requestAnimationFrame(flush);
   };
+  resume = (caret) => {
+    resuming = { caret: caret ?? undefined };
+  };
   document.addEventListener("selectionchange", rememberCaret);
   document.addEventListener("focusout", noteFocusOut);
   schedule();
@@ -388,7 +402,7 @@ export function connect(
         // brings the keyboard back. Another bullet in focus means something
         // else already chose where editing continues.
         if (
-          leftBy === "close" &&
+          (leftBy === "close" || resuming) &&
           event.keyboard &&
           caret &&
           (focused === caret.el || !outlineText(focused)) &&
@@ -397,16 +411,20 @@ export function connect(
         ) {
           const release = holdSpotlightScroll();
           caret.el.focus({ preventScroll: true });
-          setSelectionOffsets(
-            caret.el,
-            caret.range.start,
-            caret.range.end,
-            caret.range.backward,
-          );
+          const moved = resuming?.caret;
+          if (moved !== undefined) setSelectionOffsets(caret.el, moved, moved);
+          else
+            setSelectionOffsets(
+              caret.el,
+              caret.range.start,
+              caret.range.end,
+              caret.range.backward,
+            );
           release();
         }
         snapshot = null;
         leftBy = null;
+        resuming = null;
         return;
       }
       const earlier =
@@ -423,6 +441,7 @@ export function connect(
       document.removeEventListener("selectionchange", rememberCaret);
       document.removeEventListener("focusout", noteFocusOut);
       schedule = () => {};
+      resume = () => {};
     },
   };
 }

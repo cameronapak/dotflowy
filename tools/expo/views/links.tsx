@@ -8,7 +8,7 @@ import { provenanceLabel } from "@/plugins/provenance/marks";
 import type { Item } from "../surface";
 
 import { note } from "../data-panels";
-import { useSurface } from "../panels";
+import { returnToEditing, useSurface } from "../panels";
 import * as plugin from "../plugin-panels";
 
 function LinkEdit(p: NativeViews["linkEdit"]) {
@@ -28,7 +28,7 @@ function LinkEdit(p: NativeViews["linkEdit"]) {
           mirrorCount: p.mirrorCount,
           disabled: p.disabled,
           close: p.close,
-          submit: p.submit,
+          submit: () => returnToEditing(p.submit()),
         })
       : null,
     70,

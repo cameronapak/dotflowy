@@ -87,10 +87,13 @@ test("the link sheet settles on screen with the url focused", async ({
   await url.fill("https://example.com/webkit");
   await sheet.getByRole("button", { name: "Done", exact: true }).tap();
   await expect(sheet).toHaveCount(0);
+  // The caret lands past the link and its space, so the link is folded and
+  // typing continues after it.
   await expect(text(page, "n")).toBeFocused();
-  await expect(
-    text(page, "n").locator(
-      '.link-url-chip[data-src="https://example.com/webkit"]',
-    ),
-  ).toHaveCount(1);
+  await expect(text(page, "n").locator("a[data-link]")).toHaveAttribute(
+    "data-src",
+    "[alphabravo](https://example.com/webkit)",
+  );
+  await page.keyboard.type("x");
+  await expect(text(page, "n")).toHaveText("alphabravo x");
 });
