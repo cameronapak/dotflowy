@@ -343,10 +343,6 @@ export function MobileActionsBar({
   formatActions: SelectionFormatActions;
   findFocusedId: () => string | null;
 }) {
-  const nativeRef = useRef(false);
-  useLayoutEffect(() => {
-    nativeRef.current = hasNativeHost();
-  }, []);
   const coarse = useCoarsePointer();
   const editing = useOutlineEditing(coarse, findFocusedId);
   const { height, offsetTop } = useKeyboardViewport();
@@ -616,7 +612,7 @@ export function MobileActionsBar({
                       // WebKit can drop the range under a finger; iOS restores
                       // the live selection instead of the press snapshot.
                       restoreSelection(
-                        nativeRef.current
+                        hasNativeHost()
                           ? snapshotSelection()
                           : pressSnapshot.current,
                       );
