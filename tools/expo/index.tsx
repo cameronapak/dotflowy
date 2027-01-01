@@ -537,7 +537,10 @@ function Outline({
   const largeText = fontScale > 1.3;
   const month = chrome?.week.find((item) => item.id === "month");
   const landscapeMonth = month && !rail && height < 450;
-  const compactWeek = month && (largeText || width < 338 || height < 450);
+  // The full strip caps its own text at xLarge, so it fits through the
+  // standard sizes. Only the accessibility sizes (1.786 and up) need the
+  // month-only strip.
+  const compactWeek = month && (fontScale > 1.5 || width < 338 || height < 450);
   const weekHeight = compactWeek ? 64 : 104;
   const headerInset = top === 0 && height < 450 && !chrome?.settings ? 8 : 0;
   const headerHeight = chrome?.settings || rail ? 0 : 58 + headerInset;
