@@ -679,9 +679,16 @@ function Outline({
   // Only a phone on its side is too short for them.
   const weekStrip = !!chrome?.week.length && !!(rail || height >= 450);
   const weekHeight = rail ? 76 : 60;
-  const dayWidth = Math.min(54, Math.floor((width - (rail ? 226 : 30)) / 7));
-  // Upright, the next week comes in from the edge of the screen.
-  const weekWidth = rail ? dayWidth * 7 + 12 : width;
+  // Beside a system bar the month sits next to the days, while each day keeps
+  // room for two digits. A closed Duo is too narrow for both: the days take the
+  // row, and the month stays a pull down or More away.
+  const monthBeside = !!rail && width >= 226 + 7 * 30;
+  const dayWidth = Math.min(
+    54,
+    Math.floor((width - (monthBeside ? 226 : 30)) / 7),
+  );
+  // Without the month, the next week comes in from the edge of the screen.
+  const weekWidth = monthBeside ? dayWidth * 7 + 12 : width;
   const weekSwiped = useRef(0);
   // The bar names the page and opens its breadcrumbs. It names the month instead
   // on another week, or without room for the days.
@@ -1088,7 +1095,13 @@ function Outline({
                 height: weekHeight,
               }}
             >
-              {rail && <Host fitContents>{monthButton}</Host>}
+              {monthBeside && (
+                // The strip sits above the safe area, which would push the
+                // month down out of it.
+                <Host fitContents ignoreSafeArea="all">
+                  {monthButton}
+                </Host>
+              )}
               <Weeks
                 key={weekWidth}
                 days={chrome.week.slice(-21)}
