@@ -10,6 +10,7 @@ import * as z from "zod/mini";
 
 import {
   getSelectionRange,
+  readSource,
   setSelectionOffsets,
 } from "@/components/inline-code";
 import { isMirrorsEnabled } from "@/data/flags";
@@ -61,6 +62,13 @@ const sheets = new Map<string, { surface: Surface; priority: number }>();
 let schedule = () => {};
 export function notifyFocus() {
   schedule();
+}
+let resume = () => {};
+/** Called by a sheet's action that edits the bullet it was opened from: once
+ *  the sheet is gone, editing continues after the edit, as it would have if
+ *  the sheet had been cancelled. */
+export function returnToEditing() {
+  resume();
 }
 function useEntry<T>(entries: Map<string, T>, value: T | null) {
   const key = useId();
@@ -115,7 +123,10 @@ export function connect(
   let lastCaret: Caret | null = null;
   let focusLostAt: number | null = null;
   let snapshot: Caret | null = null;
+  // The bullet's text length when `snapshot` was taken.
+  let snapshotLength = 0;
   let leftBy: "close" | "action" | null = null;
+  let resuming = false;
   // Every drawing of the open form, with its tool labels. A keystroke redraws
   // the sheet under a new token before iOS has heard of it.
   const edits = new Map<string, string[]>();
@@ -313,8 +324,12 @@ export function connect(
         performance.now() - focusLostAt < 300
           ? lastCaret
           : null);
+      snapshotLength = snapshot ? readSource(snapshot.el).length : 0;
       leftBy = null;
+      resuming = false;
     }
+    // Another sheet took over. Where editing continues is now its decision.
+    if (current && current !== owner) resuming = false;
     owner = current;
     const fields = JSON.stringify([
       current,
@@ -362,6 +377,9 @@ export function connect(
   schedule = () => {
     if (!pending) pending = requestAnimationFrame(flush);
   };
+  resume = () => {
+    resuming = true;
+  };
   document.addEventListener("selectionchange", rememberCaret);
   document.addEventListener("focusout", noteFocusOut);
   schedule();
@@ -388,7 +406,7 @@ export function connect(
         // brings the keyboard back. Another bullet in focus means something
         // else already chose where editing continues.
         if (
-          leftBy === "close" &&
+          (leftBy === "close" || resuming) &&
           event.keyboard &&
           caret &&
           (focused === caret.el || !outlineText(focused)) &&
@@ -397,16 +415,26 @@ export function connect(
         ) {
           const release = holdSpotlightScroll();
           caret.el.focus({ preventScroll: true });
-          setSelectionOffsets(
-            caret.el,
-            caret.range.start,
-            caret.range.end,
-            caret.range.backward,
-          );
+          if (resuming) {
+            // The action changed the text before the caret, so the caret
+            // keeps its distance from the end: after a link it just added.
+            const end =
+              Math.max(caret.range.start, caret.range.end) +
+              readSource(caret.el).length -
+              snapshotLength;
+            setSelectionOffsets(caret.el, end, end);
+          } else
+            setSelectionOffsets(
+              caret.el,
+              caret.range.start,
+              caret.range.end,
+              caret.range.backward,
+            );
           release();
         }
         snapshot = null;
         leftBy = null;
+        resuming = false;
         return;
       }
       const earlier =
@@ -423,6 +451,7 @@ export function connect(
       document.removeEventListener("selectionchange", rememberCaret);
       document.removeEventListener("focusout", noteFocusOut);
       schedule = () => {};
+      resume = () => {};
     },
   };
 }

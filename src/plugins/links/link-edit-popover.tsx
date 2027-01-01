@@ -410,8 +410,11 @@ function LinkEditPopover({
     else onClose();
   };
   const submit = () => {
-    // Finish the native exit before a conversion opens its permission dialog.
-    if (mobile) pendingSubmit.current = { label, url, display };
+    // Finish the sheet's exit before a conversion opens its permission dialog.
+    // A native shell draws its own sheet and hands the keyboard back to the
+    // bullet when that one is gone, so the bullet needs its link now.
+    if (mobile && !hasNativeHost())
+      pendingSubmit.current = { label, url, display };
     else onSubmit(label, url, display);
     close();
   };
@@ -580,21 +583,7 @@ function LinkEditPopover({
           onOpenChange={setSheetOpen}
           onAfterClose={() => {
             const draft = pendingSubmit.current;
-            if (draft) {
-              // The closed sheet has handed focus back to the bullet. A native
-              // shell brings no keyboard with that focus, so the bullet would
-              // show the saved link's source with nothing to edit it. Quick
-              // Add's field sits in a dialog and keeps its keyboard.
-              const focused = document.activeElement;
-              if (
-                hasNativeHost() &&
-                focused instanceof HTMLElement &&
-                focused.matches(".node-text") &&
-                !focused.closest("[role=dialog],[data-native-panel]")
-              )
-                focused.blur();
-              onSubmit(draft.label, draft.url, draft.display);
-            }
+            if (draft) onSubmit(draft.label, draft.url, draft.display);
             onClose();
           }}
         >
