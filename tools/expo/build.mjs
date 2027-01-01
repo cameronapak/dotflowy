@@ -3,11 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { build } from "vite";
 
-import { transform as controls } from "./controls-bindings.mjs";
 import { transform as data } from "./data-bindings.mjs";
-import { transform as navigation } from "./navigation-bindings.mjs";
-import { transform as plugin } from "./plugin-bindings.mjs";
-import { transform as search } from "./search-bindings.mjs";
 
 // Every entry must match, or the build stops. Applied after the bindings files.
 const inline = {
@@ -32,10 +28,7 @@ await build({
       transform(code, id) {
         const path = relative(process.cwd(), id);
         if (!path.startsWith("src/")) return;
-        const next = [search, plugin, data, navigation, controls].reduce(
-          (source, bind) => bind(source, path),
-          code,
-        );
+        const next = data(code, path);
         if (next !== code) return next;
       },
     },
@@ -91,7 +84,6 @@ await build({
     dedupe: ["react", "react-dom"],
     alias: {
       "@": resolve("src"),
-      "virtual:lab": resolve("tools/expo/panels.ts"),
     },
   },
   define: {
