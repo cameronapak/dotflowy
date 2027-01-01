@@ -290,7 +290,7 @@ export function FeedbackDialog() {
                           Technical details (optional)
                         </Collapsible.Trigger>
                         <Collapsible.Panel
-                          className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none"
+                          className="transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none"
                           render={(props, state) => (
                             <div
                               {...props}

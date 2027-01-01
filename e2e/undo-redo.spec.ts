@@ -626,7 +626,34 @@ test("failed undo rolls back and keeps the action available to retry", async ({
   );
   await expect(alpha).toBeVisible({ timeout: 60_000 });
   await placeCaret(alpha, "end");
-  await page.keyboard.type(" revised");
+  // Keep typing while two consecutive echoes arrive. The second HTTP
+  // acknowledgement lands between them, with the last edit still pending.
+  const cursor = () =>
+    page.evaluate(async () => {
+      const path = "/src/data/collection.ts";
+      return (await import(path)).getAppliedSeq();
+    });
+  const first = server.holdChanges();
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
+  await page.keyboard.insertText(" rev");
+  await saved;
+  let second: (() => void) | undefined;
+  await page.route("**/api/nodes", async (route) => {
+    if (route.request().method() === "PATCH") {
+      if (!second) {
+        await page.keyboard.insertText("d");
+        first();
+        await expect.poll(cursor).toBe(1);
+        second = server.holdChanges();
+      } else {
+        second();
+        await expect.poll(cursor).toBe(2);
+      }
+    }
+    await route.fallback();
+  });
+  await page.keyboard.insertText("ise");
+  await expect.poll(cursor).toBe(3);
   server.failNextWrite();
   await page.keyboard.press("ControlOrMeta+z");
   await expect(
