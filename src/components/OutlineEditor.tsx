@@ -1229,7 +1229,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   const observeScrollRef = useRef<
     ((offset: number, isScrolling: boolean) => void) | null
   >(null);
-  // Keys of never-measured rows above the window, mounted to be measured.
+  // Keys of rows above the window with no settled height, mounted to be
+  // measured.
   const warmRef = useRef<ReadonlyArray<string | number>>([]);
   const [, setWarmTick] = useState(0);
   // This component already opts out of React Compiler for the virtualizer.
@@ -1321,6 +1322,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // before it paints. Left to the resize observer, the correction lands a
   // frame later, which iOS shows as a jump while a scroll holds it back.
   const freshRows = useRef<HTMLLIElement[]>([]);
+  // Rows measured with their text in place. A row that unmounts between its
+  // ref and this second measure keeps its one-line height in the size cache.
+  const settledRows = useRef(new Set<string | number | bigint>());
+  // While a number, the scroll corrections for re-measured rows add up here
+  // for one write. The virtualizer writes and renders the list once per row.
+  const warmShift = useRef<number | null>(null);
   const measureRow = useCallback(
     (el: HTMLLIElement | null) => {
       virtualizer.measureElement(el);
@@ -1337,8 +1344,19 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         .map((el) => [Number(el.dataset.index), el.offsetHeight] as const);
       if (!sizes.length) return;
       flushSync(() => {
-        for (const [index, height] of sizes)
+        for (const [index, height] of sizes) {
           virtualizer.resizeItem(index, height);
+          settledRows.current.add(virtualizer.options.getItemKey(index));
+        }
+        const shift = warmShift.current;
+        warmShift.current = null;
+        const scroller = scrollRef.current;
+        if (!shift || !scroller || !listRef.current) return;
+        // The list takes its new height in this commit. Give it that height
+        // now, or a write near the end is clamped to the old one.
+        listRef.current.style.height = `${virtualizer.getTotalSize()}px`;
+        scroller.scrollTop += shift;
+        observeScrollRef.current?.(scroller.scrollTop, false);
       });
     });
   });
@@ -1360,13 +1378,19 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       const first = virtualizer.range?.startIndex ?? 0;
       for (let i = first - 1; i >= 0 && batch.length < WARM_BATCH; i--) {
         const key = sizing.getItemKey(i);
-        if (!virtualizer.itemSizeCache.has(key)) batch.push(key);
+        if (!settledRows.current.has(key)) batch.push(key);
       }
       if (!batch.length && !warmRef.current.length) return;
       warmRef.current = batch;
       // Mount and measure in this task. A scroll that starts before a later
       // render would have these corrections held back like any other.
       flushSync(() => setWarmTick((tick) => tick + 1));
+      // The list is still, so these rows can share one correction. Their
+      // second measure runs in a microtask queued by that commit.
+      warmShift.current = 0;
+      queueMicrotask(() => {
+        warmShift.current = null;
+      });
       if (batch.length) arm();
     };
     function arm() {
@@ -1434,11 +1458,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   useLayoutEffect(() => {
     // A provider can finish loading while the user types farther down the
     // outline. Anchor that editor, not only rows above the viewport.
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
-      item,
-      _delta,
-      instance,
-    ) => {
+    const anchors: NonNullable<
+      typeof virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+    > = (item, _delta, instance) => {
       if (titleAnchorRef.current || heldRef.current) return false;
       const focused =
         document.activeElement?.closest<HTMLElement>("li[data-index]");
@@ -1458,6 +1480,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           return item.index < row.index;
       }
       return item.start < offset;
+    };
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+      item,
+      delta,
+      instance,
+    ) => {
+      if (!anchors(item, delta, instance)) return false;
+      if (warmShift.current === null) return true;
+      warmShift.current += delta;
+      return false;
     };
     return () => {
       virtualizer.shouldAdjustScrollPositionOnItemSizeChange = undefined;
