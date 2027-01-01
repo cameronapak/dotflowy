@@ -4,12 +4,10 @@ import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import * as z from "zod/mini";
 
 import type { Chrome, HostEvent, Numbered, Present } from "./bridge";
-import type { Command } from "./editor";
 
 import { boot, frame, type Bridge } from "./boot";
 import { numbered } from "./bridge";
 import {
-  apply,
   connect,
   mount,
   openSettings,
@@ -34,9 +32,8 @@ type Props = Bridge & {
   copy: Parameters<typeof mount>[2];
   theme: Parameters<typeof mount>[3];
   searchReady: () => Promise<void>;
-  command: Command | null;
   chrome: (state: Chrome) => Promise<void>;
-  finish: (error: string | null) => Promise<void>;
+  failed: () => Promise<void>;
   ready: (session: string) => Promise<void>;
 };
 const session = crypto.randomUUID();
@@ -89,16 +86,14 @@ export default function Editor({
   share,
   write,
   stream,
-  command,
   chrome,
   confirmDelete,
   signOut,
-  finish,
+  failed,
   ready,
   events,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const busy = useRef(false);
   const bridge = useRef<ReturnType<typeof connect> | null>(null);
   const update = useEffectEvent(chrome);
   useEffect(() => {
@@ -159,30 +154,14 @@ export default function Editor({
       await mount(host.current, account, copy, theme, openingLink);
       await ready(session);
     } catch (error) {
-      await finish(error instanceof Error ? error.message : String(error));
+      console.warn(error);
+      await failed();
     }
   });
   useEffect(() => {
     void start();
     return () => bridge.current?.disconnect();
   }, []);
-  useEffect(() => {
-    if (!command) {
-      busy.current = false;
-      return;
-    }
-    if (busy.current) return;
-    busy.current = true;
-    // A replacement WebKit process cannot know whether a pending write landed.
-    if (command.session !== session) {
-      void finish("Editor restarted. Check Home before trying again.");
-      return;
-    }
-    apply(command).then(
-      () => finish(null),
-      (error) => finish(error instanceof Error ? error.message : String(error)),
-    );
-  }, [command, finish]);
   return (
     <div
       data-underlap={underlap || undefined}

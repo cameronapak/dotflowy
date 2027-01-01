@@ -7,6 +7,7 @@ import { useTreeIndex } from "@/data/tree-store";
 
 import { note } from "../data-panels";
 import { useChrome, useSurface } from "../panels";
+import { symbolFor } from "../symbols";
 
 function Backlinks({
   referrers,
@@ -41,8 +42,9 @@ function Selection({ ids, items, choose, clear }: NativeViews["selection"]) {
     selection: JSON.stringify(ids),
     count: `${count} selected`,
     buttons: [
-      ...items.map(({ id, label }, i) => ({
+      ...items.map(({ id, label, icon }, i) => ({
         id,
+        symbol: symbolFor(icon),
         // Command copy only. iOS says "bullet" where the web says "node".
         label: label.replace(/\bnode(s?)\b/g, "bullet$1"),
         run: () => choose(i),

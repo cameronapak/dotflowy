@@ -77,7 +77,6 @@ declare module "@/host/native" {
       dayKey: string;
       today: string;
       weekStart: WeekStart;
-      withContent: ReadonlySet<string>;
       paged: boolean;
       monthKey: string | null;
       label: string;
@@ -197,7 +196,6 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
           dayKey,
           today,
           weekStart,
-          withContent,
           paged,
           monthKey,
           label,

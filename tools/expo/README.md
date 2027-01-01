@@ -95,11 +95,14 @@ Cold launch and Today while reading open at the day heading without creating a
 blank bullet. Using Today while editing keeps the last-entry landing. Try a first
 capture on an empty day, then reopen Quick Add, search for another destination
 and cancel with text in the draft. The keyboard should stay up. Saving here
-badges the plus. Saving elsewhere offers a link to the destination below the bars.
-The week stays put while the outline scrolls. Swipe it sideways to change weeks or
-down to open the month; More → Week actions does the same. A phone on its side has
+badges the plus. Saving elsewhere shows a message with a button to go there.
+The week stays put while the outline scrolls. It follows your finger sideways to
+another week, and a swipe down opens the month; More → Week actions does the same. A phone on its side has
 no room for the days, so the bar shows only the month.
-More → Add to Home keeps the plain SwiftUI capture sheet as a shortcut.
+Back always goes up to the parent, and ends at Home. After opening a search
+result, More → Back to search reopens the search.
+Scroll a page's heading away and its name fades into the bar. Flick back before
+it finishes: it should reverse from where it is. With Reduce Motion it only fades.
 Turn on Spotlight or Scribble in Outline options and tap its named pill to exit.
 Search for a word, choose Show in outline, and tap the filter to edit it.
 
@@ -108,12 +111,14 @@ in `ios` if reusing a prebuild created before this module was added. The module
 hosts the live WKWebView in a UIKit sheet for Settings and the shared dialog,
 drawer and side-sheet components. UIKit owns navigation items, search fields,
 results, switches, steppers, sliders, calendar and action lists. SwiftUI owns the week
-strip, filter, Focus controls and outline notices. The document still runs
+strip, filter and Focus controls. `Toast.swift` floats the web's toasts over the
+outline or the open sheet. `symbols.ts` picks a row's SF Symbol from its web icon. The document still runs
 queries, validation and mutations. It draws rich drafts, slide content, theme
 previews and the custom color canvas. New forms need explicit registrations.
 Closing a sheet delegates
 to the original handler so it can refuse dismissal during a write. Nested panels
-reuse the controller. This depends on React Native WebView's view hierarchy,
+reuse the controller: a surface with `back` slides in over a still copy of the page
+it came from, so taps and edge swipes use UIKit's own transition. This depends on React Native WebView's view hierarchy,
 the editor's markup and the lab having one local document. Recheck focus,
 rotation, picker handoffs and accessibility on device before considering a port.
 

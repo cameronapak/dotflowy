@@ -63,16 +63,12 @@ import {
 } from "@/components/settings-sections";
 import { whenNodesSyncReady, nodesLoadError } from "@/data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
-import { capture } from "@/data/history";
 import { MembershipProvider } from "@/data/membership";
-import { appendChild } from "@/data/mutations";
 import { flattenNodeText, nodeLinkTargetFromUrl } from "@/data/node-links";
 import { pinRecoveryAccount } from "@/data/offline-shell";
 import { pinOutlineAccount } from "@/data/outline-api";
 import { readDrafts, removeDraft, watchDrafts } from "@/data/save-failure";
-import { runStructuralTracked } from "@/data/structural";
 import { validateOutlineSearch } from "@/data/tags";
-import { childrenOf } from "@/data/tree";
 import { getTreeIndex } from "@/data/tree-store";
 import { SearchIcon } from "@/lib/icons";
 import { configureAccount } from "@/plugins/focus/store";
@@ -291,36 +287,39 @@ type ThemeChange = (
   mode: ReturnType<typeof useTheme>["theme"],
 ) => Promise<void>;
 function NativeNotices() {
+  // Newest first. An older message returns once the newer one expires.
   const { toasts } = useSonner();
-  useNativeChrome({
-    bands: toasts.slice(0, 3).flatMap(({ title, description, action, id }) => {
-      const message = z.string().safeParse(title).data;
-      if (!message) return [];
-      const detail = z.string().safeParse(description).data;
-      const button = z
-        .object({ label: z.string(), onClick: z.function() })
-        .safeParse(action).data;
-      return [
-        {
-          kind:
-            id === "lab-capture" ? ("capture" as const) : ("notice" as const),
-          title: detail ? `${message} · ${detail}` : message,
-          actions: button
-            ? [
-                {
-                  id: `notice:${id}`,
-                  label: button.label,
-                  run: () => {
-                    toast.dismiss(id);
-                    button.onClick();
-                  },
-                },
-              ]
-            : [],
-        },
-      ];
-    }),
-  });
+  const top = toasts.find(({ title }) => z.string().safeParse(title).data);
+  const message = z.string().safeParse(top?.title).data;
+  const detail = z.string().safeParse(top?.description).data;
+  const button = z
+    .object({ label: z.string(), onClick: z.function() })
+    .safeParse(top?.action).data;
+  useNativeChrome(
+    top && message
+      ? {
+          notice: {
+            id: String(top.id),
+            title: detail ? `${message}\n${detail}` : message,
+            symbol:
+              top.type === "error" || top.type === "warning"
+                ? "exclamationmark.triangle.fill"
+                : top.type === "success"
+                  ? "checkmark.circle.fill"
+                  : "info.circle.fill",
+            action: button?.label,
+            run: () => {
+              toast.dismiss(top.id);
+              button?.onClick();
+            },
+            // A recovery notice stays in the document. Swiping only hides it.
+            dismiss: () => {
+              if (top.dismissible !== false) toast.dismiss(top.id);
+            },
+          },
+        }
+      : null,
+  );
   return null;
 }
 function LocalCopies({
@@ -493,7 +492,7 @@ export async function mount(
               .outline-header{display:none!important}
               [data-week-calendar],[data-selection-menu][role=toolbar]{display:none!important}
               search:has([data-filter-pill]),[data-focus-phase]:not([data-focus-phase=reflect]),[data-native-image-controls]{display:none!important}
-              body:not(:has([role=dialog],[data-lab-settings])) [data-sonner-toast]:has([data-title]){opacity:0!important;pointer-events:none!important}
+              [data-sonner-toast]:has([data-title]){opacity:0!important;pointer-events:none!important}
               .outline-list:has(li[data-selected]) .outline-node > .outline-row::before{top:calc(9px + var(--reading-line-box) / 2)}
               .outline-list:has(li[data-selected]) .outline-node[data-selected] > .outline-row::before{
                 content:"✓";display:grid;place-items:center;font:bold 13px/1 system-ui;
@@ -521,17 +520,4 @@ export async function mount(
   }
   await whenNodesSyncReady();
   if (nodesLoadError()) throw new Error("Could not sync");
-}
-export type Command = { session: string; text: string };
-export async function apply({ text }: Command) {
-  const current = getTreeIndex();
-  const drop = capture(current, undefined, null, { label: "capture" });
-  try {
-    await runStructuralTracked(() => {
-      appendChild(null, childrenOf(current, null).at(-1)?.id ?? null, text);
-    }).persisted;
-  } catch (error) {
-    drop();
-    throw error;
-  }
 }

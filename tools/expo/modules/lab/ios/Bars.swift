@@ -15,9 +15,12 @@ struct BarItem: Record {
   @Field var inline: Bool = false
   @Field var children: [BarItem] = []
 
-  var signature: String {
-    "\(id)|\(label)|\(text ?? "")|\(symbol ?? "")|\(disabled)\(destructive)\(prominent)\(active)\(inline)[\(children.map(\.signature).joined(separator: ","))]"
+  /// What the button itself shows.
+  var face: String {
+    "\(id)|\(label)|\(text ?? "")|\(symbol ?? "")|\(disabled)\(destructive)\(prominent)\(active)\(inline)\(children.isEmpty)"
   }
+
+  var signature: String { "\(face)[\(children.map(\.signature).joined(separator: ","))]" }
 }
 
 struct BarState: Record {
@@ -40,24 +43,24 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   private var previous: [CGFloat] = []
   private var drawn: [String: String] = [:]
   private var reveal: (() -> Void)?
+  private let title = Name(rises: true)
+  private let fade = Fade()
+  private var leadingName: Name?
 
   var backEnabled = false {
     didSet { edgePan.isEnabled = backEnabled }
   }
 
   /// The week strip's top and bottom, while it shows. SwiftUI keeps its touches
-  /// from React, so its swipes are recognized here: sideways for another week
-  /// and down for the month.
+  /// from React, so the swipe down that opens the month is recognized here.
   var week: [CGFloat] = []
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
-    for direction in [UISwipeGestureRecognizer.Direction.left, .right, .down] {
-      let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swipeWeek(_:)))
-      swipe.direction = direction
-      swipe.delegate = self
-      addGestureRecognizer(swipe)
-    }
+    let swipe = UISwipeGestureRecognizer(target: self, action: #selector(openMonth))
+    swipe.direction = .down
+    swipe.delegate = self
+    addGestureRecognizer(swipe)
     let bar = UINavigationBarAppearance()
     bar.configureWithTransparentBackground()
     navigation.navigationBar.standardAppearance = bar
@@ -69,6 +72,8 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     page.navigationItem.largeTitleDisplayMode = .never
     navigation.isToolbarHidden = false
     addSubview(navigation.view)
+    title.fade = fade
+    navigation.view.insertSubview(fade, belowSubview: navigation.navigationBar)
     page.onLayout = { [weak self] in self?.report() }
     #if compiler(>=6.4)
     if #available(iOS 27.1, *) {
@@ -165,16 +170,35 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     }
     reveal?()
     let item = page.navigationItem
-    if changed("title", [state.titleButton?.signature ?? ""]) {
-      item.titleView = state.titleButton.map(titleView)
+    let live = window != nil && !drawn.isEmpty
+    // With the bar hidden, its fade would leave a blank strip.
+    let heading = state.hidden ? nil : state.titleButton
+    if changed("title", [heading?.face ?? ""]) {
+      if heading != nil {
+        item.titleView = title
+        if #available(iOS 26, *) { clearEdge(in: page.view) }
+      }
+      rename(title, heading, animated: live)
     }
     // Replace only what changed, so an open menu and unrelated glass stay put.
-    if changed("leading", state.leading.map(\.signature)) {
+    let name = state.leading.last.flatMap { $0.text == nil ? nil : $0 }
+    let renamed = changed("name", [name?.face ?? ""])
+    if changed("leading", state.leading.map { $0.text == nil ? $0.signature : "name" }) {
+      leadingName = nil
       item.setLeftBarButtonItems(state.leading.map { button($0) }, animated: animated)
+    } else if renamed, let name, let leadingName {
+      rename(leadingName, name, animated: live)
     }
-    if changed("trailing", state.trailing.map(\.signature)) {
-      // UIKit lists these from the outer edge inward.
-      item.setRightBarButtonItems(state.trailing.reversed().map { button($0) }, animated: animated)
+    // UIKit lists these from the outer edge inward.
+    let trailing = Array(state.trailing.reversed())
+    let menus = changed("menus", trailing.map(\.signature))
+    if changed("trailing", trailing.map(\.face)) {
+      item.setRightBarButtonItems(trailing.map { button($0) }, animated: animated)
+    } else if menus {
+      // Only what a menu holds changed. Redrawing its button would flash the bar.
+      for (button, next) in zip(item.rightBarButtonItems ?? [], trailing) where !next.children.isEmpty {
+        button.menu = UIMenu(children: menu(next.children))
+      }
     }
     if changed("bottom", state.bottom.map(\.signature)) {
       page.setToolbarItems(state.bottom.map { button($0) }, animated: animated)
@@ -217,8 +241,15 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     if !item.children.isEmpty {
       result = UIBarButtonItem(title: nil, image: image, menu: UIMenu(children: menu(item.children)))
     } else if let text = item.text, !text.isEmpty {
-      let name = nameButton(item, text)
-      result = UIBarButtonItem(customView: item.id == "search" ? name : boxed(name))
+      if item.id == "search" {
+        result = UIBarButtonItem(customView: nameButton(item, text))
+      } else {
+        let name = Name(rises: false)
+        leadingName = name
+        rename(name, item, animated: false)
+        // The name inside changes later, and carries its own label and state.
+        return UIBarButtonItem(customView: name)
+      }
     } else {
       result = UIBarButtonItem(primaryAction: action(item))
       result.title = nil
@@ -294,26 +325,18 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
 
   private var nameLimit: CGFloat { max(220, bounds.width * 0.5) }
 
-  // UIKit measures a bare button by its whole text, and hides the group, Back
-  // included, when that does not fit. A box with a set width truncates instead.
-  private func boxed(_ button: UIButton) -> UIView {
-    let box = UIView()
-    box.addSubview(button)
-    button.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      button.leadingAnchor.constraint(equalTo: box.leadingAnchor),
-      button.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-      button.topAnchor.constraint(equalTo: box.topAnchor),
-      button.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-      box.widthAnchor.constraint(equalToConstant: min(ceil(button.intrinsicContentSize.width), nameLimit)),
-    ])
-    return box
+  // iOS blurs what scrolls under a bar the moment the bar has content, and the
+  // blur cannot ease in. `fade` takes its place, and moves with the name.
+  @available(iOS 26, *)
+  private func clearEdge(in view: UIView) {
+    (view as? UIScrollView)?.topEdgeEffect.isHidden = true
+    view.subviews.forEach(clearEdge)
   }
 
-  private func titleView(_ item: BarItem) -> UIView {
-    let name = nameButton(item, item.text ?? item.label)
-    name.widthAnchor.constraint(lessThanOrEqualToConstant: nameLimit).isActive = true
-    return name
+  private func rename(_ name: Name, _ item: BarItem?, animated: Bool) {
+    name.show(item?.face, in: navigation.navigationBar, limit: nameLimit, animated: animated) {
+      self.nameButton(item!, item!.text ?? item!.label)
+    }
   }
 
   // MARK: Back swipe
@@ -327,14 +350,8 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     return week.count == 2 && y >= week[0] && y < week[1]
   }
 
-  @objc private func swipeWeek(_ swipe: UISwipeGestureRecognizer) {
-    let id: String
-    switch swipe.direction {
-    case .down: id = "week:month"
-    case .left: id = "week:next"
-    default: id = "week:previous"
-    }
-    onAction(["id": id, "swipe": true])
+  @objc private func openMonth() {
+    onAction(["id": "week:month", "swipe": true])
   }
 
   func gestureRecognizer(
@@ -384,6 +401,126 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     if let web = view as? WKWebView { return web }
     for child in view.subviews { if let web = web(in: child) { return web } }
     return nil
+  }
+}
+
+// A name in the bar. Names trade places in 150 ms from whatever is on screen, so
+// a fast flick past the heading and back reverses without a jump or a queue.
+private final class Name: UIView {
+  /// Arrives from just below. Otherwise names only crossfade, inside their glass.
+  private let rises: Bool
+  weak var fade: UIView?
+  private var buttons: [String: UIButton] = [:]
+  private var animator: UIViewPropertyAnimator?
+  // UIKit measures a bare button by its whole text, and hides the group, Back
+  // included, when that does not fit. A set width truncates instead.
+  private lazy var width = widthAnchor.constraint(equalToConstant: 0)
+
+  init(rises: Bool) {
+    self.rises = rises
+    super.init(frame: .zero)
+    clipsToBounds = !rises
+    width.isActive = true
+    heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func show(_ key: String?, in bar: UIView, limit: CGFloat, animated: Bool, make: () -> UIButton) {
+    // Leaves every name exactly as it looks now.
+    animator?.stopAnimation(true)
+    let away = rises && !UIAccessibility.isReduceMotionEnabled
+      ? CGAffineTransform(translationX: 0, y: 6) : .identity
+    let arriving = buttons.isEmpty
+    if let key, buttons[key] == nil {
+      let button = make()
+      addSubview(button)
+      button.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        rises
+          ? button.centerXAnchor.constraint(equalTo: centerXAnchor)
+          : button.leadingAnchor.constraint(equalTo: leadingAnchor),
+        button.topAnchor.constraint(equalTo: topAnchor),
+        button.bottomAnchor.constraint(equalTo: bottomAnchor),
+        button.widthAnchor.constraint(equalToConstant: min(ceil(button.intrinsicContentSize.width), limit)),
+      ])
+      // Placed before it animates, or it would fly in from the corner.
+      layoutIfNeeded()
+      button.alpha = 0
+      button.transform = away
+      buttons[key] = button
+    }
+    for (name, button) in buttons {
+      button.isUserInteractionEnabled = name == key
+      button.accessibilityElementsHidden = name != key
+    }
+    let next = key.flatMap { buttons[$0] }
+    let size = next.map { min(ceil($0.intrinsicContentSize.width), limit) }
+    // With nothing on screen to grow from, the name takes its room at once.
+    if let size, arriving || !animated {
+      width.constant = size
+      bar.setNeedsLayout()
+      bar.layoutIfNeeded()
+    }
+    if key != nil, let fade, let host = fade.superview {
+      let bottom = convert(bounds, to: host).maxY
+      fade.frame = CGRect(x: 0, y: 0, width: host.bounds.width, height: bottom + 20)
+      fade.layoutIfNeeded()
+    }
+    let change = {
+      for (name, button) in self.buttons {
+        button.alpha = name == key ? 1 : 0
+        button.transform = name == key ? .identity : away
+      }
+      self.fade?.alpha = key == nil ? 0 : 1
+      if let size, size != self.width.constant {
+        self.width.constant = size
+        bar.setNeedsLayout()
+        bar.layoutIfNeeded()
+      }
+    }
+    let settle = {
+      for (name, button) in self.buttons where name != key {
+        button.removeFromSuperview()
+        self.buttons[name] = nil
+      }
+    }
+    guard animated else {
+      change()
+      return settle()
+    }
+    let animator = UIViewPropertyAnimator(
+      duration: 0.15, controlPoint1: CGPoint(x: 0.23, y: 1), controlPoint2: CGPoint(x: 0.32, y: 1),
+      animations: change)
+    animator.addCompletion { _ in settle() }
+    self.animator = animator
+    animator.startAnimation()
+  }
+}
+
+// Hides the outline behind the name, softly at its lower edge.
+private final class Fade: UIView {
+  private let edge = CAGradientLayer()
+
+  init() {
+    super.init(frame: .zero)
+    backgroundColor = .systemBackground
+    isUserInteractionEnabled = false
+    autoresizingMask = .flexibleWidth
+    alpha = 0
+    edge.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
+    layer.mask = edge
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    edge.frame = bounds
+    edge.locations = [NSNumber(value: Double(max(0, 1 - 28 / max(bounds.height, 1)))), 1]
+    CATransaction.commit()
   }
 }
 

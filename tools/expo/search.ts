@@ -16,6 +16,7 @@ import type { FindChild, Shortcuts } from "./search-filters";
 import type { Item, Surface } from "./surface";
 
 import { filterRows, filterTokens } from "./search-filters";
+import { symbolFor } from "./symbols";
 
 const hint = (label: string): Item => ({ label, disabled: true, note: true });
 
@@ -256,6 +257,7 @@ export function findSheets(f: Find) {
     command(a.id, {
       header,
       label: commandCopy(a.label),
+      symbol: symbolFor(a.icon),
       detail: commandCopy(a.description),
       disabled: a.disabled,
       run: () => f.runAction(a),
@@ -371,6 +373,7 @@ export function findSheets(f: Find) {
         command(a.key, {
           header: a === f.shownActions[0] ? heading : undefined,
           label: a.label,
+          symbol: symbolFor(a.icon),
           detail: a.hint,
           run: () => a.run(),
         });
