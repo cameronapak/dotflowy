@@ -95,16 +95,21 @@ final class AnchoredMenu {
     anchor.menu = menu
     anchor.showsMenuAsPrimaryAction = true
     anchor.accessibilityLabel = title.isEmpty ? "Actions" : title
-    anchor.onEnd = { [weak self, weak anchor] in
+    anchor.onEnd = { [weak self, weak anchor] animator in
       guard let self, let anchor, self.button === anchor, !self.picked else {
         return
       }
-      // A chosen action may run just after the interaction ends.
-      DispatchQueue.main.async { [weak self, weak anchor] in
+      let finish: () -> Void = { [weak self, weak anchor] in
         guard let self, let anchor, self.button === anchor, !self.picked else {
           return
         }
         self.finish(token, -1)
+      }
+      if let animator {
+        // A chosen action can run after the dismiss animation finishes.
+        animator.addCompletion { DispatchQueue.main.async(execute: finish) }
+      } else {
+        DispatchQueue.main.async(execute: finish)
       }
     }
     host.addSubview(anchor)
@@ -170,7 +175,7 @@ final class AnchoredMenu {
 }
 
 private final class MenuAnchor: UIButton {
-  var onEnd: (() -> Void)?
+  var onEnd: (((any UIContextMenuInteractionAnimating)?) -> Void)?
 
   override func contextMenuInteraction(
     _ interaction: UIContextMenuInteraction,
@@ -178,7 +183,7 @@ private final class MenuAnchor: UIButton {
     animator: (any UIContextMenuInteractionAnimating)?
   ) {
     super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-    onEnd?()
+    onEnd?(animator)
   }
 }
 

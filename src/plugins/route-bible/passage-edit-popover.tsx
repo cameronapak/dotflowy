@@ -318,7 +318,7 @@ function BiblePassageEditPopover({
           open: openCurrent,
           focus: focusEditor,
           submit,
-          close: closeAndRefocus,
+          close: onClose,
         }}
       />
     );

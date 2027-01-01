@@ -228,7 +228,13 @@ export function connect(
       items,
     };
     void presentMenu(spec).then((ok) => {
-      if (!ok && menuToken === spec.token) menuKey = "";
+      if (ok || menuToken !== spec.token) return;
+      menuKey = "";
+      menuToken = "";
+      menuItems = [];
+      const close = menuClose;
+      menuClose = undefined;
+      close?.();
     });
   }
   function flush() {

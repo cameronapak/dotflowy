@@ -12,7 +12,7 @@ import type { WeekStart } from "../../data/date-links";
 import type { PluginContext } from "../types";
 
 import { caretPosition } from "../../components/caret-menu-utils";
-import { getCaretOffset } from "../../components/inline-code";
+import { getSelectionRange } from "../../components/inline-code";
 import { MonthGrid, monthKeyOf } from "../../components/month-grid";
 import { useDismissable } from "../../components/use-dismissable";
 import { useKeyboardViewport } from "../../hooks/use-keyboard-viewport";
@@ -42,7 +42,7 @@ export function openDatePick(
   const el = document.activeElement as HTMLElement | null;
   if (!el?.isContentEditable) return;
   const pos = caretPosition(el);
-  const start = getCaretOffset(el);
+  const start = getSelectionRange(el)?.start ?? 0;
   const close = () => ctx.openOverlay(null);
   const pick = (key: string) => {
     const token = `[[${key}]] `;

@@ -3489,6 +3489,9 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   height: 0.8em;
   margin-right: 0.15em;
   vertical-align: -0.05em;
+  appearance: none;
+  border: 0;
+  padding: 0;
   background-color: currentColor;
   opacity: 0.55;
   cursor: pointer;

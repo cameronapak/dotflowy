@@ -161,7 +161,7 @@ export default definePlugin({
         e.stopPropagation();
         const nodeId = resolveNodeId(markEl);
         if (!nodeId) return;
-        const rect = markEl.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
         openHighlightColorMenu(
           {
             nodeId,
