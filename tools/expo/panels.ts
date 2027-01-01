@@ -8,8 +8,6 @@ import {
 import { flushSync } from "react-dom";
 import * as z from "zod/mini";
 
-import type { NativeButton, NativeChrome } from "@/host/native";
-
 import {
   getSelectionRange,
   setSelectionOffsets,
@@ -20,7 +18,7 @@ import { getTreeIndex } from "@/data/tree-store";
 import { instanceIdForKey } from "@/data/visible-order";
 
 import type { Chrome, Present, Row, SheetEvent } from "./bridge";
-import type { Item, Surface } from "./surface";
+import type { Item, NativeButton, NativeChrome, Surface } from "./surface";
 
 type Band = {
   kind: Chrome["bands"][number]["kind"];

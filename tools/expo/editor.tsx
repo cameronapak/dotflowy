@@ -40,6 +40,7 @@ import {
   useSurface as useNativeSurface,
 } from "./panels";
 import { BackContext, useSettings } from "./settings";
+import { views } from "./views";
 export { connect } from "./panels";
 import { whenNodesSyncReady, nodesLoadError } from "@/data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
@@ -70,10 +71,7 @@ export { openSettings } from "@/components/settings-nav";
 export { openQuickAdd } from "@/components/quick-add-opener";
 export { installDemoBackend } from "@/demo/backend";
 
-installNativeHost({
-  useChrome: useNativeChrome,
-  useSurface: useNativeSurface,
-});
+installNativeHost({ views });
 
 const root = createRootRoute({
   component: () => (

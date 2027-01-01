@@ -42,20 +42,6 @@ export function transform(code, path) {
         }}`,
       );
       break;
-    case "src/components/selection-mode.tsx":
-      // A swipe already targets a visible row. Only reveal the text when
-      // extending to another row, not its entire stack of attachments.
-      replace(
-        "const focusId = getSelectionState()?.focusId;",
-        "$&\n    const previousFocus = focusText.current;",
-      );
-      replace(
-        'row?.scrollIntoView({ block: "nearest" });',
-        `if (!coarse) row?.scrollIntoView({ block: "nearest" });
-        else if (previousFocus && previousFocus !== focusText.current)
-          focusText.current?.scrollIntoView({ block: "nearest" });`,
-      );
-      break;
     case "src/components/MobileActionsBar.tsx":
       // A handled paste can update the bullet without a browser input event.
       for (const method of ["addEventListener", "removeEventListener"]) {
