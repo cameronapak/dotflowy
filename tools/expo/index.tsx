@@ -70,7 +70,6 @@ import {
   useRef,
   useState,
   type ComponentProps,
-  type Ref,
 } from "react";
 import {
   AccessibilityInfo,
@@ -353,25 +352,16 @@ type EditorHostHandle = {
 // prop update resends the list, so a busy editor still receives recent events.
 function EditorHost({
   ref,
+  dom,
   ...props
-}: Omit<ComponentProps<typeof Editor>, "events" | "ref"> & {
-  ref: Ref<EditorHostHandle>;
-}) {
+}: Omit<ComponentProps<typeof Editor>, "events">) {
   const editor = useRef<EditorHandle>(null);
-  const sent = useRef<Numbered[]>([]);
+  const seq = useRef(0);
   const [events, setEvents] = useState<Numbered[]>([]);
   const dispatch = useCallback((event: HostEvent) => {
-    const seq = (sent.current.at(-1)?.seq ?? 0) + 1;
-    sent.current = [...sent.current, { seq, event }].slice(-32);
-    // WebKit lets the editor raise the keyboard only from a script it counts
-    // as a touch. An injected ref call is one and a prop update is not, so
-    // the tap goes both ways and the editor runs whichever arrives first.
-    try {
-      editor.current?.events(sent.current);
-    } catch {
-      // The page is loading or was replaced. The prop still carries the list.
-    }
-    setEvents(sent.current);
+    seq.current += 1;
+    const numbered: Numbered = { seq: seq.current, event };
+    setEvents((list) => [...list, numbered].slice(-32));
   }, []);
   useImperativeHandle(
     ref,
@@ -381,7 +371,20 @@ function EditorHost({
     }),
     [dispatch],
   );
-  return <Editor {...props} ref={editor} events={events} />;
+  return (
+    <Editor
+      {...props}
+      ref={editor}
+      events={events}
+      dom={{
+        ...dom,
+        // Taps reach the editor as props, so its focus calls run outside the
+        // injected script WebKit counts as a touch. Without this the keyboard
+        // stays down.
+        keyboardDisplayRequiresUserAction: false,
+      }}
+    />
+  );
 }
 
 function Outline({

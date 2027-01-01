@@ -7,7 +7,6 @@ import type { Chrome, HostEvent, Numbered, Present } from "./bridge";
 import type { Command } from "./editor";
 
 import { boot, frame, type Bridge } from "./boot";
-import { numbered } from "./bridge";
 import {
   apply,
   connect,
@@ -19,9 +18,6 @@ import {
 
 export type EditorHandle = {
   frame: typeof frame;
-  // The same numbered list as the `events` prop, inside a script WebKit
-  // counts as a touch.
-  events: typeof frame;
 };
 type Props = Bridge & {
   present: Present;
@@ -42,21 +38,6 @@ type Props = Bridge & {
 const session = crypto.randomUUID();
 // Survives re-renders; resets with the WebKit process.
 let handledSeq: number | null = null;
-
-// The events neither channel has delivered yet, oldest first.
-function take(events: Numbered[]) {
-  const previous = handledSeq;
-  // Not mounted yet: whatever is listed was meant for an earlier page.
-  if (previous === null) return [];
-  const fresh = events.filter((item) => item.seq > previous);
-  const [first] = fresh;
-  if (first && first.seq !== previous + 1)
-    console.warn(
-      `Editor missed events: expected seq ${previous + 1}, got ${first.seq}.`,
-    );
-  handledSeq = fresh.at(-1)?.seq ?? previous;
-  return fresh;
-}
 
 function handle(bridge: ReturnType<typeof connect> | null, event: HostEvent) {
   if (event.kind === "sheet") return bridge?.sheet(event);
@@ -113,27 +94,23 @@ export default function Editor({
       String(fontScale),
     );
   }, [fontScale]);
-  useDOMImperativeHandle<EditorHandle>(
-    ref,
-    () => ({
-      frame,
-      // Synchronous, so a focus call still belongs to the touch.
-      events: (list) => {
-        const sent = numbered.safeParse(list);
-        if (!sent.success) return;
-        for (const item of take(sent.data)) handle(bridge.current, item.event);
-      },
-    }),
-    [],
-  );
+  useDOMImperativeHandle<EditorHandle>(ref, () => ({ frame }), []);
   useEffect(() => {
     if (handledSeq === null) {
       // Events already in the prop were meant for an earlier page.
       handledSeq = events.reduce((max, item) => Math.max(max, item.seq), 0);
       return;
     }
-    const fresh = take(events);
-    if (!fresh.length) return;
+    const previous = handledSeq;
+    const fresh = events.filter((item) => item.seq > previous);
+    const [first] = fresh;
+    if (!first) return;
+    if (first.seq !== previous + 1)
+      console.warn(
+        `Editor missed events: expected seq ${previous + 1}, got ${first.seq}.`,
+      );
+    const last = fresh.at(-1);
+    if (last) handledSeq = last.seq;
     // Handling an edit calls flushSync, which React refuses inside an effect.
     queueMicrotask(() => {
       for (const item of fresh) handle(bridge.current, item.event);

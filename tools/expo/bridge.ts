@@ -1,8 +1,6 @@
 // The contract between the iOS shell (index.tsx) and the web editor
 // (EditorDOM.tsx, panels.ts). Both sides import it, so a change that one side
 // does not follow fails the type check instead of failing on a phone.
-import * as z from "zod/mini";
-
 import type { Item } from "./surface";
 
 type Button = {
@@ -62,52 +60,33 @@ export type Sheet = {
 };
 export type Present = (sheet: Sheet) => Promise<boolean>;
 
-const onPage = { session: z.string() };
-const onSheet = { kind: z.literal("sheet"), token: z.string() };
 /** iOS to editor: a tap or edit in native UI. */
-export const hostEvent = z.union([
+export type HostEvent =
   // A toolbar, header, band or week control. `row` and `selection` are what
   // iOS believed was being edited or selected when the finger came down.
-  z.object({
-    kind: z.literal("press"),
-    ...onPage,
-    id: z.string(),
-    row: z.nullable(z.string()),
-    selection: z.nullable(z.string()),
-  }),
-  z.object({
-    kind: z.literal("open"),
-    ...onPage,
-    target: z.enum(["settings", "quickAdd"]),
-  }),
-  z.object({
-    kind: z.literal("open"),
-    ...onPage,
-    target: z.literal("node"),
-    url: z.string(),
-  }),
-  z.object({ ...onSheet, act: z.enum(["close", "focus"]) }),
+  | {
+      kind: "press";
+      session: string;
+      id: string;
+      row: string | null;
+      selection: string | null;
+    }
+  | { kind: "open"; session: string; target: "settings" | "quickAdd" }
+  | { kind: "open"; session: string; target: "node"; url: string }
+  | { kind: "sheet"; token: string; act: "close" | "focus" }
   // Arrives once UIKit has finished removing the last sheet. `keyboard` says
   // whether the keyboard was up when the first one opened; the page cannot
   // tell, because a bullet keeps DOM focus after iOS hides the keyboard.
-  z.object({
-    ...onSheet,
-    act: z.literal("dismissed"),
-    keyboard: z.boolean(),
-  }),
-  z.object({
-    ...onSheet,
-    act: z.literal("edit"),
-    index: z.number(),
-    text: z.string(),
-  }),
-  z.object({ ...onSheet, act: z.enum(["row", "tool"]), index: z.number() }),
-]);
-export type HostEvent = z.infer<typeof hostEvent>;
+  | { kind: "sheet"; token: string; act: "dismissed"; keyboard: boolean }
+  | {
+      kind: "sheet";
+      token: string;
+      act: "edit";
+      index: number;
+      text: string;
+    }
+  | { kind: "sheet"; token: string; act: "row" | "tool"; index: number };
 export type SheetEvent = Extract<HostEvent, { kind: "sheet" }>;
 
-/** Host events with their position in the native dispatch order. */
-export const numbered = z.array(
-  z.object({ seq: z.number(), event: hostEvent }),
-);
-export type Numbered = z.infer<typeof numbered>[number];
+/** A host event with its position in the native dispatch order. */
+export type Numbered = { seq: number; event: HostEvent };
