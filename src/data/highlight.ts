@@ -21,6 +21,8 @@
 // src/plugins/highlight.
 
 import { CODE_RUN_PATTERN } from "./code";
+import { FILE_PATTERN, IMAGE_PATTERN } from "./images";
+import { LINK_PARTS, LINK_PATTERN, PLAIN_URL_PATTERN } from "./links";
 
 export type HighlightColor =
   | "red"
@@ -73,18 +75,35 @@ export function parseStoredHighlightColor(
   );
 }
 
-/** Complete highlight runs in `source`. Inline-code runs are scanned first
- *  and skipped: the editor draws code literally, so `==` inside a code run is
- *  not a highlight. */
+/** Complete highlight runs in `source`. The editor consumes files, link
+ *  destinations, plain URLs, images and inline-code runs as opaque tokens
+ *  before it looks for highlights (registry precedence: file -1, link 0,
+ *  plain-url 0, image 0, code 10, highlight 35), so the scan matches those
+ *  first and only accepts a match from the named highlight group. A link's
+ *  label IS scanned for highlights (the editor renders the label with inline
+ *  formatting) and its destination is not, so `==` inside a link URL, plain
+ *  URL, file/image token or code run is literal and starts no highlight run. */
 export function highlightRuns(
   source: string,
 ): { start: number; end: number }[] {
   const runs: { start: number; end: number }[] = [];
-  const scan = new RegExp(`${CODE_RUN_PATTERN}|${HIGHLIGHT_PATTERN}`, "gu");
+  const scan = new RegExp(
+    `${FILE_PATTERN}|(?<link>${LINK_PATTERN})|${PLAIN_URL_PATTERN}|${IMAGE_PATTERN}|${CODE_RUN_PATTERN}|(?<highlight>${HIGHLIGHT_PATTERN})`,
+    "gu",
+  );
   for (const match of source.matchAll(scan)) {
-    if (match[0].startsWith("`")) continue;
     const start = match.index ?? 0;
-    runs.push({ start, end: start + match[0].length });
+    const link = match.groups?.link;
+    if (link !== undefined) {
+      const label = LINK_PARTS.exec(link)?.[1] ?? "";
+      for (const run of highlightRuns(label)) {
+        runs.push({ start: start + 1 + run.start, end: start + 1 + run.end });
+      }
+      continue;
+    }
+    const run = match.groups?.highlight;
+    if (run === undefined) continue;
+    runs.push({ start, end: start + run.length });
   }
   return runs;
 }
@@ -153,13 +172,22 @@ export function parseHighlight(run: string): HighlightParts {
 }
 
 /** The source run for `interior` in `color`. The default color emits the BARE
- *  form (no emoji) -- the cleanest markdown wins wherever it can. */
+ *  form (no emoji) -- the cleanest markdown wins wherever it can. When a bare
+ *  run would instead parse as a coloured run (the interior itself starts with
+ *  a circle emoji plus more text), the default emits an explicit blue emoji so
+ *  the leading emoji stays visible interior text. An emoji-only interior still
+ *  stays bare: `parseHighlight` reads it as a blue highlight of that emoji. */
 export function buildHighlightRun(
   color: HighlightColor,
   interior: string,
 ): string {
-  if (color === HIGHLIGHT_DEFAULT_COLOR) return `==${interior}==`;
   const emoji = HIGHLIGHT_EMOJI.find((e) => e.color === color)?.emoji ?? "";
+  if (color === HIGHLIGHT_DEFAULT_COLOR) {
+    const bare = `==${interior}==`;
+    return parseHighlight(bare).emoji === null
+      ? bare
+      : `==${emoji}${interior}==`;
+  }
   return `==${emoji}${interior}==`;
 }
 

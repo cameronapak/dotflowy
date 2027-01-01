@@ -39,6 +39,10 @@ const literalTitle = new RegExp(`^${legacyPath}$`);
 const labelPattern = String.raw`(?:${legacyNeighbor}|${pairedLabel}[\[\]]?|\[[^\[\]\\]*|${pairedLabel}\\|${legacyPath})`;
 export const LINK_PATTERN = String.raw`\[(${labelPattern})\]\((${destination})\)`;
 export const LINK_PARTS = new RegExp(`^${LINK_PATTERN}$`);
+/** The bare http(s) URL shape, shared with the links plugin's `plain-url`
+ *  token so highlight scanning consumes exactly what the editor folds. */
+export const PLAIN_URL_PATTERN =
+  "[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s<>\\x60|\\[\\]]+";
 const LINK_RE = () => new RegExp(LINK_PATTERN, "g");
 
 // Keep ordinary pairs readable in Markdown. When brackets would change the

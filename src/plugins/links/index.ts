@@ -26,6 +26,7 @@ import {
   isHttpUrl,
   LINK_PARTS,
   LINK_PATTERN,
+  PLAIN_URL_PATTERN,
   safeLinkHref,
 } from "../../data/links";
 import { nodeLinkTargetFromUrl } from "../../data/node-links";
@@ -184,7 +185,7 @@ export default definePlugin({
     },
     {
       id: "plain-url",
-      pattern: "[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s<>\\x60|\\[\\]]+",
+      pattern: PLAIN_URL_PATTERN,
       precedence: 0,
       folds: true,
       render: (tok, view) => {

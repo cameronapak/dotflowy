@@ -8,6 +8,7 @@ import {
   HIGHLIGHT_PATTERN,
   highlightColorFor,
   highlightColorLabel,
+  highlightRuns,
   highlightSelectionRun,
   parseHighlight,
   parseStoredHighlightColor,
@@ -60,6 +61,31 @@ test("buildHighlightRun emits the literal palette, with a bare blue default", ()
     "==🟢hi==",
     "==hi==",
     "==🟣hi==",
+  ]);
+});
+
+test("buildHighlightRun keeps a leading circle emoji in the blue interior", () => {
+  expect(buildHighlightRun("blue", "🔴 urgent")).toBe("==🔵🔴 urgent==");
+  expect(buildHighlightRun("blue", "🔴")).toBe("==🔴==");
+});
+
+test("== inside link URLs, plain URLs and inline code starts no highlight run", () => {
+  expect(highlightRuns("[l](https://e.com/?q=A==) ==real==")).toEqual([
+    { start: 26, end: 34 },
+  ]);
+  expect(highlightRuns("https://e.com/==a== ==real==")).toEqual([
+    { start: 20, end: 28 },
+  ]);
+  expect(highlightRuns("`x ==a==` ==real==")).toEqual([{ start: 10, end: 18 }]);
+  expect(highlightRuns("[l](https://e.com/?q=A==)")).toEqual([]);
+  expect(highlightRuns("https://e.com/==a==")).toEqual([]);
+  expect(highlightRuns("`x ==a==`")).toEqual([]);
+});
+
+test("highlights in a link label are scanned but its destination is not", () => {
+  expect(highlightRuns("[==a==](https://e.com/?q=A==) ==b==")).toEqual([
+    { start: 1, end: 6 },
+    { start: 30, end: 35 },
   ]);
 });
 

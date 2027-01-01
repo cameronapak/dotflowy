@@ -95,18 +95,23 @@ export function toggleWrapSelection(
 function writeHighlightPlan(
   el: HTMLElement,
   nodeId: string,
+  source: string,
   plan: HighlightEditPlan,
   onTextChange: (id: string, text: string) => void,
-): void {
-  onTextChange(nodeId, plan.next);
+): boolean {
+  const changed = plan.next !== source;
+  if (changed) onTextChange(nodeId, plan.next);
   decorate(el, plan.next, plan.range.end, false);
   if (plan.range.start === plan.range.end) setCaretOffset(el, plan.range.start);
   else setSelectionOffsets(el, plan.range.start, plan.range.end);
+  return changed;
 }
 
 /** REWRITE the selection's highlight run in `color` (wrapping an unhighlighted
  *  selection, or recoloring the enclosing run). Used by the mobile highlight
- *  button's colour menu. Returns false when nothing is focused. */
+ *  button's colour menu. Returns false when nothing is focused or the colour
+ *  leaves the text unchanged (a selection that cannot become a highlight), so
+ *  the caller does not remember a colour that made no highlight. */
 export function applyHighlightSelection(
   nodeId: string,
   color: HighlightColor,
@@ -120,20 +125,22 @@ export function applyHighlightSelection(
     start: source.length,
     end: source.length,
   };
-  writeHighlightPlan(
+  return writeHighlightPlan(
     el,
     nodeId,
+    source,
     planHighlightPick(source, range.start, range.end, color),
     onTextChange,
   );
-  return true;
 }
 
 /** TOGGLE a highlight over the selection: an already-highlighted run is
  *  stripped back to its interior WITH its color emoji removed; anything else
  *  is wrapped in the last colour picked on this device (blue by default).
  *  Backs the toolbar's highlight button and the highlight plugin's
- *  `/highlight` + Mod+Shift+H. Returns false when nothing is focused. */
+ *  `/highlight` + Mod+Shift+H. Returns true whenever a bullet is focused, even
+ *  when the plan leaves the text unchanged, because keyboard handlers read the
+ *  return value as "handled". Returns false only when nothing is focused. */
 export function toggleHighlightSelection(
   nodeId: string,
   onTextChange: (id: string, text: string) => void,
@@ -149,6 +156,7 @@ export function toggleHighlightSelection(
   writeHighlightPlan(
     el,
     nodeId,
+    source,
     planHighlightToggle(source, range.start, range.end, lastHighlightColor()),
     onTextChange,
   );
