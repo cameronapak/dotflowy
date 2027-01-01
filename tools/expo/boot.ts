@@ -13,6 +13,15 @@ const writeSchema = z.object({
 });
 export type Write = z.infer<typeof writeSchema>;
 
+export type SharedFileEntry = {
+  name: string;
+  type: string;
+  size: number;
+  image: boolean;
+  data?: string;
+  error?: string;
+};
+
 export type Bridge = {
   account: string;
   confirmDelete: (name: string) => Promise<boolean>;
@@ -27,6 +36,7 @@ export type Bridge = {
     photos: boolean,
     multiple: boolean,
   ) => Promise<{ name: string; type: string; data: string }[]>;
+  sharedFiles: (id: string) => Promise<SharedFileEntry[]>;
   write: (entry: Write) => ReturnType<typeof nodes>;
   stream: (
     ...args:
@@ -52,6 +62,7 @@ export async function boot({
   pdf,
   pick,
   share,
+  sharedFiles,
 }: Bridge) {
   const demo = account === "demo";
   // Give URL constructors an absolute base. Only the bridge resolves it.
@@ -72,6 +83,34 @@ export async function boot({
     );
   }
   Object.defineProperty(window, "labPick", { value: select });
+  Object.defineProperty(window, "labSharedFiles", {
+    value: async (id: string) => {
+      if (demo) {
+        window.alert("Attachments need the simulator’s local server.");
+        return [];
+      }
+      const entries = await sharedFiles(id);
+      return Promise.all(
+        entries.map(async ({ name, type, size, image, data, error }) => {
+          if (data === undefined) {
+            const file = new File([], name, {
+              type: error ? "application/octet-stream" : type,
+            });
+            if (file.size !== size)
+              Object.defineProperty(file, "size", { value: size });
+            return { file, imageOnly: image, error };
+          }
+          const response = await network(
+            `data:application/octet-stream;base64,${data}`,
+          );
+          const file = new File([await response.blob()], name, { type });
+          if (file.size !== size)
+            Object.defineProperty(file, "size", { value: size });
+          return { file, imageOnly: image, error };
+        }),
+      );
+    },
+  });
   Object.defineProperty(window, "labDelete", { value: confirmDelete });
   Object.defineProperty(window, "labOpenUrl", { value: openUrl });
   Object.defineProperty(window, "labSignOut", { value: signOut });

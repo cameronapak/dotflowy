@@ -1,5 +1,19 @@
 # dotflowy
 
+## 4.6.7
+
+### Patch Changes
+
+- 6d635af: After you add a link, the cursor returns to your bullet just past the link, so you can keep typing. A new link is followed by a space, and cancelling puts your selection back.
+
+## 4.6.6
+
+### Patch Changes
+
+- d84963a: Undo stays available when you keep typing while earlier edits finish saving.
+- d84963a: Typing right after pressing Enter in a mirror no longer makes the last letters disappear from the new bullet.
+- e6a8ee5: Empty days keep the cursor in place when earlier days load. You can click feedback options and Set up shortcut as soon as you open their panels.
+
 ## 4.6.5
 
 ### Patch Changes

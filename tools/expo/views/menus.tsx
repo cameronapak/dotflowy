@@ -13,6 +13,7 @@ import { holdSpotlightScroll } from "@/data/spotlight";
 import { getTreeIndex } from "@/data/tree-store";
 
 import { text, useChrome, useSurface } from "../panels";
+import { symbolFor, symbolIn } from "../symbols";
 
 // Menus whose toggle closed them to change the editor. Closing such a menu
 // returns the caret to the bullet that was being edited.
@@ -89,7 +90,14 @@ function MenuItem({
   useChrome({
     menu: {
       id: menuId,
-      item: { header, label: text(label), disabled, destructive, run },
+      item: {
+        header,
+        label: text(label),
+        symbol: symbolIn(label),
+        disabled,
+        destructive,
+        run,
+      },
     },
   });
   return null;
@@ -109,6 +117,7 @@ function MenuCheckboxItem({
       id: menuId,
       item: {
         label: text(label),
+        symbol: symbolIn(label),
         checked,
         disabled,
         run: () => {
@@ -132,7 +141,12 @@ function MenuRadioItem({
   useChrome({
     menu: {
       id: menuId,
-      item: { label: ariaLabel || text(label), checked, run },
+      item: {
+        label: ariaLabel || text(label),
+        symbol: symbolIn(label),
+        checked,
+        run,
+      },
     },
   });
   return null;
@@ -155,6 +169,7 @@ function BulletActions({
             getNodeActionBridge(),
           ).map((action) => ({
             label: action.label,
+            symbol: symbolFor(action.icon),
             destructive: action.id === DELETE_ID,
             run: () => {
               choose(action);

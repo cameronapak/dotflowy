@@ -26,6 +26,7 @@ import { OpmlImportDialog } from "@/components/opml-import-dialog";
 import { OutlineEditor } from "@/components/OutlineEditor";
 import { PluginEditorAppearance } from "@/components/plugin-editor-appearance";
 import { QuickAdd } from "@/components/quick-add";
+import { openQuickAdd } from "@/components/quick-add-opener";
 import { SettingsNavRegistrar } from "@/components/settings-nav-registrar";
 import { ShowCompletedProvider } from "@/components/show-completed-provider";
 import { Toaster } from "@/components/sonner";
@@ -47,6 +48,9 @@ declare global {
   interface Window {
     labDownload(file: { href: string; download?: string }): Promise<void>;
     labPick(imageOnly: boolean, multiple: boolean): Promise<File[]>;
+    labSharedFiles(
+      id: string,
+    ): Promise<{ file: File; imageOnly: boolean; error?: string }[]>;
     labDelete(name: string): Promise<boolean>;
     labOpenUrl(url: string): Promise<void>;
     labServices: string;
@@ -64,16 +68,13 @@ import {
 } from "@/components/settings-sections";
 import { whenNodesSyncReady, nodesLoadError } from "@/data/collection";
 import { getEditorFeatures, loadEditorFeatures } from "@/data/editor-features";
-import { capture } from "@/data/history";
 import { MembershipProvider } from "@/data/membership";
-import { appendChild } from "@/data/mutations";
 import { flattenNodeText, nodeLinkTargetFromUrl } from "@/data/node-links";
 import { pinRecoveryAccount } from "@/data/offline-shell";
 import { pinOutlineAccount } from "@/data/outline-api";
 import { readDrafts, removeDraft, watchDrafts } from "@/data/save-failure";
-import { runStructuralTracked } from "@/data/structural";
+import { shareToCapture } from "@/data/share-capture";
 import { validateOutlineSearch } from "@/data/tags";
-import { childrenOf } from "@/data/tree";
 import { getTreeIndex } from "@/data/tree-store";
 import { SearchIcon } from "@/lib/icons";
 import { configureAccount } from "@/plugins/focus/store";
@@ -82,7 +83,7 @@ import { Route as Today } from "@/routes/today";
 import css from "@/styles.css?inline";
 
 export { openSettings } from "@/components/settings-nav";
-export { openQuickAdd } from "@/components/quick-add-opener";
+export { openQuickAdd };
 export { installDemoBackend } from "@/demo/backend";
 
 installNativeHost({
@@ -279,6 +280,28 @@ const router = createRouter({
   scrollRestoration: true,
   scrollToTopSelectors: [".outline-scroll"],
 });
+let sharedQueue = Promise.resolve();
+/** Shares arrive in order. Resolve their files before opening Quick Add, so a
+ *  second share sees the first draft's untouched prefill instead of racing it. */
+export function openSharedQuickAdd(share: {
+  id: string;
+  text?: string;
+  url?: string;
+}) {
+  const run = async () => {
+    const capture = shareToCapture({ text: share.text, url: share.url });
+    let attachments: Awaited<ReturnType<Window["labSharedFiles"]>> = [];
+    try {
+      attachments = await window.labSharedFiles(share.id);
+    } catch {
+      toast.error("Couldn’t attach the shared files.");
+    }
+    if (!capture && !attachments.length) return;
+    openQuickAdd({ text: capture?.text ?? "", attachments });
+  };
+  sharedQueue = sharedQueue.then(run, run);
+  return sharedQueue;
+}
 export function openNode(url: string) {
   const target = nodeLinkTargetFromUrl(
     url.replace(/^dotflowy-lab:\/\/node\//, `${origin}/`),
@@ -293,36 +316,39 @@ type ThemeChange = (
   mode: ReturnType<typeof useTheme>["theme"],
 ) => Promise<void>;
 function NativeNotices() {
+  // Newest first. An older message returns once the newer one expires.
   const { toasts } = useSonner();
-  useNativeChrome({
-    bands: toasts.slice(0, 3).flatMap(({ title, description, action, id }) => {
-      const message = z.string().safeParse(title).data;
-      if (!message) return [];
-      const detail = z.string().safeParse(description).data;
-      const button = z
-        .object({ label: z.string(), onClick: z.function() })
-        .safeParse(action).data;
-      return [
-        {
-          kind:
-            id === "lab-capture" ? ("capture" as const) : ("notice" as const),
-          title: detail ? `${message} · ${detail}` : message,
-          actions: button
-            ? [
-                {
-                  id: `notice:${id}`,
-                  label: button.label,
-                  run: () => {
-                    toast.dismiss(id);
-                    button.onClick();
-                  },
-                },
-              ]
-            : [],
-        },
-      ];
-    }),
-  });
+  const top = toasts.find(({ title }) => z.string().safeParse(title).data);
+  const message = z.string().safeParse(top?.title).data;
+  const detail = z.string().safeParse(top?.description).data;
+  const button = z
+    .object({ label: z.string(), onClick: z.function() })
+    .safeParse(top?.action).data;
+  useNativeChrome(
+    top && message
+      ? {
+          notice: {
+            id: String(top.id),
+            title: detail ? `${message}\n${detail}` : message,
+            symbol:
+              top.type === "error" || top.type === "warning"
+                ? "exclamationmark.triangle.fill"
+                : top.type === "success"
+                  ? "checkmark.circle.fill"
+                  : "info.circle.fill",
+            action: button?.label,
+            run: () => {
+              toast.dismiss(top.id);
+              button?.onClick();
+            },
+            // A recovery notice stays in the document. Swiping only hides it.
+            dismiss: () => {
+              if (top.dismissible !== false) toast.dismiss(top.id);
+            },
+          },
+        }
+      : null,
+  );
   return null;
 }
 function LocalCopies({
@@ -480,8 +506,9 @@ export async function mount(
               [data-underlap] .outline-chrome{min-height:58px;margin-bottom:-58px;pointer-events:none}
               [data-underlap] .outline-scroll{--edge:122px;scroll-padding-top:66px;mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
               [data-underlap] .outline-scroll > [role=region]{margin-top:82px}
-              /* At scrollTop zero, align the first day with subsequent 66px stream jumps. */
-              [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has([data-daily-date])){margin-top:66px;padding-top:0}
+              /* At scrollTop zero, align the first day with subsequent 66px stream jumps.
+                 Match the date in the title only: day rows mount and unmount as a week scrolls. */
+              [data-underlap] .outline-scroll > [role=region]:is([data-lab-stream],:has(.zoomed-title [data-daily-date])){margin-top:66px;padding-top:0}
               body:has([data-lab-selection]) .outline-scroll{--edge:106px}
               .outline-scroll:has(.node-text:focus){--edge:calc(var(--outline-keyboard-space,0px) + 28px);mask-image:linear-gradient(#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
               [data-underlap] .outline-scroll:has(.node-text:focus){mask-image:linear-gradient(transparent 46px,#000 68px,#000 calc(100% - var(--edge)),transparent calc(100% - var(--edge) + 48px))}
@@ -495,7 +522,7 @@ export async function mount(
               .outline-header{display:none!important}
               [data-week-calendar],[data-selection-menu][role=toolbar]{display:none!important}
               search:has([data-filter-pill]),[data-focus-phase]:not([data-focus-phase=reflect]),[data-native-image-controls]{display:none!important}
-              body:not(:has([role=dialog],[data-lab-settings])) [data-sonner-toast]:has([data-title]){opacity:0!important;pointer-events:none!important}
+              [data-sonner-toast]:has([data-title]){opacity:0!important;pointer-events:none!important}
               .outline-list:has(li[data-selected]) .outline-node > .outline-row::before{top:calc(9px + var(--reading-line-box) / 2)}
               .outline-list:has(li[data-selected]) .outline-node[data-selected] > .outline-row::before{
                 content:"✓";display:grid;place-items:center;font:bold 13px/1 system-ui;
@@ -523,17 +550,4 @@ export async function mount(
   }
   await whenNodesSyncReady();
   if (nodesLoadError()) throw new Error("Could not sync");
-}
-export type Command = { session: string; text: string };
-export async function apply({ text }: Command) {
-  const current = getTreeIndex();
-  const drop = capture(current, undefined, null, { label: "capture" });
-  try {
-    await runStructuralTracked(() => {
-      appendChild(null, childrenOf(current, null).at(-1)?.id ?? null, text);
-    }).persisted;
-  } catch (error) {
-    drop();
-    throw error;
-  }
 }

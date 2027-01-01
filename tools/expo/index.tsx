@@ -1,5 +1,4 @@
 import {
-  BottomSheet,
   Button as Action,
   Divider,
   Host,
@@ -9,7 +8,6 @@ import {
   ScrollView,
   SecureField,
   type SecureFieldRef,
-  Spacer,
   Text as Label,
   TextField,
   useNativeState,
@@ -29,16 +27,12 @@ import {
   foregroundStyle,
   frame,
   glassEffect,
-  interactiveDismissDisabled,
   keyboardType,
   labelStyle,
-  lineLimit,
   monospacedDigit,
   multilineTextAlignment,
   onSubmit,
   padding,
-  presentationDetents,
-  presentationDragIndicator,
   scrollDismissesKeyboard,
   submitLabel,
   textContentType,
@@ -54,14 +48,15 @@ import { setStringAsync } from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { getLinkingURL } from "expo-linking";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useRef,
   useState,
   type ComponentProps,
+  type ComponentRef,
   type Ref,
 } from "react";
 import {
@@ -69,9 +64,9 @@ import {
   Alert,
   Appearance,
   Keyboard,
-  Linking,
   type LayoutRectangle,
   PlatformColor,
+  ScrollView as ScrollTrack,
   Share,
   Text,
   useWindowDimensions,
@@ -85,9 +80,9 @@ import {
 } from "react-native-safe-area-context";
 
 import type { Chrome, HostEvent, MenuSpec, Numbered, Sheet } from "./bridge";
-import type { Command } from "./editor";
 
 import Editor, { type EditorHandle } from "./EditorDOM";
+import { takeSharedFiles, useIncomingLinks, type IncomingShare } from "./share";
 import {
   auth,
   connect,
@@ -98,6 +93,11 @@ import {
   type User,
 } from "./transport";
 
+type LabEvents = {
+  action: { token: string; index: number; value?: string };
+  notice: { id: string; run: boolean };
+  menu: { token: string; choice: number };
+};
 const lab = requireNativeModule<{
   panel: (
     title: string,
@@ -120,33 +120,19 @@ const lab = requireNativeModule<{
     palette: boolean,
     items: MenuSpec["items"],
   ) => Promise<boolean>;
-  addListener: {
-    (
-      name: "action",
-      handler: (event: {
-        token: string;
-        index: number;
-        value?: string;
-      }) => void,
-    ): { remove(): void };
-    (
-      name: "menu",
-      handler: (event: { token: string; choice: number }) => void,
-    ): { remove(): void };
-  };
+  notice: (notice: Chrome["notice"], inset: number) => Promise<void>;
+  addListener<T extends keyof LabEvents>(
+    name: T,
+    handler: (event: LabEvents[T]) => void,
+  ): { remove(): void };
 }>("Lab");
-const glass = [
-  controlSize("large"),
-  labelStyle("iconOnly"),
-  buttonStyle("glass"),
-];
 const capsule = glassEffect({ glass: { variant: "regular" } });
 /** One bar button, or a menu when it has children. iOS picks its place. */
 type BarItem = {
   id: string;
   label: string;
   text?: string;
-  symbol?: ComponentProps<typeof Image>["systemName"];
+  symbol?: string;
   disabled?: boolean;
   destructive?: boolean;
   prominent?: boolean;
@@ -202,11 +188,164 @@ const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
     link: "link",
   } as const),
 );
+const weekSymbols = new Map([
+  ["previous", "chevron.left"],
+  ["month", "calendar"],
+  ["snapback", "arrow.uturn.backward"],
+  ["next", "chevron.right"],
+]);
 function weekLabel(item: Chrome["week"][number]) {
   return (
     item.label +
     (item.selected ? ", selected" : "") +
     (item.marked ? ", has notes" : "")
+  );
+}
+/** Seven days a page, like Apple's Calendar: the week follows the finger, and a
+ *  week chosen elsewhere slides in from its own side. */
+function Weeks({
+  days,
+  width,
+  dayWidth,
+  turn,
+  pick,
+}: {
+  days: Chrome["week"];
+  width: number;
+  dayWidth: number;
+  turn: (weeks: number) => void;
+  pick: (id: string) => void;
+}) {
+  // Every week keeps one place on a long track, so nothing has to jump back to
+  // the middle when the editor answers a swipe.
+  const week = Math.max(
+    1,
+    Math.floor(Date.parse(days[7]?.id ?? "") / 864e5 / 7),
+  );
+  const scroll = useRef<ComponentRef<typeof ScrollTrack>>(null);
+  // Only where the strip starts. A new value would cut a slide short.
+  const [start] = useState({ x: week * width, y: 0 });
+  const page = useRef(week);
+  const last = useRef(week);
+  // Weeks swiped that the editor has not answered yet.
+  const waiting = useRef(0);
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setStill);
+  }, []);
+  useEffect(() => {
+    const moved = week - last.current;
+    last.current = week;
+    waiting.current =
+      Math.sign(moved) === Math.sign(waiting.current)
+        ? waiting.current - moved
+        : 0;
+    if (waiting.current || page.current === week) return;
+    scroll.current?.scrollTo({
+      x: week * width,
+      animated: !still && Math.abs(page.current - week) === 1,
+    });
+    page.current = week;
+  }, [week, width, still]);
+  const settle = (x: number) => {
+    const weeks = Math.round(x / width) - page.current;
+    if (!weeks) return;
+    page.current += weeks;
+    waiting.current += weeks;
+    turn(weeks);
+  };
+  return (
+    <ScrollTrack
+      ref={scroll}
+      horizontal
+      pagingEnabled
+      showsHorizontalScrollIndicator={false}
+      scrollsToTop={false}
+      contentOffset={start}
+      contentContainerStyle={{ width: width * 7000 }}
+      style={{ flexGrow: 0, width, height: 54 }}
+      // Ask for the next week while this one is still sliding in.
+      // iOS reports where the throw would end without pages, so read only its
+      // direction. Where the strip comes to rest has the last word.
+      onScrollEndDrag={({ nativeEvent: { targetContentOffset: target } }) => {
+        const here = page.current * width;
+        const thrown = Math.max(
+          -width,
+          Math.min(width, (target?.x ?? 0) - here),
+        );
+        if (target) settle(here + thrown);
+      }}
+      onMomentumScrollEnd={({ nativeEvent }) =>
+        settle(nativeEvent.contentOffset.x)
+      }
+    >
+      {[-1, 0, 1].map((side) => (
+        <View
+          key={week + side}
+          accessibilityElementsHidden={side !== 0}
+          style={{
+            position: "absolute",
+            left: (week + side) * width,
+            width,
+            height: 54,
+          }}
+        >
+          {/* Off screen, the safe area would push these days sideways. */}
+          <Host ignoreSafeArea="all" style={{ flex: 1 }} alignment="center">
+            <HStack
+              spacing={2}
+              modifiers={[dynamicTypeSize({ max: "xLarge" })]}
+            >
+              {days.slice((side + 1) * 7, (side + 2) * 7).map((day) => (
+                <Action
+                  key={day.id}
+                  onPress={() => pick(day.id)}
+                  modifiers={[
+                    buttonStyle("plain"),
+                    accessibilityLabel(
+                      day.label +
+                        (day.today ? ", today" : "") +
+                        (day.selected ? ", selected" : "") +
+                        (day.marked ? ", has notes" : ""),
+                    ),
+                    disabled(day.disabled),
+                  ]}
+                >
+                  <VStack
+                    spacing={1}
+                    modifiers={[
+                      frame({ width: dayWidth, height: 50 }),
+                      hitArea,
+                      ...(day.selected
+                        ? [
+                            background("#0064D2"),
+                            cornerRadius(25),
+                            foregroundStyle("#FFFFFF"),
+                          ]
+                        : day.today
+                          ? [foregroundStyle(PlatformColor("systemBlueColor"))]
+                          : []),
+                    ]}
+                  >
+                    <Label modifiers={[font({ textStyle: "caption2" })]}>
+                      {day.text.slice(0, 1)}
+                    </Label>
+                    <Label modifiers={[font({ textStyle: "headline" })]}>
+                      {day.text.slice(1)}
+                    </Label>
+                    <Label
+                      modifiers={[font({ size: 8 }), frame({ height: 6 })]}
+                    >
+                      {day.marked ? "•" : " "}
+                    </Label>
+                  </VStack>
+                </Action>
+              ))}
+            </HStack>
+          </Host>
+        </View>
+      ))}
+    </ScrollTrack>
   );
 }
 const deviceDemo = process.env.EXPO_PUBLIC_DEVICE_DEMO === "1";
@@ -302,11 +441,7 @@ function App() {
   );
   const [version, restart] = useState(0);
   const [waiting, setWaiting] = useState(!deviceDemo);
-  const [link, setLink] = useState(getLinkingURL);
-  useEffect(() => {
-    const listener = Linking.addEventListener("url", ({ url }) => setLink(url));
-    return () => listener.remove();
-  }, []);
+  const { link, share, clearLink, clearShare } = useIncomingLinks();
   function change(...request: AuthRequest) {
     if (request[0] !== "sign-in/email") setWaiting(true);
     return resolveSession(...request);
@@ -348,7 +483,9 @@ function App() {
             key={version}
             user={user}
             link={link}
-            clearLink={() => setLink(null)}
+            clearLink={clearLink}
+            share={share}
+            clearShare={clearShare}
             signOut={() => change("sign-out", {})}
             reset={() => restart((n) => n + 1)}
           />
@@ -404,12 +541,16 @@ function Outline({
   user,
   link,
   clearLink,
+  share,
+  clearShare,
   signOut,
   reset,
 }: {
   user: User;
   link: string | null;
   clearLink: () => void;
+  share: IncomingShare | null;
+  clearShare: () => void;
   signOut: () => void;
   reset: () => void;
 }) {
@@ -482,32 +623,27 @@ function Outline({
   }, []);
   const socket = useRef<{ id: string; ws: WebSocket } | null>(null);
   useEffect(() => () => socket.current?.ws.close(), []);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [command, send] = useState<Command | null>(null);
   const [chrome, setChrome] = useState<Chrome | null>(null);
-  const [followed, setFollowed] = useState(false);
-  const capture = chrome?.bands.find((band) => band.kind === "capture");
-  const captured = capture?.title;
-  const go = capture?.actions[0];
-  useEffect(() => {
-    if (captured && !chrome?.blocked)
-      AccessibilityInfo.announceForAccessibility(captured);
-  }, [captured, chrome?.blocked]);
+  const notice = chrome?.notice ?? null;
+  // A capture that landed on this page shows itself. Only the plus confirms it.
+  const captured = notice?.id === "lab-capture" && !notice.action;
   const active = chrome?.row;
   const [session, setSession] = useState<string | null>(null);
   useEffect(() => {
-    if (
-      !session ||
-      !link ||
-      !editor.current ||
-      draft !== null ||
-      chrome?.blocked ||
-      command
-    )
-      return;
+    if (!session || !link || !editor.current || chrome?.blocked) return;
     dispatch({ kind: "open", session, target: "node", url: link });
     clearLink();
-  }, [session, link, clearLink, draft, chrome?.blocked, command]);
+  }, [session, link, clearLink, chrome?.blocked]);
+  useEffect(() => {
+    if (!session || !share || !editor.current) return;
+    dispatch({
+      kind: "open",
+      session,
+      target: "quickAdd",
+      share: { id: share.id, text: share.text, url: share.url },
+    });
+    clearShare();
+  }, [session, share, clearShare]);
   const press = (id: string) => {
     if (!session) return;
     if (id === "settings" || id === "quick")
@@ -527,7 +663,6 @@ function Outline({
       selection: chrome?.selection ?? null,
     });
   };
-  const saving = !!command && draft !== null;
   const { top, left, right, bottom } = useSafeAreaInsets();
   const { width: screenWidth, height, fontScale } = useWindowDimensions();
   const [region, setRegion] = useState<LayoutRectangle & { top: number }>();
@@ -537,12 +672,14 @@ function Outline({
   const start = rail && atLeft ? Math.max(left, rail.x + rail.width) : left;
   const end = rail && !atLeft ? Math.max(right, screenWidth - rail.x) : right;
   const width = screenWidth - start - end;
-  const largeText = fontScale > 1.3;
   const month = chrome?.week.find((item) => item.id === "month");
   // The day buttons cap their own text, so all seven fit at every text size.
   // Only a phone on its side is too short for them.
   const weekStrip = !!chrome?.week.length && !!(rail || height >= 450);
   const weekHeight = rail ? 76 : 60;
+  const dayWidth = Math.min(54, Math.floor((width - (rail ? 226 : 30)) / 7));
+  // Upright, the next week comes in from the edge of the screen.
+  const weekWidth = rail ? dayWidth * 7 + 12 : width;
   const weekSwiped = useRef(0);
   // The bar names the page and opens its breadcrumbs. It names the month instead
   // on another week, or without room for the days.
@@ -552,7 +689,7 @@ function Outline({
   // upright Duo that bar sits beside the clock, above the safe area.
   const headerHeight = chrome?.settings || rail ? 0 : 58;
   const inset = headerHeight && region ? Math.max(0, region.top - 58) : top;
-  const dismiss = keyboard > 0 && !!active && draft === null;
+  const dismiss = keyboard > 0 && !!active;
   const reading =
     !keyboard &&
     !hidingKeyboard &&
@@ -567,10 +704,7 @@ function Outline({
       : reading && !chrome?.bands.some((b) => b.kind === "focus"));
   const editing = keyboard > 0 && !chrome?.selection;
   const showActions =
-    editing &&
-    (!!chrome?.buttons.length || dismiss) &&
-    !chrome?.blocked &&
-    draft === null;
+    editing && (!!chrome?.buttons.length || dismiss) && !chrome?.blocked;
   const stripHeight = 52;
   const completion = chrome?.buttons.find((b) => b.id === "toggleComplete");
   const visible =
@@ -643,36 +777,25 @@ function Outline({
       hidden.remove();
     };
   }, []);
-  function save() {
-    if (draft?.trim() && session && !command)
-      send({ text: draft.trim(), session });
-  }
-  const destinationLink = !followed && go && (
-    <Action
-      onPress={() => {
-        // Navigation can publish another frame before the notice disappears.
-        setFollowed(true);
-        press(`band:${go.id}`);
-      }}
-      modifiers={[
-        accessibilityLabel(`${captured}. ${go.label}`),
-        buttonStyle("glass"),
-        dynamicTypeSize({ max: "accessibility1" }),
-        frame({ minHeight: 44 }),
-      ]}
-    >
-      <HStack spacing={8}>
-        <Label modifiers={[font({ textStyle: "subheadline" }), lineLimit(1)]}>
-          {captured}
-        </Label>
-        <Image
-          systemName="arrow.right.circle.fill"
-          size={20}
-          modifiers={[foregroundStyle(PlatformColor("systemBlueColor"))]}
-        />
-      </HStack>
-    </Action>
+  const shownNotice = JSON.stringify(captured ? null : notice);
+  // Clear of the bottom bar, or of the strip above the keyboard.
+  const noticeInset = chrome?.blocked
+    ? bottom + 12
+    : keyboard
+      ? keyboard + stripHeight + 16
+      : bottom + (rail && !chrome?.selection ? 12 : 60);
+  useEffect(() => {
+    void lab.notice(JSON.parse(shownNotice), noticeInset);
+  }, [shownNotice, noticeInset]);
+  useEffect(() => () => void lab.notice(null, 0), []);
+  const pressNotice = useEffectEvent(
+    ({ id, run }: LabEvents["notice"]) =>
+      void press(`notice:${run ? "run" : "dismiss"}:${id}`),
   );
+  useEffect(() => {
+    const listener = lab.addListener("notice", pressNotice);
+    return () => listener.remove();
+  }, []);
   const monthButton = month && (
     <Action
       modifiers={[
@@ -691,7 +814,6 @@ function Outline({
     </Action>
   );
   const blocked = !!chrome?.blocked;
-  const adding = !session || !!command;
   const browse: BarItem = {
     id: "browse",
     label: "Browse",
@@ -709,6 +831,15 @@ function Outline({
     children: [
       // The keyboard covers the bottom bar that holds these.
       ...(editing && !rail ? [browse, find] : []),
+      ...(chrome?.results
+        ? [
+            {
+              id: "results",
+              label: "Back to search",
+              symbol: "text.magnifyingglass",
+            } as const,
+          ]
+        : []),
       ...(chrome?.today
         ? [{ id: "today", label: "Today", symbol: "sun.max" } as const]
         : []),
@@ -718,16 +849,10 @@ function Outline({
               id: "quick",
               label: "Quick add",
               symbol: "plus",
-              disabled: adding || blocked,
+              disabled: !session || blocked,
             } as const,
           ]
         : []),
-      {
-        id: "addToHome",
-        label: "Add to Home",
-        symbol: "house",
-        disabled: adding,
-      },
       ...(month
         ? [
             {
@@ -735,14 +860,31 @@ function Outline({
               label: "Week actions",
               symbol: "calendar.day.timeline.left" as const,
               // The strip and the title already offer the rest.
-              children: (chrome?.week ?? [])
-                .slice(0, showWeek ? -7 : undefined)
-                .filter((item) => item !== month || !monthTitle)
-                .map((item) => ({
-                  id: `week:${item.id}`,
-                  label: weekLabel(item),
-                  disabled: item.disabled,
-                })),
+              children: [
+                ...(chrome?.week ?? [])
+                  .slice(0, -21)
+                  .filter((item) => item !== month || !monthTitle)
+                  .map((item) => ({
+                    id: `week:${item.id}`,
+                    label: weekLabel(item),
+                    symbol: weekSymbols.get(item.id),
+                  })),
+                ...(showWeek
+                  ? []
+                  : [
+                      {
+                        id: "weekDays",
+                        label: "",
+                        inline: true,
+                        children: (chrome?.week ?? [])
+                          .slice(-14, -7)
+                          .map((day) => ({
+                            id: `week:${day.id}`,
+                            label: weekLabel(day),
+                          })),
+                      },
+                    ]),
+              ],
             },
           ]
         : []),
@@ -784,9 +926,9 @@ function Outline({
     : [];
   const add: BarItem = {
     id: "quick",
-    label: captured && !go ? "Saved. Quick add" : "Quick add",
-    symbol: captured && !go ? "checkmark" : "plus",
-    disabled: adding || blocked,
+    label: captured ? "Saved. Quick add" : "Quick add",
+    symbol: captured ? "checkmark" : "plus",
+    disabled: !session || blocked,
   };
   const space: BarItem = { id: "space", label: "" };
   // Above the fold the heading names the page, so the bar names its parent.
@@ -824,9 +966,10 @@ function Outline({
             label: group === "Other" ? "" : group,
             symbol: group === "Format" ? ("textformat" as const) : undefined,
             inline: group !== "Format",
-            children: items.map(({ id, label, disabled }) => ({
+            children: items.map(({ id, label, symbol, disabled }) => ({
               id,
               label,
+              symbol,
               disabled,
               destructive: id === "sel-delete",
             })),
@@ -870,9 +1013,7 @@ function Outline({
         !!chrome?.back &&
         !chrome.blocked &&
         !chrome.selection &&
-        !chrome.settings &&
-        draft === null &&
-        !command
+        !chrome.settings
       }
       week={
         showWeek
@@ -883,8 +1024,7 @@ function Outline({
       onRegion={({ nativeEvent }) => setRegion(nativeEvent)}
       onAction={({ nativeEvent: { id, swipe } }) => {
         if (swipe) weekSwiped.current = Date.now();
-        if (id === "addToHome") setDraft("");
-        else press(id);
+        press(id);
       }}
     >
       <View
@@ -896,74 +1036,6 @@ function Outline({
         }}
       >
         <View style={{ height: headerHeight }} />
-        <Host style={{ position: "absolute", width: 1, height: 1 }}>
-          <BottomSheet
-            isPresented={draft !== null}
-            onIsPresentedChange={(open) => {
-              if (!open && !saving) setDraft(null);
-            }}
-          >
-            <VStack
-              spacing={24}
-              modifiers={[
-                padding({ horizontal: 22, top: 24 }),
-                presentationDetents(largeText ? ["large"] : [{ height: 176 }]),
-                presentationDragIndicator("visible"),
-                interactiveDismissDisabled(saving),
-              ]}
-            >
-              <HStack>
-                <Action
-                  label="Cancel"
-                  systemImage="xmark"
-                  onPress={() => setDraft(null)}
-                  modifiers={[...glass, disabled(saving)]}
-                />
-                <Spacer />
-                <Label
-                  modifiers={[
-                    font({ textStyle: "headline" }),
-                    dynamicTypeSize({ max: "accessibility1" }),
-                    accessibilityLabel("Add to Home"),
-                  ]}
-                >
-                  {largeText ? "Home" : "Add to Home"}
-                </Label>
-                <Spacer />
-                <Action
-                  label="Save"
-                  systemImage="checkmark"
-                  onPress={save}
-                  modifiers={[
-                    controlSize("large"),
-                    labelStyle("iconOnly"),
-                    buttonStyle("glassProminent"),
-                    disabled(!draft?.trim() || saving),
-                  ]}
-                />
-              </HStack>
-              <HStack spacing={12}>
-                <Image
-                  systemName="circle.fill"
-                  size={8}
-                  color={PlatformColor("secondaryLabelColor")}
-                />
-                <TextField
-                  autoFocus
-                  placeholder="Add a bullet to Home"
-                  onTextChange={setDraft}
-                  modifiers={[
-                    font({ textStyle: "title3" }),
-                    disabled(saving),
-                    submitLabel("done"),
-                    onSubmit(save),
-                  ]}
-                />
-              </HStack>
-              <Spacer />
-            </VStack>
-          </BottomSheet>
-        </Host>
         {chrome?.scribble && !chrome.selection && !chrome.settings && (
           <Host
             style={{ height: 78, marginVertical: -16, zIndex: 2 }}
@@ -1005,87 +1077,37 @@ function Outline({
                 backgroundColor: PlatformColor("systemBackgroundColor"),
               }}
             />
-            <Host
+            <View
               style={{
-                height: weekHeight + 24,
-                marginTop: -16,
-                marginBottom: -8,
+                flexDirection: "row",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: 16,
+                height: weekHeight,
               }}
-              alignment="center"
             >
-              <HStack
-                spacing={16}
-                modifiers={[dynamicTypeSize({ max: "xLarge" })]}
-              >
-                {rail && monthButton}
-                <HStack spacing={2}>
-                  {chrome.week.slice(-7).map((day) => (
-                    <Action
-                      key={day.id}
-                      onPress={() => {
-                        // SwiftUI still taps the day where a swipe ends.
-                        if (Date.now() - weekSwiped.current > 500)
-                          press(`week:${day.id}`);
-                      }}
-                      modifiers={[
-                        buttonStyle("plain"),
-                        accessibilityLabel(
-                          day.label +
-                            (day.today ? ", today" : "") +
-                            (day.selected ? ", selected" : "") +
-                            (day.marked ? ", has notes" : ""),
-                        ),
-                        disabled(day.disabled),
-                      ]}
-                    >
-                      <VStack
-                        spacing={1}
-                        modifiers={[
-                          frame({
-                            width: Math.min(
-                              54,
-                              Math.floor((width - (rail ? 226 : 30)) / 7),
-                            ),
-                            height: 50,
-                          }),
-                          hitArea,
-                          ...(day.selected
-                            ? [
-                                background("#0064D2"),
-                                cornerRadius(25),
-                                foregroundStyle("#FFFFFF"),
-                              ]
-                            : day.today
-                              ? [
-                                  foregroundStyle(
-                                    PlatformColor("systemBlueColor"),
-                                  ),
-                                ]
-                              : []),
-                        ]}
-                      >
-                        <Label modifiers={[font({ textStyle: "caption2" })]}>
-                          {day.text.slice(0, 1)}
-                        </Label>
-                        <Label modifiers={[font({ textStyle: "headline" })]}>
-                          {day.text.slice(1)}
-                        </Label>
-                        <Label
-                          modifiers={[font({ size: 8 }), frame({ height: 6 })]}
-                        >
-                          {day.marked ? "•" : " "}
-                        </Label>
-                      </VStack>
-                    </Action>
-                  ))}
-                </HStack>
-              </HStack>
-            </Host>
+              {rail && <Host fitContents>{monthButton}</Host>}
+              <Weeks
+                key={weekWidth}
+                days={chrome.week.slice(-21)}
+                width={weekWidth}
+                dayWidth={dayWidth}
+                turn={(weeks) => {
+                  for (let i = 0; i < Math.abs(weeks); i++)
+                    press(weeks > 0 ? "week:next" : "week:previous");
+                }}
+                pick={(id) => {
+                  // SwiftUI still taps the day where the swipe down ends.
+                  if (Date.now() - weekSwiped.current > 500)
+                    press(`week:${id}`);
+                }}
+              />
+            </View>
           </View>
         )}
         {!chrome?.settings &&
           chrome?.bands.map(({ title, actions, kind }, i) =>
-            kind !== "capture" && (title || actions.length) ? (
+            title || actions.length ? (
               <Host
                 key={actions[0]?.id ?? i}
                 style={{ height: 80, marginVertical: -16, zIndex: 2 }}
@@ -1282,6 +1304,7 @@ function Outline({
                 folder.delete();
               }
             }}
+            sharedFiles={takeSharedFiles}
             pick={async (photos, multiple) => {
               picking.current = true;
               const result = await (
@@ -1348,16 +1371,9 @@ function Outline({
             ready={async (token) => {
               setSession(token);
             }}
-            command={command}
             chrome={async (state) => {
               if (state.selection && !chrome?.selection)
                 setSelectionWeek(showWeek);
-              if (
-                !state.bands.some(
-                  (band) => band.kind === "capture" && band.actions.length,
-                )
-              )
-                setFollowed(false);
               // A sheet such as Move takes the editor's focus. Keep the
               // selection's bar behind it instead of swapping it out and back.
               setChrome((before) =>
@@ -1395,20 +1411,16 @@ function Outline({
                 ),
               )
             }
-            finish={async (error) => {
-              send(null);
-              if (error && !session)
-                Alert.alert(
-                  "Couldn’t open outline",
-                  "Check your connection or sign in again. Pending saves stay on this phone.",
-                  [
-                    { text: "Retry", onPress: reset },
-                    { text: "Sign out", onPress: signOut },
-                  ],
-                );
-              else if (error) Alert.alert("Could not save", error);
-              else setDraft(null);
-            }}
+            failed={async () =>
+              Alert.alert(
+                "Couldn’t open outline",
+                "Check your connection or sign in again. Pending saves stay on this phone.",
+                [
+                  { text: "Retry", onPress: reset },
+                  { text: "Sign out", onPress: signOut },
+                ],
+              )
+            }
           />
         </View>
         <View
@@ -1519,28 +1531,6 @@ function Outline({
             </Host>
           )}
         </View>
-        {destinationLink && !chrome?.blocked && (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              // Beside a rail, the top edge belongs to the page's name.
-              ...(rail
-                ? {
-                    bottom: keyboard ? keyboard + stripHeight + 16 : bottom + 8,
-                  }
-                : { top: inset + 55 + (showWeek ? weekHeight : 0) }),
-              zIndex: 3,
-              alignItems: "center",
-              left: start + 12,
-              right: end + 12,
-            }}
-          >
-            <Host fitContents alignment="center">
-              {destinationLink}
-            </Host>
-          </View>
-        )}
       </View>
     </Bars>
   );

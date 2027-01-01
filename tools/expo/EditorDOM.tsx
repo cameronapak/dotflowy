@@ -10,17 +10,16 @@ import type {
   Present,
   PresentMenu,
 } from "./bridge";
-import type { Command } from "./editor";
 
 import { boot, frame, type Bridge } from "./boot";
 import { numbered } from "./bridge";
 import {
-  apply,
   connect,
   mount,
   openSettings,
   openQuickAdd,
   openNode,
+  openSharedQuickAdd,
 } from "./generated/editor";
 
 export type EditorHandle = {
@@ -41,9 +40,8 @@ type Props = Bridge & {
   copy: Parameters<typeof mount>[2];
   theme: Parameters<typeof mount>[3];
   searchReady: () => Promise<void>;
-  command: Command | null;
   chrome: (state: Chrome) => Promise<void>;
-  finish: (error: string | null) => Promise<void>;
+  failed: () => Promise<void>;
   ready: (session: string) => Promise<void>;
 };
 const session = crypto.randomUUID();
@@ -72,8 +70,11 @@ function handle(bridge: ReturnType<typeof connect> | null, event: HostEvent) {
   if (event.session !== session) return;
   if (event.kind === "press")
     return bridge?.press(event.id, event.row, event.selection);
-  if (event.target !== "node")
-    return event.target === "settings" ? openSettings() : openQuickAdd();
+  if (event.target === "settings") return openSettings();
+  if (event.target === "quickAdd") {
+    if (event.share) return void openSharedQuickAdd(event.share);
+    return openQuickAdd();
+  }
   const url = z.url().safeParse(event.url);
   if (!url.success || !openNode(url.data))
     window.alert("Bullet unavailable in this outline.");
@@ -97,18 +98,17 @@ export default function Editor({
   pdf,
   pick,
   share,
+  sharedFiles,
   write,
   stream,
-  command,
   chrome,
   confirmDelete,
   signOut,
-  finish,
+  failed,
   ready,
   events,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const busy = useRef(false);
   const bridge = useRef<ReturnType<typeof connect> | null>(null);
   const update = useEffectEvent(chrome);
   useEffect(() => {
@@ -162,6 +162,7 @@ export default function Editor({
         cancelUpload,
         pick,
         share,
+        sharedFiles,
         archive,
         pdf,
       });
@@ -170,30 +171,14 @@ export default function Editor({
       await mount(host.current, account, copy, theme, openingLink);
       await ready(session);
     } catch (error) {
-      await finish(error instanceof Error ? error.message : String(error));
+      console.warn(error);
+      await failed();
     }
   });
   useEffect(() => {
     void start();
     return () => bridge.current?.disconnect();
   }, []);
-  useEffect(() => {
-    if (!command) {
-      busy.current = false;
-      return;
-    }
-    if (busy.current) return;
-    busy.current = true;
-    // A replacement WebKit process cannot know whether a pending write landed.
-    if (command.session !== session) {
-      void finish("Editor restarted. Check Home before trying again.");
-      return;
-    }
-    apply(command).then(
-      () => finish(null),
-      (error) => finish(error instanceof Error ? error.message : String(error)),
-    );
-  }, [command, finish]);
   return (
     <div
       data-underlap={underlap || undefined}

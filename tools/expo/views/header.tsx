@@ -1,4 +1,4 @@
-import { useCanGoBack, useLocation, useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import type { NativeViewComponents, NativeViews } from "@/host/native";
@@ -11,7 +11,6 @@ import { useChrome, useSurface } from "../panels";
 
 function MobileHeader() {
   const router = useRouter();
-  const canGoBack = useCanGoBack();
   // Set when this page was opened from a Find result.
   const previous = useLocation({
     select: (location) => location.state.findReturn,
@@ -19,12 +18,12 @@ function MobileHeader() {
   useChrome({
     header: {
       search: { label: "Search", run: () => openNodeSwitcher() },
-      ...(canGoBack && {
-        back: {
-          label: previous ? "Back to search" : "Back",
+      ...(previous && {
+        results: {
+          label: "Back to search",
           run: () => {
             router.history.back();
-            if (previous) openNodeSwitcher(previous);
+            openNodeSwitcher(previous);
           },
         },
       }),
@@ -34,8 +33,6 @@ function MobileHeader() {
 }
 
 function Breadcrumbs({ ancestors, navigate }: NativeViews["breadcrumbs"]) {
-  // A cold start has no previous visit. Only then does Back go up the tree.
-  const canGoBack = useCanGoBack();
   const parent = ancestors.at(-1);
   const key = useScaffoldKey(parent?.id ?? "");
   const label =
@@ -46,12 +43,12 @@ function Breadcrumbs({ ancestors, navigate }: NativeViews["breadcrumbs"]) {
   const close = () => setOpen(false);
   useChrome({
     header: {
-      ...(!canGoBack && {
-        back: {
-          label: "Back to " + (parent?.label ?? "Home"),
-          run: () => navigate(parent?.id ?? null),
-        },
-      }),
+      // Always up the tree, never through earlier visits, so repeated taps end
+      // at Home.
+      back: {
+        label: "Back to " + (parent?.label ?? "Home"),
+        run: () => navigate(parent?.id ?? null),
+      },
       trail: { label, run: () => setOpen(true) },
     },
   });

@@ -31,6 +31,7 @@ import type {
   NativeChrome,
   NativeMenu,
   NativeMenuItem,
+  NativeNotice,
   Surface,
 } from "./surface";
 
@@ -49,6 +50,7 @@ type Contribution = NativeChrome & {
   header?: Partial<
     Record<
       | "back"
+      | "results"
       | "browse"
       | "today"
       | "trail"
@@ -63,6 +65,7 @@ type Contribution = NativeChrome & {
   page?: string;
   blocked?: boolean;
   bands?: Band[];
+  notice?: NativeNotice;
   week?: (Chrome["week"][number] & { run: () => void })[];
   keyboard?: { current: () => string | null; dismiss: () => void };
   menu?: { id: string; item: Item };
@@ -122,10 +125,11 @@ export function text(children: ReactNode): string {
 function button({
   id,
   label,
+  symbol,
   disabled = false,
   pressed = false,
 }: NativeButton) {
-  return { id, label, disabled, pressed };
+  return { id, label, symbol, disabled, pressed };
 }
 export function connect(
   present: Present,
@@ -243,6 +247,7 @@ export function connect(
     const header: NonNullable<Contribution["header"]> = {};
     for (const part of parts) Object.assign(header, part.header);
     const bands = parts.flatMap((p) => p.bands ?? []);
+    const notice = parts.find((p) => p.notice)?.notice;
     const week = parts.flatMap((p) => p.week ?? []);
     const keyboard = parts.find((p) => p.keyboard)?.keyboard;
     const selection = parts.find((p) => p.selection)?.selection ?? null;
@@ -269,6 +274,7 @@ export function connect(
       completed: !!content?.completed,
       buttons: buttons.map(button),
       back: header.back?.label ?? null,
+      results: !!header.results,
       trail: header.trail?.label ?? null,
       page: parts.find((p) => p.page)?.page ?? null,
       today: !!header.today,
@@ -279,6 +285,14 @@ export function connect(
         title,
         actions: actions.map(button),
       })),
+      notice: notice
+        ? {
+            id: notice.id,
+            title: notice.title,
+            symbol: notice.symbol,
+            action: notice.action,
+          }
+        : null,
       week: week.map(({ run: _run, ...day }) => day),
     };
     const next = JSON.stringify(state);
@@ -287,6 +301,10 @@ export function connect(
       void update(state);
     }
     press = (id, expected, target) => {
+      // A notice floats over sheets too.
+      if (notice && id === `notice:run:${notice.id}`) return notice.run?.();
+      if (notice && id === `notice:dismiss:${notice.id}`)
+        return notice.dismiss();
       if (surface) return;
       const entry = Object.entries(header).find(([key]) => key === id);
       if (entry) return entry[1]?.run(expected);
@@ -326,12 +344,6 @@ export function connect(
     if (surface?.menuId)
       for (const part of parts)
         if (part.menu?.id === surface.menuId) entries.push(part.menu.item);
-    if (entries.length && !entries[0]?.day)
-      for (const notice of bands) {
-        if (notice.kind !== "notice" || !notice.title) continue;
-        entries.push({ label: notice.title, disabled: true });
-        tools.push(...notice.actions);
-      }
     const wire = ({ input, run: _run, choices, ...item }: Item): Row => {
       if (choices) {
         const offset = entries.length;

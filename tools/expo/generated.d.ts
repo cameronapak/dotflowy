@@ -3,8 +3,8 @@ declare module "*/generated/editor" {
   export const installDemoBackend: typeof import("@/demo/backend").installDemoBackend;
   export const connect: typeof import("./panels").connect;
   export const mount: typeof import("./editor").mount;
-  export const apply: typeof import("./editor").apply;
   export const openSettings: typeof import("./editor").openSettings;
   export const openQuickAdd: typeof import("./editor").openQuickAdd;
+  export const openSharedQuickAdd: typeof import("./editor").openSharedQuickAdd;
   export const openNode: typeof import("./editor").openNode;
 }

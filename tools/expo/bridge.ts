@@ -8,18 +8,26 @@ import type { Item } from "./surface";
 type Button = {
   id: string;
   label: string;
+  symbol?: string;
   disabled: boolean;
   pressed: boolean;
 };
 /** Editor to iOS: everything the native toolbar, header and bands draw. */
 export type Chrome = {
   bands: {
-    kind: "focus" | "filter" | "notice" | "capture";
+    kind: "focus" | "filter";
     title: string;
     actions: Button[];
   }[];
+  notice: {
+    id: string;
+    title: string;
+    symbol: string;
+    action?: string;
+  } | null;
   selection: string | null;
   count: string;
+  /** Actions, then the days of the week before, this week and the week after. */
   week: {
     id: string;
     label: string;
@@ -34,6 +42,8 @@ export type Chrome = {
   today: boolean;
   settings: boolean;
   back: string | null;
+  /** This page was opened from a Find result that can be reopened. */
+  results: boolean;
   trail: string | null;
   /** The page's name, once its heading has scrolled out of view. */
   page: string | null;
@@ -97,7 +107,21 @@ export const hostEvent = z.union([
   z.object({
     kind: z.literal("open"),
     ...onPage,
-    target: z.enum(["settings", "quickAdd"]),
+    target: z.literal("settings"),
+  }),
+  z.object({
+    kind: z.literal("open"),
+    ...onPage,
+    target: z.literal("quickAdd"),
+    // Raw fields from the share sheet; the web editor turns them into the
+    // draft with the same rule as the PWA share target.
+    share: z.optional(
+      z.object({
+        id: z.string(),
+        text: z.optional(z.string()),
+        url: z.optional(z.string()),
+      }),
+    ),
   }),
   z.object({
     kind: z.literal("open"),
