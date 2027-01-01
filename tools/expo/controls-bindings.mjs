@@ -159,38 +159,6 @@ export function transform(code, path) {
         '<SheetContent data-native-panel="" side="right">',
       );
       break;
-    case "src/plugins/images/upload.tsx":
-      replace("`${progress}%`", '"Uploading…"');
-      replace(
-        /<MenuSheetContent\s+title="Attach file"[\s\S]*?<\/MenuSheetContent>/,
-        `<NativeAttachment pick={pick} close={()=>ctx.openOverlay(null)}/>`,
-      );
-      code += `\nfunction NativeAttachment({pick,close}){useLabSurface({title:'Attach file',close,rows:[{label:'Image',run:()=>pick(true)},{label:'Choose files',run:()=>pick(false)}]},80);return null}`;
-      break;
-    case "src/plugins/images/file-viewer.tsx":
-      replace(
-        /const link = document.createElement[\s\S]*?\n\}/,
-        `const href=URL.createObjectURL(blob);
-        window.labDownload({href,download:name}).catch(()=>window.alert('Could not save attachment.')).finally(()=>URL.revokeObjectURL(href));\n}`,
-      );
-      replace(
-        /if \(!navigator.pdfViewerEnabled\)\s+return yield\* Effect.fail\("unsupported" as const\);/,
-        "",
-      );
-      replace(
-        'return state.phase !== "viewing" ?',
-        `useLabChrome(state.phase==='viewing'?{preview:{url:state.url,failed:()=>setState({phase:'failed'})}}:null);\n  $&`,
-      );
-      replace(
-        /<iframe\s+className="min-h-0 w-full flex-1 rounded-xl"[\s\S]*?\/>/,
-        "null",
-      );
-      replace("<DialogContent", '<DialogContent data-native-panel=""');
-      replace(
-        "onClick={download.progress ?",
-        'data-native-action="" onClick={download.progress ?',
-      );
-      break;
     default:
       return code;
   }
