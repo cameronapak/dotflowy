@@ -36,6 +36,21 @@ function LinkEdit(p: NativeViews["linkEdit"]) {
   return null;
 }
 
+function LinkActions({ href, visit, edit, close }: NativeViews["linkActions"]) {
+  useSurface(
+    {
+      title: new URL(href).host || "Link",
+      close,
+      rows: [
+        { label: "Open link", compact: true, run: visit },
+        { label: "Edit link", run: edit },
+      ],
+    },
+    60,
+  );
+  return null;
+}
+
 function NodePaste({ reason, replace, close }: NativeViews["nodePaste"]) {
   useSurface(
     {
@@ -144,6 +159,7 @@ function provenance(p: NativeViews["provenance"]) {
 
 export const linksViews = {
   linkEdit: LinkEdit,
+  linkActions: LinkActions,
   nodePaste: NodePaste,
   embedPaste: EmbedPaste,
   embedPermission: EmbedPermission,
