@@ -18,10 +18,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
-import { hasNativeHost, useNativeSurface } from "@/host/native";
+import { NativeView } from "@/host/native";
 import { ChevronRightIcon, LinkIcon } from "@/lib/icons";
 
-import type { Node } from "../data/tree";
+import type { Node, TreeIndex } from "../data/tree";
 
 import { collectBacklinkReferrerIds } from "../data/backlinks";
 import { isValidDateKey } from "../data/date-links";
@@ -37,6 +37,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    backlinks: {
+      referrers: readonly Node[];
+      index: TreeIndex;
+      goTo: (referrer: Node) => void;
+      close: () => void;
+    };
+  }
+}
 
 /** Day key for unified date-mention backlinks, or null on non-day zoom roots. */
 function useDayBacklinkKey(nodeId: string): string | null {
@@ -114,62 +125,44 @@ function BacklinksDialog({
     else navigate({ to: "/$nodeId", params: { nodeId: parent } });
   }
 
-  useNativeSurface(
-    hasNativeHost()
-      ? {
-          title:
-            referrers.length +
-            (referrers.length === 1 ? " backlink" : " backlinks"),
-          close: onClose,
-          rows: [
-            {
-              label: "Nodes whose text links here or mentions this date.",
-              disabled: true,
-              note: true,
-            },
-            ...referrers.map((referrer) => ({
-              label: flattenNodeText(index, referrer.text).trim() || "Untitled",
-              detail: crumbsFor(index, referrer.id).join(" › ") || "Home",
-              disclosure: true,
-              run: () => goTo(referrer),
-            })),
-          ],
-        }
-      : null,
-    60,
-  );
-
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent appearance="flush" className="gap-0 sm:max-w-md">
-        <DialogHeader appearance="list">
-          <DialogTitle className="flex items-center gap-1.5">
-            <LinkIcon className="size-4 shrink-0 text-muted-foreground" />
-            {referrers.length} backlink{referrers.length === 1 ? "" : "s"}
-          </DialogTitle>
-          <DialogDescription>
-            Nodes whose text links here or mentions this date.
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
-          {referrers.map((referrer) => (
-            <li key={referrer.id}>
-              <ActionButton
-                onClick={() => goTo(referrer)}
-                className="grid w-full grid-cols-[1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
-              >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-sm">
-                    {flattenNodeText(index, referrer.text).trim() || "Untitled"}
+    <>
+      <NativeView
+        name="backlinks"
+        model={{ referrers, index, goTo, close: onClose }}
+      />
+      <Dialog open onOpenChange={(next) => !next && onClose()}>
+        <DialogContent appearance="flush" className="gap-0 sm:max-w-md">
+          <DialogHeader appearance="list">
+            <DialogTitle className="flex items-center gap-1.5">
+              <LinkIcon className="size-4 shrink-0 text-muted-foreground" />
+              {referrers.length} backlink{referrers.length === 1 ? "" : "s"}
+            </DialogTitle>
+            <DialogDescription>
+              Nodes whose text links here or mentions this date.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-[60vh] min-w-0 scroll-fade overflow-y-auto overscroll-contain px-2 pb-2">
+            {referrers.map((referrer) => (
+              <li key={referrer.id}>
+                <ActionButton
+                  onClick={() => goTo(referrer)}
+                  className="grid w-full grid-cols-[1fr_auto] items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none hover:bg-accent focus-visible:bg-accent"
+                >
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-sm">
+                      {flattenNodeText(index, referrer.text).trim() ||
+                        "Untitled"}
+                    </span>
+                    <Crumbs crumbs={crumbsFor(index, referrer.id)} />
                   </span>
-                  <Crumbs crumbs={crumbsFor(index, referrer.id)} />
-                </span>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              </ActionButton>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
+                  <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
