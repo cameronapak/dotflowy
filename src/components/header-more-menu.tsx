@@ -2,6 +2,7 @@ import type { ComponentProps, ReactElement } from "react";
 
 import { useNavigate, useParams } from "@tanstack/react-router";
 
+import { hasNativeHost } from "@/host/native";
 import {
   BookmarkIcon,
   CircleCheckIcon,
@@ -103,6 +104,18 @@ function ViewMenuItems({
   const rootId = useParams({ strict: false }).nodeId ?? null;
   const pageId = actionNodeId === undefined ? rootId : actionNodeId;
   const current = pageId ? index.byId.get(pageId) : null;
+  // ViewMenuItems owns the ordering. Checked plugin toggles (Scribble)
+  // belong with View; mark Start only when a launch action is available.
+  const visible = new Set<string>();
+  let startId: string | undefined;
+  for (const action of globalActions) {
+    const label =
+      action.menuLabel ?? (mobile ? action.mobileMenuLabel : undefined);
+    if (!label || action.available?.(rootId) === false) continue;
+    visible.add(action.id);
+    if (action.checked === undefined && startId === undefined)
+      startId = action.id;
+  }
 
   return (
     <>
@@ -133,7 +146,7 @@ function ViewMenuItems({
         </DropdownMenuSub>
       )}
       {mobile && (
-        <DropdownMenuItem onAfterClose={openFilterInput}>
+        <DropdownMenuItem header="Page" onAfterClose={openFilterInput}>
           <SearchIcon />
           Search this view
         </DropdownMenuItem>
@@ -167,7 +180,10 @@ function ViewMenuItems({
         Copy as Markdown
       </DropdownMenuItem>
 
-      <DropdownMenuItem onClick={() => setViewCollapsed(getViewRootId(), true)}>
+      <DropdownMenuItem
+        header="View"
+        onClick={() => setViewCollapsed(getViewRootId(), true)}
+      >
         <CollapseIcon />
         Collapse all
       </DropdownMenuItem>
@@ -196,6 +212,7 @@ function ViewMenuItems({
       </DropdownMenuCheckboxItem>
 
       <DropdownMenuCheckboxItem
+        closeOnChange
         checked={spotlight}
         onCheckedChange={setSpotlightEnabled}
       >
@@ -204,12 +221,13 @@ function ViewMenuItems({
       </DropdownMenuCheckboxItem>
 
       {globalActions.map((action) => {
+        if (!visible.has(action.id)) return null;
         const label =
           action.menuLabel ?? (mobile ? action.mobileMenuLabel : undefined);
-        if (!label || action.available?.(rootId) === false) return null;
         return action.checked === undefined ? (
           <DropdownMenuItem
             key={action.id}
+            header={action.id === startId ? "Start" : undefined}
             disabled={action.disabled}
             onAfterClose={() => action.run(rootId)}
           >
@@ -219,6 +237,7 @@ function ViewMenuItems({
         ) : (
           <DropdownMenuCheckboxItem
             key={action.id}
+            closeOnChange
             checked={action.checked}
             disabled={action.disabled}
             onCheckedChange={() => action.run(rootId)}
@@ -467,6 +486,16 @@ export function HeaderMoreMenu({
 }: {
   trigger: ReactElement<ComponentProps<"button">>;
 }) {
+  if (hasNativeHost()) {
+    return (
+      <DropdownMenu title="Outline options" headerMore>
+        <DropdownMenuTrigger render={trigger} />
+        <DropdownMenuContent align="end">
+          <ViewMenuItems />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
   return (
     <DropdownMenu title="More">
       <DropdownMenuTrigger render={trigger} />

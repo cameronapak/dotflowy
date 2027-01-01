@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   CopyIcon,
   ArrowDownIcon,
@@ -779,6 +780,19 @@ function circleKeyAt(target: EventTarget | null, x: number): string | null {
 // which you repeat to walk the block).
 type SelItem = MenuListItem & { run: () => void; keep?: boolean };
 
+declare module "@/host/native" {
+  interface NativeViews {
+    selection: {
+      /** The selected roots; their subtrees are implied. */
+      ids: string[];
+      items: readonly { id: string; label: string }[];
+      /** Runs `items[i]` and ends the selection unless that item keeps it. */
+      choose: (i: number) => void;
+      clear: () => void;
+    };
+  }
+}
+
 /**
  * The selection actions menu: auto-appears anchored to the **active (focus) edge**
  * of the selection -- the newest node a `Shift+arrow` just added -- and re-anchors
@@ -818,6 +832,7 @@ export function SelectionActionsMenu({
   // render where the compiler can memoize the imperative getter across changes.
   useLayoutEffect(() => {
     const focusId = getSelectionState()?.focusId;
+    const previousFocus = focusText.current;
     if (
       !focusText.current?.isConnected ||
       focusText.current.dataset.historyKey !== focusId
@@ -830,7 +845,11 @@ export function SelectionActionsMenu({
           : null;
     }
     const row = focusText.current?.closest<HTMLElement>(".outline-row");
-    row?.scrollIntoView({ block: "nearest" });
+    // A native swipe already targets a visible row. Reveal only the text, and
+    // only when the selection moves on to another row.
+    if (!hasNativeHost()) row?.scrollIntoView({ block: "nearest" });
+    else if (previousFocus && previousFocus !== focusText.current)
+      focusText.current?.scrollIntoView({ block: "nearest" });
     setAnchor(
       row && focusId
         ? {
@@ -859,7 +878,15 @@ export function SelectionActionsMenu({
     if (!item.keep) clearSelection();
   };
 
-  if (coarse) return <SelectionTouchDock items={items} onSelect={onSelect} />;
+  if (coarse)
+    return hasNativeHost() ? (
+      <NativeView
+        name="selection"
+        model={{ ids: rootIds, items, choose: onSelect, clear: clearSelection }}
+      />
+    ) : (
+      <SelectionTouchDock items={items} onSelect={onSelect} />
+    );
 
   return (
     // Selection owns dismissal, including the selected-dot drag exception.

@@ -31,6 +31,8 @@
  *     off to; it carries no CSS transition of its own.
  */
 
+import { hasNativeHost } from "@/host/native";
+
 import { SPOTLIGHT_KEY } from "../lib/storage-keys";
 import { getOutlineScroller } from "./outline-scroll";
 
@@ -438,6 +440,9 @@ export function uninstallSpotlight(): void {
   window.removeEventListener("keydown", onKeyDown, true);
   window.removeEventListener("focusin", onFocusIn, true);
   document.body.classList.remove(SPOTLIGHT_ON, SPOTLIGHT_FADE);
+  // The native shell resizes the viewport when modes change. Skip the collapse
+  // tween there; the steady state is the only layout the shell measures.
+  if (hasNativeHost()) return;
   // Disable: collapse the breathing room as ONE animation. The
   // class just left at render; pin the pad to its current value NOW (layout
   // effect, pre-paint -- no snap) and tween it away. A node still holding

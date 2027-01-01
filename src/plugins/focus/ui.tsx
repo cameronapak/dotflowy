@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import {
   CircleCheckIcon,
   CloseIcon,
@@ -165,7 +166,7 @@ async function popOut() {
   }
 }
 
-function display(text: string | undefined) {
+export function display(text: string | undefined) {
   return flattenInline(redactSpoilers(text || "Untitled"));
 }
 const TAG_SPLIT = new RegExp(`(${TAG_PATTERN})`, "u");
@@ -183,7 +184,7 @@ function quietTags(text: string) {
 }
 // Sessions run up to 24 hours and overtime is unbounded, so an hour or more
 // reads as h:mm:ss rather than "134:34".
-function timer(ms: number) {
+export function timer(ms: number) {
   const seconds = Math.ceil(Math.abs(ms) / 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
   const hours = Math.floor(seconds / 3600);
@@ -211,6 +212,29 @@ const fillPrimary = cn(
   "bg-primary-foreground text-primary hover:bg-primary-foreground/85",
 );
 
+declare module "@/host/native" {
+  interface NativeViews {
+    focusReflection: {
+      text: string;
+      saving: boolean;
+      change: (value: string) => void;
+      save: () => void;
+      skip: () => void;
+    };
+    focusBand: {
+      session: FocusSession;
+      now: number;
+      node: Node | undefined;
+      go: () => void;
+      done: () => void;
+      end: () => void;
+      pause: () => void;
+      extend: () => void;
+      next: () => void;
+    };
+  }
+}
+
 function Reflection({
   session,
   card,
@@ -226,72 +250,85 @@ function Reflection({
       .catch(() => toast.error("Couldn’t save your reflection. Try again."))
       .finally(() => setSaving(false));
   };
+  function skipReflection() {
+    updateSession((current) => (current?.id === session.id ? null : current));
+  }
   return (
-    <form
-      className={cn(
-        "flex min-w-0 flex-1 flex-wrap items-center gap-2",
-        card && "items-end",
-      )}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!saving) save();
-      }}
-    >
-      <Field
-        orientation="horizontal"
-        className={cn(
-          "min-w-0 flex-1 basis-48 max-sm:basis-full",
-          card && "basis-full flex-col items-start",
-        )}
-      >
-        <FieldLabel
-          htmlFor={card ? "focus-reflect-pip" : "focus-reflect"}
-          className="flex-none whitespace-nowrap"
-        >
-          How did it go?
-        </FieldLabel>
-        <Input
-          id={card ? "focus-reflect-pip" : "focus-reflect"}
-          className={
-            card
-              ? cn(
-                  fillFocus,
-                  "border-primary-foreground/60 bg-transparent text-primary-foreground placeholder:text-primary-foreground/70 dark:bg-transparent",
-                )
-              : "flex-1"
-          }
-          placeholder="Add a reflection…"
-          value={text}
-          disabled={saving}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing && event.key === "Enter")
-              event.preventDefault();
+    <>
+      {!card && (
+        <NativeView
+          name="focusReflection"
+          model={{
+            text,
+            saving,
+            change: setText,
+            save,
+            skip: skipReflection,
           }}
         />
-      </Field>
-      <Button
-        size="sm"
-        type="submit"
-        className={card ? fillPrimary : undefined}
-        disabled={saving || !text.trim()}
+      )}
+      <form
+        className={cn(
+          "flex min-w-0 flex-1 flex-wrap items-center gap-2",
+          card && "items-end",
+        )}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) save();
+        }}
       >
-        Save
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className={card ? fillGhost : undefined}
-        disabled={saving}
-        onClick={() =>
-          updateSession((current) =>
-            current?.id === session.id ? null : current,
-          )
-        }
-      >
-        Skip
-      </Button>
-    </form>
+        <Field
+          orientation="horizontal"
+          className={cn(
+            "min-w-0 flex-1 basis-48 max-sm:basis-full",
+            card && "basis-full flex-col items-start",
+          )}
+        >
+          <FieldLabel
+            htmlFor={card ? "focus-reflect-pip" : "focus-reflect"}
+            className="flex-none whitespace-nowrap"
+          >
+            How did it go?
+          </FieldLabel>
+          <Input
+            id={card ? "focus-reflect-pip" : "focus-reflect"}
+            className={
+              card
+                ? cn(
+                    fillFocus,
+                    "border-primary-foreground/60 bg-transparent text-primary-foreground placeholder:text-primary-foreground/70 dark:bg-transparent",
+                  )
+                : "flex-1"
+            }
+            placeholder="Add a reflection…"
+            value={text}
+            disabled={saving}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing && event.key === "Enter")
+                event.preventDefault();
+            }}
+          />
+        </Field>
+        <Button
+          size="sm"
+          type="submit"
+          className={card ? fillPrimary : undefined}
+          disabled={saving || !text.trim()}
+        >
+          Save
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={card ? fillGhost : undefined}
+          disabled={saving}
+          onClick={skipReflection}
+        >
+          Skip
+        </Button>
+      </form>
+    </>
   );
 }
 
@@ -370,6 +407,29 @@ function FocusSurface({
     return () => cancelAnimationFrame(frame);
   }, [session, now, card, rootId]);
 
+  function startRound() {
+    updateSession((current) =>
+      current ? nextRound(current, Date.now()) : null,
+    );
+  }
+  function extendSession() {
+    updateSession((current) =>
+      current
+        ? {
+            ...current,
+            deadline: (current.pausedAt ?? Date.now()) + 300_000,
+            duration: 300_000,
+            notified: false,
+          }
+        : null,
+    );
+  }
+  function pauseSession() {
+    updateSession((current) =>
+      current ? togglePause(current, Date.now()) : null,
+    );
+  }
+
   if (!session)
     return card ? (
       <p className="p-4 text-sm opacity-75">No focus session</p>
@@ -420,15 +480,7 @@ function FocusSurface({
         {/* Between rounds, starting the next one is the expected step; Done
             ends the whole Pomodoro session, so it steps back. */}
         {session.phase === "ready" && (
-          <Button
-            size="sm"
-            className={primary}
-            onClick={() =>
-              updateSession((current) =>
-                current ? nextRound(current, Date.now()) : null,
-              )
-            }
-          >
+          <Button size="sm" className={primary} onClick={startRound}>
             Start round {session.round + 1}
           </Button>
         )}
@@ -448,18 +500,7 @@ function FocusSurface({
             size="sm"
             variant="outline"
             className={outline}
-            onClick={() =>
-              updateSession((current) =>
-                current
-                  ? {
-                      ...current,
-                      deadline: (current.pausedAt ?? Date.now()) + 300_000,
-                      duration: 300_000,
-                      notified: false,
-                    }
-                  : null,
-              )
-            }
+            onClick={extendSession}
           >
             +5 min
           </Button>
@@ -485,11 +526,7 @@ function FocusSurface({
                   ? "Pause focus session"
                   : "Resume focus session"
               }
-              onClick={() =>
-                updateSession((current) =>
-                  current ? togglePause(current, Date.now()) : null,
-                )
-              }
+              onClick={pauseSession}
             >
               {session.pausedAt === null ? <PauseIcon /> : <PlayIcon />}
             </Button>
@@ -620,130 +657,148 @@ function FocusSurface({
   }
 
   return (
-    <section
-      aria-label={card ? "Focus card" : "Focus session"}
-      data-focus-phase={session.phase}
-      className={cn(
-        "relative text-sm",
-        card
-          ? "flex min-h-dvh flex-col p-3"
-          : cn(
-              "w-full transition-colors duration-200 motion-reduce:transition-none",
-              fill
-                ? "overflow-hidden bg-primary text-primary-foreground max-md:mx-3 max-md:mb-1 max-md:w-auto max-md:rounded-3xl"
-                : "bg-muted/30",
-            ),
-      )}
-    >
-      <div
-        className={cn(
-          "flex min-w-0 gap-2",
-          card
-            ? "flex-col gap-1.5"
-            : "relative mx-auto max-w-180 flex-wrap items-center px-6 py-2 max-md:gap-1 max-md:py-1 max-md:ps-3 max-md:pe-1",
-        )}
-      >
-        {card && (
-          <p className="truncate text-xs opacity-75">
-            {parent ? display(parent.text) : "Home"}
-          </p>
-        )}
-        {session.phase !== "reflect" && (
-          <>
-            {/* A floor for the title: crowded controls wrap to a second line
-                instead of squeezing what you set out to do away. */}
-            <div
-              className={cn(
-                "flex min-w-0 flex-1 basis-72 items-center gap-2",
-                !card && !up && !breaking && "max-md:basis-12",
-              )}
-            >
-              {task && (
-                <Checkbox
-                  aria-label="Complete focused task"
-                  className={cn(fill && "border-primary-foreground/60")}
-                  checked={node.completed}
-                  onCheckedChange={(checked) => {
-                    if (checked) endSession(true);
-                  }}
-                />
-              )}
-              <span
-                className={cn(
-                  "shrink-0 font-medium",
-                  !up && "opacity-75",
-                  !card && !up && !breaking && "max-md:sr-only",
-                )}
-              >
-                {session.phase === "ready"
-                  ? "Next"
-                  : breaking
-                    ? "Break"
-                    : away
-                      ? "You set out to"
-                      : up
-                        ? "Time is up"
-                        : "Now"}
-              </span>
-              <ActionButton
-                // dir="auto" truncates a right-to-left title at its end.
-                dir="auto"
-                title={display(node?.text)}
-                className="min-w-0 truncate text-start font-medium hover:underline"
-                onClick={returnToFocus}
-              >
-                {display(node?.text)}
-              </ActionButton>
-            </div>
-            {rounds}
-            <span
-              role="timer"
-              className="shrink-0 font-medium tabular-nums"
-              aria-label="Focus time remaining"
-            >
-              {session.phase === "ready" ? "Ready" : timer(ms)}
-              {session.pausedAt !== null && (
-                <span className="ms-2 text-xs opacity-75">Paused</span>
-              )}
-            </span>
-            {away && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn(outline, !card && "max-md:hidden")}
-                onClick={returnToFocus}
-              >
-                Return
-              </Button>
-            )}
-          </>
-        )}
-        <div
-          className={cn(
-            "flex items-center gap-1",
-            !card &&
-              session.phase !== "reflect" &&
-              "max-md:flex-wrap max-md:gap-0 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11",
-            session.phase === "reflect" && "w-full",
-            card && "flex-wrap",
-          )}
-        >
-          {controls}
-        </div>
-      </div>
-      {/* The band drains like the PiP card's wash: a
-          full-height fill behind the row, not a thin bar. */}
-      {fill && !card && (
-        <div
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-y-0 inset-s-0 transition-[width] duration-1000 ease-linear motion-reduce:transition-none",
-            breaking ? "bg-primary-foreground/5" : "bg-primary-foreground/9",
-          )}
-          style={{ width: `${progress * 100}%` }}
+    <>
+      {!card && (
+        <NativeView
+          name="focusBand"
+          model={{
+            session,
+            now,
+            node,
+            go: returnToFocus,
+            done: () => endSession(true),
+            end: () => endSession(false),
+            pause: pauseSession,
+            extend: extendSession,
+            next: startRound,
+          }}
         />
       )}
-    </section>
+      <section
+        aria-label={card ? "Focus card" : "Focus session"}
+        data-focus-phase={session.phase}
+        className={cn(
+          "relative text-sm",
+          card
+            ? "flex min-h-dvh flex-col p-3"
+            : cn(
+                "w-full transition-colors duration-200 motion-reduce:transition-none",
+                fill
+                  ? "overflow-hidden bg-primary text-primary-foreground max-md:mx-3 max-md:mb-1 max-md:w-auto max-md:rounded-3xl"
+                  : "bg-muted/30",
+              ),
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 gap-2",
+            card
+              ? "flex-col gap-1.5"
+              : "relative mx-auto max-w-180 flex-wrap items-center px-6 py-2 max-md:gap-1 max-md:py-1 max-md:ps-3 max-md:pe-1",
+          )}
+        >
+          {card && (
+            <p className="truncate text-xs opacity-75">
+              {parent ? display(parent.text) : "Home"}
+            </p>
+          )}
+          {session.phase !== "reflect" && (
+            <>
+              {/* A floor for the title: crowded controls wrap to a second line
+                instead of squeezing what you set out to do away. */}
+              <div
+                className={cn(
+                  "flex min-w-0 flex-1 basis-72 items-center gap-2",
+                  !card && !up && !breaking && "max-md:basis-12",
+                )}
+              >
+                {task && (
+                  <Checkbox
+                    aria-label="Complete focused task"
+                    className={cn(fill && "border-primary-foreground/60")}
+                    checked={node.completed}
+                    onCheckedChange={(checked) => {
+                      if (checked) endSession(true);
+                    }}
+                  />
+                )}
+                <span
+                  className={cn(
+                    "shrink-0 font-medium",
+                    !up && "opacity-75",
+                    !card && !up && !breaking && "max-md:sr-only",
+                  )}
+                >
+                  {session.phase === "ready"
+                    ? "Next"
+                    : breaking
+                      ? "Break"
+                      : away
+                        ? "You set out to"
+                        : up
+                          ? "Time is up"
+                          : "Now"}
+                </span>
+                <ActionButton
+                  // dir="auto" truncates a right-to-left title at its end.
+                  dir="auto"
+                  title={display(node?.text)}
+                  className="min-w-0 truncate text-start font-medium hover:underline"
+                  onClick={returnToFocus}
+                >
+                  {display(node?.text)}
+                </ActionButton>
+              </div>
+              {rounds}
+              <span
+                role="timer"
+                className="shrink-0 font-medium tabular-nums"
+                aria-label="Focus time remaining"
+              >
+                {session.phase === "ready" ? "Ready" : timer(ms)}
+                {session.pausedAt !== null && (
+                  <span className="ms-2 text-xs opacity-75">Paused</span>
+                )}
+              </span>
+              {away && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(outline, !card && "max-md:hidden")}
+                  onClick={returnToFocus}
+                >
+                  Return
+                </Button>
+              )}
+            </>
+          )}
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              !card &&
+                session.phase !== "reflect" &&
+                "max-md:flex-wrap max-md:gap-0 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11",
+              session.phase === "reflect" && "w-full",
+              card && "flex-wrap",
+            )}
+          >
+            {controls}
+          </div>
+        </div>
+        {/* The band drains like the PiP card's wash: a
+          full-height fill behind the row, not a thin bar. */}
+        {fill && !card && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-y-0 inset-s-0 transition-[width] duration-1000 ease-linear motion-reduce:transition-none",
+              breaking ? "bg-primary-foreground/5" : "bg-primary-foreground/9",
+            )}
+            style={{ width: `${progress * 100}%` }}
+          />
+        )}
+      </section>
+    </>
   );
 }
 

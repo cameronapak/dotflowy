@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { hasNativeHost } from "@/host/native";
+
 const MOBILE_BREAKPOINT = 768;
 
 function subscribe(onStoreChange: () => void) {
@@ -9,7 +11,9 @@ function subscribe(onStoreChange: () => void) {
 }
 
 function getSnapshot() {
-  return window.innerWidth < MOBILE_BREAKPOINT;
+  // A native shell draws the phone's toolbar, sheets and menus at every width,
+  // so an unfolded or sideways phone keeps the phone layout.
+  return hasNativeHost() || window.innerWidth < MOBILE_BREAKPOINT;
 }
 
 function getServerSnapshot() {

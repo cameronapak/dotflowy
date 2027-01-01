@@ -1,5 +1,10 @@
 import { AnimatePresence } from "motion/react";
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type { Node } from "../data/schema";
@@ -12,7 +17,13 @@ import { getLiveNode } from "../data/live-nodes";
 import { useCompactSuggestions } from "../hooks/use-mobile";
 import { usePluginChrome } from "../plugins/registry";
 import { caretOffset, caretPosition, wrap } from "./caret-menu-utils";
-import { decorate, readSource, setCaretOffset } from "./inline-code";
+import {
+  decorate,
+  getSelectionRange,
+  readSource,
+  setCaretOffset,
+  setSelectionOffsets,
+} from "./inline-code";
 import { slashPick } from "./menu-engine";
 import { SlashMenuList } from "./slash-menu-list";
 import { TypingSuggestions } from "./typing-suggestions";
@@ -22,7 +33,7 @@ import { useClampedMenuPosition } from "./use-menu-position";
  *  array order), then the core's (`data/core-commands.ts`) -- so the contextual
  *  type-change commands lead and the destination pickers trail, preserving the
  *  pre-plugin palette order. Detection/filtering/keyboard/rendering stay generic. */
-function filterCommands(
+export function filterCommands(
   node: Node,
   query: string,
   commands: CommandSpec[],
@@ -282,4 +293,67 @@ function detectSlash(
   const query = before.slice(slashIndex + 1);
   if (/\s/.test(query)) return null;
   return { query, slashIndex };
+}
+
+type CommandTarget = {
+  el: HTMLElement;
+  key: string;
+  id: string;
+  node: Node;
+  range: NonNullable<ReturnType<typeof getSelectionRange>>;
+};
+
+/**
+ * Native Commands sheet: captures the bullet being edited when the toolbar
+ * opens it, restores that caret after the native sheet dismisses, then runs
+ * the chosen command against the live node.
+ */
+export function useNativeCommands(getCtx: () => PluginContext) {
+  const [target, setTarget] = useState<CommandTarget | null>(null);
+  const pending = useRef<(() => void) | null>(null);
+  const finish = (item?: CommandSpec) => {
+    if (!target) return;
+    const current = target;
+    setTarget(null);
+    pending.current = () => {
+      // Let UIKit finish dismissing before WebKit summons the keyboard.
+      if (
+        !current.el.isConnected ||
+        current.el.dataset.historyKey !== current.key ||
+        current.el.dataset.historyNodeId !== current.id
+      )
+        return;
+      const node = getLiveNode(current.id);
+      if (!node) return;
+      current.el.focus({ preventScroll: true });
+      setSelectionOffsets(
+        current.el,
+        current.range.start,
+        current.range.end,
+        current.range.backward,
+      );
+      if (item && item.available(node, getCtx()))
+        item.run(current.id, getCtx(), current.key);
+    };
+  };
+  const open = useCallback((el: HTMLElement) => {
+    const { historyNodeId: id, historyKey: key } = el.dataset;
+    if (!id || !key) return;
+    const node = getLiveNode(id);
+    const range = getSelectionRange(el);
+    if (node && range) setTarget({ el, key, id, node, range });
+  }, []);
+  return {
+    open,
+    model: {
+      node: target?.node ?? null,
+      choose: finish,
+      close: () => finish(),
+      resume: () => {
+        const run = pending.current;
+        pending.current = null;
+        run?.();
+      },
+    },
+  };
 }

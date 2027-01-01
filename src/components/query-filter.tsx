@@ -2,6 +2,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { NativeView } from "@/host/native";
 import { CloseIcon, FilterIcon, PinIcon, SearchIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,20 @@ import {
 } from "./query-filter-nav";
 import { useShowCompleted } from "./show-completed-provider";
 import { Button } from "./ui/button";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    filterBand: {
+      query: string;
+      /** Where the filter applies: "Home" or "this node". */
+      place: string;
+      saved: boolean;
+      edit: () => void;
+      toggleSaved: () => void;
+      clear: () => void;
+    };
+  }
+}
 
 // The `?q=` filter is CORE chrome (the query grammar). Find is the
 // only search box; this file owns the applied-filter pill, the route hook, and
@@ -218,43 +233,56 @@ export function QueryFilterBar() {
   const place = rootId === null ? "Home" : "this node";
 
   return (
-    <search
-      aria-label="Filter"
-      className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-muted py-0.5 pr-1 pl-1 text-sm"
-    >
-      <ActionButton
-        data-filter-pill=""
-        onClick={() => openFilterInput()}
-        aria-label={`Edit filter ${rawQuery} in ${place}`}
-        className="flex min-h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 hover:bg-background/60 max-sm:min-h-11"
+    <>
+      <NativeView
+        name="filterBand"
+        model={{
+          query: rawQuery,
+          place,
+          saved: isSaved,
+          edit: openFilterInput,
+          toggleSaved: () => toggleSavedQuery(rawQuery),
+          clear,
+        }}
+      />
+      <search
+        aria-label="Filter"
+        className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full bg-muted py-0.5 pr-1 pl-1 text-sm"
       >
-        <FilterIcon className="size-3.5 shrink-0" />
-        <span className="truncate">{rawQuery}</span>
-        <span className="shrink-0 text-muted-foreground">in {place}</span>
-      </ActionButton>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        onClick={() => toggleSavedQuery(rawQuery)}
-        aria-label={isSaved ? "Unsave filter" : "Save filter"}
-        aria-pressed={isSaved}
-        appearance="muted"
-        className="max-sm:size-11"
-      >
-        <PinIcon className={cn(isSaved && "fill-current")} />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        onClick={clear}
-        aria-label="Clear filter"
-        appearance="muted"
-        className="max-sm:size-11"
-      >
-        <CloseIcon />
-      </Button>
-    </search>
+        <ActionButton
+          data-filter-pill=""
+          onClick={() => openFilterInput()}
+          aria-label={`Edit filter ${rawQuery} in ${place}`}
+          className="flex min-h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 hover:bg-background/60 max-sm:min-h-11"
+        >
+          <FilterIcon className="size-3.5 shrink-0" />
+          <span className="truncate">{rawQuery}</span>
+          <span className="shrink-0 text-muted-foreground">in {place}</span>
+        </ActionButton>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => toggleSavedQuery(rawQuery)}
+          aria-label={isSaved ? "Unsave filter" : "Save filter"}
+          aria-pressed={isSaved}
+          appearance="muted"
+          className="max-sm:size-11"
+        >
+          <PinIcon className={cn(isSaved && "fill-current")} />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={clear}
+          aria-label="Clear filter"
+          appearance="muted"
+          className="max-sm:size-11"
+        >
+          <CloseIcon />
+        </Button>
+      </search>
+    </>
   );
 }

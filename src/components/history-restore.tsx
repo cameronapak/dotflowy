@@ -3,6 +3,7 @@ import { Data, Effect } from "effect";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { LoaderIcon } from "@/lib/icons";
 
 import type { TreeIndex } from "../data/tree";
@@ -110,6 +111,12 @@ const afterRenderE = Effect.callback<void>((resume) => {
   });
   return Effect.sync(() => cancelAnimationFrame(frame));
 });
+
+declare module "@/host/native" {
+  interface NativeViews {
+    historyRestore: Stage;
+  }
+}
 
 function editorLocation(focusId: string | null): HistoryLocation {
   const el = document.activeElement;
@@ -524,27 +531,30 @@ export function HistoryRestoreDialog() {
   }, []);
 
   return (
-    <Dialog open={stage.kind === "restoring"} onOpenChange={() => {}}>
-      <DialogContent
-        className="sm:max-w-md"
-        showCloseButton={false}
-        data-testid="history-restore-dialog"
-      >
-        {stage.kind === "restoring" && (
-          <div
-            className="flex flex-col items-center gap-3 py-6"
-            data-testid="history-restoring"
-          >
-            <LoaderIcon className="size-6 animate-spin text-muted-foreground" />
-            <DialogTitle>{stage.label}…</DialogTitle>
-            <DialogDescription>
-              {stage.applied < stage.total
-                ? `Applying changes… ${stage.applied.toLocaleString()} / ${stage.total.toLocaleString()}`
-                : `Saving ${stage.total.toLocaleString()} changes as one atomic batch.`}
-            </DialogDescription>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+    <>
+      <NativeView name="historyRestore" model={stage} />
+      <Dialog open={stage.kind === "restoring"} onOpenChange={() => {}}>
+        <DialogContent
+          className="sm:max-w-md"
+          showCloseButton={false}
+          data-testid="history-restore-dialog"
+        >
+          {stage.kind === "restoring" && (
+            <div
+              className="flex flex-col items-center gap-3 py-6"
+              data-testid="history-restoring"
+            >
+              <LoaderIcon className="size-6 animate-spin text-muted-foreground" />
+              <DialogTitle>{stage.label}…</DialogTitle>
+              <DialogDescription>
+                {stage.applied < stage.total
+                  ? `Applying changes… ${stage.applied.toLocaleString()} / ${stage.total.toLocaleString()}`
+                  : `Saving ${stage.total.toLocaleString()} changes as one atomic batch.`}
+              </DialogDescription>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

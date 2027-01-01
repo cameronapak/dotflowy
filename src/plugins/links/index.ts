@@ -6,6 +6,7 @@
 // The pure link layer (parse/strip/encode) stays in src/data/links.ts; this is
 // just the decoration half expressed as El descriptors.
 
+import { appOrigin } from "@/host/native";
 import { LinkIcon } from "@/lib/icons";
 
 import {
@@ -276,7 +277,7 @@ export default definePlugin({
     onPaste: ({ plain, html, selectedText, hasSelection, source, caret }) => {
       const selUrl = bareHttpUrl(plain);
       const targetId = selUrl
-        ? nodeLinkTargetFromUrl(selUrl, window.location.origin, getTreeIndex())
+        ? nodeLinkTargetFromUrl(selUrl, appOrigin(), getTreeIndex())
         : null;
       if (targetId) return `[[${targetId}]] `;
       // Already linked here: afterPaste refreshes that link instead.

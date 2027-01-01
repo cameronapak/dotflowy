@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { NativeView } from "@/host/native";
 import { PencilIcon } from "@/lib/icons";
 import "@fontsource/redacted-script/400.css";
 
@@ -7,6 +8,12 @@ import { hasWindow } from "../../env";
 import { SCRIBBLE_KEY } from "../../lib/storage-keys";
 import { Button } from "../kit";
 import { definePlugin } from "../types";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    scribbleIndicator: { off: () => void };
+  }
+}
 
 const listeners = new Set<() => void>();
 let unsaved: boolean | null = null;
@@ -50,16 +57,22 @@ function ScribbleIndicator() {
   const on = useSyncExternalStore(subscribe, enabled, () => false);
   if (!on) return null;
   return (
-    <Button
-      variant="default"
-      size="icon-sm"
-      aria-pressed
-      aria-label="Turn off Scribble mode"
-      title="Scribble mode is on. Click to turn off."
-      onClick={() => setEnabled(false)}
-    >
-      <PencilIcon />
-    </Button>
+    <>
+      <NativeView
+        name="scribbleIndicator"
+        model={{ off: () => setEnabled(false) }}
+      />
+      <Button
+        variant="default"
+        size="icon-sm"
+        aria-pressed
+        aria-label="Turn off Scribble mode"
+        title="Scribble mode is on. Click to turn off."
+        onClick={() => setEnabled(false)}
+      >
+        <PencilIcon />
+      </Button>
+    </>
   );
 }
 

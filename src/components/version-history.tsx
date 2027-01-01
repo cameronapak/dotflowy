@@ -2,6 +2,7 @@ import { Effect, Fiber } from "effect";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { relativeTime } from "@/lib/relative-time";
 
 import type { PluginContext } from "../plugins/types";
@@ -52,8 +53,26 @@ type View =
   | { kind: "ready"; review: Comparison; selected: number }
   | { kind: "error"; message: string };
 
+declare module "@/host/native" {
+  interface NativeViews {
+    versionHistory: {
+      review: Comparison | undefined;
+      selected: number;
+      problem: string | undefined;
+      restoring: boolean;
+      /** Why restoring is refused, when it is. */
+      locked: string | undefined;
+      select: (i: number) => void;
+      older: () => void;
+      refresh: () => void;
+      restore: () => void;
+      close: () => void;
+    };
+  }
+}
+
 const graphemes = new Intl.Segmenter();
-function excerpt(text: string) {
+export function excerpt(text: string) {
   if (!text) return "Empty bullet";
   if (text.length <= 48) return text;
   const last = graphemes.segment(text).containing(47);
@@ -103,7 +122,7 @@ function compare(review: VersionReview, previous?: Comparison): View {
 
 // A before image predates this change. Don't credit its words to the tool
 // that replaced them, or treat an editor session as proof of a person's name.
-function changeLabel({ channel, side }: Version) {
+export function changeLabel({ channel, side }: Version) {
   const before = side === "before";
   switch (channel) {
     case "mcp":
@@ -272,84 +291,106 @@ export default function VersionHistory({
   }
 
   return (
-    <RecoveryDialog
-      close={close}
-      busy={restoring}
-      className="flex h-112 flex-col sm:h-88 sm:max-w-2xl"
-    >
-      <DialogHeader>
-        <DialogTitle className="me-10">Version history</DialogTitle>
-        <DialogDescription>
-          Restoring replaces only this bullet’s text and saves it as a new edit.
-        </DialogDescription>
-      </DialogHeader>
-      {restoring ? (
-        <p role="status">Restoring text…</p>
-      ) : problem ? (
-        <p role="alert">{problem}</p>
-      ) : !review ? (
-        <p role="status">Loading versions…</p>
-      ) : (
-        <>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {version ? (
-              <NativeSelect
-                aria-label="Earlier version"
-                className="min-w-0 flex-1 basis-48"
-                size="lg"
-                title={new Date(version.recordedAt).toLocaleString()}
-                value={selected}
-                onChange={(event) =>
-                  setView({
-                    kind: "ready",
-                    review,
-                    selected: Number(event.target.value),
-                  })
-                }
-              >
-                <VersionOptions versions={review.versions} />
-              </NativeSelect>
-            ) : (
-              <p role="status">
-                {review.page.nextCursor
-                  ? "No earlier text in these edits."
-                  : "No earlier text to restore."}
-              </p>
-            )}
-            {review.page.nextCursor && (
+    <>
+      <NativeView
+        name="versionHistory"
+        model={{
+          review,
+          selected,
+          problem,
+          restoring,
+          restore,
+          close,
+          locked: readOnly ? locked : undefined,
+          select: (i) =>
+            review && setView({ kind: "ready", review, selected: i }),
+          older: () => setView({ kind: "loading", previous: review }),
+          refresh: () => setView({ kind: "loading" }),
+        }}
+      />
+      <RecoveryDialog
+        close={close}
+        busy={restoring}
+        className="flex h-112 flex-col sm:h-88 sm:max-w-2xl"
+      >
+        <DialogHeader>
+          <DialogTitle className="me-10">Version history</DialogTitle>
+          <DialogDescription>
+            Restoring replaces only this bullet’s text and saves it as a new
+            edit.
+          </DialogDescription>
+        </DialogHeader>
+        {restoring ? (
+          <p role="status">Restoring text…</p>
+        ) : problem ? (
+          <p role="alert">{problem}</p>
+        ) : !review ? (
+          <p role="status">Loading versions…</p>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {version ? (
+                <NativeSelect
+                  aria-label="Earlier version"
+                  className="min-w-0 flex-1 basis-48"
+                  size="lg"
+                  title={new Date(version.recordedAt).toLocaleString()}
+                  value={selected}
+                  onChange={(event) =>
+                    setView({
+                      kind: "ready",
+                      review,
+                      selected: Number(event.target.value),
+                    })
+                  }
+                >
+                  <VersionOptions versions={review.versions} />
+                </NativeSelect>
+              ) : (
+                <p role="status">
+                  {review.page.nextCursor
+                    ? "No earlier text in these edits."
+                    : "No earlier text to restore."}
+                </p>
+              )}
+              {review.page.nextCursor && (
+                <Button
+                  variant="outline"
+                  onClick={() => setView({ kind: "loading", previous: review })}
+                >
+                  Older versions
+                </Button>
+              )}
+            </div>
+            <div className="grid min-w-0 grow gap-4 sm:grid-cols-2">
+              {version && (
+                <TextPreview label="Earlier text" text={version.text} />
+              )}
+              <TextPreview
+                label="Current text"
+                text={review.page.currentText}
+              />
+            </div>
+            {readOnly && <p role="status">{locked}</p>}
+          </>
+        )}
+        {!restoring && (problem || version) && (
+          <DialogFooter className="mt-auto flex-wrap">
+            {problem && (
               <Button
                 variant="outline"
-                onClick={() => setView({ kind: "loading", previous: review })}
+                onClick={() => setView({ kind: "loading" })}
               >
-                Older versions
+                Refresh history
               </Button>
             )}
-          </div>
-          <div className="grid min-w-0 grow gap-4 sm:grid-cols-2">
-            {version && (
-              <TextPreview label="Earlier text" text={version.text} />
-            )}
-            <TextPreview label="Current text" text={review.page.currentText} />
-          </div>
-          {readOnly && <p role="status">{locked}</p>}
-        </>
-      )}
-      {!restoring && (problem || version) && (
-        <DialogFooter className="mt-auto flex-wrap">
-          {problem && (
-            <Button
-              variant="outline"
-              onClick={() => setView({ kind: "loading" })}
-            >
-              Refresh history
+            <Button disabled={!!problem || readOnly} onClick={restore}>
+              Restore this version
             </Button>
-          )}
-          <Button disabled={!!problem || readOnly} onClick={restore}>
-            Restore this version
-          </Button>
-        </DialogFooter>
-      )}
-    </RecoveryDialog>
+          </DialogFooter>
+        )}
+      </RecoveryDialog>
+    </>
   );
 }
 

@@ -5,9 +5,11 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   AttachmentIcon,
   IndentIcon,
@@ -38,6 +40,22 @@ import {
   type SelectionSnapshot,
   snapshotSelection,
 } from "./wrap";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    actionsBarButton: {
+      id: string;
+      label: string;
+      disabled: boolean;
+      pressed: boolean | undefined;
+      run: () => void;
+    };
+    actionsBarKeyboard: {
+      current: () => string | null;
+      dismiss: () => void;
+    };
+  }
+}
 
 /**
  * The zero-arg command surface the bar drives. Each method resolves the focused
@@ -203,12 +221,14 @@ const TAP_MOVE_THRESHOLD = 10;
  * tap's own click is suppressed on `touchend`, so it cannot pass through.
  */
 function BarButton({
+  actionId,
   label,
   onRun,
   children,
   disabled = false,
   active,
 }: {
+  actionId: string;
   label: string;
   onRun: () => void;
   children: ReactNode;
@@ -219,55 +239,88 @@ function BarButton({
   const start = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
   return (
-    <ActionButton
-      aria-label={label}
-      aria-pressed={active}
-      data-active={active || undefined}
-      disabled={disabled}
-      className={cn(
-        "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
-        "transition-transform duration-100 ease-out active:scale-[0.96]",
-        "active:bg-accent active:text-accent-foreground",
-        // Lit = re-press removes it, so it must clear 3:1 on the bar.
-        "data-[active]:bg-foreground data-[active]:text-background",
-        "disabled:opacity-35 disabled:active:scale-100",
-      )}
-      onPointerDown={(e) => {
-        // Keep focus on the contentEditable — see the component doc.
-        e.preventDefault();
-        start.current = { x: e.clientX, y: e.clientY };
-        moved.current = false;
-      }}
-      onPointerMove={(e) => {
-        if (!start.current || moved.current) return;
-        if (
-          Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) >
-          TAP_MOVE_THRESHOLD
-        ) {
-          moved.current = true;
-        }
-      }}
-      onPointerUp={() => {
-        if (!disabled && start.current && !moved.current) onRun();
-        start.current = null;
-      }}
-      onPointerCancel={() => {
-        start.current = null;
-      }}
-      // The action already ran on pointerup. Chromium hit-tests a tap's click
-      // afterward, so it would land on what the action just opened under the
-      // finger (the `/` palette's first command, the selection dock). Cancelling
-      // touchend suppresses that synthesized click; a scroll's touchend is not
-      // cancelable, so the pill still scrolls.
-      onTouchEnd={(e) => e.preventDefault()}
-    >
-      {children}
-    </ActionButton>
+    <>
+      <NativeView
+        name="actionsBarButton"
+        model={{
+          id: actionId,
+          label,
+          disabled,
+          pressed: active,
+          run: onRun,
+        }}
+      />
+      <ActionButton
+        aria-label={label}
+        aria-pressed={active}
+        data-active={active || undefined}
+        disabled={disabled}
+        className={cn(
+          "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
+          "transition-transform duration-100 ease-out active:scale-[0.96]",
+          "active:bg-accent active:text-accent-foreground",
+          // Lit = re-press removes it, so it must clear 3:1 on the bar.
+          "data-[active]:bg-foreground data-[active]:text-background",
+          "disabled:opacity-35 disabled:active:scale-100",
+        )}
+        onPointerDown={(e) => {
+          // Keep focus on the contentEditable — see the component doc.
+          e.preventDefault();
+          start.current = { x: e.clientX, y: e.clientY };
+          moved.current = false;
+        }}
+        onPointerMove={(e) => {
+          if (!start.current || moved.current) return;
+          if (
+            Math.hypot(
+              e.clientX - start.current.x,
+              e.clientY - start.current.y,
+            ) > TAP_MOVE_THRESHOLD
+          ) {
+            moved.current = true;
+          }
+        }}
+        onPointerUp={() => {
+          if (!disabled && start.current && !moved.current) onRun();
+          start.current = null;
+        }}
+        onPointerCancel={() => {
+          start.current = null;
+        }}
+        // The action already ran on pointerup. Chromium hit-tests a tap's click
+        // afterward, so it would land on what the action just opened under the
+        // finger (the `/` palette's first command, the selection dock). Cancelling
+        // touchend suppresses that synthesized click; a scroll's touchend is not
+        // cancelable, so the pill still scrolls.
+        onTouchEnd={(e) => e.preventDefault()}
+      >
+        {children}
+      </ActionButton>
+    </>
   );
 }
 
 function Divider() {
   return <span className="mx-0.5 h-6 w-px shrink-0 bg-border/60" aria-hidden />;
+}
+
+/** Hides the web bar from the native shell's VoiceOver tree. */
+function NativeBarAttributes({
+  target,
+}: {
+  target: RefObject<HTMLDivElement | null>;
+}) {
+  useLayoutEffect(() => {
+    const el = target.current;
+    if (!el || !hasNativeHost()) return;
+    el.setAttribute("data-native-bar", "");
+    el.setAttribute("aria-hidden", "true");
+    return () => {
+      el.removeAttribute("data-native-bar");
+      el.removeAttribute("aria-hidden");
+    };
+  }, [target]);
+  return null;
 }
 
 /**
@@ -424,6 +477,8 @@ export function MobileActionsBar({
     observer.observe(scroller.firstElementChild!);
     schedule();
     document.addEventListener("input", schedule);
+    // A handled paste changes the bullet without a browser input event.
+    if (hasNativeHost()) document.addEventListener("paste", schedule, true);
     document.addEventListener("compositionend", schedule);
     document.addEventListener("focusin", schedule);
     document.addEventListener("pointerdown", cancel);
@@ -438,6 +493,8 @@ export function MobileActionsBar({
       observer.disconnect();
       scroller.style.removeProperty("--outline-keyboard-space");
       document.removeEventListener("input", schedule);
+      if (hasNativeHost())
+        document.removeEventListener("paste", schedule, true);
       document.removeEventListener("compositionend", schedule);
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("pointerdown", cancel);
@@ -510,6 +567,17 @@ export function MobileActionsBar({
             : undefined,
       }}
     >
+      <NativeBarAttributes target={barRef} />
+      <NativeView
+        name="actionsBarKeyboard"
+        model={{
+          current: findFocusedId,
+          dismiss: () => {
+            if (document.activeElement instanceof HTMLElement)
+              document.activeElement.blur();
+          },
+        }}
+      />
       <div
         ref={barRef}
         hidden={height < 44}
@@ -537,10 +605,17 @@ export function MobileActionsBar({
                     <Divider />
                   )}
                   <BarButton
+                    actionId={btn.key}
                     label={btn.label}
                     active={btn.marker ? formatActive.has(btn.key) : undefined}
                     onRun={() => {
-                      restoreSelection(pressSnapshot.current);
+                      // WebKit can drop the range under a finger; iOS restores
+                      // the live selection instead of the press snapshot.
+                      restoreSelection(
+                        hasNativeHost()
+                          ? snapshotSelection()
+                          : pressSnapshot.current,
+                      );
                       run();
                     }}
                   >
@@ -551,14 +626,23 @@ export function MobileActionsBar({
             })
           ) : (
             <>
-              <BarButton label="Outdent" onRun={actions.outdent}>
+              <BarButton
+                actionId="outdent"
+                label="Outdent"
+                onRun={actions.outdent}
+              >
                 <OutdentIcon className="size-5" />
               </BarButton>
-              <BarButton label="Indent" onRun={actions.indent}>
+              <BarButton
+                actionId="indent"
+                label="Indent"
+                onRun={actions.indent}
+              >
                 <IndentIcon className="size-5" />
               </BarButton>
               <Divider />
               <BarButton
+                actionId="undo"
                 label={history.undoLabel}
                 onRun={actions.undo}
                 disabled={!history.canUndo}
@@ -566,6 +650,7 @@ export function MobileActionsBar({
                 <UndoIcon className="size-5" />
               </BarButton>
               <BarButton
+                actionId="redo"
                 label={history.redoLabel}
                 onRun={actions.redo}
                 disabled={!history.canRedo}
@@ -576,18 +661,34 @@ export function MobileActionsBar({
               {/* A boxed check, deliberately NOT a bare ✓ — iOS's accessory pill shows a
               bare "Done" check right below, and two identical checks that mean
               different things (complete-bullet vs dismiss-keyboard) read as a bug. */}
-              <BarButton label="Toggle complete" onRun={actions.toggleComplete}>
+              <BarButton
+                actionId="toggleComplete"
+                label="Toggle complete"
+                onRun={actions.toggleComplete}
+              >
                 <SquareCheckIcon className="size-5" />
               </BarButton>
-              <BarButton label="Command menu" onRun={actions.insertSlash}>
+              <BarButton
+                actionId="insertSlash"
+                label="Command menu"
+                onRun={actions.insertSlash}
+              >
                 <SquareSlashIcon className="size-5" />
               </BarButton>
               {actions.attach && (
-                <BarButton label="Attach file" onRun={actions.attach}>
+                <BarButton
+                  actionId="attach"
+                  label="Attach file"
+                  onRun={actions.attach}
+                >
                   <AttachmentIcon className="size-5" />
                 </BarButton>
               )}
-              <BarButton label="Select bullets" onRun={actions.select}>
+              <BarButton
+                actionId="select"
+                label="Select bullets"
+                onRun={actions.select}
+              >
                 <SelectIcon className="size-5" />
               </BarButton>
             </>

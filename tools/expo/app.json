@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Dotflowy Lab",
+    "slug": "dotflowy-lab",
+    "version": "1.0.0",
+    "icon": "./icon.png",
+    "scheme": "dotflowy-lab",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.dotflowy.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take a photo to attach to a bullet.",
+        "NSPhotoLibraryUsageDescription": "Choose a photo to attach to a bullet.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "activationRule": {
+              "supportsText": true,
+              "supportsWebUrlWithMaxCount": 1,
+              "supportsImageWithMaxCount": 5,
+              "supportsFileWithMaxCount": 5
+            }
+          }
+        }
+      ]
+    ]
+  }
+}

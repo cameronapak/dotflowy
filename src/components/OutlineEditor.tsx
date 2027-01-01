@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-hotkeys";
 import {
   Link,
+  useElementScrollRestoration,
   useLocation,
   useNavigate,
   useSearch,
@@ -39,6 +40,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   ChevronRightIcon,
   HomeIcon,
@@ -50,6 +52,7 @@ import { cn } from "@/lib/utils";
 
 import type { OutlineSearch } from "../data/tags";
 import type {
+  CommandSpec,
   PluginContext,
   RouteSearch,
   SlotSpec,
@@ -61,6 +64,7 @@ import { waitForPendingWritesE } from "../data/api";
 import { splitAttachments } from "../data/attachment-references";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { setNodeActionBridge } from "../data/command-bridge";
+import { labDayHeading } from "../data/date-links";
 import {
   getEditorFeatures,
   learn,
@@ -163,6 +167,7 @@ import {
 import { hasMatchMedia, hasResizeObserver, hasWindow } from "../env";
 import { useIsMobile } from "../hooks/use-mobile";
 import { useWritingChrome } from "../hooks/use-writing-chrome";
+import { useScaffoldKey } from "../plugins/daily/daily-index";
 import { DailyNavigationProgress } from "../plugins/daily/navigation-progress";
 import {
   attachmentSheet,
@@ -265,7 +270,7 @@ import {
   type SelectionFormatActions,
 } from "./SelectionFormatToolbar";
 import { useShowCompleted } from "./show-completed-provider";
-import { useSlashMenu } from "./slash-menu";
+import { useNativeCommands, useSlashMenu } from "./slash-menu";
 import { useSpotlightEnabled } from "./spotlight-mode";
 import {
   StreamEntryLine,
@@ -306,6 +311,22 @@ import {
 declare module "@tanstack/history" {
   interface HistoryState {
     pivotId?: string;
+  }
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    commands: {
+      /** The bullet being edited when Commands opened; null while closed. */
+      node: Node | null;
+      choose: (item: CommandSpec) => void;
+      close: () => void;
+      resume: () => void;
+    };
+    outlineDetails: {
+      open: boolean;
+      close: () => void;
+    };
   }
 }
 
@@ -428,7 +449,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     () => ({ showCompleted, search: viewSearch, rootId }),
     [showCompleted, viewSearch, rootId],
   );
-  const pivotId = useLocation().state.pivotId ?? null;
+  const routePivot = useLocation().state.pivotId ?? null;
+  // Native restores the saved outline offset instead of landing on the route
+  // pivot; the router only keys the scroller by id under a native host.
+  const restoredScroll = useElementScrollRestoration({
+    id: "outline",
+  })?.scrollY;
+  const savedOffset = hasNativeHost() ? restoredScroll : undefined;
+  const savedOffsetRef = useRef(savedOffset);
+  savedOffsetRef.current = savedOffset;
+  const pivotId = savedOffset == null ? routePivot : null;
   // The landing row must exist before the virtualizer chooses its first window.
   // Only the returned instance gets this exception, never its other mirrors.
   const [returnKey, setReturnKey] = useState(() =>
@@ -733,6 +763,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     return () => setNodeActionBridge(null);
   }, [commands, pluginCtx, findFocusedId, refs, pendingFocus]);
 
+  const commandMenu = useNativeCommands(pluginCtx);
   // Zero-arg command surface for the mobile actions bar. A thin facade
   // over the same `commands`/`undo`/`redo` the keyboard uses; each method resolves
   // the focused bullet internally, so the bar inherits runStructural atomicity,
@@ -743,6 +774,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     findFocusedId,
     pendingFocus,
     commands,
+    openCommands: commandMenu.open,
   });
 
   // Desktop (fine-pointer) selection formatting toolbar. Same facade
@@ -1004,6 +1036,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // yanks the caret.
   const prevSpotlight = useRef(spotlight);
   useEffect(() => {
+    // iOS leaves the caret where it is when Spotlight turns on.
+    if (hasNativeHost()) return;
     // Hold the flip while the skeleton is up: consuming the latch during
     // loading would strand the caret landing (the effect re-fires once data
     // arrives, finds `was === true`, and returns -- no lit line, ever).
@@ -1234,6 +1268,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // view. Scrolling an unmounted pivot in a passive effect is too late for
     // the shared-element morph. Hidden descendants land on a visible ancestor.
     initialOffset: () => {
+      if (!stream && savedOffset != null) return savedOffset;
       if (!pivotId || pivotId === rootId) return 0;
       const index = getTreeIndex();
       let target: string | null = pivotId;
@@ -1264,6 +1299,40 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       : undefined,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  // Native restores a saved outline offset after wrapped rows have real sizes.
+  const landing = !stream && virtualItems.length > 0;
+  useLayoutEffect(() => {
+    if (!landing || !hasNativeHost()) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const restoreOffset = savedOffsetRef.current;
+    queueMicrotask(() => {
+      if (!listRef.current || !scroller.isConnected) return;
+      const sizes = Array.from(
+        virtualizer.elementsCache.values(),
+        (row) => [Number(row.dataset.index), row.offsetHeight] as const,
+      );
+      flushSync(() => {
+        for (const [index, height] of sizes)
+          virtualizer.resizeItem(index, height);
+      });
+      if (restoreOffset != null) {
+        // Leaving an edit drops keyboard padding. Use a floor rather than extra
+        // margin so late attachment sizes consume the gap.
+        const missing =
+          restoreOffset + scroller.clientHeight - scroller.scrollHeight;
+        const region = scroller.firstElementChild;
+        if (
+          region instanceof HTMLElement &&
+          missing > 0 &&
+          missing <= window.innerHeight / 2
+        )
+          region.style.minHeight =
+            "max(50vh, " + (region.offsetHeight + missing) + "px)";
+        scroller.scrollTop = restoreOffset;
+      }
+    });
+  }, [landing, virtualizer]);
   // `--indent-step` spaces the indent guides one level apart (styles.css).
   const listStyle: CSSProperties & { "--indent-step": string } = {
     position: "relative",
@@ -1501,7 +1570,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   /** The section at the top of the scrolling editor. */
   const sectionInView = useCallback((): string | null => {
     const cache = virtualizer.measurementsCache;
-    const line = scrollRef.current!.scrollTop + 48;
+    const line = scrollRef.current!.scrollTop + 48 + (hasNativeHost() ? 66 : 0);
     let found: string | null = null;
     for (const [section, i] of sectionStartsRef.current) {
       const m = cache[i];
@@ -1654,7 +1723,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     const start = virtualizer.measurementsCache[i]?.start;
     const scroller = scrollRef.current!;
     const viewportTop = scroller.getBoundingClientRect().top;
-    const target = anchor ? viewportTop : held!.top;
+    const target = anchor
+      ? viewportTop + (hasNativeHost() ? 66 : 0)
+      : held!.top;
     const delta = el
       ? el.getBoundingClientRect().top - target
       : start === undefined
@@ -2239,20 +2310,38 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     );
   };
 
+  // Native-only surfaces: the Commands sheet and the hosted Details side panel.
+  const nativeSurfaces = (
+    <>
+      <NativeView
+        name="outlineDetails"
+        model={{
+          open: !!panelNode,
+          close: () => setPanelNode(null),
+        }}
+      />
+      <NativeView name="commands" model={commandMenu.model} />
+    </>
+  );
+
   // A stream can stand on a root that is not a node yet: a plugin's
   // placeholder section (a day opened before it has a note, issue #608).
   if (rootId !== null && zoomedNode === null && hasNodes && !claimedRoot) {
     return (
-      <div className="mx-auto max-w-180 p-6 max-sm:px-4">
-        <div className="outline-empty">
-          That bullet doesn’t exist. <Link to="/">Back to top</Link>.
+      <>
+        {nativeSurfaces}
+        <div className="mx-auto max-w-180 p-6 max-sm:px-4">
+          <div className="outline-empty">
+            That bullet doesn’t exist. <Link to="/">Back to top</Link>.
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
     <>
+      {nativeSurfaces}
       <FocusPass
         ready={presentationReady}
         refs={refs}
@@ -2283,6 +2372,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           the stream measures it, applying the same correction twice. */}
       <div
         className="outline-scroll"
+        data-scroll-restoration-id={hasNativeHost() ? "outline" : undefined}
         ref={scrollRef}
         onPointerDown={onDragSelectPointerDown}
         style={stream ? { overflowAnchor: "none" } : undefined}
@@ -2292,8 +2382,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         <div
           role="region"
           aria-label="Outline"
+          data-lab-stream={hasNativeHost() && stream ? "" : undefined}
           className={
-            spotlight
+            spotlight && !hasNativeHost()
               ? "mx-auto mb-[50vh] max-w-180 p-6 pt-[50vh] max-sm:p-4 max-sm:pt-[50vh]"
               : "mx-auto mb-[50vh] max-w-180 p-6 max-sm:p-4"
           }
@@ -2387,7 +2478,12 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
               if (!open) setPanelNode(null);
             }}
           >
-            <SheetContent side="right">{panelNode}</SheetContent>
+            <SheetContent
+              data-native-panel={hasNativeHost() ? "" : undefined}
+              side="right"
+            >
+              {panelNode}
+            </SheetContent>
           </Sheet>
 
           {loading ? (
@@ -2973,12 +3069,14 @@ function useMobileBarActions({
   findFocusedId,
   pendingFocus,
   commands,
+  openCommands,
 }: {
   getCtx: () => PluginContext;
   refs: Map<string, HTMLSpanElement | null>;
   findFocusedId: () => string | null;
   pendingFocus: RefObject<string | null>;
   commands: NodeCommands;
+  openCommands: (el: HTMLElement) => void;
 }): MobileBarActions {
   return useMemo<MobileBarActions>(() => {
     const focusedEl = (): HTMLSpanElement | null => {
@@ -3023,8 +3121,10 @@ function useMobileBarActions({
       // execCommand fires a native input event, which the row's onInput handler
       // (text sync + slash detection) reads via readSource — don't hand-splice DOM.
       insertSlash: () => {
-        if (!focusedEl()) return;
-        document.execCommand("insertText", false, "/");
+        const el = focusedEl();
+        if (!el) return;
+        if (hasNativeHost()) openCommands(el);
+        else document.execCommand("insertText", false, "/");
       },
       attach: commandSpecs.some((c) => c.id === "file")
         ? () => {
@@ -3037,7 +3137,7 @@ function useMobileBarActions({
         if (key) selectFromCaret(key);
       },
     };
-  }, [refs, findFocusedId, pendingFocus, commands, getCtx]);
+  }, [refs, findFocusedId, pendingFocus, commands, getCtx, openCommands]);
 }
 
 /**
@@ -3940,6 +4040,31 @@ const StreamSectionTitle = memo(function StreamSectionTitle({
 });
 
 /**
+ * Native shortens an unchanged generated day title through this attribute.
+ * The daily-index subscription lives here so browsers never join it for a
+ * zoomed title.
+ */
+function TitleDayHeading({
+  target,
+  nodeId,
+  text,
+}: {
+  target: RefObject<HTMLSpanElement | null>;
+  nodeId: string;
+  text: string;
+}) {
+  const key = useScaffoldKey(nodeId);
+  const heading = labDayHeading(key, text);
+  useLayoutEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    if (heading) el.setAttribute("data-day-heading", heading);
+    else el.removeAttribute("data-day-heading");
+  }, [target, heading]);
+  return null;
+}
+
+/**
  * The zoomed node rendered as an editable page title. Mirrors OutlineRow's
  * contentEditable text-sync so the caret is never clobbered during typing.
  */
@@ -4252,6 +4377,9 @@ function ZoomedTitle({
             }}
           />
         </span>
+        {hasNativeHost() && (
+          <TitleDayHeading target={ref} nodeId={node.id} text={node.text} />
+        )}
         {/* Trailing decoration zone for the zoomed title (Seam F
           `title:after-text`) -- mirrors OutlineRow's `row:after-text`
           so the two render paths can't drift. Dormant until a trailing slot
