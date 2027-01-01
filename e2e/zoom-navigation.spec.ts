@@ -254,6 +254,96 @@ for (const [count, width] of [
   });
 }
 
+async function scrollUpAfterMidPageLanding(page: Page, phone: boolean) {
+  await page.setViewportSize(
+    phone ? { width: 390, height: 844 } : { width: 997, height: 600 },
+  );
+  const long = "planning and reference notes for this project ".repeat(6);
+  await seedOutline(page, [
+    { id: "parent", parentId: null, prevSiblingId: null, text: "Parent" },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      id: `child-${i}`,
+      parentId: "parent",
+      prevSiblingId: i === 0 ? null : `child-${i - 1}`,
+      text: `Child ${i}: ${long}`,
+    })),
+  ]);
+
+  // Open the last child, then zoom out to its parent so the page lands with
+  // the child in view and every sibling above it still below the fold.
+  await page.goto("/child-59");
+  await expect(page.locator(".zoomed-title-text")).toBeVisible({
+    timeout: 15_000,
+  });
+  await (
+    phone
+      ? page.getByRole("button", { name: "Back to Parent", exact: true })
+      : page
+          .locator("nav.breadcrumb")
+          .getByRole("button", { name: "Parent", exact: true })
+  ).click();
+  await expect(page).toHaveURL(/\/parent$/);
+  await expect(text(page, "child-59")).toBeFocused();
+  await expect(text(page, "child-59")).toBeInViewport();
+
+  const scroller = page.locator(".outline-scroll");
+  // The list alone: the scroll surface also holds room for the caret, which
+  // goes when the focused bullet scrolls away.
+  const list = page.locator(".outline-list");
+  const settledHeight = async (quietMs: number) => {
+    let last = -1;
+    let unchangedSince = 0;
+    await expect
+      .poll(
+        async () => {
+          const height = await list.evaluate((el) => el.clientHeight);
+          if (height !== last) {
+            last = height;
+            unchangedSince = Date.now();
+            return false;
+          }
+          return Date.now() - unchangedSince >= quietMs;
+        },
+        { timeout: 15_000, intervals: [100] },
+      )
+      .toBe(true);
+    return last;
+  };
+
+  // Leave the page still for a second before reading the height.
+  const before = await settledHeight(1000);
+  const step = await scroller.evaluate((el) => el.clientHeight);
+  for (let i = 0; i < 100; i++) {
+    const top = await scroller.evaluate((el) => el.scrollTop);
+    if (top === 0) break;
+    await scroller.evaluate((el, by) => el.scrollBy(0, -by), step);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+  }
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(text(page, "child-0")).toBeVisible();
+  const after = await settledHeight(300);
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+}
+
+test("scrolling up after a mid-page landing does not change the list height", ({
+  page,
+}) => scrollUpAfterMidPageLanding(page, false));
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  // The landing here mounts a few bullets above the window for an instant,
+  // and they leave before their text is measured.
+  test("scrolling up after a mid-page landing does not change the list height", ({
+    page,
+  }) => scrollUpAfterMidPageLanding(page, true));
+});
+
 test("explicit expansion and keyboard collapse persist across navigation and reload", async ({
   page,
 }) => {
