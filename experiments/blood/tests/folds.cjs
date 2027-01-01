@@ -60,6 +60,9 @@ async function run(engine) {
     const button = (name, scope = p) =>
       scope.getByRole("button", { name, exact: true });
     const press = (el) => (touch ? el.tap() : el.click());
+    // macOS WebKit skips buttons on Tab unless full keyboard access is on.
+    const tabKey =
+      engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
     const go = (name, scope) => press(button(name, scope));
     const tree = p.locator("#tree"),
       toast = p.locator("#captureToast");
@@ -131,13 +134,14 @@ async function run(engine) {
       if (keyboard) {
         await trigger.press("Enter");
         const item = button(label, menu);
+        const count = await menu.getByRole("button").count();
         for (
           let i = 0;
-          i < 8 &&
+          i < count &&
           !(await item.evaluate((el) => el === document.activeElement));
           i++
         )
-          await p.keyboard.press("Tab");
+          await p.keyboard.press(tabKey);
         await expect(item).toBeFocused();
         await p.keyboard.press("Space");
         await expect(menu).toBeHidden();

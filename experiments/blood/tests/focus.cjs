@@ -47,6 +47,9 @@ async function run(engine) {
     const button = (name, area = p) =>
       area.getByRole("button", { name, exact: true });
     const press = (item) => (touch ? item.tap() : item.click());
+    // macOS WebKit skips buttons on Tab unless full keyboard access is on.
+    const tabKey =
+      engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
     const go = (name, area) => press(button(name, area));
     const menu = async (name) => {
       await go("More");
@@ -203,7 +206,10 @@ async function run(engine) {
     await expect(p.locator(".line:not([data-mirror]) .focusPie")).toHaveCount(
       1,
     );
-    await p.keyboard.press("Tab");
+    // Safari on macOS doesn't focus a tapped button, so closing the picker
+    // leaves focus on the page. Start from the control before End session.
+    await button("Pause", band).focus();
+    await p.keyboard.press(tabKey);
     await expect(end).toBeFocused();
     await expect(end).toHaveCSS("outline-color", "oklch(0.985 0 0)");
     await expect(end).toHaveCSS("outline-width", "2px");
@@ -254,7 +260,11 @@ async function run(engine) {
     await fits("paragraph");
     await shot("paragraph");
     await draft.fill("a");
-    await expect.poll(() => draft.evaluate((el) => el.offsetHeight)).toBe(44);
+    // One line again: the 44px touch row, or 17px/1.45 text plus padding and
+    // border with a fine pointer, where rows are 36px.
+    await expect
+      .poll(() => draft.evaluate((el) => el.offsetHeight))
+      .toBe(touch ? 44 : 43);
     const raw = "  Check  **route**  \n  🌙  ",
       formatted = "Focus session, Dec 30, 1.1 min: Check  **route** 🌙";
     await draft.fill(raw);

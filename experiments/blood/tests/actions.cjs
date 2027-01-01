@@ -372,6 +372,10 @@ async function check(engine) {
       serviceWorkers: "block",
       timezoneId: today ? "America/Los_Angeles" : undefined,
     });
+    // Installed Chromium denies clipboard writes without this grant; WebKit
+    // rejects the permission name and needs no grant.
+    if (engine === chromium)
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const errors = [];
     context.on("weberror", (e) => {
       errors.push(e.error());
