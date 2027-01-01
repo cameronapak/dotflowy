@@ -13,6 +13,22 @@
         "NSPhotoLibraryUsageDescription": "Choose a photo to attach to a bullet.",
         "ITSAppUsesNonExemptEncryption": false
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "activationRule": {
+              "supportsText": true,
+              "supportsWebUrlWithMaxCount": 1,
+              "supportsImageWithMaxCount": 5,
+              "supportsFileWithMaxCount": 5
+            }
+          }
+        }
+      ]
+    ]
   }
 }

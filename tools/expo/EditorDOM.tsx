@@ -15,6 +15,7 @@ import {
   openSettings,
   openQuickAdd,
   openNode,
+  openSharedQuickAdd,
 } from "./generated/editor";
 
 export type EditorHandle = {
@@ -64,8 +65,11 @@ function handle(bridge: ReturnType<typeof connect> | null, event: HostEvent) {
   if (event.session !== session) return;
   if (event.kind === "press")
     return bridge?.press(event.id, event.row, event.selection);
-  if (event.target !== "node")
-    return event.target === "settings" ? openSettings() : openQuickAdd();
+  if (event.target === "settings") return openSettings();
+  if (event.target === "quickAdd") {
+    if (event.share) return void openSharedQuickAdd(event.share);
+    return openQuickAdd();
+  }
   const url = z.url().safeParse(event.url);
   if (!url.success || !openNode(url.data))
     window.alert("Bullet unavailable in this outline.");
@@ -87,6 +91,7 @@ export default function Editor({
   pdf,
   pick,
   share,
+  sharedFiles,
   write,
   stream,
   command,
@@ -151,6 +156,7 @@ export default function Editor({
         cancelUpload,
         pick,
         share,
+        sharedFiles,
         archive,
         pdf,
       });

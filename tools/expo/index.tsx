@@ -62,7 +62,6 @@ import { setStringAsync } from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { getLinkingURL } from "expo-linking";
 import {
   useCallback,
   useEffect,
@@ -78,7 +77,6 @@ import {
   Appearance,
   Keyboard,
   LayoutAnimation,
-  Linking,
   type LayoutRectangle,
   PlatformColor,
   Share,
@@ -98,6 +96,7 @@ import type { Chrome, HostEvent, Numbered, Sheet } from "./bridge";
 import type { Command } from "./editor";
 
 import Editor, { type EditorHandle } from "./EditorDOM";
+import { takeSharedFiles, useIncomingLinks, type IncomingShare } from "./share";
 import {
   auth,
   connect,
@@ -286,11 +285,7 @@ function App() {
   );
   const [version, restart] = useState(0);
   const [waiting, setWaiting] = useState(!deviceDemo);
-  const [link, setLink] = useState(getLinkingURL);
-  useEffect(() => {
-    const listener = Linking.addEventListener("url", ({ url }) => setLink(url));
-    return () => listener.remove();
-  }, []);
+  const { link, share, clearLink, clearShare } = useIncomingLinks();
   function change(...request: AuthRequest) {
     if (request[0] !== "sign-in/email") setWaiting(true);
     return resolveSession(...request);
@@ -332,7 +327,9 @@ function App() {
             key={version}
             user={user}
             link={link}
-            clearLink={() => setLink(null)}
+            clearLink={clearLink}
+            share={share}
+            clearShare={clearShare}
             signOut={() => change("sign-out", {})}
             reset={() => restart((n) => n + 1)}
           />
@@ -388,12 +385,16 @@ function Outline({
   user,
   link,
   clearLink,
+  share,
+  clearShare,
   signOut,
   reset,
 }: {
   user: User;
   link: string | null;
   clearLink: () => void;
+  share: IncomingShare | null;
+  clearShare: () => void;
   signOut: () => void;
   reset: () => void;
 }) {
@@ -496,6 +497,17 @@ function Outline({
     dispatch({ kind: "open", session, target: "node", url: link });
     clearLink();
   }, [session, link, clearLink, draft, chrome?.blocked, command]);
+  useEffect(() => {
+    if (!session || !share || !editor.current || draft !== null || command)
+      return;
+    dispatch({
+      kind: "open",
+      session,
+      target: "quickAdd",
+      share: { id: share.id, text: share.text, url: share.url },
+    });
+    clearShare();
+  }, [session, share, clearShare, draft, command]);
   const press = (id: string) => {
     if (!session) return;
     if (id === "settings" || id === "quick")
@@ -1410,6 +1422,7 @@ function Outline({
               folder.delete();
             }
           }}
+          sharedFiles={takeSharedFiles}
           pick={async (photos, multiple) => {
             picking.current = true;
             const result = await (

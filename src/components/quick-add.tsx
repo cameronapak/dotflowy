@@ -127,6 +127,11 @@ import {
   pickFiles,
   discardUploads,
   hasBlockingUploads,
+  hasHeldUploads,
+  imageTarget,
+  releaseUploads,
+  stageFiles,
+  useUploads,
   dragImages,
   dropImages,
 } from "../plugins/images/upload";
@@ -155,7 +160,11 @@ import {
   cutSourceSelection,
   pasteIntoBullet,
 } from "./paste";
-import { setQuickAddOpener } from "./quick-add-opener";
+import {
+  setQuickAddOpener,
+  type QuickAddAttachment,
+  type QuickAddSeed,
+} from "./quick-add-opener";
 import { useQuoteMarkerBackspace } from "./quote-marker";
 import { useNativeFormatInput } from "./selection-format";
 import { useSlashMenu } from "./slash-menu";
@@ -297,6 +306,8 @@ const MiniNodeEditor = forwardRef<
     onCommitNext: () => void;
     onEscape: () => void;
     onHistory: (kind: "undo" | "redo") => void;
+    /** Initial shared draft text. Decorated when the portal brings the editor up. */
+    seedText?: string;
   }
 >(function MiniNodeEditor(
   {
@@ -308,6 +319,7 @@ const MiniNodeEditor = forwardRef<
     onCommitNext,
     onEscape,
     onHistory,
+    seedText,
   },
   handle,
 ) {
@@ -334,6 +346,15 @@ const MiniNodeEditor = forwardRef<
     [node.id, onText],
   );
   useNativeFormatInput(ownsFormatEditable, toggleNativeMarker);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seedText === undefined || syncedRef.current === seedText) return;
+    decorate(el, seedText, seedText.length, false);
+    syncedRef.current = seedText;
+    el.focus({ preventScroll: true });
+    setSelectionOffsets(el, seedText.length, seedText.length);
+  }, [seedText, syncedRef]);
 
   useImperativeHandle(
     handle,
@@ -821,6 +842,10 @@ interface DraftState {
    *  exists: queued here and applied against the REAL id once it borns, never
    *  against the placeholder id. */
   intents: Array<(id: string) => void>;
+  /** A shared draft waits for Done: typing edits the draft, never the outline. */
+  held: boolean;
+  /** Initial shared text for the mounted editor; changes only with a new draft. */
+  seedText: string | null;
 }
 
 function makeDraft(resolveParent: () => Promise<string | null>): DraftState {
@@ -836,15 +861,19 @@ function makeDraft(resolveParent: () => Promise<string | null>): DraftState {
     resolveParent,
     desiredParent: null,
     intents: [],
+    held: false,
+    seedText: null,
   };
 }
 
 function QuickAddOverlay({
   onClose,
   editorRef,
+  seed,
 }: {
   onClose: () => void;
   editorRef: RefObject<MiniEditorHandle | null>;
+  seed: { id: number; value: QuickAddSeed } | null;
 }) {
   const { daily } = useEditorFeatures();
   const [overlay, setOverlay] = useState<ReactNode>(null);
@@ -877,10 +906,17 @@ function QuickAddOverlay({
   // never blocks. The draft owns ALL state a born reads (text/target/intents),
   // so committing starts a fresh draft immediately while the previous born
   // finishes against its OWN object.
-  const [currentDraft, setCurrentDraft] = useState(() =>
-    makeDraft(dest.resolve),
-  );
+  const [currentDraft, setCurrentDraft] = useState(() => {
+    const draft = makeDraft(dest.resolve);
+    if (seed) {
+      draft.text = seed.value.text;
+      draft.held = true;
+      draft.seedText = seed.value.text;
+    }
+    return draft;
+  });
   const draftRef = useRef(currentDraft);
+  const handledSeed = useRef(seed?.id ?? null);
   useEffect(() => {
     const previous = defaultRef.current;
     const next = getCaptureDestination();
@@ -901,7 +937,9 @@ function QuickAddOverlay({
   // `draftId` mirrors the CURRENT draft's settled id, for rendering its node.
   const [draftId, setDraftId] = useState<string | null>(null);
   // Enable the next capture on input, even if Today is still resolving.
-  const [hasText, setHasText] = useState(false);
+  const [hasText, setHasText] = useState(
+    () => (seed?.value.text.trim() ?? "") !== "",
+  );
 
   const [captures, setCaptures] = useState<Capture[]>([]);
   // Native opens the current draft's destination picker from its sheet tool.
@@ -909,6 +947,9 @@ function QuickAddOverlay({
   // A native sheet publishes itself before it covers the outline. Mount the
   // web editor only once the shell reports it attached; browsers have no sheet.
   const [attached, setAttached] = useState(() => !hasNativeHost());
+  const stagedUploads = useUploads(currentDraft.scope, []);
+  const [finalizing, setFinalizing] = useState(false);
+  const pendingCommit = useRef<(() => void) | null>(null);
 
   const liveDraft = useNode(draftId ?? "");
   const node = draftId && liveDraft ? liveDraft : PLACEHOLDER_NODE;
@@ -1063,7 +1104,7 @@ function QuickAddOverlay({
       }
       if (text.trim() === "") return;
       d.birthHistory ??= takeTextHistory(PLACEHOLDER_NODE.id);
-      void startBorn(d);
+      if (!d.held) void startBorn(d);
     },
     [startBorn],
   );
@@ -1081,7 +1122,7 @@ function QuickAddOverlay({
         return;
       }
       d.intents.push(apply);
-      void startBorn(d);
+      if (!d.held) void startBorn(d);
     },
     [startBorn],
   );
@@ -1167,7 +1208,8 @@ function QuickAddOverlay({
   const commitAndNext = useCallback(() => {
     const d = draftRef.current!;
     if (!finishUploads(d.scope)) return;
-    const text = editorRef.current?.readText() ?? "";
+    d.held = false;
+    const text = editorRef.current?.readText() || d.text;
     d.text = text;
     const label = destRef.current.label;
     resetDraft();
@@ -1207,6 +1249,15 @@ function QuickAddOverlay({
     // (mountedRef gates the setState, not the create). The session list is
     // ephemeral -- it clears on close.
     const d = draftRef.current!;
+    if (d.held) {
+      // A shared draft was never written to the outline, so cancel discards it.
+      discardUploads(d.scope);
+      discardDraftIfEmpty(d);
+      finishDraft(d);
+      setCaptures([]);
+      onClose();
+      return;
+    }
     if (
       hasBlockingUploads(d.scope) &&
       !window.confirm("Discard pending uploads? Your text will still be saved.")
@@ -1233,7 +1284,8 @@ function QuickAddOverlay({
   const commitAndClose = useCallback(() => {
     const d = draftRef.current!;
     if (!finishUploads(d.scope)) return;
-    const text = editorRef.current?.readText() ?? "";
+    d.held = false;
+    const text = editorRef.current?.readText() || d.text;
     d.text = text;
     if (text.trim() !== "") {
       // Snapshot the label NOW so a retarget that settles mid-flight can't change
@@ -1431,6 +1483,7 @@ function QuickAddOverlay({
 
   const onAfterPaste: typeof afterPaste = (input, ctx) => {
     const draft = draftRef.current!;
+    if (draft.held) return;
     const version = draft.editVersion;
     void (draft.promise ?? startBorn(draft)).then((id) => {
       if (!id) return;
@@ -1460,6 +1513,73 @@ function QuickAddOverlay({
     });
   };
 
+  const commitAfterAttachments = useCallback((action: () => void) => {
+    const d = draftRef.current!;
+    if (hasHeldUploads(d.scope)) {
+      pendingCommit.current = action;
+      setFinalizing(true);
+      releaseUploads(d.scope);
+      return;
+    }
+    action();
+  }, []);
+  const doneAll = useCallback(
+    () => commitAfterAttachments(commitAndClose),
+    [commitAfterAttachments, commitAndClose],
+  );
+  const nextAll = useCallback(
+    () => commitAfterAttachments(commitAndNext),
+    [commitAfterAttachments, commitAndNext],
+  );
+
+  const stageSeedFiles = useCallback(
+    (attachments?: QuickAddAttachment[]) => {
+      if (!attachments?.length) return;
+      const ctx = getCtx();
+      const target = imageTarget(PLACEHOLDER_NODE.id, ctx);
+      for (const { file, imageOnly, error } of attachments)
+        stageFiles(target, ctx, [{ file, imageOnly, error }]);
+    },
+    [getCtx],
+  );
+
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current) return;
+    seeded.current = true;
+    if (seed?.value.attachments?.length) stageSeedFiles(seed.value.attachments);
+  }, [seed, stageSeedFiles]);
+
+  useEffect(() => {
+    if (!seed || seed.id === handledSeed.current) return;
+    handledSeed.current = seed.id;
+    const d = draftRef.current!;
+    // Quick Add's own rule: an untouched shared draft can be replaced; text the
+    // person typed (or a draft already born) stays.
+    if (!d.held || d.editVersion > 0 || d.id) return;
+    discardUploads(d.scope);
+    const next = makeDraft(destRef.current.resolve);
+    next.text = seed.value.text;
+    next.held = true;
+    next.seedText = seed.value.text;
+    draftRef.current = next;
+    setCurrentDraft(next);
+    setHasText(seed.value.text.trim() !== "");
+    setDraftId(null);
+    setDestinationOpen(false);
+    setCaptures([]);
+    stageSeedFiles(seed.value.attachments);
+  }, [seed, stageSeedFiles]);
+
+  useEffect(() => {
+    if (!finalizing) return;
+    if (stagedUploads?.some(({ item }) => item.held || !item.failure)) return;
+    const action = pendingCommit.current;
+    pendingCommit.current = null;
+    setFinalizing(false);
+    action?.();
+  }, [finalizing, stagedUploads]);
+
   const index = getTreeIndex();
 
   // The destination glyph (Today = sun, Top level = home) leads the trailing
@@ -1482,6 +1602,11 @@ function QuickAddOverlay({
     if (overlay) getCtx().openOverlay(null);
     else close();
   }
+
+  const hasAttachment =
+    stagedUploads?.some(({ item }) => item.held && !item.failure) ?? false;
+  const hasContent = hasText || hasAttachment;
+  const working = busy || finalizing;
 
   const attachFile = () =>
     coarse ? attachmentSheet(node.id, getCtx()) : pickFiles(node.id, getCtx());
@@ -1538,9 +1663,10 @@ function QuickAddOverlay({
                 getCtx={getCtx}
                 onText={commitText}
                 onAfterPaste={onAfterPaste}
-                onCommit={commitAndClose}
-                onCommitNext={commitAndNext}
+                onCommit={doneAll}
+                onCommitNext={nextAll}
                 onEscape={close}
+                seedText={currentDraft.seedText ?? undefined}
                 onHistory={(kind) => {
                   appRuntime.runFork(replayDraft(kind));
                 }}
@@ -1621,11 +1747,11 @@ function QuickAddOverlay({
 
           {sheet ? (
             <Button
-              disabled={busy}
+              disabled={working}
               appearance="roomy"
               className="h-11"
               data-native-action={hasNativeHost() ? "" : undefined}
-              onClick={commitAndClose}
+              onClick={doneAll}
             >
               Done
             </Button>
@@ -1654,12 +1780,12 @@ function QuickAddOverlay({
             {attach}
             <Button
               variant="secondary"
-              disabled={busy || !hasText}
+              disabled={working || !hasContent}
               appearance="roomy"
               className="h-11"
               onMouseDown={(e) => e.preventDefault()}
               data-native-action={hasNativeHost() ? "" : undefined}
-              onClick={commitAndNext}
+              onClick={nextAll}
             >
               <PlusIcon /> Save &amp; add another
             </Button>
@@ -1674,14 +1800,14 @@ function QuickAddOverlay({
         name="quickAdd"
         model={{
           destination: dest.label,
-          busy,
-          hasText,
+          busy: working,
+          hasText: hasContent,
           attached,
           attach: attachFile,
           close: () => onOpenChange(false),
           focus: () => editorRef.current?.focus(),
-          done: commitAndClose,
-          addAnother: commitAndNext,
+          done: doneAll,
+          addAnother: nextAll,
           openDestination: () => setDestinationOpen(true),
           onAttached: () => setAttached(true),
         }}
@@ -1728,13 +1854,19 @@ function QuickAddOverlay({
  */
 export function QuickAdd() {
   const [open, setOpen] = useState(false);
+  const [seed, setSeed] = useState<{
+    id: number;
+    value: QuickAddSeed;
+  } | null>(null);
+  const nextSeed = useRef(0);
   const editorRef = useRef<MiniEditorHandle | null>(null);
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false,
   );
-  const requestOpen = useCallback(() => {
+  const requestOpen = useCallback((next?: QuickAddSeed) => {
+    if (next) setSeed({ id: ++nextSeed.current, value: next });
     const show = () => {
       if (hasNativeHost()) {
         // The native sheet focuses the editor when it appears, so mounting
@@ -1801,7 +1933,14 @@ export function QuickAdd() {
   return (
     <>
       {open && (
-        <QuickAddOverlay editorRef={editorRef} onClose={() => setOpen(false)} />
+        <QuickAddOverlay
+          editorRef={editorRef}
+          seed={seed}
+          onClose={() => {
+            setOpen(false);
+            setSeed(null);
+          }}
+        />
       )}
     </>
   );
