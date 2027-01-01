@@ -5,6 +5,7 @@ import type { NativeViewComponents, NativeViews } from "@/host/native";
 
 import { monthGridKeys, monthKeyOf } from "@/components/month-grid";
 import {
+  addDays,
   formatDateFull,
   monthKeyToYearKey,
   monthLabel,
@@ -40,7 +41,6 @@ function WeekCalendar({
   dayKey,
   today,
   weekStart,
-  withContent,
   paged,
   monthKey,
   label,
@@ -52,6 +52,12 @@ function WeekCalendar({
 }: NativeViews["weekCalendar"]) {
   const initials = WEEKDAY_INITIALS[weekStart];
   const [open, setOpen] = useState(false);
+  // The weeks on either side are drawn before a swipe brings them in.
+  const beside = useMemo(
+    () => [-7, 0, 7].flatMap((shift) => days.map((key) => addDays(key, shift))),
+    [days],
+  );
+  const withContent = useDaysWithContent(beside);
   useChrome({
     week: [
       {
@@ -98,10 +104,10 @@ function WeekCalendar({
         disabled: false,
         run: nextWeek,
       },
-      ...days.map((key, i) => ({
+      ...beside.map((key, i) => ({
         id: key,
         label: formatDateFull(key),
-        text: `${initials[i] ?? ""}${Number(key.slice(8, 10))}`,
+        text: `${initials[i % 7] ?? ""}${Number(key.slice(8, 10))}`,
         selected: key === dayKey,
         today: key === today,
         marked: withContent.has(key),

@@ -23,6 +23,7 @@ private struct Row: Record, Equatable {
   @Field var day: String = ""
   @Field var marked: Bool = false
   @Field var label: String = ""
+  @Field var symbol: String?
   @Field var detail: String = ""
   @Field var checked: Bool?
   @Field var disabled: Bool = false
@@ -40,7 +41,7 @@ private struct Row: Record, Equatable {
       && lhs.value == rhs.value && lhs.placeholder == rhs.placeholder
       && lhs.autofocus == rhs.autofocus
       && lhs.day == rhs.day && lhs.marked == rhs.marked
-      && lhs.label == rhs.label && lhs.detail == rhs.detail && lhs.checked == rhs.checked
+      && lhs.symbol == rhs.symbol && lhs.label == rhs.label && lhs.detail == rhs.detail && lhs.checked == rhs.checked
       && lhs.disabled == rhs.disabled && lhs.destructive == rhs.destructive
       && lhs.disclosure == rhs.disclosure && lhs.choices == rhs.choices
       && lhs.selected == rhs.selected && lhs.offset == rhs.offset
@@ -88,7 +89,8 @@ private struct Section {
 
 // Keep the live document, its undo stack and its socket. Only the WKWebView
 // changes parent; Fabric continues to own its original React Native wrapper.
-private final class Panel: UIViewController, UIAdaptivePresentationControllerDelegate, UITextViewDelegate {
+private final class Panel: UIViewController, UIAdaptivePresentationControllerDelegate,
+  UINavigationControllerDelegate, UITextViewDelegate {
   weak var original: UIView?
   weak var web: WKWebView?
   var previous: UIView?
@@ -147,7 +149,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
   }
 
   @objc private func toggleControls() {
-    guard let nav = navigationController else { return }
+    guard let nav else { return }
     nav.setNavigationBarHidden(!nav.isNavigationBarHidden, animated: true)
   }
 
@@ -204,6 +206,12 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
       }
       list.contentInset.bottom = bottom
       list.verticalScrollIndicatorInsets.bottom = bottom
+      if let offset = restoreOffset, list.bounds.height > 0, view.window != nil {
+        restoreOffset = nil
+        list.layoutIfNeeded()
+        let end = list.contentSize.height + bottom - list.bounds.height
+        list.contentOffset.y = max(-list.contentInset.top, min(offset, end))
+      }
       // Wait for the final safe area and real row heights before centering.
       if let day = centerDay, list.bounds.height > 0, view.window != nil {
         centerDay = nil
@@ -515,10 +523,116 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     }
   }
 
+  // MARK: Pages
+
+  /// A page this one opened from, kept so iOS can slide back to it.
+  private struct Visit {
+    let title: String
+    let rows: [Row]
+    let tools: [Row]
+    let canClose: Bool
+    let back: Bool
+    let offset: CGFloat
+    let web: UIView?
+  }
+  private enum Turn { case push, pop }
+  /// Outlives this controller's place in the stack, which changes as pages slide.
+  weak var nav: UINavigationController?
+  private var behind: [Visit] = []
+  /// The page's name. A confirmation can cover the page under another title.
+  private var page = ""
+  private var tools: [Row] = []
+  private var canClose = false
+  private var back = false
+  private var restoreOffset: CGFloat?
+
+  private func turn(to title: String, back: Bool, from old: Visit) -> Turn? {
+    if page.isEmpty { page = old.title }
+    guard title != page else { return nil }
+    if let index = behind.lastIndex(where: { $0.title == title }) {
+      restoreOffset = behind[index].offset
+      behind.removeSubrange(index...)
+      page = title
+      return .pop
+    }
+    if back {
+      behind.append(old)
+      page = title
+      return .push
+    }
+    if behind.isEmpty { page = title }
+    return nil
+  }
+
+  private func visit() -> Visit {
+    let picture = web.flatMap { $0.isHidden ? nil : $0.snapshotView(afterScreenUpdates: false) }
+    picture?.frame = web?.frame ?? .zero
+    return Visit(
+      title: title ?? "", rows: rows, tools: tools, canClose: canClose, back: back,
+      offset: list?.contentOffset.y ?? 0, web: picture)
+  }
+
+  // Only one controller can hold the live document, so the page sliding out, or
+  // waiting underneath, is a second list with the same rows.
+  private func still(_ visit: Visit) -> Panel {
+    let copy = Panel()
+    copy.view.frame = view.frame
+    copy.show(visit.title, visit.rows, visit.canClose, visit.tools, visit.back)
+    copy.restoreOffset = visit.offset
+    if let web = visit.web { copy.view.addSubview(web) }
+    return copy
+  }
+
+  private func slide(_ turn: Turn, from old: Visit) {
+    // A tap can arrive while a page is still moving. It then changes in place.
+    guard let nav, view.window != nil, nav.topViewController === self, nav.transitionCoordinator == nil
+    else { return settle() }
+    let other = still(old)
+    switch turn {
+    case .push:
+      nav.setViewControllers([other], animated: false)
+      nav.pushViewController(self, animated: true)
+    case .pop:
+      nav.setViewControllers([self, other], animated: false)
+      nav.popViewController(animated: true)
+    }
+  }
+
+  /// Leaves this page on top, with the one before it underneath for a swipe.
+  private func settle() {
+    guard let nav, web != nil, nav.transitionCoordinator == nil else { return }
+    let count = behind.isEmpty ? 1 : 2
+    guard nav.topViewController !== self || nav.viewControllers.count != count else { return }
+    nav.setViewControllers((behind.last.map { [still($0)] } ?? []) + [self], animated: false)
+  }
+
+  func navigationController(
+    _ nav: UINavigationController, willShow viewController: UIViewController, animated: Bool
+  ) {
+    guard let swipe = nav.transitionCoordinator, swipe.initiallyInteractive else { return }
+    swipe.animate(alongsideTransition: nil) { [weak self] context in
+      guard let self, !context.isCancelled, let previous = self.behind.last else { return }
+      let close = self.onClose
+      // WebKit sleeps outside a window. Put the live page back before asking the
+      // editor to go back, and show what the swipe revealed until it answers.
+      self.show(previous.title, previous.rows, previous.canClose, previous.tools, previous.back)
+      DispatchQueue.main.async {
+        self.settle()
+        close?()
+      }
+    }
+  }
+
+  func navigationController(
+    _ nav: UINavigationController, didShow viewController: UIViewController, animated: Bool
+  ) {
+    if viewController === self { DispatchQueue.main.async { self.settle() } }
+  }
+
   // A sheet cannot change to full screen in place. Keep the same controller and
   // web document when an outline action opens slides, or returns to a sheet.
   private func updatePresentation() {
-    guard let nav = navigationController else { return }
+    guard let nav else { return }
     if let host = nav.presentingViewController, (nav.modalPresentationStyle == .fullScreen) != fullScreen {
       nav.dismiss(animated: false) { [weak self] in
         guard let self, self.web != nil else { return }
@@ -531,6 +645,16 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
   }
 
   func show(_ title: String, _ items: [Row], _ canClose: Bool, _ tools: [Row], _ back: Bool) {
+    let old = self.title == nil || self.title == title ? nil : visit()
+    let turn = old.flatMap { self.turn(to: title, back: back, from: $0) }
+    draw(title, items, canClose, tools, back)
+    self.canClose = canClose
+    self.tools = tools
+    self.back = back
+    if let turn, let old { slide(turn, from: old) }
+  }
+
+  private func draw(_ title: String, _ items: [Row], _ canClose: Bool, _ tools: [Row], _ back: Bool) {
     let changed = title != self.title
     if changed || !items.isEmpty {
       preview?.removeFromSuperview()
@@ -538,7 +662,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     }
     let slides = items.isEmpty && (title == "Slides" || title.hasPrefix("Slide "))
     slideTap.isEnabled = slides
-    if !slides { navigationController?.setNavigationBarHidden(false, animated: false) }
+    if !slides { nav?.setNavigationBarHidden(false, animated: false) }
     let imageEditor = title == "Resize image" || title == "Edit alt text"
     let immersive = slides || (title == "Image viewer" && items.isEmpty) || imageEditor
       || (fullScreen && (back || title == "Presentation settings"))
@@ -794,6 +918,11 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
 }
 
 extension Panel: UIGestureRecognizerDelegate {
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    gestureRecognizer === slideTap || (back && canClose && title == page && !behind.isEmpty
+      && nav?.topViewController === self && nav?.transitionCoordinator == nil)
+  }
+
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
@@ -864,6 +993,12 @@ extension Panel: UITableViewDataSource, UITableViewDelegate {
     ]
     if ["Settings", "Data", "Attach file"].contains(title ?? ""), let symbol = symbols[row.label] {
       content.image = UIImage(systemName: symbol)
+    }
+    if let symbol = row.symbol {
+      content.image = UIImage(systemName: symbol)
+      content.imageProperties.tintColor = row.destructive ? .systemRed : row.disabled ? .secondaryLabel : .label
+      // Symbols differ in width. Keep the labels on one line down the list.
+      content.imageProperties.reservedLayoutSize.width = UIFontMetrics(forTextStyle: .body).scaledValue(for: 26)
     }
     if title == "Browse" {
       let places = ["Home": "house", "Today": "sun.max", "Search": "magnifyingglass"]
@@ -976,10 +1111,17 @@ public final class LabModule: Module {
   private var panel: Panel?
   private var pendingOutline: UIView?
   private let services = EditorServices()
+  private var toast: Toast?
 
   public func definition() -> ModuleDefinition {
     Name("Lab")
-    Events("action")
+    Events("action", "notice")
+    AsyncFunction("notice") { (notice: Notice?, inset: CGFloat) in
+      let toast = self.toast ?? Toast()
+      self.toast = toast
+      toast.onEvent = { [weak self] id, run in self?.sendEvent("notice", ["id": id, "run": run]) }
+      toast.show(notice, inset: inset)
+    }.runOnQueue(.main)
     View(Bars.self) {
       Events("onRegion", "onBack", "onAction")
       Prop("backEnabled") { (view: Bars, enabled: Bool) in view.backEnabled = enabled }
@@ -1007,7 +1149,7 @@ public final class LabModule: Module {
         self.pendingOutline = nil
         if let panel = self.panel {
           panel.restore()
-          panel.navigationController?.dismiss(animated: true) { [weak self, cover = panel.previous] in
+          panel.nav?.dismiss(animated: true) { [weak self, cover = panel.previous] in
             cover?.removeFromSuperview()
             // WebKit can report DOM focus without presenting the keyboard
             // until UIKit has handed the editor back its window.
@@ -1049,6 +1191,11 @@ public final class LabModule: Module {
         }
         panel.view.addSubview(web)
         let nav = UINavigationController(rootViewController: panel)
+        panel.nav = nav
+        nav.delegate = panel
+        // The bar's own Back button would otherwise turn the swipe off.
+        nav.interactivePopGestureRecognizer?.delegate = panel
+        if #available(iOS 26, *) { nav.interactiveContentPopGestureRecognizer?.delegate = panel }
         self.panel = panel
         present = { host.present(nav, animated: true) }
       }

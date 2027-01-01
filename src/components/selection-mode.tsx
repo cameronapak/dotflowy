@@ -785,7 +785,7 @@ declare module "@/host/native" {
     selection: {
       /** The selected roots; their subtrees are implied. */
       ids: string[];
-      items: readonly { id: string; label: string }[];
+      items: readonly Pick<MenuListItem, "id" | "label" | "icon">[];
       /** Runs `items[i]` and ends the selection unless that item keeps it. */
       choose: (i: number) => void;
       clear: () => void;

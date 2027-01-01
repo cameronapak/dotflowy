@@ -9,6 +9,7 @@ import { usePluginChrome } from "@/plugins/registry";
 import type { Item } from "../surface";
 
 import { notifyFocus, useChrome, useSurface } from "../panels";
+import { symbolFor } from "../symbols";
 
 function ActionsBarButton({
   id,
@@ -93,6 +94,7 @@ function Commands({ node, choose, close, resume }: NativeViews["commands"]) {
       sections.push({
         header: first ? section : undefined,
         label: item.label,
+        symbol: symbolFor(item.icon),
         detail:
           item.id === "spoiler"
             ? "Hidden from readers and redacted from AI"

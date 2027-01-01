@@ -3,9 +3,21 @@
 export type NativeButton = {
   id: string;
   label: string;
+  /** An SF Symbol name. See `symbols.ts`. */
+  symbol?: string;
   disabled?: boolean;
   pressed?: boolean;
   run: () => void;
+};
+
+/** A passing message that floats over the page or the open sheet. */
+export type NativeNotice = {
+  id: string;
+  title: string;
+  symbol: string;
+  action?: string;
+  run?: () => void;
+  dismiss: () => void;
 };
 
 export type NativeChrome = {
@@ -34,6 +46,7 @@ export type Item = {
   slider?: boolean;
   stepperMax?: number;
   label: string;
+  symbol?: string;
   detail?: string;
   disabled?: boolean;
   checked?: boolean;
