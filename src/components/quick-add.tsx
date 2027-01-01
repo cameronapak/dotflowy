@@ -60,6 +60,7 @@ import { toast } from "sonner";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
+import { hasNativeHost, NativeView } from "@/host/native";
 import {
   AttachmentIcon,
   ChevronDownIcon,
@@ -181,6 +182,34 @@ import { type MarkerPair, toggleWrapSelection } from "./wrap";
 interface PickTarget {
   parentId: string | null;
   label: string;
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    quickAdd: {
+      destination: string;
+      busy: boolean;
+      hasText: boolean;
+      attached: boolean;
+      attach: () => void;
+      close: () => void;
+      focus: () => void;
+      done: () => void;
+      addAnother: () => void;
+      openDestination: () => void;
+      onAttached: () => void;
+    };
+    quickAddDestination: {
+      query: string;
+      setQuery: (text: string) => void;
+      showHome: boolean;
+      current: string | undefined;
+      results: Node[];
+      label: (node: Node) => string;
+      onPick: (target: { parentId: string | null; label: string }) => void;
+      close: () => void;
+    };
+  }
 }
 
 // --- The curated slash palette ----------------------------------
@@ -511,12 +540,15 @@ function CaptureTargetPicker({
   excludeId,
   onPick,
   onCancel,
+  current,
 }: {
   index: TreeIndex;
   /** The node being retargeted -- excluded from its own destination list. */
   excludeId: string | null;
   onPick: (target: PickTarget) => void;
   onCancel: () => void;
+  /** The destination label shown as the current choice on iOS. */
+  current?: string;
 }) {
   const { aliasProviders } = usePluginChrome();
   const [query, setQuery] = useState("");
@@ -539,6 +571,23 @@ function CaptureTargetPicker({
   const showHome = q === "" || "top level".includes(q.toLowerCase());
 
   const label = (n: Node) => n.text.trim() || "Untitled";
+
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="quickAddDestination"
+        model={{
+          query,
+          setQuery,
+          showHome,
+          current,
+          results,
+          label,
+          onPick,
+          close: onCancel,
+        }}
+      />
+    );
 
   return (
     <Command shouldFilter={false} appearance="picker">
@@ -602,6 +651,9 @@ function DestinationButton({
   index,
   excludeId,
   onPick,
+  open: controlledOpen,
+  onOpenChange,
+  restoreDraft,
   triggerClassName,
   title,
   children,
@@ -611,14 +663,52 @@ function DestinationButton({
   /** The node being (re)targeted -- excluded from its own destination list. */
   excludeId: string | null;
   onPick: (target: PickTarget) => void;
+  /** The current draft's picker is controlled by its sheet; iOS opens it from
+   *  a native tool instead of a chip. Session rows leave this uncontrolled. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Puts the current draft back after a native picker is cancelled. */
+  restoreDraft?: () => void;
   triggerClassName?: string;
   title?: string;
   children: ReactNode;
   /** e.g. `data-quick-add-dest` for the e2e chip locator. */
   "data-quick-add-dest"?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
   const mobile = useIsMobile();
+  const open = controlledOpen ?? localOpen;
+  const setOpen = onOpenChange ?? setLocalOpen;
+  if (hasNativeHost())
+    return (
+      <>
+        {onOpenChange === undefined && (
+          <ActionButton
+            className={triggerClassName}
+            title={title}
+            {...dataProps}
+            onClick={() => setOpen(true)}
+          >
+            {children}
+          </ActionButton>
+        )}
+        {open && (
+          <CaptureTargetPicker
+            current={dataProps["data-quick-add-dest"]}
+            index={index}
+            excludeId={excludeId}
+            onPick={(target) => {
+              setOpen(false);
+              onPick(target);
+            }}
+            onCancel={() => {
+              restoreDraft?.();
+              setOpen(false);
+            }}
+          />
+        )}
+      </>
+    );
   return (
     <Popover title="Capture destination" open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={triggerClassName} title={title} {...dataProps}>
@@ -814,6 +904,11 @@ function QuickAddOverlay({
   const [hasText, setHasText] = useState(false);
 
   const [captures, setCaptures] = useState<Capture[]>([]);
+  // Native opens the current draft's destination picker from its sheet tool.
+  const [destinationOpen, setDestinationOpen] = useState(false);
+  // A native sheet publishes itself before it covers the outline. Mount the
+  // web editor only once the shell reports it attached; browsers have no sheet.
+  const [attached, setAttached] = useState(() => !hasNativeHost());
 
   const liveDraft = useNode(draftId ?? "");
   const node = draftId && liveDraft ? liveDraft : PLACEHOLDER_NODE;
@@ -1148,18 +1243,34 @@ function QuickAddOverlay({
         if (!id) return;
         // The born node's parent IS the destination -- read it back rather than
         // re-resolving, so a mid-flight retarget is reflected. If you're already
-        // viewing that parent (its zoom root), the capture is on screen: no toast.
+        // viewing that parent (its zoom root), the capture is on screen: the
+        // web shows no toast.
         const parentId = getTreeIndex().byId.get(id)?.parentId ?? null;
-        if (parentId === getViewRootId()) return;
-        toast.success(`Added to ${label}`, {
-          action: {
-            label: "Go there",
-            onClick: () => {
-              if (parentId === null) navigate({ to: "/" });
-              else navigate({ to: "/$nodeId", params: { nodeId: parentId } });
-            },
+        // Native keeps the capture band through a quick run of captures, and
+        // says Home where the web says Top level.
+        const native = hasNativeHost();
+        if (parentId === getViewRootId()) {
+          if (native)
+            toast.success(`Added to ${parentId === null ? "Home" : label}`, {
+              id: "lab-capture",
+              duration: 1600,
+            });
+          return;
+        }
+        const action = {
+          label: "Go there",
+          onClick: () => {
+            if (parentId === null) navigate({ to: "/" });
+            else navigate({ to: "/$nodeId", params: { nodeId: parentId } });
           },
-        });
+        };
+        if (native)
+          toast.success(`Added to ${parentId === null ? "Home" : label}`, {
+            id: "lab-capture",
+            duration: 6000,
+            action,
+          });
+        else toast.success(`Added to ${label}`, { action });
       };
       // An optimistic id alone doesn't confirm the capture.
       if (d.promise) void d.promise.then(notify);
@@ -1372,15 +1483,14 @@ function QuickAddOverlay({
     else close();
   }
 
+  const attachFile = () =>
+    coarse ? attachmentSheet(node.id, getCtx()) : pickFiles(node.id, getCtx());
   const attach = (
     <ActionButton
       aria-label="Attach file"
+      data-native-action={hasNativeHost() ? "" : undefined}
       className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted max-md:size-11 pointer-coarse:size-11"
-      onClick={() =>
-        coarse
-          ? attachmentSheet(node.id, getCtx())
-          : pickFiles(node.id, getCtx())
-      }
+      onClick={attachFile}
     >
       <AttachmentIcon className="size-5" />
     </ActionButton>
@@ -1488,6 +1598,11 @@ function QuickAddOverlay({
           <DestinationButton
             index={index}
             excludeId={draftId}
+            open={destinationOpen}
+            onOpenChange={setDestinationOpen}
+            restoreDraft={() =>
+              editorRef.current?.restore(draftRef.current!.text)
+            }
             onPick={retargetCurrent}
             title={`Capture into ${dest.label}`}
             data-quick-add-dest={dest.label}
@@ -1506,6 +1621,7 @@ function QuickAddOverlay({
               disabled={busy}
               appearance="roomy"
               className="h-11"
+              data-native-action={hasNativeHost() ? "" : undefined}
               onClick={commitAndClose}
             >
               Done
@@ -1539,6 +1655,7 @@ function QuickAddOverlay({
               appearance="roomy"
               className="h-11"
               onMouseDown={(e) => e.preventDefault()}
+              data-native-action={hasNativeHost() ? "" : undefined}
               onClick={commitAndNext}
             >
               <PlusIcon /> Save &amp; add another
@@ -1548,32 +1665,54 @@ function QuickAddOverlay({
       </div>
     </>
   );
-  return sheet ? (
-    <Drawer open showSwipeHandle onOpenChange={onOpenChange}>
-      <DrawerContent
-        appearance="capture"
-        data-compact={height < 190 || undefined}
-        initialFocus={false}
-        style={captureStyle}
-      >
-        <DrawerTitle className="sr-only">Quick add</DrawerTitle>
-        {content}
-      </DrawerContent>
-    </Drawer>
-  ) : (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        animate={false}
-        initialFocus={false}
-        aria-label="Quick add"
-        appearance="capture"
-        className="top-1/3"
-      >
-        <DialogTitle className="sr-only">Quick add</DialogTitle>
-        {content}
-      </DialogContent>
-    </Dialog>
+  return (
+    <>
+      <NativeView
+        name="quickAdd"
+        model={{
+          destination: dest.label,
+          busy,
+          hasText,
+          attached,
+          attach: attachFile,
+          close: () => onOpenChange(false),
+          focus: () => editorRef.current?.focus(),
+          done: commitAndClose,
+          addAnother: commitAndNext,
+          openDestination: () => setDestinationOpen(true),
+          onAttached: () => setAttached(true),
+        }}
+      />
+      {attached &&
+        (sheet ? (
+          <Drawer open showSwipeHandle onOpenChange={onOpenChange}>
+            <DrawerContent
+              appearance="capture"
+              data-native-panel={hasNativeHost() ? "" : undefined}
+              data-compact={height < 190 || undefined}
+              initialFocus={false}
+              style={captureStyle}
+            >
+              <DrawerTitle className="sr-only">Quick add</DrawerTitle>
+              {content}
+            </DrawerContent>
+          </Drawer>
+        ) : (
+          <Dialog open onOpenChange={onOpenChange}>
+            <DialogContent
+              showCloseButton={false}
+              animate={false}
+              initialFocus={false}
+              aria-label="Quick add"
+              appearance="capture"
+              className="top-1/3"
+            >
+              <DialogTitle className="sr-only">Quick add</DialogTitle>
+              {content}
+            </DialogContent>
+          </Dialog>
+        ))}
+    </>
   );
 }
 
@@ -1594,6 +1733,14 @@ export function QuickAdd() {
   );
   const requestOpen = useCallback(() => {
     const show = () => {
+      if (hasNativeHost()) {
+        // The native sheet focuses the editor when it appears, so mounting
+        // now only lets the sheet cover the outline. A fresh dismissal timer
+        // retires the previous capture band.
+        toast.dismiss("lab-capture");
+        setOpen(true);
+        return;
+      }
       // iOS opens the keyboard only when focus stays inside the user's tap.
       // Mount the portaled editor now; neither a promise nor rAF can own focus.
       flushSync(() => setOpen(true));

@@ -77,9 +77,6 @@ export function transform(code, path) {
         `notifyFocus();\n      $&`,
       );
       break;
-    case "src/components/quick-add.tsx":
-      replace("<DrawerContent", '<DrawerContent data-native-panel=""');
-      break;
     case "src/components/slash-menu.tsx":
       // Unlike typed '/', the toolbar has no query in the source to strip.
       // Keep its sheet independent of the row's blur-dismissed suggestions.
