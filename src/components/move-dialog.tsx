@@ -10,6 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { NativeView } from "@/host/native";
 import { BookmarkIcon, HomeIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +70,26 @@ import {
 interface Hit {
   node: Node;
   matches?: readonly FuseResultMatch[];
+}
+
+interface MoveDestinationModel {
+  open: boolean;
+  query: string;
+  setQuery: (query: string) => void;
+  showHome: boolean;
+  copy: { title: string; placeholder: string; heading: string };
+  index: TreeIndex;
+  results: { node: Node }[] | null;
+  bookmarks: Node[];
+  commit: (targetId: string | null) => void;
+  focusSearch: boolean;
+  close: () => void;
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    moveDestination: MoveDestinationModel;
+  }
 }
 
 const RESULT_LIMIT = 50;
@@ -304,61 +325,79 @@ function MoveDialogInner({
         };
 
   return (
-    <CommandDialog
-      open={open}
-      onOpenChange={(next) => onOpenChange(next)}
-      initialFocus={focusSearch ? undefined : false}
-      title={copy.title}
-      description={copy.description}
-    >
-      <Command shouldFilter={false}>
-        <CommandInput
-          value={query}
-          onValueChange={setQuery}
-          placeholder={copy.placeholder}
-        />
-        <CommandList>
-          {showHome && (
-            <CommandGroup heading="Top level">
-              <CommandItem value="__home__" onSelect={() => commit(null)}>
-                <HomeIcon className="size-4 shrink-0 opacity-70" />
-                <span>Home</span>
-              </CommandItem>
-            </CommandGroup>
-          )}
-          {results === null ? (
-            bookmarks.length === 0 ? (
-              <Hint>Type to search your nodes.</Hint>
+    <>
+      <NativeView
+        name="moveDestination"
+        model={{
+          open,
+          query,
+          setQuery,
+          showHome,
+          copy,
+          index,
+          results,
+          bookmarks,
+          commit,
+          focusSearch,
+          close: () => onOpenChange(false),
+        }}
+      />
+      <CommandDialog
+        open={open}
+        onOpenChange={(next) => onOpenChange(next)}
+        initialFocus={focusSearch ? undefined : false}
+        title={copy.title}
+        description={copy.description}
+      >
+        <Command shouldFilter={false}>
+          <CommandInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={copy.placeholder}
+          />
+          <CommandList>
+            {showHome && (
+              <CommandGroup heading="Top level">
+                <CommandItem value="__home__" onSelect={() => commit(null)}>
+                  <HomeIcon className="size-4 shrink-0 opacity-70" />
+                  <span>Home</span>
+                </CommandItem>
+              </CommandGroup>
+            )}
+            {results === null ? (
+              bookmarks.length === 0 ? (
+                <Hint>Type to search your nodes.</Hint>
+              ) : (
+                <CommandGroup heading={BOOKMARKS_HEADING}>
+                  {bookmarks.map((node) => (
+                    <DestinationRow
+                      key={node.id}
+                      index={index}
+                      node={node}
+                      onSelect={commit}
+                    />
+                  ))}
+                </CommandGroup>
+              )
+            ) : results.length === 0 ? (
+              !showHome && <Hint>No matches.</Hint>
             ) : (
-              <CommandGroup heading={BOOKMARKS_HEADING}>
-                {bookmarks.map((node) => (
+              <CommandGroup heading={copy.heading}>
+                {results.map(({ node, matches }) => (
                   <DestinationRow
                     key={node.id}
                     index={index}
                     node={node}
+                    matches={matches}
                     onSelect={commit}
                   />
                 ))}
               </CommandGroup>
-            )
-          ) : results.length === 0 ? (
-            !showHome && <Hint>No matches.</Hint>
-          ) : (
-            <CommandGroup heading={copy.heading}>
-              {results.map(({ node, matches }) => (
-                <DestinationRow
-                  key={node.id}
-                  index={index}
-                  node={node}
-                  matches={matches}
-                  onSelect={commit}
-                />
-              ))}
-            </CommandGroup>
-          )}
-        </CommandList>
-      </Command>
-    </CommandDialog>
+            )}
+          </CommandList>
+        </Command>
+      </CommandDialog>
+    </>
   );
 }
 
