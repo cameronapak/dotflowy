@@ -3489,7 +3489,11 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   width: 0.8em;
   height: 0.8em;
   margin-right: 0.15em;
-  vertical-align: -0.05em;
+  /* Centred on the text without using the pen's own baseline: the native host
+     draws the pen as a button, and WebKit gives an empty button a baseline
+     that drops it 0.4em below the same rule on a span. */
+  vertical-align: middle;
+  top: -0.09em;
   appearance: none;
   border: 0;
   padding: 0;
