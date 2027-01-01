@@ -22,6 +22,8 @@ import {
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
+import type { HighlightColor } from "../data/highlight";
+
 import { getOutlineScroller } from "../data/outline-scroll";
 import { useCoarsePointer } from "../hooks/use-coarse-pointer";
 import {
@@ -32,7 +34,9 @@ import { caretPosition } from "./caret-menu-utils";
 import { useHistoryState } from "./history-restore";
 import {
   FORMAT_BUTTONS,
+  HIGHLIGHT_MENU_COLORS,
   readFormatTarget,
+  useHighlightColor,
   type SelectionFormatActions,
 } from "./selection-format";
 import {
@@ -49,6 +53,10 @@ declare module "@/host/native" {
       disabled: boolean;
       pressed: boolean | undefined;
       run: () => void;
+      /** The remembered highlight colour; native resolves its palette tint. */
+      tint?: HighlightColor;
+      /** Long-press choices, available only in the native strip. */
+      menu?: { id: string; label: string; run: () => void }[];
     };
     actionsBarKeyboard: {
       current: () => string | null;
@@ -227,6 +235,8 @@ function BarButton({
   children,
   disabled = false,
   active,
+  tint,
+  menu,
 }: {
   actionId: string;
   label: string;
@@ -235,6 +245,10 @@ function BarButton({
   disabled?: boolean;
   /** A format button's lit state; undefined for the plain action buttons. */
   active?: boolean;
+  /** The remembered highlight colour, used to tint the glyph. */
+  tint?: HighlightColor;
+  /** Native long-press choices. */
+  menu?: { id: string; label: string; run: () => void }[];
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -248,6 +262,8 @@ function BarButton({
           disabled,
           pressed: active,
           run: onRun,
+          tint,
+          menu,
         }}
       />
       <ActionButton
@@ -255,6 +271,7 @@ function BarButton({
         aria-pressed={active}
         data-active={active || undefined}
         disabled={disabled}
+        style={tint ? { color: `var(--tag-${tint})` } : undefined}
         className={cn(
           "flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-foreground/80",
           "transition-transform duration-100 ease-out active:scale-[0.96]",
@@ -353,6 +370,7 @@ export function MobileActionsBar({
   // actions for the formatting set. Never both — every node action targets the
   // whole bullet, and a lit format button re-pressed is the format's undo.
   const liveFormat = useFormatSelection(coarse && editing);
+  const highlightColor = useHighlightColor();
   // The selection as the finger landed, restored before the action runs.
   const pressSnapshot = useRef<SelectionSnapshot | null>(null);
   // Format mode holds for the length of a press. If WebKit drops the range
@@ -599,6 +617,7 @@ export function MobileActionsBar({
             FORMAT_BUTTONS.map((btn, i) => {
               const run = btn.action(formatActions);
               if (!run) return null;
+              const isHighlight = btn.key === "highlight";
               return (
                 <Fragment key={btn.key}>
                   {i > 0 && FORMAT_BUTTONS[i - 1]?.group !== btn.group && (
@@ -608,6 +627,23 @@ export function MobileActionsBar({
                     actionId={btn.key}
                     label={btn.label}
                     active={btn.marker ? formatActive.has(btn.key) : undefined}
+                    tint={isHighlight ? highlightColor : undefined}
+                    menu={
+                      isHighlight
+                        ? HIGHLIGHT_MENU_COLORS.map(({ id, label, color }) => ({
+                            id,
+                            label,
+                            run: () => {
+                              restoreSelection(
+                                hasNativeHost()
+                                  ? snapshotSelection()
+                                  : pressSnapshot.current,
+                              );
+                              formatActions.applyHighlight(color);
+                            },
+                          }))
+                        : undefined
+                    }
                     onRun={() => {
                       // WebKit can drop the range under a finger; iOS restores
                       // the live selection instead of the press snapshot.

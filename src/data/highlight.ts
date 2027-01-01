@@ -46,6 +46,54 @@ export const HIGHLIGHT_EMOJI: ReadonlyArray<{
  *  needs no emoji and stays the cleanest possible markdown. */
 export const HIGHLIGHT_DEFAULT_COLOR: HighlightColor = "blue";
 
+/** The user-facing colour order: Blue first (the default), then the rest of
+ *  the palette in `HIGHLIGHT_EMOJI` order. */
+export const HIGHLIGHT_COLORS: readonly HighlightColor[] = [
+  HIGHLIGHT_DEFAULT_COLOR,
+  ...HIGHLIGHT_EMOJI.filter(
+    (entry) => entry.color !== HIGHLIGHT_DEFAULT_COLOR,
+  ).map((entry) => entry.color),
+];
+
+/** A palette colour's menu label ("blue" -> "Blue"). */
+export function highlightColorLabel(color: HighlightColor): string {
+  return color.charAt(0).toUpperCase() + color.slice(1);
+}
+
+/** Normalize a persisted last-colour value; unknown or missing storage reads
+ *  as the default blue. */
+export function parseStoredHighlightColor(
+  value: string | null,
+): HighlightColor {
+  return (
+    HIGHLIGHT_EMOJI.find((entry) => entry.color === value)?.color ??
+    HIGHLIGHT_DEFAULT_COLOR
+  );
+}
+
+/** The highlight run enclosing a selection when the selection is the whole
+ *  run or exactly its interior, with or without a leading colour emoji. */
+export function highlightSelectionRun(
+  source: string,
+  start: number,
+  end: number,
+): { start: number; end: number } | null {
+  for (const match of source.matchAll(new RegExp(HIGHLIGHT_PATTERN, "gu"))) {
+    const runStart = match.index ?? 0;
+    const run = match[0];
+    const runEnd = runStart + run.length;
+    const { emoji } = parseHighlight(run);
+    const innerStart = runStart + 2 + (emoji?.length ?? 0);
+    const innerEnd = runEnd - 2;
+    if (
+      (start === runStart && end === runEnd) ||
+      (start === innerStart && end === innerEnd)
+    )
+      return { start: runStart, end: runEnd };
+  }
+  return null;
+}
+
 const EMOJI_CLASS = HIGHLIGHT_EMOJI.map((e) => e.emoji).join("");
 
 /** Highlight: `==x==`, optionally `==<emoji>x==` -- interior has no literal

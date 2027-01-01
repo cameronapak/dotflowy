@@ -4,8 +4,12 @@ import type { HighlightParts } from "./highlight";
 
 import {
   buildHighlightRun,
+  HIGHLIGHT_COLORS,
   HIGHLIGHT_PATTERN,
+  highlightColorLabel,
+  highlightSelectionRun,
   parseHighlight,
+  parseStoredHighlightColor,
   stripHighlights,
 } from "./highlight";
 
@@ -66,4 +70,37 @@ test("stripHighlights drops fences and the color emoji, keeps everything else", 
   );
   expect(stripHighlights("a == b")).toBe("a == b");
   expect(stripHighlights("plain")).toBe("plain");
+});
+
+test("the highlight menu labels blue as Blue, in palette order", () => {
+  expect(HIGHLIGHT_COLORS.map(highlightColorLabel)).toEqual([
+    "Blue",
+    "Red",
+    "Orange",
+    "Yellow",
+    "Green",
+    "Purple",
+  ]);
+});
+
+test("a remembered highlight colour defaults to blue and ignores unknown values", () => {
+  expect(parseStoredHighlightColor(null)).toBe("blue");
+  expect(parseStoredHighlightColor("orange")).toBe("orange");
+  expect(parseStoredHighlightColor("teal")).toBe("blue");
+});
+
+test("a selection inside a coloured run finds the whole run", () => {
+  // "==🟠hi==": the interior starts after the emoji, not right after "==".
+  expect(highlightSelectionRun("==🟠hi==", 4, 6)).toEqual({
+    start: 0,
+    end: 8,
+  });
+  expect(highlightSelectionRun("==🟠hi==", 0, 8)).toEqual({
+    start: 0,
+    end: 8,
+  });
+  expect(highlightSelectionRun("a ==🟠hi== b", 6, 8)).toEqual({
+    start: 2,
+    end: 10,
+  });
 });

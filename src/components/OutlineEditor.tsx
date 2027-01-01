@@ -73,6 +73,7 @@ import {
 import { embedUrl } from "../data/embed-url";
 import { isMirrorsEnabled } from "../data/flags";
 import { focusKeyFor } from "../data/focus-key";
+import { rememberHighlightColor } from "../data/highlight-color";
 import { capture } from "../data/history";
 import { planJoinPrevious } from "../data/join-previous";
 import { getLiveNodes } from "../data/live-nodes";
@@ -300,6 +301,7 @@ import {
   useViewStream,
 } from "./use-view-stream";
 import {
+  applyHighlightSelection,
   toggleHighlightSelection,
   toggleWrapSelection,
   type MarkerPair,
@@ -3266,6 +3268,11 @@ function useSelectionFormatActions({
       toggleHighlight: () => {
         const id = contentId();
         if (id) toggleHighlightSelection(id, commands.onTextChange);
+      },
+      applyHighlight: (color) => {
+        const id = contentId();
+        if (id && applyHighlightSelection(id, color, commands.onTextChange))
+          rememberHighlightColor(color);
       },
       createLink: linkSpec
         ? () => {

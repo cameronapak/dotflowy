@@ -16,6 +16,7 @@ import {
   type FormatTarget,
   readFormatTarget,
   type SelectionFormatActions,
+  useHighlightColor,
 } from "./selection-format";
 
 export type { SelectionFormatActions };
@@ -102,6 +103,7 @@ export function SelectionFormatToolbar({
   actions: SelectionFormatActions;
 }) {
   const fine = useFinePointer();
+  const highlightColor = useHighlightColor();
   const [info, setInfo] = useState<FormatTarget | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -195,7 +197,14 @@ export function SelectionFormatToolbar({
               active={b.marker ? info.active.has(b.key) : undefined}
               onRun={run}
             >
-              <b.Icon className="size-4" />
+              <b.Icon
+                className="size-4"
+                style={
+                  b.key === "highlight"
+                    ? { color: `var(--tag-${highlightColor})` }
+                    : undefined
+                }
+              />
             </ToolbarButton>
           </Fragment>
         );

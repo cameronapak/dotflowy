@@ -3,7 +3,12 @@
 // read. The desktop floating toolbar and the mobile actions bar's format mode
 // both render from FORMAT_BUTTONS, so the two can't drift apart.
 
-import { useEffect, type ComponentType } from "react";
+import {
+  useEffect,
+  useSyncExternalStore,
+  type ComponentType,
+  type CSSProperties,
+} from "react";
 
 import {
   BoldIcon,
@@ -15,6 +20,17 @@ import {
   UnderlineIcon,
 } from "@/lib/icons";
 
+import {
+  HIGHLIGHT_COLORS,
+  highlightColorLabel,
+  highlightSelectionRun,
+  type HighlightColor,
+} from "../data/highlight";
+import {
+  lastHighlightColor,
+  serverHighlightColor,
+  subscribeHighlightColor,
+} from "../data/highlight-color";
 import { getHistoryState } from "../data/history";
 import { getSelectedAtom, getSelectionRange } from "./inline-code";
 import {
@@ -33,12 +49,30 @@ import {
 export interface SelectionFormatActions {
   /** Toggle an emphasis marker (`**`, `*`, `~~`, `~`) over the selection. */
   toggleMarker: (marker: MarkerPair) => void;
-  /** Toggle a default-blue highlight over the selection. */
+  /** Toggle a highlight over the selection in the last color used. */
   toggleHighlight: () => void;
+  /** Rewrite the selection's highlight in `color` (wrapping or recoloring). */
+  applyHighlight: (color: HighlightColor) => void;
   /** Wrap the selection in a link + open the edit form, or null when the
    *  links plugin isn't loaded. */
   createLink: (() => void) | null;
 }
+
+/** The last highlight color picked on this device. */
+export function useHighlightColor(): HighlightColor {
+  return useSyncExternalStore(
+    subscribeHighlightColor,
+    lastHighlightColor,
+    serverHighlightColor,
+  );
+}
+
+/** The native long-press color menu for the highlight format button. */
+export const HIGHLIGHT_MENU_COLORS = HIGHLIGHT_COLORS.map((color) => ({
+  id: `highlight-color:${color}`,
+  label: highlightColorLabel(color),
+  color,
+}));
 
 const BOLD: MarkerPair = { pre: "**", post: "**" };
 const ITALIC: MarkerPair = { pre: "*", post: "*" };
@@ -91,7 +125,7 @@ export function useNativeFormatInput(
 export interface FormatButton {
   key: string;
   label: string;
-  Icon: ComponentType<{ className?: string }>;
+  Icon: ComponentType<{ className?: string; style?: CSSProperties }>;
   /** Buttons in the same group sit together; a divider separates groups. */
   group: number;
   /** The marker whose wrap lights the button. Link is create-only, so none. */
@@ -203,6 +237,11 @@ export function readFormatTarget(): FormatTarget | null {
   if (src) {
     for (const b of FORMAT_BUTTONS) {
       if (
+        b.key === "highlight" &&
+        highlightSelectionRun(src.source, src.start, src.end)
+      )
+        active.add(b.key);
+      else if (
         b.marker &&
         detectMarkerWrap(src.source, src.start, src.end, b.marker)
       )

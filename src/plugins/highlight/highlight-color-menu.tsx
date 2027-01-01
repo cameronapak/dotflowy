@@ -1,12 +1,12 @@
-// The highlight color menu: a Bear-style vertical list -- Default
+// The highlight color menu: a Bear-style vertical list -- Blue
 // on top, then the named colors (check on the current one), Remove highlight
 // at the bottom -- opened by clicking the revealed run's highlighter pen or by
 // right-clicking a highlight anywhere (both Seam B, through the same thin
 // ctx.openOverlay host the tag picker uses). Picking a color REWRITES THE
 // SOURCE -- the color emoji is spliced in or out of the run's text -- because
 // a highlight's color lives in `node.text`, not a side-collection (that's what
-// keeps the markdown self-describing when pasted elsewhere). "Default" is the
-// bare `==run==` form (blue, no emoji).
+// keeps the markdown self-describing when pasted elsewhere). "Blue" is the
+// bare `==run==` form (no emoji).
 //
 // Write-back is verbatim-match-or-drop (spliceHighlightRun): the menu captures
 // the run at open time; if the line was edited underneath it, the pick drops
@@ -27,11 +27,12 @@ import type { PluginContext } from "../types";
 import { useDismissable } from "../../components/use-dismissable";
 import {
   buildHighlightRun,
-  HIGHLIGHT_DEFAULT_COLOR,
-  HIGHLIGHT_EMOJI,
+  HIGHLIGHT_COLORS,
+  highlightColorLabel,
   parseHighlight,
   type HighlightColor,
 } from "../../data/highlight";
+import { rememberHighlightColor } from "../../data/highlight-color";
 import { replaceTokenInNode } from "../token-kit";
 
 /** Splice the recolored (or un-highlighted, with `color: null`) run over the
@@ -63,6 +64,7 @@ export function openHighlightColorMenu(
   const current = parseHighlight(args.token).color;
   const pick = (color: HighlightColor | null) => {
     applyHighlightEdit(args.nodeId, args.token, color, ctx.mutations);
+    if (color) rememberHighlightColor(color);
     ctx.openOverlay(null);
   };
   if (hasNativeHost()) {
@@ -101,19 +103,14 @@ declare module "@/host/native" {
   }
 }
 
-// "Default" leads (the bare-run default color), the rest follow the palette
-// order in HIGHLIGHT_EMOJI -- the ONE source of truth for the color set, so a
-// new palette color can't silently drift out of the menu. The Default row's
-// aria-label carries the color name (computed at render) so tests/AT can
-// address "Default (blue)".
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const ROWS: ReadonlyArray<{ color: HighlightColor; label: string }> = [
-  { color: HIGHLIGHT_DEFAULT_COLOR, label: "Default" },
-  ...HIGHLIGHT_EMOJI.filter((e) => e.color !== HIGHLIGHT_DEFAULT_COLOR).map(
-    (e) => ({ color: e.color, label: capitalize(e.color) }),
-  ),
-];
+// Blue leads (the bare-run default color), the rest follow the palette order
+// in `HIGHLIGHT_COLORS` -- the ONE source of truth for the color set, so a
+// new palette color can't silently drift out of the menu.
+const ROWS: ReadonlyArray<{ color: HighlightColor; label: string }> =
+  HIGHLIGHT_COLORS.map((color) => ({
+    color,
+    label: highlightColorLabel(color),
+  }));
 
 const ROW_CLASS =
   "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground";
@@ -159,9 +156,7 @@ function HighlightColorMenu({
 
           role="menuitemradio"
           aria-checked={current === color}
-          aria-label={
-            color === HIGHLIGHT_DEFAULT_COLOR ? `Default (${color})` : label
-          }
+          aria-label={label}
           className={ROW_CLASS}
           onClick={() => onPick(color)}
         >

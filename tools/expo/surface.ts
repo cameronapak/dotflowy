@@ -2,6 +2,13 @@
 // `src/host/native.ts`, and the views in `./views` turn a model into rows.
 import type { NativeRect } from "@/host/native";
 
+export type NativeButtonMenuItem = {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  run: () => void;
+};
+
 export type NativeButton = {
   id: string;
   label: string;
@@ -9,6 +16,10 @@ export type NativeButton = {
   symbol?: string;
   disabled?: boolean;
   pressed?: boolean;
+  /** Resolved palette color for the icon, e.g. `#f9dcc9`. */
+  tint?: string;
+  /** Long-press choices; each choice's id is pressed back as an action. */
+  menu?: NativeButtonMenuItem[];
   run: () => void;
 };
 

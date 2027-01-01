@@ -21,12 +21,78 @@ async function load(page: Page, tree: SeedNode[]) {
 
 const mark = (page: Page, id: string) => text(page, id).locator("mark");
 
+// Select all text of `id` the way the desktop formatting toolbar tests do.
+async function selectAll(page: Page, id: string) {
+  await text(page, id).click();
+  await text(page, id).evaluate((el) => {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+}
+
 // Drop the caret at a SOURCE offset within `id`'s text span (the emphasis
 // spec's helper): a text node contributes its length; an ATOM (data-src)
 // contributes its data-src-len and the caret snaps to its edge.
 async function caretAtSource(page: Page, id: string, target: number) {
   await placeCaret(text(page, id), target);
 }
+
+test("the highlight button remembers the last color and calls the default Blue", async ({
+  page,
+}) => {
+  await load(page, [
+    { id: "a", parentId: null, prevSiblingId: null, text: "alpha" },
+    { id: "b", parentId: null, prevSiblingId: "a", text: "bravo" },
+    { id: "c", parentId: null, prevSiblingId: "b", text: "charlie" },
+  ]);
+  const toolbar = page.locator("[data-format-toolbar]");
+  const highlightButton = toolbar.getByRole("button", {
+    name: "Highlight",
+    exact: true,
+  });
+
+  // First use starts blue.
+  await selectAll(page, "a");
+  await expect(toolbar).toBeVisible();
+  await highlightButton.click();
+  await expect(mark(page, "a")).toHaveAttribute("data-highlight", "blue");
+
+  // The pen menu labels the default row "Blue" and picking Orange remembers it.
+  await mark(page, "a").locator(".highlight-pen-icon").click();
+  const menu = page.locator("[data-highlight-menu]");
+  await expect(menu).toBeVisible();
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Blue", exact: true }),
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Default" }),
+  ).toHaveCount(0);
+  await menu.getByRole("menuitemradio", { name: "Orange" }).click();
+  await expect(mark(page, "a")).toHaveAttribute("data-highlight", "orange");
+
+  // The next highlight button tap on another selection uses Orange directly.
+  await selectAll(page, "b");
+  await expect(toolbar).toBeVisible();
+  await highlightButton.click();
+  await expect(mark(page, "b")).toHaveAttribute("data-highlight", "orange");
+  await text(page, "c").click();
+  await expect(mark(page, "b")).toHaveAttribute("data-src", "==🟠bravo==");
+
+  // The remembered color survives a reload.
+  await page.reload();
+  await expect(text(page, "b")).toBeVisible();
+  await expect(mark(page, "b")).toHaveAttribute("data-src", "==🟠bravo==");
+  await selectAll(page, "c");
+  await expect(toolbar).toBeVisible();
+  await highlightButton.click();
+  await expect(mark(page, "c")).toHaveAttribute("data-highlight", "orange");
+  await text(page, "b").click();
+  await expect(mark(page, "c")).toHaveAttribute("data-src", "==🟠charlie==");
+});
 
 test("a bare highlight keeps inner > literal while folding and revealing", async ({
   page,

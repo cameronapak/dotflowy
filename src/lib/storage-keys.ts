@@ -11,6 +11,8 @@ export const CUSTOM_THEME_KEY = "dotflowy:custom-theme";
 export const TYPEFACE_KEY = "dotflowy:typeface";
 export const SPOTLIGHT_KEY = "dotflowy:spotlight";
 export const SCRIBBLE_KEY = "dotflowy:scribble";
+/** The last highlight colour picked on this device. */
+export const HIGHLIGHT_COLOR_KEY = "dotflowy:highlight-color";
 
 export const LEGACY_THEME_KEY = "dotflowy-oss:theme";
 export const LEGACY_SHOW_COMPLETED_KEY = "dotflowy-oss:show-completed";

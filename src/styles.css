@@ -3484,6 +3484,7 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
    text-free span like the link pencil, so source/caret math is unaffected.
    Clicking it opens the highlight color menu (Seam B). */
 .highlight-pen-icon {
+  position: relative;
   display: inline-block;
   width: 0.8em;
   height: 0.8em;
@@ -3498,6 +3499,17 @@ dotflowy-widget[data-bible-ref][data-atom-selected] > span {
   user-select: none;
   -webkit-mask: var(--highlight-pen-icon) no-repeat center / contain;
   mask: var(--highlight-pen-icon) no-repeat center / contain;
+}
+
+/* A 44-point touch target around the pen; the drawn icon stays 0.8em. */
+.highlight-pen-icon::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 [data-highlight-reveal]:hover .highlight-pen-icon {

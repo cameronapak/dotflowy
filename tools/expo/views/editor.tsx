@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { NativeViewComponents, NativeViews } from "@/host/native";
 
 import { filterCommands } from "@/components/slash-menu";
 import { getNodeActionBridge } from "@/data/command-bridge";
+import { resolvedHighlightTint } from "@/data/highlight-color";
 import { usePluginChrome } from "@/plugins/registry";
 
 import type { Item } from "../surface";
@@ -17,8 +18,27 @@ function ActionsBarButton({
   disabled,
   pressed,
   run,
+  tint,
+  menu,
 }: NativeViews["actionsBarButton"]) {
-  useChrome({ buttons: [{ id, label, disabled, pressed, run }] });
+  const [nativeTint, setNativeTint] = useState<string>();
+  useLayoutEffect(() => {
+    if (!tint) {
+      setNativeTint(undefined);
+      return;
+    }
+    const update = () => setNativeTint(resolvedHighlightTint(tint));
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
+  }, [tint]);
+  useChrome({
+    buttons: [{ id, label, disabled, pressed, run, tint: nativeTint, menu }],
+  });
   return null;
 }
 

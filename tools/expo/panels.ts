@@ -128,8 +128,22 @@ function button({
   symbol,
   disabled = false,
   pressed = false,
+  tint,
+  menu,
 }: NativeButton) {
-  return { id, label, symbol, disabled, pressed };
+  return {
+    id,
+    label,
+    symbol,
+    disabled,
+    pressed,
+    tint,
+    menu: menu?.map(({ id, label, disabled = false }) => ({
+      id,
+      label,
+      disabled,
+    })),
+  };
 }
 export function connect(
   present: Present,
@@ -324,7 +338,12 @@ export function connect(
       )
         return;
       if (id === "dismiss") return keyboard?.dismiss();
-      if (!blocked) buttons.find((b) => b.id === id && !b.disabled)?.run();
+      if (!blocked) {
+        const action =
+          buttons.find((b) => b.id === id) ??
+          buttons.flatMap((b) => b.menu ?? []).find((item) => item.id === id);
+        if (action && !action.disabled) action.run();
+      }
     };
     syncMenu();
     if (!surface && !owner) return;

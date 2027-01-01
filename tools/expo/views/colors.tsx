@@ -1,21 +1,16 @@
 import type { NativeViewComponents, NativeViews } from "@/host/native";
 
 import {
-  HIGHLIGHT_DEFAULT_COLOR,
-  HIGHLIGHT_EMOJI,
+  HIGHLIGHT_COLORS,
+  highlightColorLabel,
   type HighlightColor,
 } from "@/data/highlight";
 
 import { useMenu } from "../panels";
 
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const COLORS: { color: HighlightColor; label: string }[] = [
-  { color: HIGHLIGHT_DEFAULT_COLOR, label: "Default" },
-  ...HIGHLIGHT_EMOJI.filter((e) => e.color !== HIGHLIGHT_DEFAULT_COLOR).map(
-    (e) => ({ color: e.color, label: capitalize(e.color) }),
-  ),
-];
+const COLORS: { color: HighlightColor; label: string }[] = HIGHLIGHT_COLORS.map(
+  (color) => ({ color, label: highlightColorLabel(color) }),
+);
 
 function HighlightColorMenu({
   current,

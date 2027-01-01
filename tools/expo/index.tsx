@@ -64,6 +64,7 @@ import {
   Alert,
   Appearance,
   Keyboard,
+  Linking,
   type LayoutRectangle,
   PlatformColor,
   ScrollView as ScrollTrack,
@@ -1474,38 +1475,80 @@ function Outline({
                   modifiers={[frame({ height: stripHeight })]}
                 >
                   <HStack spacing={0} modifiers={[padding({ horizontal: 4 })]}>
-                    {tools.map(({ id, label, disabled: off, pressed }) => {
-                      return (
-                        <Action
-                          key={id}
-                          onPress={() => press(id)}
-                          modifiers={[
-                            buttonStyle("plain"),
-                            accessibilityLabel(
-                              pressed ? `${label}, selected` : label,
-                            ),
-                            disabled(off),
-                          ]}
-                        >
-                          <Image
-                            systemName={symbols.get(id) ?? "ellipsis"}
-                            size={19}
-                            color={
-                              pressed
-                                ? PlatformColor("systemBlueColor")
-                                : undefined
-                            }
+                    {tools.map(
+                      ({ id, label, disabled: off, pressed, tint, menu }) => {
+                        if (menu?.length) {
+                          return (
+                            <Menu
+                              key={id}
+                              onPrimaryAction={() => press(id)}
+                              label={
+                                <Image
+                                  systemName={symbols.get(id) ?? "ellipsis"}
+                                  size={19}
+                                  color={
+                                    tint ??
+                                    (pressed
+                                      ? PlatformColor("systemBlueColor")
+                                      : undefined)
+                                  }
+                                  modifiers={[
+                                    frame({
+                                      width: toolWidth,
+                                      height: stripHeight,
+                                    }),
+                                    hitArea,
+                                    accessibilityLabel(
+                                      pressed ? `${label}, selected` : label,
+                                    ),
+                                  ]}
+                                />
+                              }
+                            >
+                              {menu.map((item) => (
+                                <Action
+                                  key={item.id}
+                                  label={item.label}
+                                  onPress={() => press(item.id)}
+                                  modifiers={[disabled(!!item.disabled)]}
+                                />
+                              ))}
+                            </Menu>
+                          );
+                        }
+                        return (
+                          <Action
+                            key={id}
+                            onPress={() => press(id)}
                             modifiers={[
-                              frame({
-                                width: toolWidth,
-                                height: stripHeight,
-                              }),
-                              hitArea,
+                              buttonStyle("plain"),
+                              accessibilityLabel(
+                                pressed ? `${label}, selected` : label,
+                              ),
+                              disabled(off),
                             ]}
-                          />
-                        </Action>
-                      );
-                    })}
+                          >
+                            <Image
+                              systemName={symbols.get(id) ?? "ellipsis"}
+                              size={19}
+                              color={
+                                tint ??
+                                (pressed
+                                  ? PlatformColor("systemBlueColor")
+                                  : undefined)
+                              }
+                              modifiers={[
+                                frame({
+                                  width: toolWidth,
+                                  height: stripHeight,
+                                }),
+                                hitArea,
+                              ]}
+                            />
+                          </Action>
+                        );
+                      },
+                    )}
                   </HStack>
                 </ScrollView>
                 {dismiss && <Divider modifiers={[frame({ height: 24 })]} />}

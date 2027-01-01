@@ -12,7 +12,15 @@
 // plugin contract unchanged. The PURE toggle math lives in data/inline-wrap.ts
 // (unit-tested); this module is the thin DOM shell around it.
 
-import { parseHighlight } from "../data/highlight";
+import {
+  buildHighlightRun,
+  HIGHLIGHT_DEFAULT_COLOR,
+  HIGHLIGHT_EMOJI,
+  highlightSelectionRun,
+  parseHighlight,
+  type HighlightColor,
+} from "../data/highlight";
+import { lastHighlightColor } from "../data/highlight-color";
 import {
   detectMarkerWrap,
   type MarkerPair,
@@ -85,23 +93,68 @@ export function toggleWrapSelection(
   return true;
 }
 
-/** The highlight fence, as a MarkerPair, so highlight shares the toolbar's
- *  `detectMarkerWrap` lit-state detector (see below). */
-const HIGHLIGHT_MARKER: MarkerPair = { pre: "==", post: "==" };
+function highlightEmojiLength(color: HighlightColor): number {
+  // The default color is stored bare (no emoji), so its prefix adds nothing.
+  if (color === HIGHLIGHT_DEFAULT_COLOR) return 0;
+  return (
+    HIGHLIGHT_EMOJI.find((entry) => entry.color === color)?.emoji.length ?? 0
+  );
+}
 
-/** TOGGLE a highlight over the selection. An already-highlighted run -- whether
- *  the whole `==run==` is selected (a folded atom) OR just the interior is
- *  selected with the fences flanking it (`detectMarkerWrap`'s "outside" case,
- *  which is exactly how the toolbar leaves the selection after a wrap) -- is
- *  stripped back to its interior WITH its color emoji removed (via
- *  parseHighlight); anything else is wrapped in the bare, default-blue `==`
- *  fence (recolor stays the right-click menu). Backs the toolbar's highlight
- *  button and the highlight plugin's `/highlight` + Mod+Shift+H. Detection
- *  MUST match the button's lit state (which also uses `detectMarkerWrap`) or a
- *  lit button re-press would double-wrap into
- *  `====run====` instead of toggling off. Emphasis's clean marker toggle can't
- *  own the strip because the color emoji rides inside the source.
- *  Returns false when nothing is focused. */
+/** REWRITE the selection's highlight run in `color` (wrapping an unhighlighted
+ *  selection, or recoloring the enclosing run). Used by the mobile highlight
+ *  button's colour menu. Returns false when nothing is focused. */
+export function applyHighlightSelection(
+  nodeId: string,
+  color: HighlightColor,
+  onTextChange: (id: string, text: string) => void,
+): boolean {
+  const el = activeEditable();
+  if (!el) return false;
+
+  const source = readSource(el);
+  const range = getSelectionRange(el) ?? {
+    start: source.length,
+    end: source.length,
+  };
+  const { start, end } = range;
+  const run = highlightSelectionRun(source, start, end);
+
+  // A selection inside an existing run recolors the whole run, including any
+  // color emoji it already carries.
+  if (run) {
+    const inner = parseHighlight(source.slice(run.start, run.end)).interior;
+    const next =
+      source.slice(0, run.start) +
+      buildHighlightRun(color, inner) +
+      source.slice(run.end);
+    const innerStart = run.start + 2 + highlightEmojiLength(color);
+    onTextChange(nodeId, next);
+    decorate(el, next, innerStart + inner.length, false);
+    setSelectionOffsets(el, innerStart, innerStart + inner.length);
+    return true;
+  }
+
+  const sel = source.slice(start, end);
+  // An empty pair has no interior to carry an emoji; keep it bare as before.
+  const nextColor = sel.length === 0 ? HIGHLIGHT_DEFAULT_COLOR : color;
+  const next =
+    source.slice(0, start) +
+    buildHighlightRun(nextColor, sel) +
+    source.slice(end);
+  const innerStart = start + 2 + highlightEmojiLength(nextColor);
+  onTextChange(nodeId, next);
+  decorate(el, next, innerStart + sel.length, false);
+  if (sel.length === 0) setCaretOffset(el, innerStart);
+  else setSelectionOffsets(el, innerStart, innerStart + sel.length);
+  return true;
+}
+
+/** TOGGLE a highlight over the selection: an already-highlighted run is
+ *  stripped back to its interior WITH its color emoji removed; anything else
+ *  is wrapped in the last colour picked on this device (blue by default).
+ *  Backs the toolbar's highlight button and the highlight plugin's
+ *  `/highlight` + Mod+Shift+H. Returns false when nothing is focused. */
 export function toggleHighlightSelection(
   nodeId: string,
   onTextChange: (id: string, text: string) => void,
@@ -114,31 +167,19 @@ export function toggleHighlightSelection(
     start: source.length,
     end: source.length,
   };
-  const { start, end } = range;
-  const mode = detectMarkerWrap(source, start, end, HIGHLIGHT_MARKER);
+  const run = highlightSelectionRun(source, range.start, range.end);
 
-  // Already highlighted -> normalize to the full `==run==` span (so
-  // parseHighlight sees the fences and drops the color emoji), then strip.
-  if (mode) {
-    const runStart = mode === "inside" ? start : start - 2;
-    const runEnd = mode === "inside" ? end : end + 2;
-    const inner = parseHighlight(source.slice(runStart, runEnd)).interior;
-    const next = source.slice(0, runStart) + inner + source.slice(runEnd);
+  // Already highlighted -> strip the run and its color emoji.
+  if (run) {
+    const inner = parseHighlight(source.slice(run.start, run.end)).interior;
+    const next = source.slice(0, run.start) + inner + source.slice(run.end);
     onTextChange(nodeId, next);
-    decorate(el, next, runStart + inner.length, false);
-    setSelectionOffsets(el, runStart, runStart + inner.length);
+    decorate(el, next, run.start + inner.length, false);
+    setSelectionOffsets(el, run.start, run.start + inner.length);
     return true;
   }
 
-  // Otherwise wrap in the bare (default-blue) fence.
-  const sel = source.slice(start, end);
-  const next = source.slice(0, start) + "==" + sel + "==" + source.slice(end);
-  const innerStart = start + 2;
-  onTextChange(nodeId, next);
-  decorate(el, next, innerStart + sel.length, false);
-  if (sel.length === 0) setCaretOffset(el, innerStart);
-  else setSelectionOffsets(el, innerStart, innerStart + sel.length);
-  return true;
+  return applyHighlightSelection(nodeId, lastHighlightColor(), onTextChange);
 }
 
 /** A saved selection inside the focused contentEditable, in SOURCE offsets. */
