@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import type { PlanName } from "../data/plans";
 import type { CaptureKeyEntry } from "./capture-keys-dialog";
 
+import sandbarMask from "../../public/integrations/sandbar.svg?url";
 import { isPaidPlan } from "../data/permissions";
 import { useSession } from "../lib/auth-client";
 import { openMembership } from "./membership-opener";
@@ -789,7 +790,7 @@ export function WebhookSetupDialog({
                 aria-hidden="true"
                 className="inline-block h-4 w-8 shrink-0 bg-current"
                 style={{
-                  mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
+                  mask: `url("${sandbarMask}") center / contain no-repeat`,
                 }}
               />
             )}

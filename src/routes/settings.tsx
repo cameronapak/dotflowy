@@ -28,6 +28,7 @@ import {
   UserIcon,
 } from "@/lib/icons";
 
+import sandbarMask from "../../public/integrations/sandbar.svg?url";
 import { openAppleShortcut } from "../components/apple-shortcut-opener";
 import { BillingDetails } from "../components/billing-details";
 import {
@@ -841,7 +842,7 @@ function ExperimentsSection({ plan }: { plan: PlanName | null }) {
                 aria-hidden="true"
                 className="inline-block size-7 bg-current"
                 style={{
-                  mask: "url('/integrations/sandbar.svg') center / contain no-repeat",
+                  mask: `url("${sandbarMask}") center / contain no-repeat`,
                 }}
               />
             }
