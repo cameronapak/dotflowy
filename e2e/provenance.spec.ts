@@ -324,9 +324,13 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
     "aria-label",
     /^Sent from Dotflowy CLI ·/,
   );
-  await expect(
-    mark(page, "stream").locator('[style*="sandbar.svg"]'),
-  ).toHaveCount(1);
+  // Each capture service draws its own file, bundled or served.
+  const maskOf = (id: string) =>
+    mark(page, id)
+      .locator(".bg-current")
+      .evaluate((el) => getComputedStyle(el).maskImage);
+  expect(await maskOf("stream")).toMatch(/^url\(/);
+  expect(await maskOf("stream")).not.toBe(await maskOf("shortcut"));
   // Every mark, square or wide, takes one slot, so marked text aligns.
   const slotEdges = new Set<number>();
   for (const id of ["ai", "amp", "unknown", "stream", "shortcut", "cli"])
@@ -398,12 +402,9 @@ test("AI app icons default on, switch to a shared sparkle, and keep attribution 
     );
   }
   // Turning off AI app icons never turns an external capture into an AI mark.
-  await expect(
-    mark(page, "stream").locator('[style*="sandbar.svg"]'),
-  ).toHaveCount(1);
-  await expect(
-    mark(page, "shortcut").locator('[style*="apple-shortcuts.svg"]'),
-  ).toBeVisible();
+  expect(await maskOf("stream")).toMatch(/^url\(/);
+  expect(await maskOf("stream")).not.toBe(await maskOf("shortcut"));
+  await expect(mark(page, "shortcut").locator(".bg-current")).toBeVisible();
   await expect(
     mark(page, "cli").locator("svg path").first(),
   ).not.toHaveAttribute("d", SPARKLE_GLYPH);
