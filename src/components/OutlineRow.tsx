@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { hasNativeHost } from "@/host/native";
 import { ChevronRightIcon, LockIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +21,12 @@ import { isMirrorsEnabled } from "../data/flags";
 import { flattenInline } from "../data/inline-text";
 import { isQuoteText, stripQuoteMarker } from "../data/quote";
 import { useSelectionFill } from "../data/selection-fill";
-import { clearSelection } from "../data/selection-state";
+import {
+  clearSelection,
+  getSelectionState,
+  selectSpan,
+  useIsSelectionActive,
+} from "../data/selection-state";
 import {
   useIsLocked,
   useMirrorCount,
@@ -64,6 +70,7 @@ import {
 import { applyPendingCaret } from "./pending-caret";
 import { healProtectedText } from "./protected-text";
 import { ProtectionIndicator } from "./protection";
+import { unselectRow } from "./selection-mode";
 import { useSlashMenu } from "./slash-menu";
 import { useBulletKeymap } from "./use-bullet-keymap";
 
@@ -87,6 +94,38 @@ function rowPosition(
     paddingInlineStart: depth * INDENT_PX,
     "--depth": depth,
   };
+}
+
+/** Keeps the bullet's VoiceOver state in step with native selection. Mounted
+ *  only under a native host: subscribing to selection in every row would add a
+ *  store listener per bullet in browsers. */
+function RowSelectionAttrs({
+  button,
+  label,
+  ordinal,
+  selectionFill,
+}: {
+  button: RefObject<HTMLButtonElement | null>;
+  label: string;
+  ordinal: number | undefined;
+  selectionFill: ReturnType<typeof useSelectionFill>;
+}) {
+  const selecting = useIsSelectionActive();
+  useLayoutEffect(() => {
+    const el = button.current;
+    if (!el) return;
+    el.setAttribute(
+      "aria-label",
+      selecting
+        ? label || "Empty bullet"
+        : ordinal === undefined
+          ? "Zoom in"
+          : `Zoom into item ${ordinal}`,
+    );
+    if (selecting) el.setAttribute("aria-pressed", String(!!selectionFill));
+    else el.removeAttribute("aria-pressed");
+  }, [button, label, ordinal, selectionFill, selecting]);
+  return null;
 }
 
 /**
@@ -235,7 +274,9 @@ function RowChrome({
   scrollMargin,
   measureRef,
 }: RowChromeProps) {
+  const native = hasNativeHost();
   const textRef = useRef<HTMLSpanElement | null>(null);
+  const bulletRef = useRef<HTMLButtonElement | null>(null);
   const ordinal = useNodeOrdinal(instance.id);
   const numberStyle: CSSProperties & { "--number-digits"?: number } = {
     "--number-digits":
@@ -469,6 +510,7 @@ function RowChrome({
           />
         )}
         <ActionButton
+          ref={bulletRef}
           className="bullet touch-hitbox"
           aria-label={
             ordinal === undefined ? "Zoom in" : `Zoom into item ${ordinal}`
@@ -480,7 +522,16 @@ function RowChrome({
           // A mirror's bullet zooms to the SOURCE (content.id) -- you land on the
           // real node to work its subtree. For a normal row content.id ===
           // instance.id, so this is today's behavior.
-          onClick={() => commands.onBulletClick(content.id)}
+          onClick={() => {
+            if (!native) {
+              commands.onBulletClick(content.id);
+              return;
+            }
+            const selection = getSelectionState();
+            if (!selection) commands.onBulletClick(content.id);
+            else if (selectionFill) unselectRow(rowKey);
+            else selectSpan(selection.anchorId, rowKey);
+          }}
           onContextMenu={(event) => {
             if (window.matchMedia("(pointer: coarse)").matches) return;
             event.preventDefault();
@@ -505,6 +556,14 @@ function RowChrome({
             ordinal={ordinal}
           />
         </ActionButton>
+        {native && (
+          <RowSelectionAttrs
+            button={bulletRef}
+            label={label}
+            ordinal={ordinal}
+            selectionFill={selectionFill}
+          />
+        )}
         {/* Block cell so wrapped text flows UNDER the slot icons: the icons
             float left inside it (a flex item can't float, hence the wrapper),
             shortening only the first line box. Menus stay outside -- they
@@ -550,7 +609,11 @@ function RowChrome({
             suppressContentEditableWarning
             spellCheck={false}
             role="textbox"
-            aria-label={label || "Empty bullet"}
+            aria-label={
+              native && selectionFill
+                ? `${label || "Empty bullet"}, selected`
+                : label || "Empty bullet"
+            }
             aria-readonly={locked}
             aria-multiline="true"
             data-completed={content.completed}

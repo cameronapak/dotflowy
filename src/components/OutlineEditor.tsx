@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-hotkeys";
 import {
   Link,
+  useElementScrollRestoration,
   useLocation,
   useNavigate,
   useSearch,
@@ -63,6 +64,7 @@ import { waitForPendingWritesE } from "../data/api";
 import { splitAttachments } from "../data/attachment-references";
 import { getAppliedSeq, resyncNodes, waitForSeqE } from "../data/collection";
 import { setNodeActionBridge } from "../data/command-bridge";
+import { labDayHeading } from "../data/date-links";
 import {
   getEditorFeatures,
   learn,
@@ -165,6 +167,7 @@ import {
 import { hasMatchMedia, hasResizeObserver, hasWindow } from "../env";
 import { useIsMobile } from "../hooks/use-mobile";
 import { useWritingChrome } from "../hooks/use-writing-chrome";
+import { useScaffoldKey } from "../plugins/daily/daily-index";
 import { DailyNavigationProgress } from "../plugins/daily/navigation-progress";
 import {
   attachmentSheet,
@@ -446,7 +449,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     () => ({ showCompleted, search: viewSearch, rootId }),
     [showCompleted, viewSearch, rootId],
   );
-  const pivotId = useLocation().state.pivotId ?? null;
+  const routePivot = useLocation().state.pivotId ?? null;
+  // Native restores the saved outline offset instead of landing on the route
+  // pivot; the router only keys the scroller by id under a native host.
+  const restoredScroll = useElementScrollRestoration({
+    id: "outline",
+  })?.scrollY;
+  const savedOffset = hasNativeHost() ? restoredScroll : undefined;
+  const savedOffsetRef = useRef(savedOffset);
+  savedOffsetRef.current = savedOffset;
+  const pivotId = savedOffset == null ? routePivot : null;
   // The landing row must exist before the virtualizer chooses its first window.
   // Only the returned instance gets this exception, never its other mirrors.
   const [returnKey, setReturnKey] = useState(() =>
@@ -1024,6 +1036,8 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   // yanks the caret.
   const prevSpotlight = useRef(spotlight);
   useEffect(() => {
+    // iOS leaves the caret where it is when Spotlight turns on.
+    if (hasNativeHost()) return;
     // Hold the flip while the skeleton is up: consuming the latch during
     // loading would strand the caret landing (the effect re-fires once data
     // arrives, finds `was === true`, and returns -- no lit line, ever).
@@ -1249,6 +1263,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     // view. Scrolling an unmounted pivot in a passive effect is too late for
     // the shared-element morph. Hidden descendants land on a visible ancestor.
     initialOffset: () => {
+      if (!stream && savedOffset != null) return savedOffset;
       if (!pivotId || pivotId === rootId) return 0;
       const index = getTreeIndex();
       let target: string | null = pivotId;
@@ -1279,6 +1294,40 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
       : undefined,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  // Native restores a saved outline offset after wrapped rows have real sizes.
+  const landing = !stream && virtualItems.length > 0;
+  useLayoutEffect(() => {
+    if (!landing || !hasNativeHost()) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const restoreOffset = savedOffsetRef.current;
+    queueMicrotask(() => {
+      if (!listRef.current || !scroller.isConnected) return;
+      const sizes = Array.from(
+        virtualizer.elementsCache.values(),
+        (row) => [Number(row.dataset.index), row.offsetHeight] as const,
+      );
+      flushSync(() => {
+        for (const [index, height] of sizes)
+          virtualizer.resizeItem(index, height);
+      });
+      if (restoreOffset != null) {
+        // Leaving an edit drops keyboard padding. Use a floor rather than extra
+        // margin so late attachment sizes consume the gap.
+        const missing =
+          restoreOffset + scroller.clientHeight - scroller.scrollHeight;
+        const region = scroller.firstElementChild;
+        if (
+          region instanceof HTMLElement &&
+          missing > 0 &&
+          missing <= window.innerHeight / 2
+        )
+          region.style.minHeight =
+            "max(50vh, " + (region.offsetHeight + missing) + "px)";
+        scroller.scrollTop = restoreOffset;
+      }
+    });
+  }, [landing, virtualizer]);
   // `--indent-step` spaces the indent guides one level apart (styles.css).
   const listStyle: CSSProperties & { "--indent-step": string } = {
     position: "relative",
@@ -1516,7 +1565,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
   /** The section at the top of the scrolling editor. */
   const sectionInView = useCallback((): string | null => {
     const cache = virtualizer.measurementsCache;
-    const line = scrollRef.current!.scrollTop + 48;
+    const line = scrollRef.current!.scrollTop + 48 + (hasNativeHost() ? 66 : 0);
     let found: string | null = null;
     for (const [section, i] of sectionStartsRef.current) {
       const m = cache[i];
@@ -1669,7 +1718,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     const start = virtualizer.measurementsCache[i]?.start;
     const scroller = scrollRef.current!;
     const viewportTop = scroller.getBoundingClientRect().top;
-    const target = anchor ? viewportTop : held!.top;
+    const target = anchor
+      ? viewportTop + (hasNativeHost() ? 66 : 0)
+      : held!.top;
     const delta = el
       ? el.getBoundingClientRect().top - target
       : start === undefined
@@ -2314,6 +2365,7 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           the stream measures it, applying the same correction twice. */}
       <div
         className="outline-scroll"
+        data-scroll-restoration-id={hasNativeHost() ? "outline" : undefined}
         ref={scrollRef}
         onPointerDown={onDragSelectPointerDown}
         style={stream ? { overflowAnchor: "none" } : undefined}
@@ -2323,8 +2375,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
         <div
           role="region"
           aria-label="Outline"
+          data-lab-stream={hasNativeHost() && stream ? "" : undefined}
           className={
-            spotlight
+            spotlight && !hasNativeHost()
               ? "mx-auto mb-[50vh] max-w-180 p-6 pt-[50vh] max-sm:p-4 max-sm:pt-[50vh]"
               : "mx-auto mb-[50vh] max-w-180 p-6 max-sm:p-4"
           }
@@ -3980,6 +4033,31 @@ const StreamSectionTitle = memo(function StreamSectionTitle({
 });
 
 /**
+ * Native shortens an unchanged generated day title through this attribute.
+ * The daily-index subscription lives here so browsers never join it for a
+ * zoomed title.
+ */
+function TitleDayHeading({
+  target,
+  nodeId,
+  text,
+}: {
+  target: RefObject<HTMLSpanElement | null>;
+  nodeId: string;
+  text: string;
+}) {
+  const key = useScaffoldKey(nodeId);
+  const heading = labDayHeading(key, text);
+  useLayoutEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    if (heading) el.setAttribute("data-day-heading", heading);
+    else el.removeAttribute("data-day-heading");
+  }, [target, heading]);
+  return null;
+}
+
+/**
  * The zoomed node rendered as an editable page title. Mirrors OutlineRow's
  * contentEditable text-sync so the caret is never clobbered during typing.
  */
@@ -4292,6 +4370,9 @@ function ZoomedTitle({
             }}
           />
         </span>
+        {hasNativeHost() && (
+          <TitleDayHeading target={ref} nodeId={node.id} text={node.text} />
+        )}
         {/* Trailing decoration zone for the zoomed title (Seam F
           `title:after-text`) -- mirrors OutlineRow's `row:after-text`
           so the two render paths can't drift. Dormant until a trailing slot
