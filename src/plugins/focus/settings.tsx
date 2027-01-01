@@ -2,6 +2,8 @@ import { Option, Schema } from "effect";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { hasNativeHost, NativeView } from "@/host/native";
+
 import {
   setFocusSettings,
   useEditorFeatures,
@@ -13,12 +15,26 @@ import {
 import { Input, SettingsOptionRow, SettingsSwitchTarget, Switch } from "../kit";
 import { unlockSounds } from "./store";
 
-const LENGTHS = [
+export const LENGTHS = [
   ["focusMinutes", "Focus time", 240, "min"],
   ["breakMinutes", "Short break", 240, "min"],
   ["longBreakMinutes", "Long break", 240, "min"],
   ["rounds", "Rounds before a long break", 12, null],
 ] as const;
+
+type Length = Exclude<keyof Settings, "sounds">;
+
+declare module "@/host/native" {
+  interface NativeViews {
+    focusSettings: {
+      focus: Settings;
+      disabled: boolean;
+      saving: boolean;
+      commit: (key: Length, label: string, max: number, value: number) => void;
+      sounds: (on: boolean) => void;
+    };
+  }
+}
 
 /** Focus sessions options in Settings. Each value saves on its own
  *  when the field is left, like every other plugin option; an invalid entry
@@ -35,6 +51,35 @@ export function FocusSettings() {
       )
       .finally(() => setSaving(false));
   };
+  const commit = (key: Length, label: string, max: number, value: number) => {
+    const decoded = Schema.decodeUnknownOption(focusSettingsSchema)({
+      ...prefs.focus,
+      [key]: value,
+    });
+    if (Option.isNone(decoded)) {
+      toast.error(`Enter a whole number from 1 to ${max}.`);
+      return false;
+    }
+    save(decoded.value, label.toLowerCase());
+    return true;
+  };
+  const changeSounds = (sounds: boolean) => {
+    save({ ...prefs.focus, sounds }, "sounds");
+    if (sounds) unlockSounds();
+  };
+  if (hasNativeHost())
+    return (
+      <NativeView
+        name="focusSettings"
+        model={{
+          focus: prefs.focus,
+          disabled,
+          saving,
+          commit,
+          sounds: changeSounds,
+        }}
+      />
+    );
   return (
     <>
       {LENGTHS.map(([key, label, max, unit]) => (
@@ -63,16 +108,8 @@ export function FocusSettings() {
                 input.value = String(prefs.focus[key]);
                 return;
               }
-              const decoded = Schema.decodeUnknownOption(focusSettingsSchema)({
-                ...prefs.focus,
-                [key]: value,
-              });
-              if (Option.isNone(decoded)) {
+              if (!commit(key, label, max, value))
                 input.value = String(prefs.focus[key]);
-                toast.error(`Enter a whole number from 1 to ${max}.`);
-                return;
-              }
-              save(decoded.value, label.toLowerCase());
             }}
           />
           <span
@@ -92,10 +129,7 @@ export function FocusSettings() {
             aria-label="Sounds"
             checked={prefs.focus.sounds}
             disabled={disabled || saving}
-            onCheckedChange={(sounds) => {
-              save({ ...prefs.focus, sounds }, "sounds");
-              if (sounds) unlockSounds();
-            }}
+            onCheckedChange={changeSounds}
           />
         </SettingsSwitchTarget>
       </SettingsOptionRow>

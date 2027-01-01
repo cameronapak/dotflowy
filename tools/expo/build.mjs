@@ -8,21 +8,11 @@ import { transform as data } from "./data-bindings.mjs";
 import { transform as navigation } from "./navigation-bindings.mjs";
 import { transform as plugin } from "./plugin-bindings.mjs";
 import { transform as search } from "./search-bindings.mjs";
-import { transform as settings } from "./settings-bindings.mjs";
 
 const api = ["`/api/images", "`${window.labServices}/api/images"];
 const apiRoot = ['"/api/images"', 'window.labServices + "/api/images"'];
 // Every entry must match, or the build stops. Applied after the bindings files.
 const inline = {
-  // Reuse the actual editor sections without mounting payment, deletion or
-  // credential controls in the disposable simulator.
-  "src/routes/settings.tsx?lab": [
-    ['onClick={() => openMembership("themes")}', "hidden disabled"],
-    [
-      /$/,
-      "\nexport { AppearanceSection, EditorSettings, PluginsSection, DataSection };",
-    ],
-  ],
   "src/plugins/images/settings.tsx": [
     ['loading="lazy"', 'crossOrigin="anonymous"'],
     ["(storageRefused || warn) && (", "false && ("],
@@ -63,14 +53,10 @@ await build({
       transform(code, id) {
         const path = relative(process.cwd(), id);
         if (!path.startsWith("src/")) return;
-        const next = [
-          search,
-          plugin,
-          data,
-          navigation,
-          settings,
-          controls,
-        ].reduce((source, bind) => bind(source, path), code);
+        const next = [search, plugin, data, navigation, controls].reduce(
+          (source, bind) => bind(source, path),
+          code,
+        );
         if (next !== code) return next;
       },
     },
