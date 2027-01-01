@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { hasNativeHost } from "@/host/native";
+
 import {
   getSpotlightServerSnapshot,
   getSpotlightSnapshot,
@@ -43,7 +45,9 @@ export function SpotlightController(): null {
       if (animate) uninstallSpotlight();
       return;
     }
-    installSpotlight(animate);
+    // The native shell resizes the viewport when modes change; keep the
+    // document stationary on toggle there.
+    installSpotlight(animate && !hasNativeHost());
     return () => uninstallSpotlight();
   }, [enabled]);
   return null;

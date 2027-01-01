@@ -9,96 +9,14 @@ export function transform(code, path) {
   }
 
   switch (path) {
-    // The native shell resizes the viewport when modes change. Keep the
-    // document stationary on toggle; align only when the user focuses a row.
-    case "src/components/spotlight-mode.tsx":
-      replace("installSpotlight(animate);", "installSpotlight(false);");
-      return code;
-    case "src/data/spotlight.ts":
-      replace(/  \/\/ Disable: collapse[\s\S]*?\n\}/, "}");
-      return code;
     // The native toolbar still needs the mobile Search, breadcrumb and menu
     // registrations when the unfolded screen crosses the web breakpoint.
     case "src/components/Header.tsx":
       replace("const mobile = useIsMobile();", "const mobile = true;");
       return code;
     case "src/components/OutlineEditor.tsx":
+      // Forced mobile stays until the mobile-layout package.
       replace("const isMobile = useIsMobile();", "const isMobile = true;");
-      code =
-        `import {labDayHeading} from "../data/date-links";
-        import {useElementScrollRestoration} from "@tanstack/react-router";
-        import {useScaffoldKey} from "../plugins/daily/daily-index";\n` + code;
-      replace(
-        'aria-label="Title"',
-        "$& data-day-heading={labDayHeading(useScaffoldKey(node.id), node.text)}",
-      );
-      replace(
-        'aria-label="Outline"',
-        '$& data-lab-stream={stream ? "" : undefined}',
-      );
-      // A deep return can exceed the list's estimated height. Mount the saved
-      // window first and restore its offset once wrapped rows have real sizes.
-      replace(
-        'className="outline-scroll"',
-        '$& data-scroll-restoration-id="outline"',
-      );
-      replace(
-        "const pivotId = useLocation().state.pivotId ?? null;",
-        `const routePivot = useLocation().state.pivotId ?? null;
-        const savedOffset = useElementScrollRestoration({id: "outline"})?.scrollY;
-        const pivotId = savedOffset == null ? routePivot : null;`,
-      );
-      replace(
-        "initialOffset: () => {",
-        "$&\n      if (!stream && savedOffset != null) return savedOffset;",
-      );
-      // Initial refs measure empty spans. After decoration, settle only the
-      // first mounted window before WebKit paints overlapping wrapped rows.
-      replace(
-        "const virtualItems = virtualizer.getVirtualItems();",
-        `$&
-        const landing = !stream && virtualItems.length > 0;
-        useLayoutEffect(() => {
-          if (!landing) return;
-          const scroller = scrollRef.current;
-          if (!scroller) return;
-          queueMicrotask(() => {
-            if (!listRef.current || !scroller.isConnected) return;
-            const sizes = Array.from(virtualizer.elementsCache.values(),
-              row => [Number(row.dataset.index), row.offsetHeight]);
-            flushSync(() => {
-              for (const [index, height] of sizes) virtualizer.resizeItem(index, height);
-            });
-            if (savedOffset != null) {
-              // Leaving an edit drops keyboard padding. Use a floor rather
-              // than extra margin so late attachment sizes consume the gap.
-              const missing = savedOffset + scroller.clientHeight - scroller.scrollHeight;
-              const region = scroller.firstElementChild;
-              if (region && missing > 0 && missing <= window.innerHeight / 2)
-                region.style.minHeight = 'max(50vh, ' + (region.offsetHeight + missing) + 'px)';
-              scroller.scrollTop = savedOffset;
-            }
-          });
-        }, [landing, virtualizer]);`,
-      );
-      // A stream jump normally pins the day to the top of the scroll view.
-      // In the lab that edge is behind the glass toolbar.
-      replace(
-        "anchor ? viewportTop : held!.top",
-        "anchor ? viewportTop + 66 : held!.top",
-      );
-      replace(
-        "scrollRef.current!.scrollTop + 48",
-        "scrollRef.current!.scrollTop + 66 + 48",
-      );
-      replace(
-        /spotlight\s+\? "mx-auto mb-\[50vh\].*?"\s+: "mx-auto mb-\[50vh\] max-w-180 p-6 max-sm:p-4"/,
-        '"mx-auto mb-[50vh] max-w-180 p-6 max-sm:p-4"',
-      );
-      replace(
-        /  \/\/ Landing the caret when spotlight turns ON:[\s\S]*?\n  \]\);/,
-        "",
-      );
       return code;
 
     case "src/components/ui/responsive-menu.tsx":
