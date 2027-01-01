@@ -180,8 +180,11 @@ for (const platform of ["MacIntel", "Linux x86_64"]) {
       }
 
       if (surface === "row") {
+        // Cancelling returns to the bullet with its selection.
         await page.keyboard.press("Escape");
         await expect(popover).toBeHidden();
+        await expect(editor).toBeFocused();
+        await page.keyboard.type("bravo");
         await expect(editor).toHaveText("Before bravo after");
       } else {
         await popover.getByLabel("Link URL").fill("https://example.com/chosen");
@@ -190,7 +193,11 @@ for (const platform of ["MacIntel", "Linux x86_64"]) {
           "data-src",
           "[bravo](https://example.com/chosen)",
         );
-        await expect(editor).toHaveText("Before bravo after");
+        // A space already follows the link, so none is added. Typing
+        // continues past it.
+        await expect(editor).toBeFocused();
+        await page.keyboard.type("X");
+        await expect(editor).toHaveText("Before bravo Xafter");
       }
 
       await editor.click();

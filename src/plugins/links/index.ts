@@ -147,6 +147,8 @@ function createLinkFromSelection(nodeId: string, ctx: PluginContext): void {
       start: range.start,
       end: range.end,
       selText,
+      el,
+      backward: getSelectionRange(el)?.backward,
       x,
       y,
     },
