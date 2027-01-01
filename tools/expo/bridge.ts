@@ -47,6 +47,7 @@ export type Row = Omit<Item, "run" | "input" | "choices"> & {
   value?: string;
   placeholder?: string;
   autofocus?: boolean;
+  revision?: number;
   choices?: string[];
   offset?: number;
 };
@@ -62,6 +63,23 @@ export type Sheet = {
   waitingForEditor: boolean;
 };
 export type Present = (sheet: Sheet) => Promise<boolean>;
+/** Editor to iOS: a menu at a rectangle, as fractions of the web view's size. */
+export type MenuSpec = {
+  token: string;
+  rect: { x: number; y: number; width: number; height: number };
+  title?: string;
+  palette?: boolean;
+  items: {
+    label: string;
+    symbol?: string;
+    swatch?: string;
+    checked?: boolean;
+    destructive?: boolean;
+    disabled?: boolean;
+    section?: boolean;
+  }[];
+};
+export type PresentMenu = (menu: MenuSpec | null) => Promise<boolean>;
 
 const onPage = { session: z.string() };
 const onSheet = { kind: z.literal("sheet"), token: z.string() };
@@ -103,6 +121,12 @@ export const hostEvent = z.union([
     text: z.string(),
   }),
   z.object({ ...onSheet, act: z.enum(["row", "tool"]), index: z.number() }),
+  /** A menu choice, or null when the person dismissed it. */
+  z.object({
+    kind: z.literal("menu"),
+    token: z.string(),
+    choice: z.nullable(z.number()),
+  }),
 ]);
 export type HostEvent = z.infer<typeof hostEvent>;
 export type SheetEvent = Extract<HostEvent, { kind: "sheet" }>;

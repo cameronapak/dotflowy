@@ -16,6 +16,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import { ExternalLinkIcon } from "@/lib/icons";
 
 import type { NodeCommands } from "../../components/node-commands";
@@ -37,6 +38,33 @@ type StructuredPassage = {
   startVerse: number | null;
   endVerse: number | null;
 };
+
+declare module "@/host/native" {
+  interface NativeViews {
+    bibleEdit: {
+      draft: string;
+      normalized: string | null;
+      suggestions: { label: string; kind: string; insertText: string }[];
+      book: OsisBookCode;
+      chapter: number;
+      startVerse: number | null;
+      endVerse: number | null;
+      maxChapter: number;
+      maxVerse: number;
+      revision: number;
+      change: (value: string) => void;
+      pickSuggestion: (value: string) => void;
+      setBook: (book: OsisBookCode) => void;
+      setChapter: (chapter: number) => void;
+      setStartVerse: (verse: number | null) => void;
+      setEndVerse: (verse: number) => void;
+      open: () => void;
+      focus: () => void;
+      submit: () => void;
+      close: () => void;
+    };
+  }
+}
 
 function numbers(count: number): number[] {
   return Array.from({ length: count }, (_, i) => i + 1);
@@ -123,6 +151,7 @@ function BiblePassageEditPopover({
   const suggestionsId = useId();
   const initialStructured = structuredFromInput(token);
   const [draft, setDraft] = useState(token);
+  const [revision, setRevision] = useState(0);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [structured, setStructured] = useState<StructuredPassage>(
     initialStructured ?? {
@@ -157,14 +186,21 @@ function BiblePassageEditPopover({
     if (next) setStructured(next);
   }, [draft]);
 
+  const focusEditor = useCallback(() => {
+    if (!focusTarget?.isConnected) return;
+    focusTarget.focus({ preventScroll: true });
+    placeCaretAtEnd(focusTarget);
+  }, [focusTarget]);
+
   const closeAndRefocus = useCallback(() => {
     onClose();
     requestAnimationFrame(() => {
-      if (!focusTarget?.isConnected) return;
-      focusTarget.focus({ preventScroll: true });
-      placeCaretAtEnd(focusTarget);
+      // A native sheet hands focus back to the bullet it was opened from.
+      if (hasNativeHost() && document.activeElement?.closest(".node-text"))
+        return;
+      focusEditor();
     });
-  }, [focusTarget, onClose]);
+  }, [focusEditor, onClose]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -203,6 +239,7 @@ function BiblePassageEditPopover({
       endVerse: safeEnd,
     };
     setStructured(safe);
+    setRevision((n) => n + 1);
     setDraft(formatStructuredBibleRef(safe));
   };
 
@@ -220,6 +257,71 @@ function BiblePassageEditPopover({
   const top = Math.max(8, Math.min(y, window.innerHeight - 280));
 
   if (!bible) return null;
+
+  const change = (value: string) => setDraft(value);
+  const pickSuggestion = (value: string) => {
+    setRevision((n) => n + 1);
+    setDraft(value);
+  };
+  const setBook = (book: OsisBookCode) =>
+    applyStructured({
+      ...structured,
+      book,
+      chapter: 1,
+      startVerse: null,
+      endVerse: null,
+    });
+  const setChapter = (chapter: number) =>
+    applyStructured({
+      ...structured,
+      chapter,
+      startVerse: null,
+      endVerse: null,
+    });
+  const setStartVerse = (verse: number | null) =>
+    applyStructured({ ...structured, startVerse: verse, endVerse: verse });
+  const setEndVerse = (verse: number) =>
+    applyStructured({ ...structured, endVerse: verse });
+  const submit = () => {
+    if (!normalized) return;
+    onSubmit(draft);
+    if (hasNativeHost()) onClose();
+    else closeAndRefocus();
+  };
+
+  if (hasNativeHost()) {
+    return (
+      <NativeView
+        name="bibleEdit"
+        model={{
+          draft,
+          normalized: normalized?.label ?? null,
+          suggestions: suggestions.map((suggestion) => ({
+            label: suggestion.label,
+            kind: suggestion.kind,
+            insertText: suggestion.insertText,
+          })),
+          book: structured.book,
+          chapter: structured.chapter,
+          startVerse: structured.startVerse,
+          endVerse: structured.endVerse,
+          maxChapter,
+          maxVerse,
+          revision,
+          change,
+          pickSuggestion,
+          setBook,
+          setChapter,
+          setStartVerse,
+          setEndVerse,
+          open: openCurrent,
+          focus: focusEditor,
+          submit,
+          close: closeAndRefocus,
+        }}
+      />
+    );
+  }
 
   return createPortal(
     <form

@@ -16,6 +16,7 @@
 import { useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { hasNativeHost, NativeView, type NativeRect } from "@/host/native";
 import { BanIcon, CheckIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "@/plugins/kit";
@@ -50,21 +51,54 @@ function applyHighlightEdit(
 /** Mount the menu through the overlay host (the same thin `ctx.openOverlay`
  *  the tag color picker uses). Lives here so the plugin's index stays JSX-free. */
 export function openHighlightColorMenu(
-  args: { nodeId: string; token: string; x: number; y: number },
+  args: {
+    nodeId: string;
+    token: string;
+    x: number;
+    y: number;
+    rect: NativeRect;
+  },
   ctx: PluginContext,
 ): void {
+  const current = parseHighlight(args.token).color;
+  const pick = (color: HighlightColor | null) => {
+    applyHighlightEdit(args.nodeId, args.token, color, ctx.mutations);
+    ctx.openOverlay(null);
+  };
+  if (hasNativeHost()) {
+    ctx.openOverlay(
+      <NativeView
+        name="highlightColorMenu"
+        model={{
+          current,
+          rect: args.rect,
+          choose: pick,
+          close: () => ctx.openOverlay(null),
+        }}
+      />,
+    );
+    return;
+  }
   ctx.openOverlay(
     <HighlightColorMenu
       token={args.token}
       x={args.x}
       y={args.y}
-      onPick={(color) => {
-        applyHighlightEdit(args.nodeId, args.token, color, ctx.mutations);
-        ctx.openOverlay(null);
-      }}
+      onPick={pick}
       onClose={() => ctx.openOverlay(null)}
     />,
   );
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    highlightColorMenu: {
+      current: HighlightColor;
+      rect: NativeRect;
+      choose: (color: HighlightColor | null) => void;
+      close: () => void;
+    };
+  }
 }
 
 // "Default" leads (the bare-run default color), the rest follow the palette

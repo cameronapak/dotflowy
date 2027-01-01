@@ -17,8 +17,22 @@ import { holdSpotlightScroll } from "@/data/spotlight";
 import { getTreeIndex } from "@/data/tree-store";
 import { instanceIdForKey } from "@/data/visible-order";
 
-import type { Chrome, Present, Row, SheetEvent } from "./bridge";
-import type { Item, NativeButton, NativeChrome, Surface } from "./surface";
+import type {
+  Chrome,
+  MenuSpec,
+  Present,
+  PresentMenu,
+  Row,
+  SheetEvent,
+} from "./bridge";
+import type {
+  Item,
+  NativeButton,
+  NativeChrome,
+  NativeMenu,
+  NativeMenuItem,
+  Surface,
+} from "./surface";
 
 type Band = {
   kind: Chrome["bands"][number]["kind"];
@@ -58,16 +72,18 @@ type Contribution = NativeChrome & {
 // visible values haven't changed. Only committed React renders can publish.
 const chrome = new Map<string, Contribution>();
 const sheets = new Map<string, { surface: Surface; priority: number }>();
+const menus = new Map<string, { menu: NativeMenu; priority: number }>();
 let schedule = () => {};
 export function notifyFocus() {
   schedule();
 }
-let resume: (caret: number | void) => void = () => {};
+let resume: (caret: number | void, focus?: () => void) => void = () => {};
 /** Called by a sheet's action that edits the bullet it was opened from: once
  *  the sheet is gone, the keyboard returns as it would after a cancel, with
- *  the caret at `caret` when the action moved it. */
-export function returnToEditing(caret: number | void) {
-  resume(caret);
+ *  the caret at `caret` when the action moved it. `focus` runs after the sheet
+ *  has handed the document back, for actions that move focus elsewhere. */
+export function returnToEditing(caret?: number | void, focus?: () => void) {
+  resume(caret, focus);
 }
 function useEntry<T>(entries: Map<string, T>, value: T | null) {
   const key = useId();
@@ -89,6 +105,9 @@ export function useChrome(value: Contribution | null) {
 }
 export function useSurface(surface: Surface | null, priority: number) {
   useEntry(sheets, surface ? { surface, priority } : null);
+}
+export function useMenu(menu: NativeMenu | null, priority: number) {
+  useEntry(menus, menu ? { menu, priority } : null);
 }
 export function text(children: ReactNode): string {
   return Children.toArray(children)
@@ -112,6 +131,7 @@ export function connect(
   present: Present,
   update: (state: Chrome) => Promise<void>,
   pdf: (token: string, url: string) => Promise<void>,
+  presentMenu: PresentMenu = async () => false,
 ) {
   let pending = 0,
     last = "",
@@ -119,11 +139,15 @@ export function connect(
     token = "",
     signature = "",
     owner = "";
+  let menuKey = "";
+  let menuToken = "";
+  let menuItems: NativeMenuItem[] = [];
+  let menuClose: (() => void) | undefined;
   let lastCaret: Caret | null = null;
   let focusLostAt: number | null = null;
   let snapshot: Caret | null = null;
   let leftBy: "close" | "action" | null = null;
-  let resuming: { caret?: number } | null = null;
+  let resuming: { caret?: number; focus?: () => void } | null = null;
   // Every drawing of the open form, with its tool labels. A keystroke redraws
   // the sheet under a new token before iOS has heard of it.
   const edits = new Map<string, string[]>();
@@ -151,6 +175,61 @@ export function connect(
   }
   function noteFocusOut(event: FocusEvent) {
     if (outlineText(event.target)) focusLostAt = performance.now();
+  }
+  function syncMenu() {
+    const top = [...menus].sort((a, b) => a[1].priority - b[1].priority).at(-1);
+    const menu = top?.[1].menu;
+    if (!menu) {
+      if (menuKey && menuKey !== "none") {
+        menuKey = "none";
+        menuToken = "";
+        menuItems = [];
+        menuClose = undefined;
+        void presentMenu(null);
+      }
+      return;
+    }
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    const rect = {
+      x: Math.min(1, Math.max(0, menu.rect.x / width)),
+      y: Math.min(1, Math.max(0, menu.rect.y / height)),
+      width: Math.min(1, Math.max(0, menu.rect.width / width)),
+      height: Math.min(1, Math.max(0, menu.rect.height / height)),
+    };
+    const items = menu.items.map(
+      ({ label, symbol, swatch, checked, destructive, disabled, section }) => ({
+        label,
+        symbol,
+        swatch,
+        checked,
+        destructive,
+        disabled,
+        section,
+      }),
+    );
+    const nextKey = JSON.stringify([
+      top![0],
+      rect,
+      menu.title ?? "",
+      !!menu.palette,
+      items,
+    ]);
+    if (nextKey === menuKey) return;
+    menuKey = nextKey;
+    menuToken = crypto.randomUUID();
+    menuItems = menu.items;
+    menuClose = menu.close;
+    const spec: MenuSpec = {
+      token: menuToken,
+      rect,
+      title: menu.title,
+      palette: menu.palette,
+      items,
+    };
+    void presentMenu(spec).then((ok) => {
+      if (!ok && menuToken === spec.token) menuKey = "";
+    });
   }
   function flush() {
     pending = 0;
@@ -223,6 +302,7 @@ export function connect(
       if (id === "dismiss") return keyboard?.dismiss();
       if (!blocked) buttons.find((b) => b.id === id && !b.disabled)?.run();
     };
+    syncMenu();
     if (!surface && !owner) return;
     const entries = [...(surface?.rows ?? [])];
     // Today is registered only when Daily is available. Browsing a day should
@@ -258,6 +338,7 @@ export function connect(
             value: input.value,
             placeholder: input.placeholder,
             autofocus: input.autofocus,
+            revision: input.revision,
           }
         : item;
     };
@@ -373,8 +454,8 @@ export function connect(
   schedule = () => {
     if (!pending) pending = requestAnimationFrame(flush);
   };
-  resume = (caret) => {
-    resuming = { caret: caret ?? undefined };
+  resume = (caret, focus) => {
+    resuming = { caret: caret ?? undefined, focus };
   };
   document.addEventListener("selectionchange", rememberCaret);
   document.addEventListener("focusout", noteFocusOut);
@@ -387,6 +468,17 @@ export function connect(
       }
       press(id, row, target);
     },
+    menu(event: { token: string; choice: number | null }) {
+      if (!menuToken || event.token !== menuToken) return;
+      const items = menuItems;
+      const close = menuClose;
+      menuToken = "";
+      if (event.choice != null) {
+        const item = items[event.choice];
+        if (item && !item.disabled) item.run?.();
+        else close?.();
+      } else close?.();
+    },
     sheet(event: SheetEvent) {
       if (pending) {
         cancelAnimationFrame(pending);
@@ -395,6 +487,14 @@ export function connect(
       if (event.act === "dismissed" && token === event.token && !owner) {
         document.documentElement.style.removeProperty("--lab-outline-height");
         for (const part of chrome.values()) part.resumeEditing?.();
+        if (resuming?.focus) {
+          const focus = resuming.focus;
+          snapshot = null;
+          leftBy = null;
+          resuming = null;
+          focus();
+          return;
+        }
         const caret = snapshot;
         const focused = document.activeElement;
         // The bullet often still has DOM focus, because a native sheet takes
@@ -442,6 +542,8 @@ export function connect(
       document.removeEventListener("focusout", noteFocusOut);
       schedule = () => {};
       resume = () => {};
+      menuToken = "";
+      menuKey = "";
     },
   };
 }

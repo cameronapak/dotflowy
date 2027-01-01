@@ -8,7 +8,7 @@ import { provenanceLabel } from "@/plugins/provenance/marks";
 import type { Item } from "../surface";
 
 import { note } from "../data-panels";
-import { returnToEditing, useSurface } from "../panels";
+import { returnToEditing, useMenu, useSurface } from "../panels";
 import * as plugin from "../plugin-panels";
 
 function LinkEdit(p: NativeViews["linkEdit"]) {
@@ -36,15 +36,22 @@ function LinkEdit(p: NativeViews["linkEdit"]) {
   return null;
 }
 
-function LinkActions({ href, visit, edit, close }: NativeViews["linkActions"]) {
-  useSurface(
+function LinkActions({
+  href,
+  rect,
+  visit,
+  edit,
+  close,
+}: NativeViews["linkActions"]) {
+  useMenu(
     {
       title: new URL(href).host || "Link",
-      close,
-      rows: [
-        { label: "Open link", compact: true, run: visit },
-        { label: "Edit link", run: edit },
+      rect,
+      items: [
+        { label: "Open link", symbol: "arrow.up.right.square", run: visit },
+        { label: "Edit link", symbol: "pencil", run: edit },
       ],
+      close,
     },
     60,
   );

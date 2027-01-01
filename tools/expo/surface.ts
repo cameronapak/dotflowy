@@ -1,5 +1,7 @@
 // What iOS draws. Web source never imports these: it publishes models through
 // `src/host/native.ts`, and the views in `./views` turn a model into rows.
+import type { NativeRect } from "@/host/native";
+
 export type NativeButton = {
   id: string;
   label: string;
@@ -46,6 +48,8 @@ export type Item = {
     change: (text: string) => void;
     submit?: () => void;
     autofocus?: boolean;
+    /** Changes when an action other than typing replaces the value. */
+    revision?: number;
   };
 };
 
@@ -58,5 +62,29 @@ export type Surface = {
   title: string;
   rows?: Item[];
   tools?: Item[];
+  close?: () => void;
+};
+
+/** One row of a menu iOS draws at a rectangle over the web view. */
+export type NativeMenuItem = {
+  label: string;
+  /** SF Symbol name. */
+  symbol?: string;
+  /** A system color name drawn as a round swatch (red, blue, …). */
+  swatch?: string;
+  checked?: boolean;
+  destructive?: boolean;
+  disabled?: boolean;
+  /** Starts a new section before this item. */
+  section?: boolean;
+  run?: () => void;
+};
+
+export type NativeMenu = {
+  rect: NativeRect;
+  title?: string;
+  items: NativeMenuItem[];
+  /** Lay the items out as a horizontal palette of color swatches. */
+  palette?: boolean;
   close?: () => void;
 };

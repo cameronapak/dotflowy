@@ -10,6 +10,14 @@ import { createElement, type ComponentProps, type ComponentType } from "react";
 // effect or in an event handler. Never read it at module level:
 // `const native = hasNativeHost()` outside a function is false on iOS too.
 
+/** A rectangle in the web page's viewport, measured in CSS pixels. */
+export type NativeRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 /** Name to model. The file that renders a NativeView adds its own entry:
  *
  *     declare module "@/host/native" {

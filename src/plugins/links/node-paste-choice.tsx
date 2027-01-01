@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { NativeView } from "@/host/native";
+import { hasNativeHost, NativeView } from "@/host/native";
 
 import type { AfterPasteInput, PluginContext } from "../types";
 
@@ -63,38 +63,40 @@ function NodePasteChoice({
         name="nodePaste"
         model={{ reason, replace: replaceMirror, close }}
       />
-      <DropdownMenu
-        open
-        modal={false}
-        onOpenChangeComplete={(open) => {
-          if (open) first.current?.focus();
-        }}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
-        <DropdownMenuContent
-          anchor={el}
-          className="w-60"
-          aria-label="Paste as"
-          finalFocus={() => (el.isConnected ? el : false)}
+      {!hasNativeHost() && (
+        <DropdownMenu
+          open
+          modal={false}
+          onOpenChangeComplete={(open) => {
+            if (open) first.current?.focus();
+          }}
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
         >
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Paste as</DropdownMenuLabel>
-            <DropdownMenuItem ref={first} onClick={close}>
-              Link to node
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!!reason || !isMirrorsEnabled()}
-              title={reason ?? undefined}
-              onClick={replaceMirror}
-            >
-              Mirror node
-            </DropdownMenuItem>
-            {reason && <DropdownMenuLabel>{reason}</DropdownMenuLabel>}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <DropdownMenuContent
+            anchor={el}
+            className="w-60"
+            aria-label="Paste as"
+            finalFocus={() => (el.isConnected ? el : false)}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Paste as</DropdownMenuLabel>
+              <DropdownMenuItem ref={first} onClick={close}>
+                Link to node
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!!reason || !isMirrorsEnabled()}
+                title={reason ?? undefined}
+                onClick={replaceMirror}
+              >
+                Mirror node
+              </DropdownMenuItem>
+              {reason && <DropdownMenuLabel>{reason}</DropdownMenuLabel>}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

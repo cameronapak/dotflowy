@@ -14,6 +14,7 @@ private struct Row: Record, Equatable {
   @Field var compact: Bool = false
   @Field var thumbnail: String?
   @Field var value: String?
+  @Field var revision: Int = 0
   @Field var scope: Bool = false
   @Field var copyable: Bool = false
   @Field var slider: Bool = false
@@ -37,7 +38,7 @@ private struct Row: Record, Equatable {
       && lhs.group == rhs.group && lhs.prose == rhs.prose && lhs.compact == rhs.compact
       && lhs.thumbnail == rhs.thumbnail && lhs.scope == rhs.scope && lhs.copyable == rhs.copyable
       && lhs.slider == rhs.slider && lhs.stepperMax == rhs.stepperMax
-      && lhs.value == rhs.value && lhs.placeholder == rhs.placeholder
+      && lhs.value == rhs.value && lhs.revision == rhs.revision && lhs.placeholder == rhs.placeholder
       && lhs.autofocus == rhs.autofocus
       && lhs.day == rhs.day && lhs.marked == rhs.marked
       && lhs.label == rhs.label && lhs.detail == rhs.detail && lhs.checked == rhs.checked
@@ -104,6 +105,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
   private let keyboardTools = UIStackView()
   private var sliders: [(UISlider, UILabel)] = []
   private var fieldKeys: [String] = []
+  private var fieldRevisions: [Int: Int] = [:]
   private var grid: UIStackView?
   private var list: UITableView?
   private var centerDay: IndexPath?
@@ -256,6 +258,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     if keys != fieldKeys {
       needsFocus = true
       fieldKeys = keys
+      fieldRevisions.removeAll()
       sliders.removeAll()
       fields.arrangedSubviews.forEach { $0.removeFromSuperview() }
       fieldScroll.contentOffset = .zero
@@ -428,7 +431,11 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
       field.attributedPlaceholder = NSAttributedString(
         string: row.placeholder.isEmpty ? row.label : row.placeholder,
         attributes: [.foregroundColor: UIColor.secondaryLabel])
-      if !field.isFirstResponder { field.text = row.value }
+      let previous = fieldRevisions[field.tag]
+      if !field.isFirstResponder || (previous != nil && previous != row.revision) {
+        field.text = row.value
+      }
+      fieldRevisions[field.tag] = row.revision
     }
   }
 
@@ -626,6 +633,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
         "Done": "checkmark", "Download": "square.and.arrow.up", "Attach file": "paperclip",
         "Share": "square.and.arrow.up", "More": "ellipsis",
         "Show in outline": "list.bullet.indent", "Filters": "line.3.horizontal.decrease",
+        "Open passage": "arrow.up.right.square",
       ]
       if tool.group == "keyboard" {
         let button = UIButton(type: .system, primaryAction: action)
@@ -976,10 +984,11 @@ public final class LabModule: Module {
   private var panel: Panel?
   private var pendingOutline: UIView?
   private let services = EditorServices()
+  private let editorMenu = AnchoredMenu()
 
   public func definition() -> ModuleDefinition {
     Name("Lab")
-    Events("action")
+    Events("action", "menu")
     View(Bars.self) {
       Events("onRegion", "onBack", "onAction")
       Prop("backEnabled") { (view: Bars, enabled: Bool) in view.backEnabled = enabled }
@@ -1065,6 +1074,20 @@ public final class LabModule: Module {
       self.panel?.show(title, rows, canClose, tools, back)
       present?()
       return true
+    }.runOnQueue(.main)
+
+    AsyncFunction("menu") {
+      (
+        token: String, x: Double, y: Double, width: Double, height: Double,
+        title: String, palette: Bool, items: [MenuItemSpec]
+      ) -> Bool in
+      let web = visibleEditor(from: self.appContext?.utilities?.currentViewController())
+      return self.editorMenu.show(
+        token: token, x: x, y: y, width: width, height: height, title: title,
+        palette: palette, items: items, in: web
+      ) { [weak self] token, choice in
+        self?.sendEvent("menu", ["token": token, "choice": choice])
+      }
     }.runOnQueue(.main)
 
     AsyncFunction("pdf") { (token: String, encoded: String) -> Bool in

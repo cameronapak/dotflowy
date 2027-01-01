@@ -9,7 +9,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { NativeView } from "@/host/native";
+import { hasNativeHost, NativeView } from "@/host/native";
 import { EmbedIcon } from "@/lib/icons";
 
 import type { Node } from "../../data/schema";
@@ -191,45 +191,50 @@ function DisplayMenuContent({
           }}
         />
       )}
-      <DropdownMenuContent
-        anchor={returnFocus}
-        className="w-52"
-        aria-label={label}
-        finalFocus={() => returnFocus ?? true}
-      >
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{label}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={current}
-            onValueChange={(value) => {
-              if (value === "link" || value === "plain" || value === "embed")
-                choose(value);
-            }}
-          >
-            <DropdownMenuRadioItem
-              ref={first}
-              value="link"
-              disabled={current === "link"}
+      {!hasNativeHost() && (
+        <DropdownMenuContent
+          anchor={returnFocus}
+          className="w-52"
+          aria-label={label}
+          finalFocus={() => returnFocus ?? true}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{label}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={current}
+              onValueChange={(value) => {
+                if (value === "link" || value === "plain" || value === "embed")
+                  choose(value);
+              }}
             >
-              Link Title
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="plain" disabled={current === "plain"}>
-              Plain URL
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem
-              value="embed"
-              disabled={current === "embed" || !embedResource(url)}
-            >
-              Embed
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-          {mirrorCount > 0 && (
-            <DropdownMenuLabel>
-              Changes all {mirrorCount + 1} instances
-            </DropdownMenuLabel>
-          )}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
+              <DropdownMenuRadioItem
+                ref={first}
+                value="link"
+                disabled={current === "link"}
+              >
+                Link Title
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem
+                value="plain"
+                disabled={current === "plain"}
+              >
+                Plain URL
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem
+                value="embed"
+                disabled={current === "embed" || !embedResource(url)}
+              >
+                Embed
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            {mirrorCount > 0 && (
+              <DropdownMenuLabel>
+                Changes all {mirrorCount + 1} instances
+              </DropdownMenuLabel>
+            )}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      )}
     </>
   );
 }
@@ -246,6 +251,20 @@ function PasteChoice({
   ctx: PluginContext;
 }) {
   const first = useRef<HTMLDivElement>(null);
+  const content = (
+    <DisplayMenuContent
+      nodeId={nodeId}
+      url={url}
+      current="plain"
+      getCtx={() => ctx}
+      label="Paste as"
+      returnFocus={el}
+      sourceEl={el}
+      first={first}
+      onDone={() => ctx.openOverlay(null)}
+    />
+  );
+  if (hasNativeHost()) return content;
   return (
     <DropdownMenu
       open
@@ -263,17 +282,7 @@ function PasteChoice({
         }
       }}
     >
-      <DisplayMenuContent
-        nodeId={nodeId}
-        url={url}
-        current="plain"
-        getCtx={() => ctx}
-        label="Paste as"
-        returnFocus={el}
-        sourceEl={el}
-        first={first}
-        onDone={() => ctx.openOverlay(null)}
-      />
+      {content}
     </DropdownMenu>
   );
 }

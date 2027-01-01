@@ -18,6 +18,7 @@
 // Seams contributed: A (folding token), B (pen-click + right-click recolor),
 // C (slash command), D (keymap).
 
+import { hasNativeHost } from "@/host/native";
 import { HighlighterIcon } from "@/lib/icons";
 
 import { readSource } from "../../components/inline-code";
@@ -91,16 +92,18 @@ function foldedHighlightEl(tok: string, view: TokenView): El {
 // bare (default-color) run the pen carries no source and is caret-invisible.
 function revealedHighlightEl(tok: string, view: TokenView): El {
   const { color, emoji, interior } = parseHighlight(tok);
+  const native = hasNativeHost();
+  const baseAttrs = {
+    class: "highlight-pen-icon",
+    "aria-hidden": "true",
+    contenteditable: "false",
+    title: "Highlight color",
+    "data-src": emoji ?? undefined,
+    "data-src-len": emoji ? emoji.length : undefined,
+  };
   const pen: El = {
-    tag: "span",
-    attrs: {
-      class: "highlight-pen-icon",
-      "aria-hidden": "true",
-      contenteditable: "false",
-      title: "Highlight color",
-      "data-src": emoji ?? undefined,
-      "data-src-len": emoji ? emoji.length : undefined,
-    },
+    tag: native ? "button" : "span",
+    attrs: native ? { ...baseAttrs, type: "button", tabindex: -1 } : baseAttrs,
   };
   return {
     tag: "mark",
@@ -160,7 +163,18 @@ export default definePlugin({
         if (!nodeId) return;
         const rect = markEl.getBoundingClientRect();
         openHighlightColorMenu(
-          { nodeId, token, x: rect.left, y: rect.bottom + 6 },
+          {
+            nodeId,
+            token,
+            x: rect.left,
+            y: rect.bottom + 6,
+            rect: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            },
+          },
           ctx,
         );
       },
@@ -179,8 +193,15 @@ export default definePlugin({
         // Row id, or the zoom root when the run lives in the zoomed title.
         const nodeId = resolveNodeId(el);
         if (!nodeId) return;
+        const box = el.getBoundingClientRect();
         openHighlightColorMenu(
-          { nodeId, token, x: e.clientX, y: e.clientY },
+          {
+            nodeId,
+            token,
+            x: e.clientX,
+            y: e.clientY,
+            rect: { x: box.x, y: box.y, width: box.width, height: box.height },
+          },
           ctx,
         );
       },

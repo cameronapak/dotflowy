@@ -125,7 +125,7 @@ function WeekCalendar({
   ) : null;
 }
 
-function MonthCalendar({
+export function MonthCalendar({
   monthKey,
   selectedDayKey,
   weekStart,

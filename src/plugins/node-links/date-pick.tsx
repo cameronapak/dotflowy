@@ -6,13 +6,28 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { hasNativeHost, NativeView } from "@/host/native";
+
 import type { WeekStart } from "../../data/date-links";
 import type { PluginContext } from "../types";
 
 import { caretPosition } from "../../components/caret-menu-utils";
+import { getCaretOffset } from "../../components/inline-code";
 import { MonthGrid, monthKeyOf } from "../../components/month-grid";
 import { useDismissable } from "../../components/use-dismissable";
 import { useKeyboardViewport } from "../../hooks/use-keyboard-viewport";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    datePick: {
+      initialKey: string;
+      weekStart: WeekStart;
+      /** Insert the date at the caret, close, and return the new caret offset. */
+      pick: (dayKey: string) => number | void;
+      close: () => void;
+    };
+  }
+}
 
 const WIDTH = 288;
 /** The caret line's height, so a flipped calendar clears the line it sits on. */
@@ -27,7 +42,25 @@ export function openDatePick(
   const el = document.activeElement as HTMLElement | null;
   if (!el?.isContentEditable) return;
   const pos = caretPosition(el);
+  const start = getCaretOffset(el);
   const close = () => ctx.openOverlay(null);
+  const pick = (key: string) => {
+    const token = `[[${key}]] `;
+    close();
+    el.focus();
+    if (!document.execCommand("insertText", false, token)) return;
+    ctx.onCommandApplied?.();
+    return start + token.length;
+  };
+  if (hasNativeHost()) {
+    ctx.openOverlay(
+      <NativeView
+        name="datePick"
+        model={{ initialKey, weekStart, pick, close }}
+      />,
+    );
+    return;
+  }
   ctx.openOverlay(
     <DatePickPopover
       x={pos.x}
@@ -35,12 +68,7 @@ export function openDatePick(
       initialKey={initialKey}
       weekStart={weekStart}
       onClose={close}
-      onPick={(key) => {
-        close();
-        el.focus();
-        if (document.execCommand("insertText", false, `[[${key}]] `))
-          ctx.onCommandApplied?.();
-      }}
+      onPick={pick}
     />,
   );
 }

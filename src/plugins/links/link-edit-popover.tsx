@@ -10,7 +10,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { hasNativeHost, NativeView } from "@/host/native";
+import { hasNativeHost, NativeView, type NativeRect } from "@/host/native";
 import {
   EmbedIcon,
   ExternalLinkIcon,
@@ -83,6 +83,7 @@ declare module "@/host/native" {
     };
     linkActions: {
       href: string;
+      rect: NativeRect;
       visit: () => void;
       edit: () => void;
       close: () => void;
@@ -99,11 +100,13 @@ export function openLinkActions(
   // Called from a tap, so the host is installed by now.
   if (hasNativeHost()) {
     const close = () => ctx.openOverlay(null);
+    const box = anchor.getBoundingClientRect();
     ctx.openOverlay(
       <NativeView
         name="linkActions"
         model={{
           href: anchor.href,
+          rect: { x: box.x, y: box.y, width: box.width, height: box.height },
           visit: () => {
             close();
             visit();

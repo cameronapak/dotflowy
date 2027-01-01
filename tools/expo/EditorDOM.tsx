@@ -3,7 +3,13 @@ import { useDOMImperativeHandle, type DOMProps } from "expo/dom";
 import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import * as z from "zod/mini";
 
-import type { Chrome, HostEvent, Numbered, Present } from "./bridge";
+import type {
+  Chrome,
+  HostEvent,
+  Numbered,
+  Present,
+  PresentMenu,
+} from "./bridge";
 import type { Command } from "./editor";
 
 import { boot, frame, type Bridge } from "./boot";
@@ -25,6 +31,7 @@ export type EditorHandle = {
 };
 type Props = Bridge & {
   present: Present;
+  presentMenu: PresentMenu;
   ref: Ref<EditorHandle>;
   dom: DOMProps;
   events: Numbered[];
@@ -60,6 +67,7 @@ function take(events: Numbered[]) {
 
 function handle(bridge: ReturnType<typeof connect> | null, event: HostEvent) {
   if (event.kind === "sheet") return bridge?.sheet(event);
+  if (event.kind === "menu") return bridge?.menu(event);
   // A replacement WebKit process must not run a tap meant for the old page.
   if (event.session !== session) return;
   if (event.kind === "press")
@@ -83,6 +91,7 @@ export default function Editor({
   plugins,
   cancelUpload,
   present,
+  presentMenu,
   archive,
   pdf,
   pick,
@@ -155,7 +164,7 @@ export default function Editor({
         pdf,
       });
       if (!host.current) return;
-      bridge.current = connect(present, update, preview);
+      bridge.current = connect(present, update, preview, presentMenu);
       await mount(host.current, account, copy, theme, openingLink);
       await ready(session);
     } catch (error) {

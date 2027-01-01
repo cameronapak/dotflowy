@@ -1,7 +1,10 @@
 import type { NativeViewComponents } from "@/host/native";
 
+import { bibleViews } from "./bible";
+import { colorViews } from "./colors";
 import { dailyViews } from "./daily";
 import { dataViews } from "./data";
+import { datePickViews } from "./date-pick";
 import { editorViews } from "./editor";
 import { findViews } from "./find";
 import { focusViews } from "./focus";
@@ -22,7 +25,10 @@ export const views: NativeViewComponents = {
   ...findViews,
   ...headerViews,
   ...dailyViews,
+  ...datePickViews,
+  ...bibleViews,
   ...linksViews,
+  ...colorViews,
   ...focusViews,
   ...imagesViews,
   ...settingsViews,

@@ -84,7 +84,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
-import type { Chrome, HostEvent, Numbered, Sheet } from "./bridge";
+import type { Chrome, HostEvent, MenuSpec, Numbered, Sheet } from "./bridge";
 import type { Command } from "./editor";
 
 import Editor, { type EditorHandle } from "./EditorDOM";
@@ -110,10 +110,30 @@ const lab = requireNativeModule<{
   ) => Promise<boolean>;
   searchReady: () => Promise<void>;
   pdf: (token: string, data: string) => Promise<boolean>;
-  addListener: (
-    name: "action",
-    handler: (event: { token: string; index: number; value?: string }) => void,
-  ) => { remove(): void };
+  menu: (
+    token: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    title: string,
+    palette: boolean,
+    items: MenuSpec["items"],
+  ) => Promise<boolean>;
+  addListener: {
+    (
+      name: "action",
+      handler: (event: {
+        token: string;
+        index: number;
+        value?: string;
+      }) => void,
+    ): { remove(): void };
+    (
+      name: "menu",
+      handler: (event: { token: string; choice: number }) => void,
+    ): { remove(): void };
+  };
 }>("Lab");
 const glass = [
   controlSize("large"),
@@ -411,6 +431,13 @@ function Outline({
   const sheetOverKeyboard = useRef(false);
   useEffect(() => {
     let release: ReturnType<typeof setTimeout> | undefined;
+    const menu = lab.addListener("menu", ({ token, choice }) => {
+      dispatch({
+        kind: "menu",
+        token,
+        choice: choice < 0 ? null : choice,
+      });
+    });
     const listener = lab.addListener("action", ({ token, index, value }) => {
       if (index === -1001 && closingSheet.current === token) {
         sheetKeyboard.current = false;
@@ -449,6 +476,7 @@ function Outline({
     return () => {
       clearTimeout(release);
       listener.remove();
+      menu.remove();
       void lab.panel("", [], false, "", [], false, false);
     };
   }, []);
@@ -1203,6 +1231,20 @@ function Outline({
               if (!presented) sheetKeyboard.current = false;
               return presented;
             }}
+            presentMenu={async (menu) =>
+              menu
+                ? lab.menu(
+                    menu.token,
+                    menu.rect.x,
+                    menu.rect.y,
+                    menu.rect.width,
+                    menu.rect.height,
+                    menu.title ?? "",
+                    !!menu.palette,
+                    menu.items,
+                  )
+                : lab.menu("", 0, 0, 0, 0, "", false, [])
+            }
             pdf={async (token, data) => lab.pdf(token, data)}
             archive={async () => {
               const result = await services.service(user.id, {
