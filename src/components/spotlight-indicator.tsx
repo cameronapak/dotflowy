@@ -1,7 +1,14 @@
+import { NativeView } from "@/host/native";
 import { FocusIcon } from "@/lib/icons";
 
 import { setSpotlightEnabled, useSpotlightEnabled } from "./spotlight-mode";
 import { Button } from "./ui/button";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    spotlightIndicator: { off: () => void };
+  }
+}
 
 /**
  * Header indicator for spotlight focus mode. Appears in the header's
@@ -39,17 +46,23 @@ export function SpotlightIndicator() {
   if (!enabled) return null;
 
   return (
-    <Button
-      variant="default"
-      size="icon-sm"
-      data-spotlight-indicator=""
-      aria-pressed
-      aria-label="Turn off spotlight mode"
-      title="Spotlight mode is on — click to turn off"
-      onClick={() => setSpotlightEnabled(false)}
-    >
-      <FocusIcon />
-      <span className="sr-only">Spotlight</span>
-    </Button>
+    <>
+      <NativeView
+        name="spotlightIndicator"
+        model={{ off: () => setSpotlightEnabled(false) }}
+      />
+      <Button
+        variant="default"
+        size="icon-sm"
+        data-spotlight-indicator=""
+        aria-pressed
+        aria-label="Turn off spotlight mode"
+        title="Spotlight mode is on — click to turn off"
+        onClick={() => setSpotlightEnabled(false)}
+      >
+        <FocusIcon />
+        <span className="sr-only">Spotlight</span>
+      </Button>
+    </>
   );
 }

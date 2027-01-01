@@ -125,61 +125,6 @@ export function transform(code, path) {
       );
       return code;
 
-    case "src/components/Subheader.tsx":
-      // The native Back button owns the result's history entry instead.
-      replace("<BackToFind />", "");
-      replace(
-        'className={cn("bg-muted/30", open && "border-b border-border")}',
-        'className="bg-muted/30"',
-      );
-      return code;
-
-    case "src/components/MobileGlassHeader.tsx":
-      replace(
-        "const unseen = useUnseenReleaseCount();",
-        `
-        $&
-        const router = useRouter();
-        const canBack = useCanGoBack();
-        const previous = useLocation({select: location => location.state.findReturn});
-        useChrome({header: {
-          search: {label: "Search", run: () => openNodeSwitcher()},
-          ...(canBack && {back: {label: previous ? "Back to search" : "Back", run: () => {
-            router.history.back();
-            if (previous) openNodeSwitcher(previous);
-          }}}),
-        }});`,
-      );
-      // A cold start has no previous visit. Only then does Back go up the tree.
-      replace(
-        "const parent = ancestors.at(-1);",
-        `
-        $&
-        const [open, setOpen] = useState(false);
-        const close = () => setOpen(false);
-        const canBack = useCanGoBack();
-        const key = useScaffoldKey(parent?.id ?? "");
-        const label = key?.startsWith("week:") && parent.label === weekLabel(key)
-          ? parent.label.replace(/, \\d{4}/g, "") : parent?.label || "Home";
-        useChrome({header: {
-          ...(!canBack && {back: {label: "Back to " + (parent?.label ?? "Home"), run: () => onNavigate(parent?.id ?? null)}}),
-          trail: {label, run: () => setOpen(true)},
-        }});
-        useSurface(open ? {
-          title: "Breadcrumbs", close,
-          rows: [{label: "Home", id: null}, ...ancestors].map(({label, id}) => ({
-            label, run: () => { close(); onNavigate(id); }
-          })),
-        } : null, 40);`,
-      );
-      code =
-        `import {useState} from "react";
-        import {useScaffoldKey} from "../plugins/daily/daily-index";
-        import {weekLabel} from "../data/date-links";
-        import {useCanGoBack, useLocation, useRouter} from "@tanstack/react-router";\n` +
-        code;
-      break;
-
     case "src/components/ui/responsive-menu.tsx":
       // The build's HeaderMoreMenu replacement keeps this controlled sheet.
       replace("const mobile = useIsMobile();", "const mobile = true;");
@@ -217,28 +162,6 @@ export function transform(code, path) {
       replace("afterClose: () => {", "returnToEditor, afterClose: () => {");
       break;
 
-    case "src/components/spotlight-indicator.tsx":
-      replace(
-        "if (!enabled) return null;",
-        `
-        useChrome(enabled ? {header: {spotlight: {
-          label: "Turn off spotlight mode", run: () => setSpotlightEnabled(false)
-        }}} : {});
-        $&`,
-      );
-      break;
-
-    case "src/plugins/scribble/index.tsx":
-      replace(
-        "if (!on) return null;",
-        `
-        useChrome(on ? {header: {scribble: {
-          label: "Turn off Scribble mode", run: () => setEnabled(false)
-        }}} : {});
-        $&`,
-      );
-      break;
-
     case "src/plugins/daily/index.tsx":
       replace("seedEntryLine: true", "seedEntryLine: editing");
       replace(
@@ -260,19 +183,6 @@ export function transform(code, path) {
         useChrome(pending ? {} : {header: {today: {
           label: "Go to Today", run: row => openToday(getCtx, navigate, !!row)
         }}});`,
-      );
-      break;
-
-    case "src/components/query-filter.tsx":
-      replace(
-        "const isSaved = useIsQuerySaved(rawQuery);",
-        `
-        $&
-        useChrome(active ? {bands: [{kind: "filter", title: "", actions: [
-          {id: "filter-edit", label: "Edit filter " + rawQuery + " in " + (rootId === null ? "Home" : "this node"), run: openFilterInput},
-          {id: "filter-save", label: isSaved ? "Unsave filter" : "Save filter", pressed: isSaved, run: () => toggleSavedQuery(rawQuery)},
-          {id: "filter-clear", label: "Clear filter", run: clear},
-        ]}]} : {});`,
       );
       break;
 

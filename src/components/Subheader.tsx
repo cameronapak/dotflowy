@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 
+import { hasNativeHost } from "@/host/native";
 import { CircleCheckIcon, CloudOffIcon, RefreshIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -250,7 +251,10 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
           row. The tint keeps its look but now composites opaque. */}
       <div
         ref={shellRef}
-        className={cn("bg-muted/30", open && "border-b border-border")}
+        className={cn(
+          "bg-muted/30",
+          open && !hasNativeHost() && "border-b border-border",
+        )}
       >
         <div ref={contentRef}>
           <OfflineStatus />
@@ -266,7 +270,7 @@ export function Subheader({ getCtx }: { getCtx?: () => PluginContext }) {
             aria-label="Active filters"
             className="mx-auto flex max-w-180 flex-wrap items-center gap-2 px-6 py-2 empty:hidden max-sm:px-4"
           >
-            <BackToFind />
+            {!hasNativeHost() && <BackToFind />}
             {/* The `?q=` filter is CORE chrome; it sits beside the
               plugin subheader slots the way core commands sit beside plugin
               commands. Renders nothing when idle, so the band still collapses. */}

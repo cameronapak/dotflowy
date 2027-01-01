@@ -6,6 +6,7 @@ import {
 } from "react";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { NativeView } from "@/host/native";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -25,6 +26,18 @@ import {
 } from "./mobile-breadcrumb";
 import { openNodeSwitcher } from "./node-switcher-opener";
 import { SpotlightIndicator } from "./spotlight-indicator";
+
+declare module "@/host/native" {
+  interface NativeViews {
+    /** The header is on screen. The shell reads history itself. */
+    mobileHeader: Record<never, never>;
+    breadcrumbs: {
+      /** Every ancestor except Home, ending at the direct parent. */
+      ancestors: readonly { id: string; label: string }[];
+      navigate: (id: string | null) => void;
+    };
+  }
+}
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -97,53 +110,56 @@ export default function MobileGlassHeader({
   const unseen = useUnseenReleaseCount();
 
   return (
-    // A real <header>: spotlight finds the sticky chrome through it.
-    <header className="outline-header">
-      <div
-        role="toolbar"
-        aria-label="Outline toolbar"
-        className="mobile-glass-header"
-        // Capture: React Aria's sheet triggers stop key propagation.
-        onKeyDownCapture={moveFocus}
-      >
-        <div className="mobile-glass-header-leading">
-          <MobileBreadcrumb value={renderGlassBreadcrumb}>
-            {leading}
-          </MobileBreadcrumb>
+    <>
+      <NativeView name="mobileHeader" model={{}} />
+      {/* A real <header>: spotlight finds the sticky chrome through it. */}
+      <header className="outline-header">
+        <div
+          role="toolbar"
+          aria-label="Outline toolbar"
+          className="mobile-glass-header"
+          // Capture: React Aria's sheet triggers stop key propagation.
+          onKeyDownCapture={moveFocus}
+        >
+          <div className="mobile-glass-header-leading">
+            <MobileBreadcrumb value={renderGlassBreadcrumb}>
+              {leading}
+            </MobileBreadcrumb>
+          </div>
+          <div className="mobile-glass-header-trailing">
+            <SpotlightIndicator />
+            <Group label="Actions">
+              {getCtx &&
+                slots.map((slot) => (
+                  <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
+                ))}
+              <Btn
+                icon={<SearchIcon />}
+                aria-label="Search"
+                onClick={() => openNodeSwitcher()}
+              />
+              <HeaderMoreMenu
+                trigger={
+                  <Btn
+                    icon={
+                      <span className="glass-header-badge-host">
+                        <MoreIcon />
+                        {unseen > 0 && (
+                          <span data-changelog-dot="" aria-hidden="true" />
+                        )}
+                      </span>
+                    }
+                    aria-label={
+                      unseen > 0 ? "More (new releases available)" : "More"
+                    }
+                  />
+                }
+              />
+            </Group>
+          </div>
         </div>
-        <div className="mobile-glass-header-trailing">
-          <SpotlightIndicator />
-          <Group label="Actions">
-            {getCtx &&
-              slots.map((slot) => (
-                <Fragment key={slot.id}>{slot.render(getCtx)}</Fragment>
-              ))}
-            <Btn
-              icon={<SearchIcon />}
-              aria-label="Search"
-              onClick={() => openNodeSwitcher()}
-            />
-            <HeaderMoreMenu
-              trigger={
-                <Btn
-                  icon={
-                    <span className="glass-header-badge-host">
-                      <MoreIcon />
-                      {unseen > 0 && (
-                        <span data-changelog-dot="" aria-hidden="true" />
-                      )}
-                    </span>
-                  }
-                  aria-label={
-                    unseen > 0 ? "More (new releases available)" : "More"
-                  }
-                />
-              }
-            />
-          </Group>
-        </div>
-      </div>
-    </header>
+      </header>
+    </>
   );
 }
 
@@ -160,26 +176,32 @@ function GlassBreadcrumb({
 }: MobileBreadcrumbProps) {
   const parent = ancestors.at(-1);
   return (
-    <nav aria-label="Breadcrumb" className="glass-breadcrumb">
-      <Group label="Breadcrumb">
-        <Btn
-          icon={<ChevronLeftIcon />}
-          className="glass-crumb"
-          aria-label={`Back to ${parent?.label ?? "Home"}`}
-          onClick={() => onNavigate(parent?.id ?? null)}
-        >
-          {parent ? (
-            <span className="glass-crumb-label">{parent.label}</span>
-          ) : (
-            <HomeIcon />
-          )}
-        </Btn>
-        {parent &&
-          renderMenu(
-            <Btn icon={<ChevronDownIcon />} aria-label="Show breadcrumbs" />,
-          )}
-      </Group>
-    </nav>
+    <>
+      <NativeView
+        name="breadcrumbs"
+        model={{ ancestors, navigate: onNavigate }}
+      />
+      <nav aria-label="Breadcrumb" className="glass-breadcrumb">
+        <Group label="Breadcrumb">
+          <Btn
+            icon={<ChevronLeftIcon />}
+            className="glass-crumb"
+            aria-label={`Back to ${parent?.label ?? "Home"}`}
+            onClick={() => onNavigate(parent?.id ?? null)}
+          >
+            {parent ? (
+              <span className="glass-crumb-label">{parent.label}</span>
+            ) : (
+              <HomeIcon />
+            )}
+          </Btn>
+          {parent &&
+            renderMenu(
+              <Btn icon={<ChevronDownIcon />} aria-label="Show breadcrumbs" />,
+            )}
+        </Group>
+      </nav>
+    </>
   );
 }
 
