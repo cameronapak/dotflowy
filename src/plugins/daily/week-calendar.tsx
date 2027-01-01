@@ -25,6 +25,7 @@ import {
   type CSSProperties,
 } from "react";
 
+import { hasNativeHost, NativeView } from "@/host/native";
 import { ChevronLeftIcon, ChevronRightIcon, RefreshIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "@/plugins/kit";
@@ -42,6 +43,7 @@ import {
   weekKeyToDays,
   weekKeyToMonthKey,
   weekLabel,
+  type WeekStart,
 } from "../../data/date-links";
 import { learn, useEditorFeatures } from "../../data/editor-features";
 import { scrollStreamTo, useStreamView } from "../../data/view-stream";
@@ -50,7 +52,7 @@ import { useDateRouteAlias } from "./date-route-alias";
 import { isDayRoute } from "./day-stream";
 import { useDaysWithContent } from "./days-with-content";
 import { dateTarget } from "./get-or-create";
-import { MonthPickerButton } from "./month-picker";
+import { MonthPickerButton, NativeMonthPicker } from "./month-picker";
 
 const WEEKDAY_INITIALS = {
   monday: ["M", "T", "W", "T", "F", "S", "S"],
@@ -67,6 +69,26 @@ type SelectionHandoff = {
 };
 
 let pendingSelectionHandoff: SelectionHandoff | null = null;
+
+declare module "@/host/native" {
+  interface NativeViews {
+    weekCalendar: {
+      days: readonly string[];
+      dayKey: string;
+      today: string;
+      weekStart: WeekStart;
+      withContent: ReadonlySet<string>;
+      paged: boolean;
+      monthKey: string | null;
+      label: string;
+      previousWeek: () => void;
+      nextWeek: () => void;
+      currentWeek: () => void;
+      openMonth: () => void;
+      pickDay: (dayKey: string) => void;
+    };
+  }
+}
 
 export function useVisibleDay() {
   const params = useParams({ strict: false });
@@ -146,6 +168,10 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
       ? undefined
       : { "--week-calendar-selection-x": `${selectionInitialX}px` };
 
+  // iOS opens the month calendar as a native sheet; browsers keep the popover
+  // inside the web strip below.
+  const [openMonth, setOpenMonth] = useState(false);
+
   // Guard AFTER every hook (rules of hooks): render nothing on a non-day page,
   // or with the Week strip option off, so the subheader band
   // collapses.
@@ -164,6 +190,45 @@ export function WeekCalendar({ getCtx }: { getCtx: () => PluginContext }) {
       ? `${monthLabel(monthKey)} ${monthKeyToYearKey(monthKey)}`
       : "";
   const weekRange = weekLabel(visibleWeek);
+
+  if (hasNativeHost())
+    return (
+      <>
+        <NativeView
+          name="weekCalendar"
+          model={{
+            days,
+            dayKey,
+            today,
+            weekStart,
+            withContent,
+            paged,
+            monthKey,
+            label,
+            previousWeek: () => setOffset((o) => o - 1),
+            nextWeek: () => setOffset((o) => o + 1),
+            currentWeek: () => setOffset(0),
+            openMonth: () => setOpenMonth(true),
+            pickDay: (key) => {
+              if (key === dayKey) return;
+              if (key < today && withContent.has(key)) learn("return");
+              if (inStream && scrollStreamTo(key)) setOffset(0);
+              else getCtx().nav.open(dateTarget(key));
+            },
+          }}
+        />
+        {openMonth && monthKey && dayKey ? (
+          <NativeMonthPicker
+            monthKey={monthKey}
+            selectedDayKey={dayKey}
+            weekStart={weekStart}
+            getCtx={getCtx}
+            onPicked={() => setOffset(0)}
+            close={() => setOpenMonth(false)}
+          />
+        ) : null}
+      </>
+    );
 
   const iconBtn =
     "flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:size-11";

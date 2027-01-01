@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from "react";
 
+import { NativeView } from "@/host/native";
 import {
   ResponsivePopover as Popover,
   ResponsivePopoverContent as PopoverContent,
@@ -82,5 +83,66 @@ export function MonthPickerButton({
         />
       </PopoverContent>
     </Popover>
+  );
+}
+
+declare module "@/host/native" {
+  interface NativeViews {
+    monthCalendar: {
+      viewMonth: string;
+      selectedDayKey: string;
+      weekStart: WeekStart;
+      withContent?: ReadonlySet<string>;
+      onViewMonthChange: (monthKey: string) => void;
+      onPick: (dayKey: string) => void;
+      close: () => void;
+    };
+  }
+}
+
+/** iOS hosts the calendar as a native sheet instead of the web popover. The
+ *  week strip mounts this only while the calendar is open, so each opening
+ *  starts on the displayed month. */
+export function NativeMonthPicker({
+  monthKey,
+  selectedDayKey,
+  weekStart,
+  getCtx,
+  onPicked,
+  close,
+}: {
+  monthKey: string;
+  selectedDayKey: string;
+  weekStart: WeekStart;
+  getCtx: () => PluginContext;
+  onPicked: () => void;
+  close: () => void;
+}) {
+  const [viewMonth, setViewMonth] = useState(monthKey);
+  const cellKeys = useMemo(
+    () => monthGridKeys(viewMonth, weekStart),
+    [viewMonth, weekStart],
+  );
+  const withContent = useDaysWithContent(cellKeys);
+
+  return (
+    <NativeView
+      name="monthCalendar"
+      model={{
+        viewMonth,
+        selectedDayKey,
+        weekStart,
+        withContent,
+        onViewMonthChange: setViewMonth,
+        onPick: (key) => {
+          // In the Day stream, scroll to the day.
+          if (key !== selectedDayKey && !scrollStreamTo(key))
+            goToDate(key, getCtx(), { morph: false });
+          close();
+          onPicked();
+        },
+        close,
+      }}
+    />
   );
 }
