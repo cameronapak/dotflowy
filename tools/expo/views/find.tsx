@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import type { NativeViewComponents, NativeViews } from "@/host/native";
 
@@ -13,9 +13,26 @@ import type { FindChild } from "../search-filters";
 import { useChrome, useSurface } from "../panels";
 import { browseSheet, destination, findSheets } from "../search";
 
+let closeOpenSheets = () => {};
+/** Browse and Find sit above Quick Add, so a draft opened from outside the
+ *  app (a share) would wait unseen behind them. Close them first. Neither
+ *  holds anything a person would lose. */
+export function closeFindSheets() {
+  closeOpenSheets();
+}
+
 function Find(p: NativeViews["find"]) {
   const navigate = useNavigate();
   const [browseOpen, setBrowseOpen] = useState(false);
+  useLayoutEffect(() => {
+    closeOpenSheets = () => {
+      setBrowseOpen(false);
+      if (p.open) p.close();
+    };
+    return () => {
+      closeOpenSheets = () => {};
+    };
+  });
   const [child, setChild] = useState<FindChild>(null);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [wasOpen, setWasOpen] = useState(p.open);

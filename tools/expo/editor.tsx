@@ -43,6 +43,7 @@ import {
 import { PrivateImage } from "./PrivateImage";
 import { BackContext, useSettings } from "./settings";
 import { views } from "./views";
+import { closeFindSheets } from "./views/find";
 
 declare global {
   interface Window {
@@ -297,6 +298,7 @@ export function openSharedQuickAdd(share: {
       toast.error("Couldn’t attach the shared files.");
     }
     if (!capture && !attachments.length) return;
+    closeFindSheets();
     openQuickAdd({ text: capture?.text ?? "", attachments });
   };
   sharedQueue = sharedQueue.then(run, run);
