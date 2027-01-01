@@ -62,7 +62,13 @@ export function rememberHighlightColor(color: HighlightColor): void {
   try {
     storage()?.setItem(HIGHLIGHT_COLOR_KEY, color);
   } catch {
-    // Keep the in-memory choice for this render even when storage is blocked.
+    // Keep the in-memory choice even when storage is blocked or full; drop a
+    // stale stored value so the next read sees the memory value.
+    try {
+      storage()?.removeItem(HIGHLIGHT_COLOR_KEY);
+    } catch {
+      // Storage itself is unavailable; memory still wins in this tab.
+    }
   }
   for (const listener of listeners) listener();
 }

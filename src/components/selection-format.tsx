@@ -23,7 +23,6 @@ import {
 import {
   HIGHLIGHT_COLORS,
   highlightColorLabel,
-  highlightSelectionRun,
   type HighlightColor,
 } from "../data/highlight";
 import {
@@ -31,6 +30,7 @@ import {
   serverHighlightColor,
   subscribeHighlightColor,
 } from "../data/highlight-color";
+import { highlightSelectionRange } from "../data/highlight-edit";
 import { getHistoryState } from "../data/history";
 import { getSelectedAtom, getSelectionRange } from "./inline-code";
 import {
@@ -236,18 +236,12 @@ export function readFormatTarget(): FormatTarget | null {
   const src = readActiveSelectionSource();
   if (src) {
     for (const b of FORMAT_BUTTONS) {
-      const highlightActive =
-        b.key === "highlight" &&
-        (highlightSelectionRun(src.source, src.start, src.end) ||
-          (b.marker &&
-            detectMarkerWrap(src.source, src.start, src.end, b.marker)));
-      if (highlightActive) active.add(b.key);
-      else if (
-        b.key !== "highlight" &&
-        b.marker &&
-        detectMarkerWrap(src.source, src.start, src.end, b.marker)
-      )
-        active.add(b.key);
+      const isActive =
+        b.key === "highlight"
+          ? highlightSelectionRange(src.source, src.start, src.end)
+          : b.marker &&
+            detectMarkerWrap(src.source, src.start, src.end, b.marker);
+      if (isActive) active.add(b.key);
     }
   }
   return { rect, active };

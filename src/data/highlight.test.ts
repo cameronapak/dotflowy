@@ -118,6 +118,9 @@ test.each([
   ["==🟠hi==", 2, 6, { start: 0, end: 8 }],
   // A malformed run containing `=` does not match the highlight pattern.
   ["==x=1==", 2, 5, null],
+  // Inline code is literal, so `==` inside it is not a highlight.
+  ["`x == y && z == w`", 6, 7, null],
+  ["`x ==y==`", 5, 6, null],
   // A collapsed selection is never a highlight target.
   ["==🟠hi==", 4, 4, null],
 ])(

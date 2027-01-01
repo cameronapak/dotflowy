@@ -12,16 +12,14 @@
 // plugin contract unchanged. The PURE toggle math lives in data/inline-wrap.ts
 // (unit-tested); this module is the thin DOM shell around it.
 
-import {
-  buildHighlightRun,
-  HIGHLIGHT_DEFAULT_COLOR,
-  HIGHLIGHT_EMOJI,
-  highlightColorFor,
-  highlightSelectionRun,
-  parseHighlight,
-  type HighlightColor,
-} from "../data/highlight";
+import type { HighlightColor } from "../data/highlight";
+
 import { lastHighlightColor } from "../data/highlight-color";
+import {
+  planHighlightPick,
+  planHighlightToggle,
+  type HighlightEditPlan,
+} from "../data/highlight-edit";
 import {
   detectMarkerWrap,
   type MarkerPair,
@@ -94,16 +92,16 @@ export function toggleWrapSelection(
   return true;
 }
 
-/** The highlight fence, as a MarkerPair, so a malformed `==x=1==` selection
- *  still reads as wrapped and toggles off instead of growing. */
-const HIGHLIGHT_MARKER: MarkerPair = { pre: "==", post: "==" };
-
-function highlightEmojiLength(color: HighlightColor): number {
-  // The default color is stored bare (no emoji), so its prefix adds nothing.
-  if (color === HIGHLIGHT_DEFAULT_COLOR) return 0;
-  return (
-    HIGHLIGHT_EMOJI.find((entry) => entry.color === color)?.emoji.length ?? 0
-  );
+function writeHighlightPlan(
+  el: HTMLElement,
+  nodeId: string,
+  plan: HighlightEditPlan,
+  onTextChange: (id: string, text: string) => void,
+): void {
+  onTextChange(nodeId, plan.next);
+  decorate(el, plan.next, plan.range.end, false);
+  if (plan.range.start === plan.range.end) setCaretOffset(el, plan.range.start);
+  else setSelectionOffsets(el, plan.range.start, plan.range.end);
 }
 
 /** REWRITE the selection's highlight run in `color` (wrapping an unhighlighted
@@ -122,38 +120,12 @@ export function applyHighlightSelection(
     start: source.length,
     end: source.length,
   };
-  const { start, end } = range;
-  const run = highlightSelectionRun(source, start, end);
-
-  // A selection inside an existing run recolors the whole run, including any
-  // color emoji it already carries.
-  if (run) {
-    const inner = parseHighlight(source.slice(run.start, run.end)).interior;
-    const next =
-      source.slice(0, run.start) +
-      buildHighlightRun(color, inner) +
-      source.slice(run.end);
-    const innerStart = run.start + 2 + highlightEmojiLength(color);
-    onTextChange(nodeId, next);
-    decorate(el, next, innerStart + inner.length, false);
-    setSelectionOffsets(el, innerStart, innerStart + inner.length);
-    return true;
-  }
-
-  const sel = source.slice(start, end);
-  // An empty pair has no interior to carry an emoji; `=` and newlines stay
-  // bare too, so no emoji is left as literal text outside the markdown pattern.
-  const nextColor =
-    sel.length === 0 ? HIGHLIGHT_DEFAULT_COLOR : highlightColorFor(sel, color);
-  const next =
-    source.slice(0, start) +
-    buildHighlightRun(nextColor, sel) +
-    source.slice(end);
-  const innerStart = start + 2 + highlightEmojiLength(nextColor);
-  onTextChange(nodeId, next);
-  decorate(el, next, innerStart + sel.length, false);
-  if (sel.length === 0) setCaretOffset(el, innerStart);
-  else setSelectionOffsets(el, innerStart, innerStart + sel.length);
+  writeHighlightPlan(
+    el,
+    nodeId,
+    planHighlightPick(source, range.start, range.end, color),
+    onTextChange,
+  );
   return true;
 }
 
@@ -174,38 +146,13 @@ export function toggleHighlightSelection(
     start: source.length,
     end: source.length,
   };
-  const run = highlightSelectionRun(source, range.start, range.end);
-
-  // Already highlighted -> strip the run and its color emoji.
-  if (run) {
-    const inner = parseHighlight(source.slice(run.start, run.end)).interior;
-    const next = source.slice(0, run.start) + inner + source.slice(run.end);
-    onTextChange(nodeId, next);
-    decorate(el, next, run.start + inner.length, false);
-    setSelectionOffsets(el, run.start, run.start + inner.length);
-    return true;
-  }
-
-  // A malformed `==x=1==` never matches HIGHLIGHT_PATTERN, but its fences
-  // still flank the selection: strip them so the lit button toggles off.
-  const mode = detectMarkerWrap(
-    source,
-    range.start,
-    range.end,
-    HIGHLIGHT_MARKER,
+  writeHighlightPlan(
+    el,
+    nodeId,
+    planHighlightToggle(source, range.start, range.end, lastHighlightColor()),
+    onTextChange,
   );
-  if (mode) {
-    const runStart = mode === "inside" ? range.start : range.start - 2;
-    const runEnd = mode === "inside" ? range.end : range.end + 2;
-    const inner = parseHighlight(source.slice(runStart, runEnd)).interior;
-    const next = source.slice(0, runStart) + inner + source.slice(runEnd);
-    onTextChange(nodeId, next);
-    decorate(el, next, runStart + inner.length, false);
-    setSelectionOffsets(el, runStart, runStart + inner.length);
-    return true;
-  }
-
-  return applyHighlightSelection(nodeId, lastHighlightColor(), onTextChange);
+  return true;
 }
 
 /** A saved selection inside the focused contentEditable, in SOURCE offsets. */

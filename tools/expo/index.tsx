@@ -1527,9 +1527,7 @@ function Outline({
                                     key={item.id}
                                     label={item.label}
                                     isOn={item.checked}
-                                    onIsOnChange={(on) => {
-                                      if (on) press(item.id);
-                                    }}
+                                    onIsOnChange={() => press(item.id)}
                                     modifiers={[disabled(!!item.disabled)]}
                                   />
                                 ),

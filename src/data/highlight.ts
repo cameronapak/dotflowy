@@ -20,6 +20,8 @@
 // This module is DOM-free and side-effect-free; the decoration half lives in
 // src/plugins/highlight.
 
+import { CODE_RUN_PATTERN } from "./code";
+
 export type HighlightColor =
   | "red"
   | "orange"
@@ -71,6 +73,22 @@ export function parseStoredHighlightColor(
   );
 }
 
+/** Complete highlight runs in `source`. Inline-code runs are scanned first
+ *  and skipped: the editor draws code literally, so `==` inside a code run is
+ *  not a highlight. */
+export function highlightRuns(
+  source: string,
+): { start: number; end: number }[] {
+  const runs: { start: number; end: number }[] = [];
+  const scan = new RegExp(`${CODE_RUN_PATTERN}|${HIGHLIGHT_PATTERN}`, "gu");
+  for (const match of source.matchAll(scan)) {
+    if (match[0].startsWith("`")) continue;
+    const start = match.index ?? 0;
+    runs.push({ start, end: start + match[0].length });
+  }
+  return runs;
+}
+
 /** The highlight run containing a non-empty selection, with or without a
  *  leading colour emoji. A selection that starts and ends inside one run
  *  (even part of an interior word or across the pen) belongs to that run. */
@@ -80,11 +98,8 @@ export function highlightSelectionRun(
   end: number,
 ): { start: number; end: number } | null {
   if (end <= start) return null;
-  for (const match of source.matchAll(new RegExp(HIGHLIGHT_PATTERN, "gu"))) {
-    const runStart = match.index ?? 0;
-    const runEnd = runStart + match[0].length;
-    if (start >= runStart && end <= runEnd)
-      return { start: runStart, end: runEnd };
+  for (const run of highlightRuns(source)) {
+    if (start >= run.start && end <= run.end) return run;
   }
   return null;
 }

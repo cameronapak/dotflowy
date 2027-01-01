@@ -639,10 +639,7 @@ export function MobileActionsBar({
                             id,
                             label,
                             checked: color === highlightColor,
-                            run: () => {
-                              restoreSelection(snapshotSelection());
-                              formatActions.applyHighlight(color);
-                            },
+                            run: () => formatActions.applyHighlight(color),
                           }))
                         : undefined
                     }
