@@ -513,6 +513,7 @@ export default definePlugin({
       run: async (nodeId, ctx) => {
         const todayId = await getOrCreateDay(localDateKey());
         if (!todayId) return; // getOrCreateDay owns the generic toast now (F3)
+        if (todayId === nodeId) return; // can't mirror today's note into itself
         // Rebuild fresh: today may have just been created, so ctx.tree is stale
         // (no `after`, no cycle context). Capture AFTER, so undo removes the
         // mirror but keeps the new day note (mirrors the runMany path below).
@@ -533,14 +534,18 @@ export default definePlugin({
         });
       },
       // Node multi-selection: mirror every selected root under today
-      // in ONE batch. Captured against the LIVE tree AFTER the day exists, so
-      // undo removes the mirrors without deleting the freshly created day note.
+      // in ONE batch. Resolve today once (get-or-create), drop today itself if
+      // it's in the selection, then mirror the remaining roots. Captured against
+      // the LIVE tree AFTER the day exists, so undo removes the mirrors without
+      // deleting the freshly created day note.
       runMany: async (ids, ctx) => {
         const todayId = await getOrCreateDay(localDateKey());
         if (!todayId) return; // getOrCreateDay owns the generic toast now (F3)
-        const drop = captureLive(ids[0]!);
+        const targets = ids.filter((id) => id !== todayId);
+        if (targets.length === 0) return;
+        const drop = captureLive(targets[0]!);
         const made = runStructural(() => {
-          return mirrorManyNodes(todayId, ids);
+          return mirrorManyNodes(todayId, targets);
         });
         if (!made) {
           drop();
