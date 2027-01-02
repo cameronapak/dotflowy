@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.9
+
+### Patch Changes
+
+- 8320d95: The highlight color menu now changes the highlight you opened it on when a bullet has the same highlight twice.
+
 ## 4.6.8
 
 ### Patch Changes
