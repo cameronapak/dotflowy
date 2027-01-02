@@ -548,9 +548,14 @@ export function EmbedBody({
   const resource = embedResource(node.text);
   // Unsupported resources fall back to the existing inline source link.
   if (!resource || !prefs.ready || !prefs.embeds) return null;
-  // The native page blocks X's widget script, so leave the saved embed alone
-  // and show its link without an empty placeholder.
-  if (resource.provider === "x" && hasNativeHost()) return null;
+  // The native page blocks X's widget script, and YouTube refuses a player
+  // framed by a file: page (Error 153). Leave the saved embed alone and show
+  // its link instead of an empty or broken frame.
+  if (
+    (resource.provider === "x" || resource.provider === "youtube") &&
+    hasNativeHost()
+  )
+    return null;
   return (
     <div className="space-y-1 empty:hidden" data-embed-body>
       {!prefs.externalEmbeds && getCtx && (
