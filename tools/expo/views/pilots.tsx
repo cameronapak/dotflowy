@@ -42,11 +42,12 @@ function Selection({ ids, items, choose, clear }: NativeViews["selection"]) {
     selection: JSON.stringify(ids),
     count: `${count} selected`,
     buttons: [
-      ...items.map(({ id, label, icon }, i) => ({
-        id,
-        symbol: symbolFor(icon),
+      ...items.map((item, i) => ({
+        id: item.id,
+        disabled: "disabled" in item && item.disabled === true,
+        symbol: symbolFor(item.icon),
         // Command copy only. iOS says "bullet" where the web says "node".
-        label: label.replace(/\bnode(s?)\b/g, "bullet$1"),
+        label: item.label.replace(/\bnode(s?)\b/g, "bullet$1"),
         run: () => choose(i),
       })),
       { id: "done", label: "Done", run: clear },

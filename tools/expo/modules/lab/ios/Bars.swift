@@ -46,6 +46,7 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   private let title = Name(rises: true)
   private let fade = Fade()
   private var leadingName: Name?
+  private var current: BarState?
 
   var backEnabled = false {
     didSet { edgePan.isEnabled = backEnabled }
@@ -75,6 +76,11 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     title.fade = fade
     navigation.view.insertSubview(fade, belowSubview: navigation.navigationBar)
     page.onLayout = { [weak self] in self?.report() }
+    if #available(iOS 17, *) {
+      registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Bars, _) in
+        if let state = view.current { view.show(state) }
+      }
+    }
     #if compiler(>=6.4)
     if #available(iOS 27.1, *) {
       registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
@@ -163,6 +169,7 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   }
 
   func show(_ state: BarState) {
+    current = state
     let animated = window != nil && !drawn.isEmpty && !UIAccessibility.isReduceMotionEnabled
     if navigation.isNavigationBarHidden != state.hidden {
       navigation.setNavigationBarHidden(state.hidden, animated: false)
@@ -173,7 +180,7 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     let live = window != nil && !drawn.isEmpty
     // With the bar hidden, its fade would leave a blank strip.
     let heading = state.hidden ? nil : state.titleButton
-    if changed("title", [heading?.face ?? ""]) {
+    if changed("title", [heading?.signature ?? "", size]) {
       if heading != nil {
         item.titleView = title
         if #available(iOS 26, *) { clearEdge(in: page.view) }
@@ -182,8 +189,8 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     }
     // Replace only what changed, so an open menu and unrelated glass stay put.
     let name = state.leading.last.flatMap { $0.text == nil ? nil : $0 }
-    let renamed = changed("name", [name?.face ?? ""])
-    if changed("leading", state.leading.map { $0.text == nil ? $0.signature : "name" }) {
+    let renamed = changed("name", [name?.signature ?? "", size])
+    if changed("leading", [size] + state.leading.map { $0.text == nil ? $0.signature : "name" }) {
       leadingName = nil
       item.setLeftBarButtonItems(state.leading.map { button($0) }, animated: animated)
     } else if renamed, let name, let leadingName {
@@ -200,7 +207,8 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
         button.menu = UIMenu(children: menu(next.children))
       }
     }
-    if changed("bottom", state.bottom.map(\.signature)) {
+    let selectionWidth = state.bottom.first?.id == "selection" ? String(describing: bounds.width - rail().width) : ""
+    if changed("bottom", [size, selectionWidth] + state.bottom.map(\.signature)) {
       page.setToolbarItems(state.bottom.map { button($0) }, animated: animated)
     }
   }
@@ -231,14 +239,68 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     }
   }
 
+  private var size: String { traitCollection.preferredContentSizeCategory.rawValue }
+  private var largeText: Bool { traitCollection.preferredContentSizeCategory.isAccessibilityCategory }
+
+  @objc private func breadcrumbs(_ hold: UILongPressGestureRecognizer) {
+    if hold.state == .began { onAction(["id": "trail"]) }
+  }
+
+  private func selection(_ items: [BarItem]) -> UIBarButtonItem {
+    let stack = UIStackView()
+    stack.distribution = .fillEqually
+    let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traitCollection)
+    let width = min(440, bounds.width - rail().width - 52)
+    let labels = !largeText && items.allSatisfy {
+      (($0.text ?? "") as NSString).size(withAttributes: [.font: font]).width + 4 <= width / CGFloat(items.count)
+    }
+    for item in items {
+      var config = UIButton.Configuration.plain()
+      config.image = item.symbol.flatMap { UIImage(systemName: $0) }
+      config.imagePlacement = .top
+      config.imagePadding = 2
+      config.contentInsets = .zero
+      config.baseForegroundColor = .label
+      if labels, let text = item.text { config.attributedTitle = AttributedString(text, attributes: AttributeContainer().font(font)) }
+      let button = UIButton(configuration: config)
+      button.accessibilityLabel = item.label
+      button.isEnabled = !item.disabled
+      if item.children.isEmpty {
+        button.addAction(UIAction { [weak self] _ in self?.onAction(["id": item.id]) }, for: .primaryActionTriggered)
+      } else {
+        button.menu = UIMenu(children: menu(item.children))
+        button.showsMenuAsPrimaryAction = true
+      }
+      stack.addArrangedSubview(button)
+    }
+    stack.widthAnchor.constraint(equalToConstant: width).isActive = true
+    stack.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    return UIBarButtonItem(customView: stack)
+  }
+
   private func button(_ item: BarItem) -> UIBarButtonItem {
+    if item.id == "selection" { return selection(item.children) }
     if item.id == "space" { return .flexibleSpace() }
     // Gives Back its own piece of glass.
     if item.id == "gap" { return .fixedSpace(0) }
     if item.id == "count" { return count(item.label) }
     let result: UIBarButtonItem
     let image = item.symbol.flatMap { UIImage(systemName: $0) }
-    if !item.children.isEmpty {
+    if item.id == "back" && largeText {
+      let back = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.onBack([:]) })
+      back.setImage(image, for: .normal)
+      back.accessibilityLabel = item.label
+      back.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(breadcrumbs(_:))))
+      back.widthAnchor.constraint(equalToConstant: 44).isActive = true
+      back.heightAnchor.constraint(equalToConstant: 44).isActive = true
+      result = UIBarButtonItem(customView: back)
+      #if compiler(>=6.4)
+      if #available(iOS 27.1, *) { result.axisBehavior = .verticalPreferred }
+      #endif
+    } else if item.id == "back" {
+      result = UIBarButtonItem(title: nil, image: image, primaryAction: action(item), menu: UIMenu(children: menu(item.children)))
+      result.title = nil
+    } else if !item.children.isEmpty && item.text == nil {
       result = UIBarButtonItem(title: nil, image: image, menu: UIMenu(children: menu(item.children)))
     } else if let text = item.text, !text.isEmpty {
       if item.id == "search" {
@@ -289,15 +351,18 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
 
   private func nameButton(_ item: BarItem, _ text: String) -> UIButton {
     var config = UIButton.Configuration.plain()
+    let back = item.id == "back"
+    if #available(iOS 26, *), back { config = .glass() }
     config.title = text
     config.titleLineBreakMode = .byTruncatingTail
     config.baseForegroundColor = .label
     config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
     let search = item.id == "search"
     config.image = UIImage(
-      systemName: search ? "magnifyingglass" : "chevron.down",
+      systemName: search ? "magnifyingglass" : back ? "chevron.left" : "chevron.down",
       withConfiguration: UIImage.SymbolConfiguration(scale: search ? .medium : .small))
-    config.imagePlacement = search ? .leading : .trailing
+    if item.id == "count" { config.image = nil }
+    config.imagePlacement = search || back ? .leading : .trailing
     config.imagePadding = search ? 8 : 5
     config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
       var result = attributes
@@ -305,14 +370,27 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
         for: .systemFont(ofSize: 16, weight: search ? .regular : .semibold), maximumPointSize: 22)
       return result
     }
-    let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
-      self?.onAction(["id": item.id])
-    })
+    let button = UIButton(configuration: config)
+    if !item.children.isEmpty && !largeText {
+      button.menu = UIMenu(children: menu(item.children))
+      button.showsMenuAsPrimaryAction = !back
+    } else if back {
+      let hold = UILongPressGestureRecognizer(target: self, action: #selector(breadcrumbs(_:)))
+      hold.minimumPressDuration = 0.4
+      hold.delegate = self
+      button.addGestureRecognizer(hold)
+    }
+    if item.id == "count" {
+      button.isUserInteractionEnabled = false
+      button.accessibilityTraits = .staticText
+    } else if !button.showsMenuAsPrimaryAction {
+      button.addAction(UIAction { [weak self] _ in self?.onAction(["id": item.id]) }, for: .primaryActionTriggered)
+    }
     button.accessibilityLabel = item.label
     button.isEnabled = !item.disabled
-    button.showsLargeContentViewer = true
+    button.showsLargeContentViewer = !back
     button.largeContentTitle = text
-    button.addInteraction(UILargeContentViewerInteraction())
+    if !back { button.addInteraction(UILargeContentViewerInteraction()) }
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     if search {
       button.contentHorizontalAlignment = .leading
@@ -334,7 +412,7 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   }
 
   private func rename(_ name: Name, _ item: BarItem?, animated: Bool) {
-    name.show(item?.face, in: navigation.navigationBar, limit: nameLimit, animated: animated) {
+    name.show(item.map { $0.signature + size }, in: navigation.navigationBar, limit: nameLimit, animated: animated) {
       self.nameButton(item!, item!.text ?? item!.label)
     }
   }
@@ -344,6 +422,7 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   // Match the editor's reserved 24pt band. WebKit's scroll recognizer may
   // begin first, especially on Duo, so observe without taking over scrolling.
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if gestureRecognizer is UILongPressGestureRecognizer { return true }
     guard window?.rootViewController?.presentedViewController == nil else { return false }
     if gestureRecognizer == edgePan { return touch.location(in: window).x < 24 }
     let y = touch.location(in: self).y

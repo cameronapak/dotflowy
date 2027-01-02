@@ -12,7 +12,10 @@ import {
   getSelectionRange,
   setSelectionOffsets,
 } from "@/components/inline-code";
+import { getNodeActionBridge } from "@/data/command-bridge";
+import { buildNodeActions } from "@/data/command-center";
 import { isMirrorsEnabled } from "@/data/flags";
+import { toggleBookmark } from "@/data/mutations";
 import { holdSpotlightScroll } from "@/data/spotlight";
 import { getTreeIndex } from "@/data/tree-store";
 import { instanceIdForKey } from "@/data/visible-order";
@@ -46,12 +49,14 @@ type Caret = {
   range: NonNullable<ReturnType<typeof getSelectionRange>>;
 };
 type Contribution = NativeChrome & {
+  path?: NativeButton[];
+  nodeId?: string;
+  onToday?: boolean;
   resumeEditing?: () => void;
   header?: Partial<
     Record<
       | "back"
       | "results"
-      | "browse"
       | "today"
       | "trail"
       | "search"
@@ -282,7 +287,52 @@ export function connect(
     const surface = top?.[1].surface;
     const blocked = !!surface || parts.some((p) => p.blocked);
     const buttons = parts.flatMap((p) => p.buttons ?? []);
+    const path = parts.flatMap((p) => p.path ?? []);
+    // The editing section of a daily stream can differ from the zoomed page.
+    const root = parts.find((p) => p.nodeId)?.nodeId;
+    const node = root && getTreeIndex().byId.get(root);
+    const bullet: NativeButton[] = [];
+    if (node) {
+      const actions = buildNodeActions(
+        node.id,
+        getTreeIndex(),
+        getNodeActionBridge(),
+      );
+      for (const [id, symbol] of [
+        ["node:copy-link", "link"],
+        ["node:copy-markdown", "doc.on.doc"],
+        ["node:complete", node.completed ? "circle" : "checkmark.circle"],
+        ["node:move-to", "folder"],
+        ["cmd:version-history", "clock.arrow.circlepath"],
+        ["node:delete", "trash"],
+      ] as const) {
+        const action = actions.find((a) => a.id === id);
+        if (!action) continue;
+        bullet.push({
+          id: `bullet:${node.id}:${id}`,
+          symbol,
+          disabled: action.disabled,
+          label:
+            id === "node:copy-link"
+              ? "Copy link"
+              : id === "node:complete" && node.completed
+                ? "Reopen"
+                : action.label,
+          run: action.run,
+        });
+        if (id === "node:complete")
+          bullet.push({
+            id: `bullet:${node.id}:bookmark`,
+            label: node.bookmarkedAt == null ? "Bookmark" : "Remove bookmark",
+            symbol: node.bookmarkedAt == null ? "bookmark" : "bookmark.slash",
+            run: () => toggleBookmark(node.id, node.bookmarkedAt == null),
+          });
+      }
+    }
     const state: Chrome = {
+      path: path.map(button),
+      bullet: bullet.map(button),
+      onToday: parts.some((p) => p.onToday),
       settings: parts.some((p) => p.settings),
       selection,
       count: parts.find((p) => p.count)?.count ?? "",
@@ -325,6 +375,9 @@ export function connect(
       if (surface) return;
       const entry = Object.entries(header).find(([key]) => key === id);
       if (entry) return entry[1]?.run(expected);
+      const pageAction = [...path, ...bullet].find((item) => item.id === id);
+      if (pageAction && !pageAction.disabled && !blocked)
+        return pageAction.run();
       const external = id.startsWith("band:")
         ? bands.flatMap((b) => b.actions)
         : id.startsWith("week:")
@@ -354,9 +407,11 @@ export function connect(
     // Today is registered only when Daily is available. Browsing a day should
     // not seed a new entry or open the keyboard.
     const today = header.today;
-    if (surface?.title === "Browse" && today)
-      entries.splice(1, 0, {
+    const home = entries.findIndex((item) => item.symbol === "house");
+    if (surface?.title === "Find" && home >= 0 && today)
+      entries.splice(home + 1, 0, {
         label: "Today",
+        symbol: "sun.max",
         run: () => {
           surface.close?.();
           today.run(null);

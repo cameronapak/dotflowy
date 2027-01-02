@@ -59,6 +59,7 @@ function WeekCalendar({
   );
   const withContent = useDaysWithContent(beside);
   useChrome({
+    onToday: dayKey === today,
     week: [
       {
         id: "previous",

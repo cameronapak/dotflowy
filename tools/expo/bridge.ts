@@ -49,6 +49,9 @@ export type Chrome = {
   /** This page was opened from a Find result that can be reopened. */
   results: boolean;
   trail: string | null;
+  path: Button[];
+  bullet: Button[];
+  onToday: boolean;
   /** The page's name, once its heading has scrolled out of view. */
   page: string | null;
   blocked: boolean;

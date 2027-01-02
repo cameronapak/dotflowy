@@ -1,4 +1,4 @@
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import type { NativeViewComponents, NativeViews } from "@/host/native";
@@ -33,6 +33,7 @@ function MobileHeader() {
 }
 
 function Breadcrumbs({ ancestors, navigate }: NativeViews["breadcrumbs"]) {
+  const { nodeId } = useParams({ strict: false });
   const parent = ancestors.at(-1);
   const key = useScaffoldKey(parent?.id ?? "");
   const label =
@@ -41,7 +42,19 @@ function Breadcrumbs({ ancestors, navigate }: NativeViews["breadcrumbs"]) {
       : parent?.label || "Home";
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const path = [{ id: null, label: "Home" }, ...ancestors].map(
+    ({ id, label }) => ({
+      id: `path:${id ?? ""}`,
+      label,
+      run: () => {
+        close();
+        navigate(id);
+      },
+    }),
+  );
   useChrome({
+    nodeId,
+    path,
     header: {
       // Always up the tree, never through earlier visits, so repeated taps end
       // at Home.
@@ -57,22 +70,7 @@ function Breadcrumbs({ ancestors, navigate }: NativeViews["breadcrumbs"]) {
       ? {
           title: "Breadcrumbs",
           close,
-          rows: [
-            {
-              label: "Home",
-              run: () => {
-                close();
-                navigate(null);
-              },
-            },
-            ...ancestors.map(({ label, id }) => ({
-              label,
-              run: () => {
-                close();
-                navigate(id);
-              },
-            })),
-          ],
+          rows: path,
         }
       : null,
     40,

@@ -189,7 +189,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     rect.origin.y += height
     rect.size.height = max(0, rect.height - height)
     // Only visible web content belongs at sheet size. Resizing a hidden
-    // outline clamps deep scroll positions even when Browse is cancelled.
+    // outline clamps deep scroll positions even when Find is cancelled.
     // The destination list also keeps the composer's previous viewport.
     if let web, !web.isHidden, title != "Capture destination" { web.frame = rect }
     grid?.frame = CGRect(
@@ -680,7 +680,7 @@ private final class Panel: UIViewController, UIAdaptivePresentationControllerDel
     switch title {
     // Opening at a short detent would lift the sheet again when focus arrives.
     case "Quick add": height = nil
-    case "Browse", "Breadcrumbs":
+    case "Breadcrumbs":
       height = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? nil : min(590, 160 + CGFloat(items.count) * 72)
     case "Attach file", "Rename file", "How did it go?": height = 230
     case "Focus sound", "Add link", "Edit link", "Commands": height = 390
@@ -1010,12 +1010,6 @@ extension Panel: UITableViewDataSource, UITableViewDelegate {
       content.imageProperties.tintColor = row.destructive ? .systemRed : row.disabled ? .secondaryLabel : .label
       // Symbols differ in width. Keep the labels on one line down the list.
       content.imageProperties.reservedLayoutSize.width = UIFontMetrics(forTextStyle: .body).scaledValue(for: 26)
-    }
-    if title == "Browse" {
-      let places = ["Home": "house", "Today": "sun.max", "Search": "magnifyingglass"]
-      let symbol = indexPath.section == 0 ? places[row.label] :
-        (sections[indexPath.section].header == "Bookmarks" ? "bookmark" : "clock")
-      content.image = symbol.flatMap { UIImage(systemName: $0) }
     }
     content.textProperties.numberOfLines = 0
     cell.contentConfiguration = content

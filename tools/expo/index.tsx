@@ -168,12 +168,9 @@ const hitArea = SwiftUI["contentShape"](SwiftUI["shapes"].rectangle(), [
 ]);
 const symbols = new Map<string, ComponentProps<typeof Image>["systemName"]>(
   Object.entries({
-    "sel-copy": "doc.on.doc",
+    "sel-send-to-today": "calendar",
     "sel-copy-link": "link",
-    "sel-move": "folder",
     "sel-complete": "checkmark.circle",
-    "sel-move-up": "arrow.up",
-    "sel-move-down": "arrow.down",
     outdent: "decrease.indent",
     indent: "increase.indent",
     undo: "arrow.uturn.backward",
@@ -706,12 +703,8 @@ function Outline({
     !editingSheet &&
     !chrome?.selection &&
     !chrome?.settings;
-  const [selectionWeek, setSelectionWeek] = useState(false);
   const showWeek =
-    weekStrip &&
-    (chrome?.selection
-      ? selectionWeek
-      : reading && !chrome?.bands.some((b) => b.kind === "focus"));
+    weekStrip && reading && !chrome?.bands.some((b) => b.kind === "focus");
   const editing = keyboard > 0 && !chrome?.selection;
   const showActions =
     editing && (!!chrome?.buttons.length || dismiss) && !chrome?.blocked;
@@ -740,9 +733,12 @@ function Outline({
   };
   for (const item of overflow) {
     const { id } = item;
-    const group = ["sel-delete", "sel-lock", "sel-unlock"].includes(id)
+    const group = ["sel-copy", "sel-delete", "sel-lock", "sel-unlock"].includes(
+      id,
+    )
       ? "Other"
-      : id.startsWith("sel-move-") ||
+      : id === "sel-move" ||
+          id.startsWith("sel-move-") ||
           id.endsWith("-today") ||
           id === "sel-mirror"
         ? "Move or mirror"
@@ -824,11 +820,6 @@ function Outline({
     </Action>
   );
   const blocked = !!chrome?.blocked;
-  const browse: BarItem = {
-    id: "browse",
-    label: "Browse",
-    symbol: "sidebar.left",
-  };
   const find: BarItem = {
     id: "search",
     label: "Search",
@@ -839,8 +830,26 @@ function Outline({
     label: "More actions",
     symbol: "ellipsis",
     children: [
+      ...(chrome?.bullet.length
+        ? [
+            {
+              id: "bullet",
+              label: "This bullet",
+              inline: true,
+              children: chrome.bullet.map(
+                ({ id, label, symbol, disabled }) => ({
+                  id,
+                  label,
+                  symbol,
+                  disabled,
+                  destructive: id.endsWith(":node:delete"),
+                }),
+              ),
+            },
+          ]
+        : []),
       // The keyboard covers the bottom bar that holds these.
-      ...(editing && !rail ? [browse, find] : []),
+      ...(editing && !rail ? [find] : []),
       ...(chrome?.results
         ? [
             {
@@ -898,7 +907,7 @@ function Outline({
             },
           ]
         : []),
-      ...(active && completion
+      ...(editing && active && completion
         ? [
             {
               id: completion.id,
@@ -909,15 +918,6 @@ function Outline({
           ]
         : []),
       { id: "more", label: "Outline options", symbol: "slider.horizontal.3" },
-      ...(chrome?.trail
-        ? [
-            {
-              id: "trail",
-              label: "Show breadcrumbs",
-              symbol: "list.bullet",
-            } as const,
-          ]
-        : []),
       { id: "settings", label: "Settings", symbol: "gearshape" },
     ],
   };
@@ -932,7 +932,14 @@ function Outline({
       ]
     : [];
   const back: BarItem[] = chrome?.back
-    ? [{ id: "back", label: chrome.back, symbol: "chevron.left" }]
+    ? [
+        {
+          id: "back",
+          label: chrome.back,
+          symbol: "chevron.left",
+          children: chrome.path,
+        },
+      ]
     : [];
   const add: BarItem = {
     id: "quick",
@@ -942,9 +949,16 @@ function Outline({
   };
   const space: BarItem = { id: "space", label: "" };
   // Above the fold the heading names the page, so the bar names its parent.
-  const place = chrome?.page ?? (rail ? null : chrome?.trail);
+  const place = chrome?.page ?? chrome?.trail;
   const path: BarItem | undefined = place
-    ? { id: "trail", label: `Show breadcrumbs, ${place}`, text: place }
+    ? rail && !chrome?.page && chrome?.back
+      ? { id: "back", label: chrome.back, text: place, children: chrome.path }
+      : {
+          id: "trail",
+          label: `Show breadcrumbs, ${place}`,
+          text: place,
+          children: chrome?.path,
+        }
     : undefined;
   const done: BarItem = {
     id: "done",
@@ -953,38 +967,45 @@ function Outline({
     prominent: true,
   };
   const selected: BarItem = { id: "count", label: chrome?.count ?? "" };
-  const option = ({ id, label, disabled }: (typeof visible)[number]) => ({
-    id,
-    label,
-    disabled,
-    symbol: symbols.get(id),
-  });
-  // A phone's bottom bar fits six at large text, and iOS clips the rest.
-  const spare = (id: string) => !rail && width < 500 && id === "sel-copy-link";
   const choices: BarItem[] = [
-    ...visible.filter(({ id }) => !spare(id)).map(option),
+    ...["sel-send-to-today", "sel-complete", "sel-copy-link"].flatMap((id) => {
+      const item = visible.find((b) => b.id === id);
+      if (!item || (id === "sel-send-to-today" && chrome?.onToday)) return [];
+      return [
+        {
+          id,
+          label: item.label,
+          disabled: item.disabled,
+          text:
+            id === "sel-copy-link"
+              ? "Copy link"
+              : item.label === "Mark incomplete"
+                ? "Incomplete"
+                : item.label,
+          symbol: item.label === "Mark incomplete" ? "circle" : symbols.get(id),
+        },
+      ];
+    }),
     {
       id: "selectionMenu",
       label: "More selection actions",
+      text: "More",
       symbol: "ellipsis",
-      children: [
-        ...visible.filter(({ id }) => spare(id)).map(option),
-        ...Object.entries(groups)
-          .filter(([, items]) => items.length)
-          .map(([group, items]) => ({
-            id: group,
-            label: group === "Other" ? "" : group,
-            symbol: group === "Format" ? ("textformat" as const) : undefined,
-            inline: group !== "Format",
-            children: items.map(({ id, label, symbol, disabled }) => ({
-              id,
-              label,
-              symbol,
-              disabled,
-              destructive: id === "sel-delete",
-            })),
+      children: Object.entries(groups)
+        .filter(([, items]) => items.length)
+        .map(([group, items]) => ({
+          id: group,
+          label: group === "Other" ? "" : group,
+          symbol: group === "Format" ? ("textformat" as const) : undefined,
+          inline: group !== "Format",
+          children: items.map(({ id, label, symbol, disabled }) => ({
+            id,
+            label,
+            symbol,
+            disabled,
+            destructive: id === "sel-delete",
           })),
-      ],
+        })),
     },
   ];
   const bars = chrome?.selection
@@ -992,28 +1013,35 @@ function Outline({
         hidden: false,
         // Done takes Back's slot on the rail and More's slot on top.
         leading: rail ? [done] : [selected],
-        trailing: rail ? choices : [done],
-        bottom: rail ? [space, selected, space] : [space, ...choices, space],
+        titleButton: rail ? selected : undefined,
+        trailing: rail ? [] : [done],
+        bottom: [{ id: "selection", label: "", children: choices }],
       }
     : {
         hidden: !!chrome?.settings,
-        titleButton: rail && !showWeek ? path : undefined,
-        leading: [
-          ...back,
-          ...(back.length ? [{ id: "gap", label: "" }] : []),
-          ...(monthTitle
-            ? [{ id: "week:month", label: month.label, text: month.text }]
-            : rail || !path
-              ? []
-              : [path]),
-        ],
-        trailing: [...spotlight, ...(rail ? [browse, find] : []), more],
+        titleButton: rail && !showWeek && !editing ? path : undefined,
+        leading:
+          rail && editing
+            ? []
+            : [
+                ...back,
+                ...(back.length ? [{ id: "gap", label: "" }] : []),
+                ...(monthTitle
+                  ? [{ id: "week:month", label: month.label, text: month.text }]
+                  : rail || !path
+                    ? []
+                    : [path]),
+              ],
+        trailing:
+          rail && editing
+            ? spotlight
+            : [...spotlight, ...(rail ? [find] : []), more],
         bottom:
           editing || editingSheet
             ? []
             : rail
               ? [space, add]
-              : [browse, space, { ...find, text: "Search" }, space, add],
+              : [space, { ...find, text: "Search" }, space, add],
       };
   return (
     <Bars
@@ -1045,7 +1073,9 @@ function Outline({
           paddingRight: end,
         }}
       >
-        <View style={{ height: headerHeight }} />
+        <View
+          style={{ height: bars.titleButton ? weekHeight : headerHeight }}
+        />
         {chrome?.scribble && !chrome.selection && !chrome.settings && (
           <Host
             style={{ height: 78, marginVertical: -16, zIndex: 2 }}
@@ -1391,8 +1421,6 @@ function Outline({
               setSession(token);
             }}
             chrome={async (state) => {
-              if (state.selection && !chrome?.selection)
-                setSelectionWeek(showWeek);
               // A sheet such as Move takes the editor's focus. Keep the
               // selection's bar behind it instead of swapping it out and back.
               setChrome((before) =>
