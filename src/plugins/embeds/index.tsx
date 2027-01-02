@@ -299,6 +299,12 @@ function fallbackToLink(
   });
 }
 
+// YouTube's player refuses a parent page that has no web address (Error 153),
+// and the native app's editor is a bundled file. There the frame shows this
+// dotflowy.com page (landing/public/embed), which frames the player itself.
+// tools/expo/embed-frames.ts allows the same address.
+const YOUTUBE_FRAME_PAGE = "https://dotflowy.com/embed/youtube";
+
 function ProviderFrame({
   nodeId,
   url,
@@ -410,7 +416,11 @@ function ProviderFrame({
           />
         )}
         <iframe
-          src={result.src}
+          src={
+            result.provider === "youtube" && hasNativeHost()
+              ? `${YOUTUBE_FRAME_PAGE}?v=${embedResource(url)?.id}`
+              : result.src
+          }
           title={result.title || `${result.provider} embed`}
           className="absolute inset-0 size-full border-0 motion-safe:transition-opacity motion-safe:duration-150"
           style={{ opacity: loaded ? 1 : 0 }}
@@ -548,14 +558,9 @@ export function EmbedBody({
   const resource = embedResource(node.text);
   // Unsupported resources fall back to the existing inline source link.
   if (!resource || !prefs.ready || !prefs.embeds) return null;
-  // The native page blocks X's widget script, and YouTube refuses a player
-  // framed by a file: page (Error 153). Leave the saved embed alone and show
-  // its link instead of an empty or broken frame.
-  if (
-    (resource.provider === "x" || resource.provider === "youtube") &&
-    hasNativeHost()
-  )
-    return null;
+  // The native page blocks X's widget script, so leave the saved embed alone
+  // and show its link without an empty placeholder.
+  if (resource.provider === "x" && hasNativeHost()) return null;
   return (
     <div className="space-y-1 empty:hidden" data-embed-body>
       {!prefs.externalEmbeds && getCtx && (

@@ -193,8 +193,10 @@ The build also exposes just the web Settings sections
 used by the editor. Billing, account management and external scripts are
 deliberately excluded, so X widgets cannot load. Embed frames load only from
 YouTube, Vimeo and Spotify. YouTube's player refuses a `file:` parent page
-(Error 153), so a YouTube or X embed shows as its link and stays saved as an
-embed. Framed pages cannot reach the native bridge:
+(Error 153), so the editor frames `https://dotflowy.com/embed/youtube`
+(`landing/public/embed`), and that page frames the player. An X embed shows as
+its link and stays saved as an embed. Framed pages cannot reach the native
+bridge:
 `patch-deps.mjs` (run by `npm install`, `node tools/expo/build.mjs` and the
 prebuild config plugin in `tools/expo`) makes the WebView drop messages from
 every frame except the bundled editor page in both Expo's DOM wrapper and

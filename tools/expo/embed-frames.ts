@@ -10,15 +10,22 @@ export const EMBED_FRAME_ORIGINS = [
 
 const embedOrigins = new Set<string>(EMBED_FRAME_ORIGINS);
 
+/** YouTube's player refuses the bundled editor page as its parent, so the
+ * editor frames this dotflowy.com page and the page frames the player. Keep
+ * it in step with YOUTUBE_FRAME_PAGE in src/plugins/embeds/index.tsx. */
+export const YOUTUBE_FRAME_PAGE = "https://dotflowy.com/embed/youtube";
+
 /** Native loads the editor bundle from `www.bundle` and nowhere else. */
 export function isEditorPage(url: string): boolean {
   return url.startsWith("file:") && url.includes("/www.bundle/");
 }
 
-/** A subframe may show a provider's embed, but never any other origin. */
+/** A subframe may show a provider's embed or the YouTube frame page, but
+ * never any other address. */
 export function isEmbedFrame(url: string): boolean {
   try {
-    return embedOrigins.has(new URL(url).origin);
+    const { origin, pathname } = new URL(url);
+    return embedOrigins.has(origin) || origin + pathname === YOUTUBE_FRAME_PAGE;
   } catch {
     return false;
   }
