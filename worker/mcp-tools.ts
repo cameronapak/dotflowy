@@ -15,6 +15,7 @@
  */
 
 import { Clock, Data, Effect, Iterable, Schema } from "effect";
+import { Buffer } from "node:buffer";
 
 import type { PermissionPath } from "../src/data/permissions";
 import type { ChangeOp, Node } from "../src/data/wire-schema";
@@ -42,6 +43,7 @@ import {
   FeedbackTarget,
 } from "../src/data/feedback-admin";
 import { walkQueryNodes } from "../src/data/filter-query";
+import { IMAGE_NAME, imageTokens } from "../src/data/images";
 import { exportOpml } from "../src/data/opml-export";
 import {
   OPML_MCP_MAX_NODES,
@@ -158,7 +160,10 @@ const SourceList = Schema.Struct({
 
 export interface ToolResult {
   _meta?: { nodeId?: string | null; query?: string; ticket?: string };
-  content: Array<{ type: "text"; text: string }>;
+  content: Array<
+    | { type: "text"; text: string }
+    | { type: "image"; data: string; mimeType: string }
+  >;
   structuredContent?:
     | SearchPage
     | typeof OutlinePage.Type
@@ -173,6 +178,11 @@ export interface ToolResult {
 /** Trusted account context from the authenticated Worker ingress, never tool input. */
 export interface McpContext {
   issueTicket?: () => Promise<string>;
+  /** Reads one of this account's stored images by file name. The Worker binds
+   *  it to the authenticated account, so a tool can never name another one. */
+  readImage?: (
+    name: string,
+  ) => Promise<{ size: number; arrayBuffer(): Promise<ArrayBuffer> } | null>;
   env: FeedbackEnv;
   session: FeedbackSession;
   executionCtx: Pick<ExecutionContext, "waitUntil">;
@@ -823,6 +833,16 @@ const OutlinePage = Schema.Struct({
   text: Schema.String,
   nextCursor: Schema.NullOr(Schema.String),
 });
+/** Larger images are refused: the whole file travels base64 in one reply. */
+const MAX_IMAGE_BYTES = 5_000_000;
+const GetImageInput = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isPattern(new RegExp(`^(?:images/)?${IMAGE_NAME}$`)),
+  ).annotate({
+    description:
+      'The image file name from a node\'s text. For `![](images/1b2c….png "60%")` pass `1b2c….png`.',
+  }),
+});
 
 const AddNodeInput = Schema.Struct({
   ...sourceFields,
@@ -1455,6 +1475,64 @@ export const tools: ReadonlyArray<ToolDef> = [
           structuredContent: page,
         })),
       ),
+  },
+  {
+    name: "get_image",
+    title: "Get image",
+    description: `Read one image from the outline so you can look at it. Node text shows an image as \`![alt](images/<name>)\`; pass that name. Returns the image itself (jpg, png, webp or gif, up to ${MAX_IMAGE_BYTES / 1_000_000} MB). An image hidden in a spoiler is not returned.`,
+    input: GetImageInput,
+    requires: ["agent.use"],
+    destructive: false,
+    handle: (
+      input: typeof GetImageInput.Type,
+      store,
+      _afterTextWrite,
+      context,
+    ) =>
+      Effect.gen(function* () {
+        const name = input.name.replace(/^images\//, "");
+        const index = yield* loadIndex(store);
+        // Disclose what get_outline discloses: an image counts only when its
+        // Markdown survives spoiler redaction in some live node. This also
+        // keeps deleted notes' files, which storage retains for a while, out.
+        const visible = Iterable.some(index.byId.values(), (node) =>
+          imageTokens(redactSpoilers(node.text)).some(
+            (token) => token[2] === name,
+          ),
+        );
+        const readImage = context?.readImage;
+        const file =
+          visible && readImage
+            ? yield* Effect.tryPromise({
+                try: () => readImage(name),
+                catch: () =>
+                  new ToolError({ reason: "Could not read the image." }),
+              })
+            : null;
+        if (!file)
+          return yield* new ToolError({
+            reason:
+              "Image not found. Pass a file name from an image in get_outline or search_nodes text.",
+          });
+        if (file.size > MAX_IMAGE_BYTES)
+          return yield* new ToolError({
+            reason: `This image is larger than ${MAX_IMAGE_BYTES / 1_000_000} MB, so it can only be opened in Dotflowy.`,
+          });
+        const bytes = yield* Effect.tryPromise({
+          try: () => file.arrayBuffer(),
+          catch: () => new ToolError({ reason: "Could not read the image." }),
+        });
+        const extension = name.slice(name.lastIndexOf(".") + 1);
+        return {
+          content: [
+            {
+              type: "image" as const,
+              data: Buffer.from(bytes).toString("base64"),
+              mimeType: `image/${extension === "jpg" ? "jpeg" : extension}`,
+            },
+          ],
+        };
+      }),
   },
   {
     name: "list_sources",

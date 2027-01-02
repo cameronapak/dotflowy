@@ -43,6 +43,10 @@ const TOOL_GROUPS = {
       "Read your outline, or one node and its subtree, with node IDs.",
     ],
     [
+      "get_image",
+      "Look at an image in one of your notes, such as a screenshot or a photo.",
+    ],
+    [
       "list_sources",
       "See which apps have added notes to your outline and how to search for each one.",
     ],

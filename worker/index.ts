@@ -1470,6 +1470,9 @@ function handleApiRequest(
           env,
           session: mcpUser ? { user: mcpUser } : null,
           executionCtx,
+          // Same key the signed-in /api/images route reads.
+          readImage: (name) =>
+            env.IMAGES.get(`${classicStub.id.toString()}/${name}`),
           ...(!apiKey &&
             authorization && {
               issueTicket: () =>

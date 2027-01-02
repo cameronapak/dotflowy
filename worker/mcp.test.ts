@@ -505,6 +505,7 @@ test("tools/list publishes the Effect Schema inputs agents rely on", async () =>
     list_my_feedback: [true, false],
     get_pro_trial: [true, false],
     get_outline: [true, false],
+    get_image: [true, false],
     list_sources: [true, false],
     search_nodes: [true, false],
     export_opml: [true, false],
@@ -2161,4 +2162,91 @@ test("a store fault surfaces as a tool error with the real message", async () =>
   const json = await callTool(broken, "get_outline", {});
   expect(json.result?.isError).toBe(true);
   expect(toolText(json)).toContain("too many terms in compound SELECT");
+});
+
+test("get_image returns only images an agent can already see in outline text", async () => {
+  const shown = "11111111-1111-4111-8111-111111111111.png";
+  const hidden = "22222222-2222-4222-8222-222222222222.jpg";
+  const orphan = "33333333-3333-4333-8333-333333333333.png";
+  const huge = "44444444-4444-4444-8444-444444444444.webp";
+  const { store } = makeStore([
+    createNode({ id: "a", text: `Rail ![](images/${shown} "60% 1383x2034")` }),
+    createNode({
+      id: "b",
+      text: `Private ||![](images/${hidden})|| ![](images/${huge})`,
+      prevSiblingId: "a",
+    }),
+  ]);
+  const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
+  const reads: string[] = [];
+  let loaded = 0;
+  const call = async (name: string) => {
+    const response = await Effect.runPromise(
+      handleMcp(
+        new Request("http://test/api/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "get_image", arguments: { name } },
+          }),
+        }),
+        store,
+        permissionsFor({
+          plan: "unlimited",
+          admin: false,
+          scope: "read",
+          legacyLeaf: false,
+        }),
+        undefined,
+        {
+          // SAFETY: get_image reads no environment bindings.
+          env: {} as McpContext["env"],
+          session: null,
+          executionCtx: { waitUntil() {} },
+          readImage: async (file) => {
+            reads.push(file);
+            return {
+              size: file === huge ? 5_000_001 : bytes.byteLength,
+              arrayBuffer: async () => {
+                loaded++;
+                return bytes.buffer;
+              },
+            };
+          },
+        },
+      ),
+    );
+    // SAFETY: parsed from the JSON-RPC body our own handleMcp serializes.
+    return (await response.json()) as {
+      result: {
+        content: Array<Record<string, string>>;
+        isError?: boolean;
+      };
+    };
+  };
+
+  // The name is accepted as written in the Markdown or bare.
+  for (const name of [shown, `images/${shown}`])
+    expect((await call(name)).result).toEqual({
+      content: [{ type: "image", data: "iVBORwD/", mimeType: "image/png" }],
+    });
+  expect(reads).toEqual([shown, shown]);
+
+  // Inside a spoiler, or in no note at all: refused before storage is read.
+  for (const name of [hidden, orphan]) {
+    const refused = (await call(name)).result;
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain("Image not found");
+  }
+  expect(reads).toEqual([shown, shown]);
+
+  // Too large: refused from its size, without loading the bytes.
+  loaded = 0;
+  const large = (await call(huge)).result;
+  expect(large.isError).toBe(true);
+  expect(large.content[0]?.text).toContain("larger than 5 MB");
+  expect(loaded).toBe(0);
 });

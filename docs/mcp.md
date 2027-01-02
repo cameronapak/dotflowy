@@ -7,7 +7,7 @@ in with your normal account; the client registers itself).
 
 The packaged ChatGPT plugin uses `/api/mcp/chatgpt`. It shares the same OAuth grant and outline permissions as `/mcp`. It omits `get_pro_trial`, rejects direct calls to that tool and explains missing agent access without a checkout link. The general server and CLI keep their setup workflow.
 
-Agents get read tools (`get_outline`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
+Agents get read tools (`get_outline`, `get_image`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`) and write
 tools (`add_node`, `add_subtree`, `update_node`, `delete_node`, `move_nodes`,
 `add_to_today`, `mirror_node`, `mirror_to_today`, `import_opml`); every outline write
 lands through the same atomic per-user Durable Object path as the editor, so
@@ -203,7 +203,7 @@ revokes the client's refresh family for that user.
 
 ## Tool annotations
 
-`get_pro_trial`, `get_outline`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
+`get_pro_trial`, `get_outline`, `get_image`, `list_sources`, `search_nodes`, `export_opml`, `show_outline`, `show_search`, `show_today`, `list_my_feedback`,
 and admin-only `list_feedback` are read-only. `complete_feedback` and
 `reopen_feedback` are non-destructive, closed-world writes.
 `submit_feedback` writes feedback and advertises
@@ -280,6 +280,12 @@ Supported operators include `is:todo`, `is:bullet`, `is:paragraph`, `is:complete
 Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.
 DQL has no date-range, sorting or grouping syntax. Pass calendar dates as
 `startDate` and `endDate` arguments to `search_nodes`, outside the query string.
+
+Node text shows an image as `![alt](images/<name>)`. Call `get_image` with that
+`name` to receive the picture as MCP image content (jpg, png, webp or gif, up to
+5 MB). It returns only images whose Markdown an agent can already read: an image
+inside a spoiler, or one no live note refers to, is reported as not found.
+Attached files are not served. The CLI has no command for it.
 
 Call `list_sources` with `{}` to discover the creators and capture sources in the
 outline. Each entry in `structuredContent.sources` has a `name` and a `query`
