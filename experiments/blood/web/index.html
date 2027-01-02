@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>One node · Dotflowy</title>
+  <style>
+    @font-face {
+      font-family: Geist;
+      src: url(geist.woff2);
+      font-weight: 100 900;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        15px/1.5 Geist,
+        system-ui,
+        sans-serif;
+      color: #242424;
+      margin: 0;
+      background: #fafaf9;
+    }
+    main {
+      width: min(1040px, 92%);
+      margin: 0 auto;
+      padding: clamp(32px, 10vh, 130px) 0 24px;
+    }
+    body {
+      height: calc(100dvh - 66px - env(safe-area-inset-bottom));
+      overflow: auto;
+    }
+    html {
+      overflow: hidden;
+    }
+    header,
+    section,
+    footer,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      margin-bottom: 34px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.5px;
+    }
+    header span {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    svg {
+      width: 22px;
+      height: 22px;
+    }
+    button {
+      font:
+        500 14px Geist,
+        system-ui;
+      cursor: pointer;
+      color: #515151;
+      border: 1px solid #dededc;
+      background: white;
+      border-radius: 10px;
+      min-height: 44px;
+      padding: 0 15px;
+    }
+    button:hover {
+      background: #f1f1ee;
+    }
+    button:active {
+      scale: 0.98;
+    }
+    h1 {
+      font-weight: 550;
+      letter-spacing: -0.045em;
+      font-size: clamp(30px, 4vw, 44px);
+      margin: 0;
+      line-height: 1.15;
+    }
+    p {
+      margin: 10px 0 28px;
+      color: #646464;
+      text-wrap: pretty;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 16px;
+    }
+    article {
+      min-width: 0;
+      background: white;
+      border: 1px solid #e5e5e2;
+      border-radius: 18px;
+      padding: 20px 24px;
+      transition:
+        border-color 0.15s,
+        box-shadow 0.15s;
+    }
+    article:focus-within {
+      border-color: #a3bce9;
+      box-shadow: 0 0 0 3px #3275da12;
+    }
+    h2 {
+      font:
+        500 14px Geist,
+        system-ui;
+      color: #626262;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h2 small {
+      font-size: 12px;
+      font-weight: 400;
+      color: #737373;
+    }
+    .row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      min-height: 145px;
+      padding: 44px 0 28px;
+      cursor: text;
+    }
+    .row:before {
+      content: "";
+      display: block;
+      flex: none;
+      width: 7px;
+      height: 7px;
+      background: #525252;
+      border-radius: 50%;
+      align-self: flex-start;
+      margin-top: 12px;
+    }
+    .node-text {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 3px 0;
+      font-size: 1.0625rem;
+      line-height: 1.5;
+      outline: none;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: oklch(0.27 0 0);
+      caret-color: #266acb;
+    }
+    .node-text:empty:before {
+      content: "Type here";
+      color: #aaa;
+      pointer-events: none;
+    }
+    .md-punct {
+      color: oklch(0.55 0 0);
+      opacity: 0.6;
+    }
+    .marker {
+      color: oklch(0.55 0 0 / 60%);
+      letter-spacing: 0;
+    }
+    .fold {
+      /* Collapse the measured advance, never the caret height. */
+      letter-spacing: var(--fold-width);
+      color: transparent;
+    }
+    #candidate.selecting .fold {
+      /* Cra can paint selected glyphs even when their fill is transparent. */
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #candidate:focus:not(.selecting) .marker,
+      #candidate:focus:not(.selecting) .fold {
+        transition:
+          color 0.11s ease,
+          letter-spacing 0.13s cubic-bezier(0.2, 0.7, 0.3, 1);
+      }
+    }
+    footer {
+      color: #686868;
+      font-size: 13px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #2462c4;
+      margin: 0;
+    }
+    output {
+      font:
+        13px/1.6 ui-monospace,
+        monospace;
+      display: block;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      color: #656565;
+      padding: 12px 0 0;
+      border-top: 1px solid #eee;
+      min-height: 34px;
+    }
+    main:not(:has(footer :checked)) output {
+      display: none;
+    }
+    .node-text .tag,
+    .node-text [data-tag] {
+      color: #225fa7;
+      background: #e9f2ff;
+      border-radius: 0.34em;
+      font-weight: 500;
+      box-shadow: 0 0 0 1px #e9f2ff;
+    }
+    .node-text .inline-code,
+    .node-text code {
+      font:
+        0.9em ui-monospace,
+        monospace;
+      background: #eef0f2;
+      border-radius: 0.25em;
+      padding: 0.1em 0.25em;
+    }
+    .node-text .italic {
+      font-style: italic;
+    }
+    .node-text .underline {
+      text-decoration: underline;
+    }
+    .node-text .strike {
+      text-decoration: line-through;
+    }
+    .node-text .strike.underline {
+      text-decoration: underline line-through;
+    }
+    .node-text .highlight,
+    [data-highlight] {
+      background: #cfe6ff;
+      color: inherit;
+      border-radius: 0.18em;
+    }
+    .color1,
+    [data-highlight="red"] {
+      background: #ffd4d5 !important;
+    }
+    .color2,
+    [data-highlight="orange"] {
+      background: #ffdfbf !important;
+    }
+    .color3,
+    [data-highlight="yellow"] {
+      background: #fff1aa !important;
+    }
+    .color4,
+    [data-highlight="green"] {
+      background: #c8f1d8 !important;
+    }
+    .color6,
+    [data-highlight="purple"] {
+      background: #e5d9ff !important;
+    }
+    .node-text .link,
+    .node-text a,
+    .node-text .link-label {
+      color: #205fb7;
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+      cursor: pointer;
+    }
+    .destination {
+      display: none;
+    }
+    .quoted,
+    #reference:has(.quote-marker, .quote-marker-reveal) {
+      border-left: 3px solid #d2d6dc;
+      padding-left: 10px;
+    }
+    .quote-marker {
+      display: none;
+    }
+    .node-text .link-url-chip {
+      display: inline-block;
+      font-size: 0;
+      min-height: 0;
+      width: 17px;
+      height: 17px;
+      vertical-align: -1px;
+      border: none;
+      border-radius: 3px;
+      padding: 0;
+      background: transparent;
+      color: #205fb7;
+      user-select: none;
+    }
+    .link-url-chip:hover {
+      outline: 1px solid currentColor;
+    }
+    .node-text .link-url-chip.selected {
+      background: Highlight;
+      color: HighlightText;
+    }
+    .link-url-chip::before {
+      content: "";
+      display: block;
+      height: 100%;
+      background: currentColor;
+      mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16.425 4.605l.99-.99a2.1 2.1 0 0 1 2.97 2.97l-.99.99m-2.97-2.97-6.66 6.66a4 4 0 0 0-1.04 1.84L8 16l2.896-.724a4 4 0 0 0 1.84-1.041l6.66-6.66m-2.97-2.97 2.97 2.97M19 13.5C19 21 18 21 11 21 3 21 3 21 3 13 3 5 3 5 10.5 5"/></svg>')
+        center / contain no-repeat;
+    }
+    .node-text svg {
+      width: 14px;
+      height: 14px;
+      vertical-align: middle;
+    }
+    .node-text .quote {
+      color: #626262;
+    }
+    .node-text .concealed,
+    .node-text [data-spoiler],
+    .node-text [data-spoiler] * {
+      color: transparent !important;
+      background: #53565d !important;
+      border-radius: 4px;
+      text-decoration: none;
+      box-shadow: none;
+    }
+    #candidate .concealed {
+      -webkit-text-fill-color: transparent;
+      /* A static tile keeps the cover independent of the hidden letter shapes. */
+      background: #d4dae4
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='32'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23n)' opacity='.65' d='M0 0h80v32H0z'/%3E%3C/svg%3E") !important;
+      border-radius: 0.55em;
+      padding: 0;
+      box-decoration-break: clone;
+    }
+    #candidate .concealed::selection {
+      background: #94b7e0;
+      color: transparent;
+    }
+    #suggestions,
+    #palette:not([hidden]) {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 2px;
+    }
+    #tools {
+      border-top: 1px solid #eee;
+      padding-top: 6px;
+      margin: 0 -5px;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+    #tools button,
+    #suggestions button {
+      border: 0;
+      font-size: 16px;
+      padding: 0;
+      min-width: 0;
+      border-radius: 8px;
+    }
+    #tools button:hover,
+    #suggestions button[aria-selected="true"] {
+      background: #edf4ff;
+      color: #185dac;
+    }
+    #suggestions button {
+      padding: 0 10px;
+      color: #225fa7;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+      text-align: start;
+    }
+    #tools [aria-pressed="mixed"],
+    #selection-tools [aria-pressed="mixed"] {
+      background: #e3edfc;
+      color: #185dac;
+    }
+    #tools [aria-pressed="true"],
+    #selection-tools [aria-pressed="true"] {
+      background: #205fb7;
+      color: white;
+    }
+    #selection-tools:not([hidden]) {
+      position: fixed;
+      display: flex;
+      padding: 4px;
+      z-index: 3;
+      background: white;
+      border: 1px solid #dededc;
+      box-shadow: 0 4px 18px #1827481c;
+      border-radius: 14px;
+    }
+    #selection-tools button {
+      border: 0;
+      padding: 0;
+      width: 36px;
+      min-height: 36px;
+    }
+    #palette button {
+      border: 0;
+      width: 44px;
+      padding: 0;
+    }
+    #palette button::before {
+      content: "";
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--swatch);
+      vertical-align: middle;
+    }
+    #palette button[aria-pressed="true"]::before {
+      outline: 1px solid #555;
+      outline-offset: 3px;
+    }
+    #datasets {
+      position: fixed;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      background: #eaeae8;
+      padding: 3px;
+      border-radius: 24px;
+      display: flex;
+      max-width: 98%;
+      box-shadow: 0 1px 5px #0001;
+    }
+    #datasets button {
+      font: 500 12px system-ui;
+      border-radius: 22px;
+      background: transparent;
+      border: none;
+      padding: 0 9px;
+      min-width: 44px;
+    }
+    #datasets [aria-pressed="true"] {
+      background: white;
+      color: #17191d;
+    }
+    #tools mark,
+    #selection-tools mark {
+      background: #cfe6ff;
+      color: #384e6b;
+      padding: 0 3px;
+      border-radius: 3px;
+    }
+    #tools svg {
+      width: 18px;
+      height: 18px;
+      vertical-align: middle;
+    }
+    #tools button:disabled {
+      color: #ccc;
+      cursor: default;
+      background: none;
+    }
+    #suggestions:empty {
+      display: none;
+    }
+    #link-actions:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: #f2f6fc;
+      border-radius: 12px;
+      padding: 0 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    #link-actions span {
+      flex: 1 1 94px;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      padding-left: 6px;
+      color: #505d71;
+      font-size: 13px;
+    }
+    #link-actions button,
+    #link-actions a {
+      background: transparent;
+      border: 0;
+      min-width: 44px;
+      text-align: center;
+      padding: 0 7px;
+      font:
+        500 14px/44px Geist,
+        system-ui;
+      text-decoration: none;
+      border-radius: 8px;
+      color: #205fb7;
+    }
+    #link-actions :is(button, a):hover {
+      background: #e0ebfc;
+    }
+    @media (max-width: 440px) {
+      #link-actions span {
+        flex-basis: 100%;
+        padding-top: 8px;
+      }
+    }
+    dialog {
+      border: 1px solid #ddd;
+      border-radius: 16px;
+      width: min(92%, 380px);
+      padding: 22px;
+      color: inherit;
+      box-shadow: 0 14px 50px #0001;
+    }
+    dialog::backdrop {
+      background: #17191d40;
+    }
+    dialog form {
+      display: grid;
+      gap: 14px;
+    }
+    dialog label {
+      display: grid;
+      gap: 5px;
+      font-size: 14px;
+    }
+    dialog input:not([type="checkbox"]) {
+      border: 1px solid #ddd;
+      border-radius: 9px;
+      width: 100%;
+      padding: 10px;
+      font: inherit;
+      font-size: 16px;
+    }
+    dialog label:has([type="checkbox"]) {
+      display: flex;
+      min-height: 28px;
+    }
+    dialog nav {
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    dialog nav button {
+      padding: 0 10px;
+    }
+    dialog a {
+      color: #185dac;
+    }
+    dialog button[type="submit"] {
+      background: #1e65bb;
+      color: white;
+    }
+    #examples,
+    #spoiler {
+      border: 0;
+      background: none;
+      color: #205fb7;
+      padding: 0 6px;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    @media (max-width: 1010px), (pointer: coarse) {
+      #tools {
+        grid-template-columns: repeat(6, 1fr);
+      }
+    }
+    @media (max-width: 800px) {
+      main {
+        width: min(92%, 540px);
+        padding-top: 24px;
+      }
+      header {
+        margin-bottom: 18px;
+      }
+      section {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      article {
+        padding: 16px 18px;
+      }
+      .row {
+        min-height: 92px;
+        padding: 22px 0 8px;
+      }
+      p {
+        margin-bottom: 18px;
+      }
+      footer {
+        margin-top: 8px;
+        gap: 0 10px;
+      }
+    }
+    @media (max-width: 331px) {
+      #tools {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <span
+        ><svg viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="5" r="3" />
+          <circle cx="16" cy="11" r="3" />
+          <circle cx="5" cy="17" r="3" /></svg
+        >Dotflowy</span
+      ><button id="reset">Reset both</button>
+    </header>
+    <h1>One node, two editors</h1>
+    <p>
+      Tap “quiet” or select text in Blood to format it. Type # to reuse a tag.
+      <button id="spoiler">Try a spoiler</button>
+      <button id="examples">Try a rich example</button>
+    </p>
+    <section>
+      <article>
+        <h2 id="now">Dotflowy <small>Web reference</small></h2>
+        <div class="row">
+          <div id="reference" class="node-text" aria-labelledby="now"></div>
+        </div>
+        <output aria-live="off"></output>
+      </article>
+      <article>
+        <h2 id="next">Blood <small>WebAssembly</small></h2>
+        <div class="row">
+          <div
+            id="candidate"
+            class="node-text"
+            dir="auto"
+            aria-labelledby="next"
+            aria-controls="suggestions"
+            aria-autocomplete="list"
+            role="textbox"
+            spellcheck="false"
+          ></div>
+        </div>
+        <div id="link-actions" role="group" aria-label="Link actions" hidden>
+          <span></span>
+          <a target="_blank" rel="noopener noreferrer">Open</a>
+          <button id="copy-link">Copy</button>
+          <button id="edit-link">Edit</button>
+          <button id="unlink">Unlink</button>
+        </div>
+        <div id="suggestions" role="listbox" aria-label="Suggestions"></div>
+        <div
+          id="palette"
+          role="group"
+          aria-label="Highlight color"
+          hidden
+        ></div>
+        <div id="tools" role="group" aria-label="Format Blood node">
+          <button data-action="b" title="Bold" aria-label="Bold">
+            <b>B</b>
+          </button>
+          <button data-action="i" title="Italic" aria-label="Italic">
+            <i>I</i>
+          </button>
+          <button data-action="u" title="Underline" aria-label="Underline">
+            <u>U</u>
+          </button>
+          <button
+            data-action="shift+x"
+            title="Strikethrough"
+            aria-label="Strikethrough"
+          >
+            <s>S</s>
+          </button>
+          <button
+            data-action="shift+h"
+            title="Highlight"
+            aria-label="Highlight"
+          >
+            <mark>H</mark>
+          </button>
+          <button data-action="e" title="Code" aria-label="Code">
+            &lt;/&gt;
+          </button>
+          <button data-action="k" title="Edit link" aria-label="Edit link">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path
+                d="M9 15l6-6M14 14l-4 4a4 4 0 1 1-6-6l4-4m2 2 4-4a4 4 0 1 1 6 6l-4 4"
+              />
+            </svg>
+          </button>
+          <button data-action="tag" title="Tag" aria-label="Tag">#</button>
+          <button data-action="shift+s" title="Spoiler" aria-label="Spoiler">
+            ||
+          </button>
+          <button data-action="quote" title="Quote" aria-label="Quote">
+            “ ”
+          </button>
+          <button data-action="undo" title="Undo" aria-label="Undo">↶</button>
+          <button data-action="redo" title="Redo" aria-label="Redo">↷</button>
+        </div>
+        <output aria-live="off"></output>
+      </article>
+    </section>
+    <footer>
+      <label><input type="checkbox" />Show Markdown</label
+      ><span id="status">Loading editors…</span>
+    </footer>
+  </main>
+  <div
+    id="selection-tools"
+    role="group"
+    aria-label="Format selection"
+    hidden
+  ></div>
+  <div id="datasets" role="group" aria-label="Example text">
+    <button data-set="demo">Demo data</button>
+    <button data-set="worst">Worst case</button>
+    <button data-set="empty">Empty</button>
+    <button data-set="one">One</button>
+    <button data-set="many">1,000</button>
+  </div>
+  <dialog aria-label="Edit link">
+    <form>
+      <label
+        >Link text<input name="label" placeholder="Use the address"
+      /></label>
+      <label
+        >Address<input
+          name="address"
+          type="url"
+          placeholder="https://"
+          required
+      /></label>
+      <label><input name="plain" type="checkbox" />Show as plain URL</label>
+      <nav>
+        <a target="_blank" rel="noopener noreferrer" hidden>Open</a
+        ><button type="button" id="remove">Unlink</button
+        ><button type="button" id="cancel">Cancel</button
+        ><button type="submit">Apply</button>
+      </nav>
+    </form>
+  </dialog>
+  <script type="module" src="compare.js"></script>
+</html>
