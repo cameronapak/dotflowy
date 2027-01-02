@@ -16,7 +16,9 @@ import { getSelectionState, subscribeSelection } from "../data/selection-state";
  *   that belongs to them.
  * - A mostly vertical move is a scroll; the swipe lets go.
  * - Touches starting in the screen-edge band are left to iOS back/forward.
- * - Chevrons, links, chips, and other controls keep their own gestures.
+ * - Chevrons, chips, and other controls keep their own gestures. A link does
+ *   not: it can cover a row's whole text, and its tap survives, because only a
+ *   swipe that locked swallows the click.
  */
 
 type SwipeAction = "select" | "unselect";
@@ -37,7 +39,7 @@ const HOLD_MS = 350;
 const EDGE = 24;
 // Controls inside a row whose taps and drags stay theirs.
 const IGNORE =
-  ".collapse-toggle, a, input, textarea, select, iframe, button:not(.bullet)";
+  ".collapse-toggle, input, textarea, select, iframe, button:not(.bullet)";
 
 interface SwipeDeps {
   /** Whether the row is part of the active node selection. */
