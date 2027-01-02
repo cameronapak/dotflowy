@@ -548,6 +548,9 @@ export function EmbedBody({
   const resource = embedResource(node.text);
   // Unsupported resources fall back to the existing inline source link.
   if (!resource || !prefs.ready || !prefs.embeds) return null;
+  // The native page blocks X's widget script, so leave the saved embed alone
+  // and show its link without an empty placeholder.
+  if (resource.provider === "x" && hasNativeHost()) return null;
   return (
     <div className="space-y-1 empty:hidden" data-embed-body>
       {!prefs.externalEmbeds && getCtx && (

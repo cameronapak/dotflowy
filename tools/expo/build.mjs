@@ -1,9 +1,19 @@
 import tailwind from "@tailwindcss/vite";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 import { transform as data } from "./data-bindings.mjs";
+
+// The build recipe always runs this script. Apply the WebView patches here as
+// well as in postinstall, so an older node_modules cannot ship unguarded.
+execFileSync(
+  process.execPath,
+  [fileURLToPath(new URL("./patch-deps.mjs", import.meta.url))],
+  { stdio: "inherit" },
+);
 
 // Every entry must match, or the build stops. Applied after the bindings files.
 const inline = {
