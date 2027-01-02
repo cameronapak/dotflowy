@@ -170,7 +170,7 @@ test("swiping a row selects it, again unselects it, and nothing moves", async ({
   expect(await structure(page)).toEqual(before);
 });
 
-test("a swipe that starts on a link selects the row, and a tap still opens the link", async ({
+test("a tap on a link opens its menu, and a swipe that starts on it selects the row", async ({
   page,
 }) => {
   await seedOutline(page, [
@@ -186,7 +186,13 @@ test("a swipe that starts on a link selects the row, and a tap still opens the l
   const cdp = await page.context().newCDPSession(page);
   const link = page.locator('li[data-node-id="link"] a[data-link]');
   const menu = page.getByRole("menu", { name: "Link actions" });
-  await expect(link).toBeVisible();
+
+  // The swipe now sees touches on a link. A tap is still the link's own.
+  await link.tap();
+  await expect(menu).toBeVisible();
+  expect(await selected(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
 
   // The link covers the row's text, so the finger has nowhere else to start.
   await swipe(page, cdp, "link", 90);
@@ -195,10 +201,6 @@ test("a swipe that starts on a link selects the row, and a tap still opens the l
   await expect(menu).toHaveCount(0);
   await swipe(page, cdp, "link", 90);
   await expect.poll(() => selected(page)).toEqual([]);
-
-  await link.tap();
-  await expect(menu).toBeVisible();
-  expect(await selected(page)).toEqual([]);
 });
 
 test("a swiped selection completes, reorders, and numbers its rows from the dock", async ({
