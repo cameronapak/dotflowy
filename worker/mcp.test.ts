@@ -2169,13 +2169,17 @@ test("get_image returns only images an agent can already see in outline text", a
   const hidden = "22222222-2222-4222-8222-222222222222.jpg";
   const orphan = "33333333-3333-4333-8333-333333333333.png";
   const huge = "44444444-4444-4444-8444-444444444444.webp";
+  const forged = "55555555-5555-4555-8555-555555555555.gif";
   const { store } = makeStore([
     createNode({ id: "a", text: `Rail ![](images/${shown} "60% 1383x2034")` }),
     createNode({
       id: "b",
-      text: `Private ||![](images/${hidden})|| ![](images/${huge})`,
+      // Redaction turns the last part into `![spoiler](images/…)`.
+      text: `Private ||![](images/${hidden})|| ![](images/${huge}) !||x||(images/${forged})`,
       prevSiblingId: "a",
     }),
+    // No read can reach a note whose parent is gone.
+    createNode({ id: "c", text: `![](images/${orphan})`, parentId: "gone" }),
   ]);
   const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
   const reads: string[] = [];
@@ -2209,7 +2213,7 @@ test("get_image returns only images an agent can already see in outline text", a
           readImage: async (file) => {
             reads.push(file);
             return {
-              size: file === huge ? 5_000_001 : bytes.byteLength,
+              size: file === huge ? 3_750_001 : bytes.byteLength,
               arrayBuffer: async () => {
                 loaded++;
                 return bytes.buffer;
@@ -2235,8 +2239,9 @@ test("get_image returns only images an agent can already see in outline text", a
     });
   expect(reads).toEqual([shown, shown]);
 
-  // Inside a spoiler, or in no note at all: refused before storage is read.
-  for (const name of [hidden, orphan]) {
+  // Inside a spoiler, made to look like an image only by redaction, or in no
+  // note a read can reach: refused before storage is read.
+  for (const name of [hidden, forged, orphan]) {
     const refused = (await call(name)).result;
     expect(refused.isError).toBe(true);
     expect(refused.content[0]?.text).toContain("Image not found");
@@ -2247,6 +2252,6 @@ test("get_image returns only images an agent can already see in outline text", a
   loaded = 0;
   const large = (await call(huge)).result;
   expect(large.isError).toBe(true);
-  expect(large.content[0]?.text).toContain("larger than 5 MB");
+  expect(large.content[0]?.text).toContain("larger than 3.75 MB");
   expect(loaded).toBe(0);
 });

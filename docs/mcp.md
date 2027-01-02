@@ -281,9 +281,9 @@ Colors are `red`, `orange`, `yellow`, `green`, `blue`, and `purple`.
 DQL has no date-range, sorting or grouping syntax. Pass calendar dates as
 `startDate` and `endDate` arguments to `search_nodes`, outside the query string.
 
-Node text shows an image as `![alt](images/<name>)`. Call `get_image` with that
-`name` to receive the picture as MCP image content (jpg, png, webp or gif, up to
-5 MB). It returns only images whose Markdown an agent can already read: an image
+Node text shows an image as Markdown that points at `images/<name>`. Call
+`get_image` with that `name` to receive the picture as MCP image content (jpg, png, webp or gif, up to
+3.75 MB). It returns only images whose Markdown an agent can already read: an image
 inside a spoiler, or one no live note refers to, is reported as not found.
 Attached files are not served. The CLI has no command for it.
 

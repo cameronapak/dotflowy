@@ -833,8 +833,10 @@ const OutlinePage = Schema.Struct({
   text: Schema.String,
   nextCursor: Schema.NullOr(Schema.String),
 });
-/** Larger images are refused: the whole file travels base64 in one reply. */
-const MAX_IMAGE_BYTES = 5_000_000;
+/** Larger images are refused. The file travels base64 in one reply, a third
+ *  larger than its bytes, and some model hosts reject an image over 5 MB of
+ *  base64 on every later request in the conversation. */
+const MAX_IMAGE_BYTES = 3_750_000;
 const GetImageInput = Schema.Struct({
   name: Schema.String.check(
     Schema.isPattern(new RegExp(`^(?:images/)?${IMAGE_NAME}$`)),
@@ -1492,13 +1494,16 @@ export const tools: ReadonlyArray<ToolDef> = [
       Effect.gen(function* () {
         const name = input.name.replace(/^images\//, "");
         const index = yield* loadIndex(store);
-        // Disclose what get_outline discloses: an image counts only when its
-        // Markdown survives spoiler redaction in some live node. This also
-        // keeps deleted notes' files, which storage retains for a while, out.
-        const visible = Iterable.some(index.byId.values(), (node) =>
-          imageTokens(redactSpoilers(node.text)).some(
-            (token) => token[2] === name,
-          ),
+        // Disclose what get_outline discloses: an image counts only when a
+        // note that read can reach shows its Markdown after spoiler redaction.
+        // This also keeps deleted notes' files, which storage retains for a
+        // while, out. The raw text must hold the image too, because redacting
+        // `!||x||(images/…)` would otherwise invent one.
+        const shows = (text: string) =>
+          imageTokens(text).some((token) => token[2] === name);
+        const visible = Iterable.some(
+          walkQueryNodes(index, null, { deduplicate: true }),
+          ({ node }) => shows(node.text) && shows(redactSpoilers(node.text)),
         );
         const readImage = context?.readImage;
         const file =

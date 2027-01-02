@@ -7112,7 +7112,11 @@ test("get_image returns an account's stored image over MCP and never a neighbor'
     id: 1,
     result: {
       content: [
-        { type: "image", data: png.toString("base64"), mimeType: "image/png" },
+        {
+          type: "image",
+          data: Buffer.from(png).toString("base64"),
+          mimeType: "image/png",
+        },
       ],
     },
   });
