@@ -193,11 +193,12 @@ The build also exposes just the web Settings sections
 used by the editor. Billing, account management and external scripts are
 deliberately excluded, so X widgets cannot load. Embed frames load only from
 YouTube, Vimeo and Spotify, and their pages cannot reach the native bridge:
-`patch-deps.mjs` (run by `npm install` in `tools/expo`) makes the WebView drop
-messages from every frame except the bundled editor page in both Expo's DOM
-wrapper and react-native-webview. Keep its anchors in step with those package
-versions. A link preview or embed lookup request can still reach the network
-through the Worker.
+`patch-deps.mjs` (run by `npm install`, `node tools/expo/build.mjs` and the
+prebuild config plugin in `tools/expo`) makes the WebView drop messages from
+every frame except the bundled editor page in both Expo's DOM wrapper and
+react-native-webview. Keep its anchors in step with those package versions. A
+link preview or embed lookup request can still reach the network through the
+Worker.
 
 The DOM owns the tree, editor, sync cursor and mutations. The Vite build fixes
 Better Auth's client origin for file URLs. Only the bundled DOM page may load.

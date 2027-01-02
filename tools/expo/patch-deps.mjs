@@ -1,8 +1,9 @@
 // Apply the WebView security patches to tools/expo's installed dependencies.
-// `npm --prefix tools/expo install` runs this through postinstall. The anchors
-// are pinned to the exact versions in package.json, so an upgrade fails here
-// until the patched code is reviewed against the new release.
-import { readFileSync, writeFileSync } from "node:fs";
+// postinstall, build.mjs and the prebuild config plugin all run this, so a
+// checkout with an older node_modules install cannot build without the guard.
+// The anchors are pinned to the exact versions in package.json, so an upgrade
+// fails here until the patched code is reviewed against the new release.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +11,10 @@ const modules = join(dirname(fileURLToPath(import.meta.url)), "node_modules");
 
 function patch(file, marker, edits) {
   const path = join(modules, file);
+  if (!existsSync(path))
+    throw new Error(
+      `Missing ${file}. Run \`npm --prefix tools/expo install\` first.`,
+    );
   let source = readFileSync(path, "utf8");
   if (source.includes(marker)) return "already patched";
   for (const [anchor, replacement] of edits) {
