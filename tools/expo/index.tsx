@@ -84,6 +84,7 @@ import {
 import type { Chrome, HostEvent, MenuSpec, Numbered, Sheet } from "./bridge";
 
 import Editor, { type EditorHandle } from "./EditorDOM";
+import { isEditorPage, isEmbedFrame } from "./embed-frames";
 import { takeSharedFiles, useIncomingLinks, type IncomingShare } from "./share";
 import {
   auth,
@@ -1373,13 +1374,16 @@ function Outline({
             }}
             dom={{
               onContentProcessDidTerminate: reset,
-              onShouldStartLoadWithRequest: ({ url }) =>
-                url.startsWith("file:") && url.includes("/www.bundle/"),
+              // The editor stays on the bundled page; only provider embed
+              // frames may navigate, and never the top-level page.
+              onShouldStartLoadWithRequest: ({ url, isTopFrame }) =>
+                isTopFrame ? isEditorPage(url) : isEmbedFrame(url),
               useExpoDOMWebView: false,
               // The shell and sheet already size WebKit to their safe areas.
               contentInsetAdjustmentBehavior: "never",
               automaticallyAdjustContentInsets: false,
               hideKeyboardAccessoryView: true,
+              allowsInlineMediaPlayback: true,
               scrollEnabled: false,
               style: { flex: 1 },
             }}

@@ -4,6 +4,7 @@
   "main": "index.tsx",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "postinstall": "node patch-deps.mjs",
     "start": "expo start --localhost"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ import * as z from "zod/mini";
 
 import type { nodes, ServiceRequest, services } from "./transport";
 
+import { EMBED_FRAME_ORIGINS } from "./embed-frames";
 import { installDemoBackend } from "./generated/editor";
 
 const writeSchema = z.object({
@@ -147,8 +148,8 @@ export async function boot({
   Object.defineProperty(window, "labDownload", { value: download });
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content =
-    "script-src 'self'; object-src 'none'; frame-src 'none'; connect-src blob: data:";
+  // Embed players are the only frames; X's widget script stays blocked.
+  policy.content = `script-src 'self'; object-src 'none'; frame-src ${EMBED_FRAME_ORIGINS.join(" ")}; connect-src blob: data:`;
   document.head.append(policy);
   if (demo) {
     installDemoBackend();
