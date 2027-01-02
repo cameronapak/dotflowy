@@ -43,10 +43,11 @@ function applyHighlightEdit(
   oldRun: string,
   color: HighlightColor | null,
   mutations: NodeCommands,
+  start?: number,
 ): void {
   const { interior } = parseHighlight(oldRun);
   const newRun = color == null ? interior : buildHighlightRun(color, interior);
-  replaceTokenInNode(nodeId, oldRun, newRun, mutations);
+  replaceTokenInNode(nodeId, oldRun, newRun, mutations, start);
 }
 
 /** Mount the menu through the overlay host (the same thin `ctx.openOverlay`
@@ -55,6 +56,7 @@ export function openHighlightColorMenu(
   args: {
     nodeId: string;
     token: string;
+    start?: number;
     x: number;
     y: number;
     rect: NativeRect;
@@ -63,7 +65,13 @@ export function openHighlightColorMenu(
 ): void {
   const current = parseHighlight(args.token).color;
   const pick = (color: HighlightColor | null) => {
-    applyHighlightEdit(args.nodeId, args.token, color, ctx.mutations);
+    applyHighlightEdit(
+      args.nodeId,
+      args.token,
+      color,
+      ctx.mutations,
+      args.start,
+    );
     if (color) rememberHighlightColor(color);
     ctx.openOverlay(null);
   };

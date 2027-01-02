@@ -21,7 +21,7 @@
 import { hasNativeHost } from "@/host/native";
 import { HighlighterIcon } from "@/lib/icons";
 
-import { readSource } from "../../components/inline-code";
+import { readSource, sourceOffsetUpTo } from "../../components/inline-code";
 import { toggleHighlightSelection } from "../../components/wrap";
 import {
   HIGHLIGHT_PATTERN,
@@ -121,6 +121,19 @@ function revealedHighlightEl(tok: string, view: TokenView): El {
   };
 }
 
+/** Where a highlight's run starts in its bullet's source, so the color menu
+ *  edits the run it opened on when the bullet holds the same run twice. */
+function runStart(markEl: HTMLElement): number | undefined {
+  const textEl = markEl.closest<HTMLElement>(".node-text");
+  const parent = markEl.parentNode;
+  if (!textEl || !parent) return undefined;
+  return sourceOffsetUpTo(
+    textEl,
+    parent,
+    Array.from(parent.childNodes).indexOf(markEl),
+  );
+}
+
 export default definePlugin({
   id: "highlight",
 
@@ -166,6 +179,7 @@ export default definePlugin({
           {
             nodeId,
             token,
+            start: runStart(markEl),
             x: rect.left,
             y: rect.bottom + 6,
             rect: {
@@ -198,6 +212,7 @@ export default definePlugin({
           {
             nodeId,
             token,
+            start: runStart(reveal ?? el),
             x: e.clientX,
             y: e.clientY,
             rect: { x: box.x, y: box.y, width: box.width, height: box.height },
