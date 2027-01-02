@@ -1,5 +1,11 @@
 # dotflowy
 
+## 4.6.10
+
+### Patch Changes
+
+- 1d35a86: Swiping a bullet to select it on a phone now works when the swipe starts on a link, so a bullet that is only a link can be selected.
+
 ## 4.6.9
 
 ### Patch Changes
