@@ -310,9 +310,18 @@ import {
 // Carry the zoom "pivot" (the node morphing between title and list-item) in
 // history state, so the incoming view knows which element to name -- and so it
 // can restore focus after the navigation.
+type OutlineLanding = {
+  id: string | null;
+  top: number;
+  child: string;
+  y?: number;
+};
+
 declare module "@tanstack/history" {
   interface HistoryState {
     pivotId?: string;
+    outlineParents?: OutlineLanding[];
+    outlineLanding?: OutlineLanding;
   }
 }
 
@@ -458,13 +467,16 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     () => ({ showCompleted, search: viewSearch, rootId }),
     [showCompleted, viewSearch, rootId],
   );
-  const routePivot = useLocation().state.pivotId ?? null;
+  const routeState = useLocation().state;
+  const routePivot = routeState.pivotId ?? null;
   // Native restores the saved outline offset instead of landing on the route
   // pivot; the router only keys the scroller by id under a native host.
   const restoredScroll = useElementScrollRestoration({
     id: "outline",
   })?.scrollY;
-  const savedOffset = hasNativeHost() ? restoredScroll : undefined;
+  const savedOffset = hasNativeHost()
+    ? (restoredScroll ?? routeState.outlineLanding?.top)
+    : undefined;
   const savedOffsetRef = useRef(savedOffset);
   savedOffsetRef.current = savedOffset;
   const pivotId = savedOffset == null ? routePivot : null;
@@ -1418,6 +1430,9 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
     };
   }, [stream, virtualizer, sizing]);
   // Native restores a saved outline offset after wrapped rows have real sizes.
+  const initialLanding = useRef(
+    restoredScroll == null ? routeState.outlineLanding : undefined,
+  );
   const landing = !stream && virtualItems.length > 0;
   useLayoutEffect(() => {
     if (!landing || !hasNativeHost()) return;
@@ -1448,9 +1463,17 @@ export function OutlineEditor({ rootId }: OutlineEditorProps) {
           region.style.minHeight =
             "max(50vh, " + (region.offsetHeight + missing) + "px)";
         scroller.scrollTop = restoreOffset;
+        // Rows outside this window still have estimated heights. Anchor the
+        // child where it was tapped, even if those estimates changed.
+        const anchor = initialLanding.current;
+        if (anchor?.y != null) {
+          const row = refs.get(anchor.child);
+          if (row)
+            scroller.scrollTop += row.getBoundingClientRect().top - anchor.y;
+        }
       }
     });
-  }, [landing, virtualizer]);
+  }, [landing, virtualizer, refs]);
   // `--indent-step` spaces the indent guides one level apart (styles.css).
   const listStyle: CSSProperties & { "--indent-step": string } = {
     position: "relative",
@@ -3059,13 +3082,43 @@ function useZoomNavigation({
       else if (pivot === toRootId) learn("zoom");
       // Keep the pivot for placement and focus even when either end is hidden.
       const el = refs.get(pivot);
+      const native = hasNativeHost();
       if (
+        native ||
         prefersReducedMotion() ||
         (pivot !== toRootId && !canMorphReturn(el, pivot, toRootId))
       ) {
         const opts = {
-          state: { pivotId: pivot },
+          // Back pushes a new route, so it has no history restoration entry.
+          // Carry only the pages we actually descended through, never jumps.
+          state: (state: import("@tanstack/history").HistoryState) => {
+            if (!native) return { pivotId: pivot };
+            const parents = state.outlineParents ?? [];
+            if (pivot === toRootId)
+              return {
+                pivotId: pivot,
+                outlineParents: [
+                  ...parents,
+                  {
+                    id: rootId,
+                    top: getOutlineScroller()?.scrollTop ?? 0,
+                    child: pivot,
+                    y: el?.getBoundingClientRect().top,
+                  },
+                ],
+              };
+            const i = parents.findIndex((p) => p.id === toRootId);
+            return {
+              pivotId: pivot,
+              outlineLanding: parents[i],
+              outlineParents: parents.slice(0, Math.max(0, i)),
+            };
+          },
           resetScroll: pivot === toRootId,
+          // Native moves the entire snapshot, including on a distant return.
+          viewTransition: native && {
+            types: [pivot === toRootId ? "outline-in" : "outline-back"],
+          },
         };
         if (toRootId === null) navigate({ to: "/", ...opts });
         else
@@ -3095,7 +3148,7 @@ function useZoomNavigation({
     // navigate is stable (useNavigate with no args returns a referentially
     // stable callback), so navigateZoom -- and therefore commands -- keeps its
     // identity across renders. refs is a stable ref object.
-    [refs, navigate],
+    [refs, navigate, rootId],
   );
 
   // Cmd/Ctrl+,: zoom out one level -- navigate to the current root's parent,

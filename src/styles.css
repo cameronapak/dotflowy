@@ -3232,6 +3232,60 @@ h2.zoomed-title .row-body > .title-number {
   animation-duration: 0.2s;
 }
 
+/* Native zoom keeps the pivot inside the page instead of morphing it alone. */
+:root:active-view-transition-type(outline-in, outline-back) .vt-morph {
+  view-transition-name: none !important;
+}
+
+@keyframes outline-child {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes outline-parent {
+  from {
+    transform: translateX(-30%);
+    filter: brightness(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(
+      outline-in,
+      outline-back
+    )::view-transition-group(root),
+  :root:active-view-transition-type(
+      outline-in,
+      outline-back
+    )::view-transition-old(root),
+  :root:active-view-transition-type(
+      outline-in,
+      outline-back
+    )::view-transition-new(root) {
+    animation-duration: 350ms;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+
+  :root:active-view-transition-type(outline-in)::view-transition-new(root),
+  :root:active-view-transition-type(outline-back)::view-transition-old(root) {
+    animation-name: outline-child;
+    mix-blend-mode: normal;
+    z-index: 1;
+  }
+
+  :root:active-view-transition-type(outline-in)::view-transition-old(root),
+  :root:active-view-transition-type(outline-back)::view-transition-new(root) {
+    animation-name: outline-parent;
+    mix-blend-mode: normal;
+  }
+
+  :root:active-view-transition-type(outline-in)::view-transition-old(root),
+  :root:active-view-transition-type(outline-back)::view-transition-old(root) {
+    animation-direction: reverse;
+  }
+}
+
 @media (width < 768px) {
   .zoomed-title:has([data-daily-date]) .zoomed-title-text {
     font-size: calc(var(--reading-font-size) * 1.15);
@@ -3275,6 +3329,20 @@ h2.zoomed-title .row-body > .title-number {
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+
+  :root:active-view-transition-type(
+      outline-in,
+      outline-back
+    )::view-transition-new(root) {
+    animation: outline-fade 200ms both !important;
+    mix-blend-mode: normal;
+  }
+
+  @keyframes outline-fade {
+    from {
+      opacity: 0;
+    }
   }
 
   .week-calendar-selection-slide {

@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import UIKit
-import WebKit
 
 struct BarItem: Record {
   @Field var id: String = ""
@@ -42,7 +41,6 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   private lazy var edgePan = UIPanGestureRecognizer(target: self, action: #selector(back(_:)))
   private var previous: [CGFloat] = []
   private var drawn: [String: String] = [:]
-  private var reveal: (() -> Void)?
   private let title = Name(rises: true)
   private let fade = Fade()
   private var leadingName: Name?
@@ -175,7 +173,6 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
       navigation.setNavigationBarHidden(state.hidden, animated: false)
       navigation.setToolbarHidden(state.hidden, animated: false)
     }
-    reveal?()
     let item = page.navigationItem
     let live = window != nil && !drawn.isEmpty
     // With the bar hidden, its fade would leave a blank strip.
@@ -190,11 +187,18 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
     // Replace only what changed, so an open menu and unrelated glass stay put.
     let name = state.leading.last.flatMap { $0.text == nil ? nil : $0 }
     let renamed = changed("name", [name?.signature ?? "", size])
-    if changed("leading", [size] + state.leading.map { $0.text == nil ? $0.signature : "name" }) {
+    let back = state.leading.first.flatMap { $0.id == "back" ? $0 : nil }
+    let pathChanged = changed("path", [back?.signature ?? ""])
+    if changed("leading", [size] + state.leading.map { $0.text != nil ? "name" : $0.id == "back" ? "back" : $0.signature }) {
       leadingName = nil
       item.setLeftBarButtonItems(state.leading.map { button($0) }, animated: animated)
-    } else if renamed, let name, let leadingName {
-      rename(leadingName, name, animated: live)
+    } else {
+      if pathChanged, let back, let button = item.leftBarButtonItems?.first {
+        button.accessibilityLabel = back.label
+        button.customView?.accessibilityLabel = back.label
+        if !largeText { button.menu = UIMenu(children: menu(back.children)) }
+      }
+      if renamed, let name, let leadingName { rename(leadingName, name, animated: live) }
     }
     // UIKit lists these from the outer edge inward.
     let trailing = Array(state.trailing.reversed())
@@ -438,48 +442,15 @@ final class Bars: ExpoView, UIGestureRecognizerDelegate {
   ) -> Bool { true }
 
   @objc private func back(_ pan: UIPanGestureRecognizer) {
-    guard let web = web(in: page.view) else { return }
+    // Release takes the same snapshot path as tapping Back. Moving WebKit
+    // independently would slide the outgoing page twice.
+    guard pan.state == .ended else { return }
     let delta = pan.translation(in: window)
     let sideways = delta.x > 0 && delta.x > abs(delta.y) * 1.5
-    let still = UIAccessibility.isReduceMotionEnabled
-    func settle() {
-      UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0) {
-        web.transform = .identity
-      }
-    }
-    switch pan.state {
-    case .changed:
-      if !still && (sideways || web.transform != .identity) {
-        web.transform = CGAffineTransform(translationX: max(0, delta.x), y: 0)
-      }
-    case .ended:
-      let fast = pan.velocity(in: window).x > 600
-      guard sideways, delta.x > 60, fast || delta.x > bounds.width * 0.3,
-        window?.rootViewController?.presentedViewController == nil
-      else { return settle() }
-      if still { return onBack([:]) }
-      UIView.animate(withDuration: 0.18, delay: 0, options: .curveEaseOut) {
-        web.transform = CGAffineTransform(translationX: self.bounds.width, y: 0)
-        web.alpha = 0
-      } completion: { _ in
-        web.transform = .identity
-        // Stay hidden until the editor reports the page it went back to.
-        self.reveal = { [weak self] in
-          self?.reveal = nil
-          UIView.animate(withDuration: 0.18, delay: 0.05) { web.alpha = 1 }
-        }
-        self.onBack([:])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.reveal?() }
-      }
-    case .cancelled, .failed: settle()
-    default: break
-    }
-  }
-
-  private func web(in view: UIView) -> WKWebView? {
-    if let web = view as? WKWebView { return web }
-    for child in view.subviews { if let web = web(in: child) { return web } }
-    return nil
+    let fast = pan.velocity(in: window).x > 600
+    guard sideways, delta.x > 60, fast || delta.x > bounds.width * 0.3,
+      window?.rootViewController?.presentedViewController == nil else { return }
+    onBack([:])
   }
 }
 
@@ -508,8 +479,6 @@ private final class Name: UIView {
   func show(_ key: String?, in bar: UIView, limit: CGFloat, animated: Bool, make: () -> UIButton) {
     // Leaves every name exactly as it looks now.
     animator?.stopAnimation(true)
-    let away = rises && !UIAccessibility.isReduceMotionEnabled
-      ? CGAffineTransform(translationX: 0, y: 6) : .identity
     let arriving = buttons.isEmpty
     if let key, buttons[key] == nil {
       let button = make()
@@ -526,7 +495,6 @@ private final class Name: UIView {
       // Placed before it animates, or it would fly in from the corner.
       layoutIfNeeded()
       button.alpha = 0
-      button.transform = away
       buttons[key] = button
     }
     for (name, button) in buttons {
@@ -549,7 +517,6 @@ private final class Name: UIView {
     let change = {
       for (name, button) in self.buttons {
         button.alpha = name == key ? 1 : 0
-        button.transform = name == key ? .identity : away
       }
       self.fade?.alpha = key == nil ? 0 : 1
       if let size, size != self.width.constant {
