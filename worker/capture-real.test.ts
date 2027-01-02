@@ -6234,6 +6234,7 @@ test("API keys enforce MCP permissions, plan gates, capture scope, and live revo
   expect(discovery.body.result?.tools?.map((tool) => tool.name).sort()).toEqual(
     [
       "export_opml",
+      "get_image",
       "get_outline",
       "get_pro_trial",
       "list_my_feedback",
@@ -7025,4 +7026,101 @@ test("share target: launch hands text over without saving; Add to Today is sessi
   expect(
     snapshot.nodes.filter((node) => node.parentId === receipt.dailyNoteId),
   ).toHaveLength(1);
+});
+
+test("get_image returns an account's stored image over MCP and never a neighbor's", async () => {
+  const userId = randomUUID();
+  const neighborId = randomUUID();
+  const password = "image-fixture-password";
+  await fixture("seed", { userId, password: await hashPassword(password) });
+  await fixture("seed", { userId: neighborId });
+  const db = await mf.getD1Database("DB");
+  for (const id of [userId, neighborId])
+    await db
+      .prepare(
+        "INSERT INTO subscription (id, plan, referenceId, status) VALUES (?, 'founding', ?, 'active')",
+      )
+      .bind(randomUUID(), id)
+      .run();
+  const origin = (await mf.ready).origin;
+  const signin = await mf.dispatchFetch(
+    "http://localhost/api/auth/sign-in/email",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
+      body: JSON.stringify({ email: `${userId}@capture.test`, password }),
+    },
+  );
+  expect(signin.status).toBe(200);
+  const png = await readFile("public/favicon-16.png");
+  const uploaded = await mf.dispatchFetch(`${origin}/api/images`, {
+    method: "POST",
+    headers: {
+      cookie: signin.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; "),
+      origin,
+      "x-dotflowy-expected-account": userId,
+      "x-dotflowy-upload-id": randomUUID(),
+      "content-type": "image/png",
+    },
+    body: png,
+  });
+  expect(uploaded.status, await uploaded.clone().text()).toBe(200);
+  const { name } = Schema.decodeUnknownSync(
+    Schema.Struct({ name: Schema.String }),
+  )(await uploaded.json());
+
+  const call = async (
+    owner: string,
+    tool: string,
+    args: Record<string, string>,
+  ) => {
+    const { key } = await fixture<Key>("key", {
+      userId: owner,
+      permission: "write",
+    });
+    const response = await mf.dispatchFetch(`${origin}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: tool, arguments: args },
+      }),
+    });
+    return response.json();
+  };
+  // Both outlines name the file; only its owner's storage holds it.
+  for (const owner of [userId, neighborId])
+    expect(
+      await call(owner, "add_node", {
+        text: `Screenshot ![](images/${name} "60% 16x16")`,
+        sourceApp: "TestAgent",
+      }),
+    ).not.toHaveProperty("result.isError");
+  expect(await call(userId, "get_image", { name })).toEqual({
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      content: [
+        {
+          type: "image",
+          data: Buffer.from(png).toString("base64"),
+          mimeType: "image/png",
+        },
+      ],
+    },
+  });
+  expect(await call(neighborId, "get_image", { name })).toMatchObject({
+    result: { isError: true },
+  });
 });
