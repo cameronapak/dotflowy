@@ -1,3 +1,9 @@
 # Host-only HSTS for the landing Worker. Subdomain coverage is not verified.
 /*
   Strict-Transport-Security: max-age=86400
+
+# The page the Dotflowy iOS app frames to play a YouTube video. It may run only
+# its own script and frame only YouTube.
+/embed/youtube*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src https://www.youtube.com
+  X-Robots-Tag: noindex
